@@ -243,7 +243,7 @@ struct JourneyCard: View {
                     }
                 }
             }
-        }
+
             if isSelected, let onShowDetail {
                 Button(action: onShowDetail) {
                     HStack(spacing: 6) {
