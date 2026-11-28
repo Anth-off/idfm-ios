@@ -3,7 +3,7 @@
 // en copiant Config/Secrets.example.xcconfig.
 
 // Identifiant unique de l'app sur l'App Store (à créer dans App Store Connect).
-LIGNE_BUNDLE_ID = fr.exemple.ligne
+LIGNE_BUNDLE_ID = com.anthoff.ligne
 
 // Identifiant de votre équipe Apple Developer (10 caractères, visible sur developer.apple.com).
 LIGNE_TEAM_ID =
@@ -14,5 +14,9 @@ LIGNE_PROXY_HOST =
 
 // Jeton partagé entre l'app et le relais (APP_TOKEN côté Worker).
 LIGNE_PROXY_TOKEN =
+
+// Sans relais : clé PRIM intégrée à l'app, pour un usage personnel uniquement
+// (une clé dans une app peut en être extraite par quiconque possède l'app).
+LIGNE_PRIM_KEY =
 
 #include? "Secrets.xcconfig"

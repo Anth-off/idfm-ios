@@ -8,7 +8,7 @@ Suivi de trajet en Île-de-France, façon GPS, avec les données temps réel d'�
 - **Correspondance** : étapes à pied et prochains passages en direct, avec le train que vous aurez à temps.
 - **Écran verrouillé et Dynamic Island** : Live Activity qui avance toute seule.
 - **Trafic** : état des lignes de métro et de RER.
-- **Mode démo** : sans relais configuré, l'app rejoue un vrai trajet enregistré (Oberkampf → La Défense), en accéléré ×8.
+- **Mode démo** : sans accès PRIM configuré, l'app rejoue un vrai trajet enregistré (Oberkampf → La Défense), en accéléré ×8.
 
 ## Organisation
 
@@ -24,67 +24,63 @@ Suivi de trajet en Île-de-France, façon GPS, avec les données temps réel d'�
 
 Le projet Xcode n'est pas dans git : il est généré par [XcodeGen](https://github.com/yonaskolb/XcodeGen) à partir de `project.yml`.
 
-## Pourquoi un relais ?
+## Mise en route : TestFlight en 3 étapes
 
-Une clé API placée dans une app iPhone peut être extraite par n'importe qui. L'app appelle donc le relais, qui ajoute la clé PRIM côté serveur et ne laisse passer que les 5 routes utilisées. Il met aussi en cache l'état des lignes (2 min) et les recherches de lieux (1 h) pour ménager le quota PRIM (1 000 requêtes par jour par défaut).
+### 1. Clé API App Store Connect (2 minutes)
 
-## Mise en route
+[appstoreconnect.apple.com](https://appstoreconnect.apple.com) › Utilisateurs et accès › Intégrations › App Store Connect API › Clés d'équipe › « + ». Rôle **Admin** (nécessaire pour déclarer les identifiants et gérer la signature dans le cloud). Notez le **Key ID** et l'**Issuer ID**, téléchargez le fichier `.p8` (une seule fois possible).
 
-### 1. Déployer le relais (gratuit, 5 minutes)
+### 2. Secrets GitHub (2 minutes)
 
-Il faut un compte [Cloudflare](https://dash.cloudflare.com/sign-up).
+Dans le dépôt : Settings › Secrets and variables › Actions › onglet **Secrets** › New repository secret.
 
-**Depuis GitHub (sans rien installer)** : dans Cloudflare, ouvrez Workers & Pages une première fois pour choisir votre sous-domaine `*.workers.dev`, puis créez un jeton API (My Profile › API Tokens › modèle « Edit Cloudflare Workers »). Ajoutez dans les secrets GitHub (voir l'étape 3) `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` (visible sur la page d'accueil Workers), `PRIM_API_KEY` et `LIGNE_PROXY_TOKEN`, puis lancez Actions › **Relais PRIM** › Run workflow. L'adresse du relais est `ligne-prim-proxy.<votre-sous-domaine>.workers.dev`.
+| Nom | Contenu |
+| --- | --- |
+| `ASC_KEY_ID` | le Key ID |
+| `ASC_ISSUER_ID` | l'Issuer ID |
+| `ASC_KEY_P8` | tout le contenu du fichier `.p8`, collé tel quel (lignes `BEGIN`/`END PRIVATE KEY` comprises) |
+| `PRIM_API_KEY` | facultatif : votre clé PRIM, pour les vraies données (voir plus bas) |
+
+### 3. Lancer l'envoi
+
+Onglet **Actions** › **TestFlight** › **Run workflow**. Le workflow :
+
+1. retrouve votre Team ID et déclare chez Apple les identifiants `com.anthoff.ligne` et `com.anthoff.ligne.widgets` ;
+2. s'arrête la première fois avec un message si la fiche de l'app n'existe pas : créez-la dans App Store Connect › Apps › « + » › Nouvelle app (iOS, nom au choix, identifiant `com.anthoff.ligne` dans la liste, SKU au choix), puis relancez ;
+3. compile, signe et envoie l'app ;
+4. crée le groupe de test interne « Équipe Ligne », qui reçoit chaque nouveau build, et y ajoute le titulaire du compte.
+
+Après le traitement par Apple (souvent 10 à 30 minutes), l'invitation arrive par e-mail : installez l'app **TestFlight** sur l'iPhone et acceptez-la. Chaque lancement prend un nouveau numéro de build ; pousser un tag `v1.1` lance aussi l'envoi.
+
+**Variables facultatives** (onglet Variables) : `LIGNE_BUNDLE_ID` pour un autre identifiant, `LIGNE_TEAM_ID` si le Team ID n'est pas retrouvé, `TESTER_EMAIL` pour inviter une autre adresse que celle du titulaire.
+
+## Vraies données PRIM
+
+Trois possibilités, choisies automatiquement à chaque build :
+
+| Réglage | Données | Pour qui |
+| --- | --- | --- |
+| rien | démo : un vrai trajet enregistré, rejoué en accéléré | essayer l'app |
+| secret `PRIM_API_KEY` | PRIM en direct, la clé est intégrée à l'app | usage personnel (TestFlight interne) : quiconque possède l'app pourrait extraire la clé |
+| variable `LIGNE_PROXY_HOST` + secret `LIGNE_PROXY_TOKEN` | PRIM via le relais, la clé reste sur le serveur | app partagée ou publique |
+
+### Le relais Cloudflare (gratuit)
+
+Le relais ajoute la clé PRIM côté serveur, ne laisse passer que les 5 routes utilisées par l'app et met en cache l'état des lignes (2 min) et les recherches de lieux (1 h) pour ménager le quota PRIM (1 000 requêtes par jour par défaut).
+
+**Depuis GitHub** : dans [Cloudflare](https://dash.cloudflare.com/sign-up), ouvrez Workers & Pages une première fois pour choisir votre sous-domaine `*.workers.dev`, puis créez un jeton API (My Profile › API Tokens › modèle « Edit Cloudflare Workers »). Ajoutez les secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` (page d'accueil Workers), `PRIM_API_KEY` et `LIGNE_PROXY_TOKEN` (un long jeton inventé), puis lancez Actions › **Relais PRIM**. Ajoutez enfin la variable `LIGNE_PROXY_HOST` = `ligne-prim-proxy.<votre-sous-domaine>.workers.dev` et relancez TestFlight.
 
 **Ou depuis un ordinateur** avec Node.js :
 
 ```sh
 cd proxy
 npx wrangler@3 login
-npx wrangler@3 deploy                  # affiche l'adresse, ex. ligne-prim-proxy.votre-compte.workers.dev
+npx wrangler@3 deploy                  # affiche l'adresse du relais
 npx wrangler@3 secret put PRIM_API_KEY # collez votre clé PRIM
-npx wrangler@3 secret put APP_TOKEN    # inventez un long jeton aléatoire, ex. sortie de `openssl rand -hex 24`
+npx wrangler@3 secret put APP_TOKEN    # le même jeton que LIGNE_PROXY_TOKEN
 ```
 
 Vérification : `https://<adresse>/health` doit répondre `{"ok":true}`.
-
-### 2. Préparer Apple (une seule fois)
-
-1. **Team ID** : [developer.apple.com/account](https://developer.apple.com/account) › Membership details (10 caractères).
-2. **Identifiant de l'app** : choisissez-en un, par ex. `fr.votrenom.ligne`. Déclarez-le dans Certificates, Identifiers & Profiles › Identifiers › « + » › App IDs, sans option particulière.
-3. **Fiche App Store Connect** : [appstoreconnect.apple.com](https://appstoreconnect.apple.com) › Apps › « + » › Nouvelle app, avec cet identifiant.
-4. **Clé API** : App Store Connect › Utilisateurs et accès › Intégrations › Clés App Store Connect › « + », rôle **Admin** (nécessaire pour que la signature soit gérée automatiquement dans le cloud). Notez le **Key ID** et l'**Issuer ID**, téléchargez le fichier `.p8` (une seule fois possible).
-
-### 3. Configurer GitHub
-
-Dans le dépôt : Settings › Secrets and variables › Actions.
-
-**Variables** (onglet Variables) :
-
-| Nom | Exemple |
-| --- | --- |
-| `LIGNE_TEAM_ID` | `ABCDE12345` |
-| `LIGNE_BUNDLE_ID` | `fr.votrenom.ligne` |
-| `LIGNE_PROXY_HOST` | `ligne-prim-proxy.votre-compte.workers.dev` (sans `https://`). Facultatif : vide, l'app est en mode démo. |
-| `TESTER_EMAIL` | l'adresse de votre compte App Store Connect. Facultatif : le workflow vous ajoute alors au groupe de test interne « Équipe Ligne », qui reçoit chaque nouveau build. |
-
-**Secrets** (onglet Secrets) :
-
-| Nom | Contenu |
-| --- | --- |
-| `ASC_KEY_ID` | Key ID de la clé API |
-| `ASC_ISSUER_ID` | Issuer ID |
-| `ASC_KEY_P8` | tout le contenu du fichier `.p8`, collé tel quel (lignes `BEGIN`/`END PRIVATE KEY` comprises) |
-| `LIGNE_PROXY_TOKEN` | le même jeton que `APP_TOKEN` du relais |
-| `PRIM_API_KEY` | votre clé PRIM (seulement pour le workflow Relais PRIM) |
-| `CLOUDFLARE_API_TOKEN` | jeton API Cloudflare (seulement pour le workflow Relais PRIM) |
-| `CLOUDFLARE_ACCOUNT_ID` | identifiant de compte Cloudflare (seulement pour le workflow Relais PRIM) |
-
-### 4. Envoyer sur TestFlight
-
-Onglet **Actions** › **TestFlight** › **Run workflow**. Le build apparaît dans App Store Connect › TestFlight après le traitement par Apple (souvent 10 à 30 minutes). Si `TESTER_EMAIL` est renseignée, vous recevez l'invitation TestFlight par e-mail ; sinon, ajoutez-vous à la main dans TestFlight › Test interne. Installez ensuite l'app **TestFlight** sur l'iPhone.
-
-Chaque lancement prend un nouveau numéro de build. Pousser un tag `v1.1` lance aussi l'envoi.
 
 ## Développer sur un Mac
 

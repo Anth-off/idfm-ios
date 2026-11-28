@@ -17,11 +17,16 @@ struct SettingsView: View {
                     Text(model.isDemo ? "Démo hors ligne" : "PRIM · temps réel")
                         .foregroundStyle(model.isDemo ? Theme.warning : Theme.live)
                 }
-                if let url = model.config.proxyURL {
-                    LabeledContent("Relais", value: url.host() ?? url.absoluteString)
+                if model.config.hasLiveData {
+                    switch model.config.source {
+                    case .proxy(let url, _):
+                        LabeledContent("Relais", value: url.host() ?? url.absoluteString)
+                    default:
+                        LabeledContent("Connexion", value: "PRIM en direct")
+                    }
                     Toggle("Forcer le mode démo", isOn: $model.forceDemo)
                 } else {
-                    Text("Aucun relais n'est configuré dans cette version : l'app montre un trajet enregistré, Oberkampf → La Défense, en accéléré.")
+                    Text("Cette version n'a pas d'accès PRIM : l'app montre un trajet enregistré, Oberkampf → La Défense, en accéléré.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.muted)
                 }

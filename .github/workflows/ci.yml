@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   relais:
-    name: Tests du relais PRIM
+    name: Tests du relais PRIM et des scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - run: npm test
         working-directory: proxy
+      - name: Tests du script App Store Connect
+        run: python3 scripts/test_asc.py
 
   app:
     name: Tests LigneCore et compilation de l'app

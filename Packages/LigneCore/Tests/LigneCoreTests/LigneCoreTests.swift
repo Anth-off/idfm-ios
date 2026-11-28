@@ -244,6 +244,23 @@ final class PrimClientTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-Ligne-Token"), "jeton")
     }
 
+    func testDirectModeSendsPrimKey() async throws {
+        var seen: URLRequest?
+        StubURLProtocol.handler = { request in
+            seen = request
+            return (200, try Fixture.data("places-stop"))
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let direct = PrimClient(baseURL: PrimClient.directBaseURL, token: "cle", authHeader: "apikey", session: URLSession(configuration: config))
+        let places = try await direct.places(matching: "oberkampf", near: nil)
+        XCTAssertEqual(places.first?.name, "Oberkampf")
+        let request = try XCTUnwrap(seen)
+        XCTAssertEqual(request.url?.path, "/marketplace/v2/navitia/places")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "cle")
+        XCTAssertNil(request.value(forHTTPHeaderField: "X-Ligne-Token"))
+    }
+
     func testWalkOnlyAnswerMeansNoSolution() async throws {
         StubURLProtocol.handler = { _ in (200, try Fixture.data("no-solution")) }
         do {

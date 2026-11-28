@@ -2,16 +2,33 @@ import Foundation
 
 /// Réglages lus dans Info.plist, eux-mêmes remplis par Config/*.xcconfig au moment du build.
 struct AppConfig {
+    enum Source {
+        /// Relais Cloudflare : la clé PRIM reste sur le serveur (recommandé pour une app publique).
+        case proxy(URL, token: String?)
+        /// Clé PRIM intégrée à l'app : simple, réservé à un usage personnel (TestFlight interne).
+        case direct(key: String)
+        /// Trajet enregistré, sans réseau.
+        case demo
+    }
+
     let proxyURL: URL?
     let proxyToken: String?
+    let primKey: String?
 
-    var hasProxy: Bool { proxyURL != nil }
+    var source: Source {
+        if let proxyURL { return .proxy(proxyURL, token: proxyToken) }
+        if let primKey { return .direct(key: primKey) }
+        return .demo
+    }
+
+    var hasLiveData: Bool { proxyURL != nil || primKey != nil }
 
     static func load(bundle: Bundle = .main) -> AppConfig {
         let host = clean(bundle.object(forInfoDictionaryKey: "LigneProxyHost") as? String)
         let token = clean(bundle.object(forInfoDictionaryKey: "LigneProxyToken") as? String)
+        let key = clean(bundle.object(forInfoDictionaryKey: "LignePrimKey") as? String)
         let url = host.flatMap { URL(string: "https://\($0)") }
-        return AppConfig(proxyURL: url, proxyToken: token)
+        return AppConfig(proxyURL: url, proxyToken: token, primKey: key)
     }
 
     private static func clean(_ value: String?) -> String? {

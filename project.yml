@@ -53,6 +53,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         LigneProxyHost: $(LIGNE_PROXY_HOST)
         LigneProxyToken: $(LIGNE_PROXY_TOKEN)
+        LignePrimKey: $(LIGNE_PRIM_KEY)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(LIGNE_BUNDLE_ID)

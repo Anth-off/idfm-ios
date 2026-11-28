@@ -48,18 +48,23 @@ public protocol TransitService: Sendable {
     func lineStatuses() async throws -> [LineStatus]
 }
 
-/// Client HTTP vers le relais PRIM (voir le dossier `proxy/`).
+/// Client HTTP vers PRIM : via le relais (`proxy/`, jeton `X-Ligne-Token`)
+/// ou en direct (clé dans l'en-tête `apikey`, pour un usage personnel).
 public final class PrimClient: TransitService, @unchecked Sendable {
+    public static let directBaseURL = URL(string: "https://prim.iledefrance-mobilites.fr/marketplace")!
+
     public let baseURL: URL
     private let token: String?
+    private let authHeader: String
     private let session: URLSession
     private let decoder: JSONDecoder
 
     public var isDemo: Bool { false }
 
-    public init(baseURL: URL, token: String?, session: URLSession = .shared) {
+    public init(baseURL: URL, token: String?, authHeader: String = "X-Ligne-Token", session: URLSession = .shared) {
         self.baseURL = baseURL
         self.token = token?.isEmpty == true ? nil : token
+        self.authHeader = authHeader
         self.session = session
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -135,7 +140,7 @@ public final class PrimClient: TransitService, @unchecked Sendable {
 
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let token { request.setValue(token, forHTTPHeaderField: "X-Ligne-Token") }
+        if let token { request.setValue(token, forHTTPHeaderField: authHeader) }
 
         let data: Data
         let response: URLResponse

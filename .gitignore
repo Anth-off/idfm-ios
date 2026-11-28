@@ -24,3 +24,5 @@ proxy/.wrangler/
 .dev.vars
 
 .DS_Store
+
+.venv-asc/

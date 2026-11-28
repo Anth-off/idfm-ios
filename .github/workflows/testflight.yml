@@ -1,6 +1,10 @@
 name: TestFlight
 
 # Lancement manuel (onglet Actions › TestFlight › Run workflow) ou en poussant un tag v1.0, v1.1…
+#
+# Seuls 3 secrets sont obligatoires : ASC_KEY_ID, ASC_ISSUER_ID et ASC_KEY_P8 (clé API App Store Connect, rôle Admin).
+# Le Team ID est retrouvé automatiquement, les identifiants de l'app sont déclarés automatiquement,
+# et le titulaire du compte est ajouté comme testeur interne.
 on:
   workflow_dispatch:
   push:
@@ -13,7 +17,9 @@ jobs:
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID || 'com.anthoff.ligne' }}
       LIGNE_TEAM_ID: ${{ vars.LIGNE_TEAM_ID }}
+      VENV: ${{ github.workspace }}/.venv-asc
     steps:
       - uses: actions/checkout@v4
 
@@ -21,34 +27,18 @@ jobs:
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
-          LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID }}
         run: |
           missing=""
-          [ -n "$ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID(secret)"
-          [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID(secret)"
-          [ -n "$ASC_KEY_P8$ASC_KEY_P8_BASE64" ] || missing="$missing ASC_KEY_P8(secret)"
-          [ -n "$LIGNE_TEAM_ID" ] || missing="$missing LIGNE_TEAM_ID(variable)"
-          [ -n "$LIGNE_BUNDLE_ID" ] || missing="$missing LIGNE_BUNDLE_ID(variable)"
+          [ -n "$ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID"
+          [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
+          [ -n "$ASC_KEY_P8$ASC_KEY_P8_BASE64" ] || missing="$missing ASC_KEY_P8"
           if [ -n "$missing" ]; then
-            echo "::error::Réglages manquants dans GitHub (Settings › Secrets and variables › Actions) :$missing"
+            echo "::error::Secrets manquants dans GitHub (Settings › Secrets and variables › Actions › Secrets) :$missing"
             exit 1
           fi
 
       - name: Tests LigneCore
         run: swift test --package-path Packages/LigneCore
-
-      - name: Écrire Config/Secrets.xcconfig
-        env:
-          LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID }}
-          LIGNE_PROXY_HOST: ${{ vars.LIGNE_PROXY_HOST }}
-          LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
-        run: |
-          {
-            echo "LIGNE_BUNDLE_ID = $LIGNE_BUNDLE_ID"
-            echo "LIGNE_TEAM_ID = $LIGNE_TEAM_ID"
-            echo "LIGNE_PROXY_HOST = $LIGNE_PROXY_HOST"
-            echo "LIGNE_PROXY_TOKEN = $LIGNE_PROXY_TOKEN"
-          } > Config/Secrets.xcconfig
 
       - name: Installer la clé API App Store Connect
         env:
@@ -68,6 +58,36 @@ jobs:
             exit 1
           fi
           echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+          python3 -m venv "$VENV"
+          "$VENV/bin/pip" install --quiet pyjwt cryptography
+
+      - name: Préparer App Store Connect (identifiants, équipe, fiche de l'app)
+        run: '"$VENV/bin/python" scripts/asc.py prepare'
+
+      - name: Écrire Config/Secrets.xcconfig
+        env:
+          LIGNE_PROXY_HOST: ${{ vars.LIGNE_PROXY_HOST }}
+          LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+        run: |
+          prim_key=""
+          if [ -n "$LIGNE_PROXY_HOST" ]; then
+            mode="relais $LIGNE_PROXY_HOST"
+          elif [ -n "$PRIM_API_KEY" ]; then
+            mode="PRIM en direct (clé intégrée)"
+            prim_key="$PRIM_API_KEY"
+          else
+            mode="démo (aucune clé PRIM ni relais)"
+          fi
+          {
+            echo "LIGNE_BUNDLE_ID = $LIGNE_BUNDLE_ID"
+            echo "LIGNE_TEAM_ID = $LIGNE_TEAM_ID"
+            echo "LIGNE_PROXY_HOST = $LIGNE_PROXY_HOST"
+            echo "LIGNE_PROXY_TOKEN = $LIGNE_PROXY_TOKEN"
+            echo "LIGNE_PRIM_KEY = $prim_key"
+          } > Config/Secrets.xcconfig
+          echo "Données de ce build : $mode"
+          echo "DATA_MODE=$mode" >> "$GITHUB_ENV"
 
       - name: Générer le projet Xcode
         run: |
@@ -76,7 +96,6 @@ jobs:
 
       - name: Archiver
         run: |
-          set -o pipefail
           xcodebuild archive \
             -project Ligne.xcodeproj \
             -scheme Ligne \
@@ -115,20 +134,18 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
 
       - name: Ajouter le testeur interne
-        if: ${{ vars.TESTER_EMAIL != '' }}
         env:
-          LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID }}
           TESTER_EMAIL: ${{ vars.TESTER_EMAIL }}
-        run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
-          "$RUNNER_TEMP/venv/bin/python" scripts/asc_add_tester.py
+        run: '"$VENV/bin/python" scripts/asc.py add-tester'
 
       - name: Résumé
         run: |
-          echo "### Build ${{ github.run_number }} envoyé sur TestFlight" >> "$GITHUB_STEP_SUMMARY"
-          echo "Il apparaît dans App Store Connect › TestFlight après le traitement par Apple (souvent 10 à 30 minutes)." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Build ${{ github.run_number }} envoyé sur TestFlight"
+            echo "- App : \`$LIGNE_BUNDLE_ID\` · données : $DATA_MODE"
+            echo "- Groupe de test interne « Équipe Ligne » : reçoit ce build dès qu'Apple a fini de le traiter (souvent 10 à 30 minutes)."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Nettoyer la clé
         if: always()
-        run: rm -rf "$RUNNER_TEMP/asc" Config/Secrets.xcconfig
+        run: rm -rf "$RUNNER_TEMP/asc" Config/Secrets.xcconfig "$VENV"

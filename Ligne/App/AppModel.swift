@@ -183,10 +183,15 @@ final class AppModel {
     }
 
     private static func makeService(config: AppConfig, forceDemo: Bool) -> TransitService {
-        if !forceDemo, let url = config.proxyURL {
-            return PrimClient(baseURL: url, token: config.proxyToken)
+        if forceDemo { return DemoService() }
+        switch config.source {
+        case .proxy(let url, let token):
+            return PrimClient(baseURL: url, token: token)
+        case .direct(let key):
+            return PrimClient(baseURL: PrimClient.directBaseURL, token: key, authHeader: "apikey")
+        case .demo:
+            return DemoService()
         }
-        return DemoService()
     }
 
     private static func save<T: Encodable>(_ value: T?, key: String) {

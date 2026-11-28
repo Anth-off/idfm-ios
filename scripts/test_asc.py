@@ -1,0 +1,108 @@
+"""Tests de scripts/asc.py avec un faux App Store Connect (aucun appel réseau)."""
+
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+import asc  # noqa: E402
+
+
+class FakeClient:
+    def __init__(self, responses):
+        self.responses = responses  # liste de (méthode, début de chemin, réponse ou ApiError)
+        self.calls = []
+
+    def call(self, method, path, body=None):
+        self.calls.append((method, path, body))
+        for index, (m, prefix, result) in enumerate(self.responses):
+            if m == method and path.startswith(prefix):
+                self.responses.pop(index)
+                if isinstance(result, asc.ApiError):
+                    raise result
+                return result
+        raise AssertionError(f"appel inattendu : {method} {path}")
+
+
+class PrepareTests(unittest.TestCase):
+    def setUp(self):
+        self.env_file = tempfile.NamedTemporaryFile("w+", delete=False)
+        os.environ["GITHUB_ENV"] = self.env_file.name
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+    def tearDown(self):
+        os.unlink(self.env_file.name)
+        os.environ.pop("GITHUB_ENV", None)
+
+    def test_registers_ids_and_exports_team(self):
+        client = FakeClient([
+            ("GET", "/bundleIds?", {"data": []}),
+            ("POST", "/bundleIds", {"data": {"attributes": {"seedId": "TEAM123456"}}}),
+            ("GET", "/bundleIds?", {"data": []}),
+            ("POST", "/bundleIds", {"data": {"attributes": {"seedId": "TEAM123456"}}}),
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+        ])
+        asc.prepare(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "LIGNE_TEAM_ID": ""})
+        posted = [c[2]["data"]["attributes"]["identifier"] for c in client.calls if c[0] == "POST"]
+        self.assertEqual(posted, ["com.exemple.ligne", "com.exemple.ligne.widgets"])
+        with open(self.env_file.name, encoding="utf-8") as handle:
+            content = handle.read()
+        self.assertIn("LIGNE_TEAM_ID=TEAM123456", content)
+        self.assertIn("LIGNE_BUNDLE_ID=com.exemple.ligne", content)
+
+    def test_existing_ids_are_reused(self):
+        existing = {"data": [{"attributes": {"identifier": "com.exemple.ligne", "seedId": "ABCDE12345"}}]}
+        widgets = {"data": [{"attributes": {"identifier": "com.exemple.ligne.widgets", "seedId": "ABCDE12345"}}]}
+        client = FakeClient([
+            ("GET", "/bundleIds?", existing),
+            ("GET", "/bundleIds?", widgets),
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+        ])
+        asc.prepare(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "LIGNE_TEAM_ID": ""})
+        self.assertFalse([c for c in client.calls if c[0] == "POST"])
+
+    def test_missing_app_record_stops_with_instructions(self):
+        existing = {"data": [{"attributes": {"identifier": "com.exemple.ligne", "seedId": "T"}}]}
+        widgets = {"data": [{"attributes": {"identifier": "com.exemple.ligne.widgets", "seedId": "T"}}]}
+        client = FakeClient([
+            ("GET", "/bundleIds?", existing),
+            ("GET", "/bundleIds?", widgets),
+            ("GET", "/apps?", {"data": []}),
+        ])
+        with self.assertRaises(SystemExit):
+            asc.prepare(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "LIGNE_TEAM_ID": ""})
+
+
+class TesterTests(unittest.TestCase):
+    def test_adds_account_holder_to_new_internal_group(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/betaGroups", {"data": []}),
+            ("POST", "/betaGroups", {"data": {"id": "grp1"}}),
+            ("GET", "/users?", {"data": [{"attributes": {"username": "titulaire@example.com", "firstName": "A", "lastName": "B"}}]}),
+            ("POST", "/betaTesters", {"data": {"id": "t1"}}),
+        ])
+        asc.add_testers(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "TESTER_EMAIL": ""})
+        group_body = [c for c in client.calls if c[1] == "/betaGroups"][0][2]
+        self.assertTrue(group_body["data"]["attributes"]["isInternalGroup"])
+        self.assertTrue(group_body["data"]["attributes"]["hasAccessToAllBuilds"])
+        tester_body = [c for c in client.calls if c[1] == "/betaTesters"][0][2]
+        self.assertEqual(tester_body["data"]["attributes"]["email"], "titulaire@example.com")
+        self.assertEqual(tester_body["data"]["relationships"]["betaGroups"]["data"][0]["id"], "grp1")
+
+    def test_existing_tester_is_linked_to_group(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/betaGroups", {"data": [{"id": "grp1", "attributes": {"name": asc.GROUP_NAME, "isInternalGroup": True}}]}),
+            ("POST", "/betaTesters", asc.ApiError(409, "exists")),
+            ("GET", "/betaTesters?", {"data": [{"id": "t9"}]}),
+            ("POST", "/betaGroups/grp1/relationships/betaTesters", {}),
+        ])
+        asc.add_testers(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "TESTER_EMAIL": "moi@example.com"})
+        link = client.calls[-1]
+        self.assertEqual(link[2], {"data": [{"type": "betaTesters", "id": "t9"}]})
+
+
+if __name__ == "__main__":
+    unittest.main()
