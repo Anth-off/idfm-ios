@@ -47,6 +47,31 @@ extension Journey {
         return copy
     }
 
+    /// Bouton « Je suis dans le RER B » : les rames d'avant sont quittées, celle-ci est la nôtre.
+    /// Départ gardé s'il est proche ; sinon (train plus tôt ou plus tard que prévu) parti maintenant.
+    public func boardedManually(legIndex: Int, at time: Date) -> Journey {
+        guard legs.indices.contains(legIndex), legs[legIndex].kind == .transit, legs[legIndex].stops.count >= 2 else { return self }
+        var copy = self
+        for j in legs.indices where j < legIndex && copy.legs[j].kind == .transit
+            && !copy.legs[j].stops.isEmpty && copy.legs[j].arrival > time {
+            copy = copy.arrived(legIndex: j, stopIndex: copy.legs[j].stops.count - 1, at: time)
+        }
+        let departure = copy.legs[legIndex].departure
+        let keep = departure <= time.addingTimeInterval(60) && departure >= time.addingTimeInterval(-180)
+        if keep {
+            copy.pullEarlierLegs(before: legIndex, notAfter: departure)
+            return copy
+        }
+        return copy.departed(legIndex: legIndex, stopIndex: 0, at: time)
+    }
+
+    /// Bouton « Je suis descendu » : la section se termine maintenant (si on la croyait plus longue).
+    public func alightedManually(legIndex: Int, at time: Date) -> Journey {
+        guard legs.indices.contains(legIndex), legs[legIndex].kind == .transit, !legs[legIndex].stops.isEmpty,
+              legs[legIndex].arrival > time else { return self }
+        return arrived(legIndex: legIndex, stopIndex: legs[legIndex].stops.count - 1, at: time)
+    }
+
     /// Les sections avant `index` (marche, attente) se terminent au plus tard à `time`.
     mutating func pullEarlierLegs(before index: Int, notAfter time: Date) {
         for j in legs.indices where j < index && legs[j].arrival > time {
@@ -382,23 +407,24 @@ public struct RideObserver: Equatable, Sendable {
         }
 
         // Toujours à quai alors que l'horaire la fait repartir (jusqu'à 5 min).
+        // Par pas de 10 s, pour ne pas recaler le trajet à chaque mesure.
         if phase == .stopped, let s = station, let since = dockedSince, s < last,
-           now >= leg.stops[s].departure.addingTimeInterval(-3), now.timeIntervalSince(since) <= 300 {
-            return .departed(legIndex: legIndex, stopIndex: s, at: now.addingTimeInterval(6))
+           now >= leg.stops[s].departure.addingTimeInterval(-2), now.timeIntervalSince(since) <= 300 {
+            return .departed(legIndex: legIndex, stopIndex: s, at: now.addingTimeInterval(10))
         }
 
         // Toujours en marche alors que l'horaire la voit arrivée : on attend l'arrêt,
         // dans la limite de 60 % du temps de parcours prévu (un arrêt a pu nous échapper).
         if phase == .moving, let s = station, let left = departedAt, s < last {
             let next = leg.stops[s + 1]
-            guard now >= next.arrival.addingTimeInterval(-3) else { return nil }
+            guard now >= next.arrival.addingTimeInterval(-2) else { return nil }
             if holdStarted == nil {
                 holdStarted = now
                 let run = max(30, next.arrival.timeIntervalSince(left))
                 holdLimit = now.addingTimeInterval(max(45, run * 0.6))
             }
             guard let limit = holdLimit, now < limit else { return nil }
-            return .notBefore(legIndex: legIndex, stopIndex: s + 1, at: now.addingTimeInterval(6))
+            return .notBefore(legIndex: legIndex, stopIndex: s + 1, at: now.addingTimeInterval(10))
         }
         return nil
     }

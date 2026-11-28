@@ -1,0 +1,135 @@
+import Foundation
+
+/// Phrases des annonces vocales du guidage, écrites pour être dites (« 13 h 11 », « le RER B »),
+/// courtes comme celles d'un GPS : une consigne, puis l'info utile.
+public enum VoiceScript {
+    /// « 13 h 11 », « 9 h 05 ».
+    public static func time(_ date: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = NavitiaDate.timeZone
+        let c = calendar.dateComponents([.hour, .minute], from: date)
+        let h = c.hour ?? 0, m = c.minute ?? 0
+        return m == 0 ? "\(h) heures" : String(format: "%d h %02d", h, m)
+    }
+
+    /// « 1 minute », « 5 minutes », « moins d'une minute ».
+    public static func minutes(_ seconds: TimeInterval) -> String {
+        let n = LigneFormat.minutes(seconds)
+        if seconds < 45 || n < 1 { return "moins d'une minute" }
+        return n == 1 ? "1 minute" : "\(n) minutes"
+    }
+
+    /// « 1 arrêt », « 3 arrêts ».
+    public static func stops(_ n: Int) -> String {
+        n <= 1 ? "1 arrêt" : "\(n) arrêts"
+    }
+
+    /// « le RER B », « le métro 9 », « le bus 20 », « le tram T3a », « le Transilien L ».
+    public static func line(_ line: LineInfo) -> String {
+        switch line.mode {
+        case .metro: return "le métro \(line.code)"
+        case .rer: return "le RER \(line.code)"
+        case .tram: return "le \(line.displayName.replacingOccurrences(of: "Tram", with: "tram"))"
+        case .bus: return line.modeName.localizedCaseInsensitiveContains("noctilien") ? "le Noctilien \(line.code)" : "le bus \(line.code)"
+        default: return "le \(line.displayName)"
+        }
+    }
+
+    static func place(_ name: String) -> String { LigneFormat.shortName(name) }
+
+    static func capitalized(_ text: String) -> String {
+        text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// Où monter : « voie 2 » si elle est connue, sinon la direction.
+    static func boarding(_ leg: Leg, info: BoardingInfo?) -> String {
+        guard let line = leg.line else { return "" }
+        var text = "\(Self.line(line)) direction \(place(line.shortDirection))"
+        if let platform = info?.platform { text += ", voie \(platform)" }
+        return text
+    }
+
+    /// Au lancement du guidage.
+    public static func start(journey: Journey, now: Date) -> String {
+        let destination = journey.destination.map { place($0.name) } ?? "votre destination"
+        var text = "C'est parti pour \(destination). Arrivée prévue à \(time(journey.arrival))."
+        if let first = journey.transitLegs.first, let line = first.line, let stop = first.boardingStop {
+            text += " Prenez \(Self.line(line)) à \(place(stop.name)), départ à \(time(first.departure))."
+        }
+        return text
+    }
+
+    /// À chaque nouvelle étape du trajet.
+    public static func step(progress p: TripProgress, journey: Journey, boarding info: BoardingInfo?, now: Date) -> String? {
+        switch p.phase {
+        case .riding:
+            guard let leg = p.leg, let line = leg.line, let alight = leg.alightingStop else { return nil }
+            let remaining = p.stopsRemaining ?? 0
+            return "Vous êtes dans \(Self.line(line)). Descendez à \(place(alight.name)), dans \(stops(remaining))."
+        case .walking:
+            guard let leg = p.leg else { return nil }
+            if let next = p.nextTransitLeg, let stop = next.boardingStop {
+                return "Marchez jusqu'à \(place(stop.name)), \(minutes(leg.arrival.timeIntervalSince(now))). Puis \(boarding(next, info: info))."
+            }
+            return "Marchez jusqu'à \(place(p.targetName)), \(minutes(leg.arrival.timeIntervalSince(now)))."
+        case .transfer:
+            guard let next = p.nextTransitLeg else { return nil }
+            return "Correspondance : prenez \(boarding(next, info: info)), départ à \(time(next.departure))."
+        case .waiting:
+            guard let next = p.nextTransitLeg, let line = next.line else { return nil }
+            let wait = next.departure.timeIntervalSince(now)
+            return "Prochain départ : \(Self.line(line)) direction \(place(line.shortDirection)), dans \(minutes(wait))\(info?.platform.map { ", voie \($0)" } ?? "")."
+        case .notStarted:
+            return nil
+        case .arrived:
+            return arrived(journey)
+        }
+    }
+
+    /// La rame s'arrête à une station.
+    public static func docked(at stop: StopTime, remaining: Int, isAlighting: Bool) -> String? {
+        if isAlighting { return "\(place(stop.name)). Descendez ici." }
+        guard remaining <= 3 else { return nil }
+        return remaining == 1
+            ? "\(place(stop.name)). Vous descendez au prochain arrêt."
+            : "\(place(stop.name)). Encore \(stops(remaining))."
+    }
+
+    /// La rame repart vers l'arrêt où l'on descend.
+    public static func nextIsAlighting(_ stop: StopTime) -> String {
+        "Prochain arrêt : \(place(stop.name)). Préparez-vous à descendre."
+    }
+
+    /// Sur le quai, le bon : la rame à prendre.
+    public static func onPlatform(leg: Leg, info: BoardingInfo?, now: Date) -> String? {
+        guard let line = leg.line else { return nil }
+        let noun = line.mode == .bus ? "à l'arrêt" : "sur le quai"
+        return "Vous êtes \(noun). \(capitalized(Self.line(line))) direction \(place(line.shortDirection)) part dans \(minutes(leg.departure.timeIntervalSince(now)))."
+    }
+
+    /// La rame à prendre entre en station.
+    public static func trainArriving(_ leg: Leg) -> String? {
+        guard let line = leg.line else { return nil }
+        return "\(capitalized(Self.line(line))) arrive. Montez."
+    }
+
+    /// L'heure d'arrivée a bougé.
+    public static func arrivalChanged(_ journey: Journey, by delay: TimeInterval) -> String {
+        let late = delay > 0
+        let amount = minutes(abs(delay))
+        return late
+            ? "Retard de \(amount). Arrivée prévue à \(time(journey.arrival))."
+            : "Vous avez \(amount) d'avance. Arrivée prévue à \(time(journey.arrival))."
+    }
+
+    public static func arrived(_ journey: Journey) -> String {
+        "Vous êtes arrivé\(journey.destination.map { " à \(place($0.name))" } ?? ""). Bonne journée !"
+    }
+
+    /// Un message (info trafic, recalcul) dit sans ce qui ne se prononce pas bien.
+    public static func spoken(_ text: String) -> String {
+        text.replacingOccurrences(of: "·", with: ",")
+            .replacingOccurrences(of: "→", with: "vers")
+            .replacingOccurrences(of: " : ", with: ". ")
+    }
+}

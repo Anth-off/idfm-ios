@@ -90,6 +90,13 @@ final class GuidanceSession: Identifiable {
     /// Sections dont la rame a déjà été retrouvée dans le temps réel (preuve que la correspondance marche).
     @ObservationIgnored private var realtimeTracked: Set<String> = []
     @ObservationIgnored private var missedSuggestedFor: String?
+    /// Garde-fous contre les rafales (recalculs, alertes, SMS, partage).
+    @ObservationIgnored private var scheduledAlerts: [String: Date] = [:]
+    @ObservationIgnored private var automaticReplans: [Date] = []
+    @ObservationIgnored private var lastFollowerProposal = Date.distantPast
+    @ObservationIgnored private var shareRetryAt = Date.distantPast
+    @ObservationIgnored private var onBoardLegID: String?
+    @ObservationIgnored private var missedHandled: Set<String> = []
 
     /// En démo, le temps passe 8 fois plus vite pour voir le trajet avancer.
     nonisolated static let demoSpeed = 8.0
@@ -143,12 +150,9 @@ final class GuidanceSession: Identifiable {
     var boardingPlatform: [Coordinate]? {
         guard boardingQuay != nil, let leg = upcomingTransit, let stop = leg.boardingStop?.coordinate,
               let mode = leg.line?.mode, mode != .bus, leg.path.count >= 2 else { return nil }
-        let cum = PolylineMath.cumulative(leg.path)
-        let center = PolylineMath.project(stop, onto: leg.path, cumulative: cum)
-        // Le premier point du tracé est le quai de départ : le quai s'étend surtout dans le sens du train.
-        let half = mode.platformLength / 2
-        let slice = PolylineMath.slice(leg.path, from: center - half, to: center + half)
-        return slice.count >= 2 ? slice : nil
+        // Centré sur la gare, le long de la voie, des deux côtés (le tracé commence au quai de départ).
+        let platform = PolylineMath.platform(around: stop, on: leg.path, length: mode.platformLength)
+        return platform.count >= 2 ? platform : nil
     }
 
     /// Retard sur l'heure d'arrivée annoncée au départ (positif = en retard).
@@ -331,6 +335,8 @@ final class GuidanceSession: Identifiable {
         }
         journey = updated
         update()
+        // Une simple retenue (rame encore à quai ou encore en marche) ne reprogramme rien.
+        if case .notBefore = observation { return }
         needsSync = true
     }
 
@@ -447,21 +453,34 @@ final class GuidanceSession: Identifiable {
         guard let match = OnBoard.detect(in: journey, at: here, course: location.course, speed: location.speed,
                                          now: now, fromLeg: progress.legIndex ?? 0) else { return }
         let alreadyThere = progress.phase == .riding && progress.legIndex == match.legIndex
-        guard !alreadyThere || abs(match.delta) >= 60 else { return }
-        if !alreadyThere, let line = journey.legs[match.legIndex].line {
+        let legID = journey.legs[match.legIndex].id
+        // Déjà recalé sur ce train : seulement un vrai écart d'une minute ou plus.
+        guard abs(match.delta) >= 60 || (!alreadyThere && onBoardLegID != legID) else { return }
+        if !alreadyThere, onBoardLegID != legID, let line = journey.legs[match.legIndex].line {
             notice = "Vous êtes dans le \(line.displayName) : le trajet suit votre train."
         }
+        onBoardLegID = legID
         realtimeFetchedAt = Date()
         await apply(journey.boarding(legIndex: match.legIndex, shiftedBy: match.delta))
     }
 
+    /// Reprogramme les alertes « Prochain arrêt » seulement si leur heure bouge d'au moins 30 s,
+    /// et jamais celles qui sonnent d'ici 30 s (sinon une alerte reprogrammée sans cesse sonne en boucle).
     private func rescheduleAlerts() async {
+        let alerts = TripAlerts.alighting(for: journey)
+        let current = now
+        let keeping = Set(scheduledAlerts.filter { $0.value <= current.addingTimeInterval(30) }.keys)
+        let wanted = alerts.filter { !keeping.contains($0.id) }
+        let unchanged = wanted.count == scheduledAlerts.count - keeping.count && wanted.allSatisfy { alert in
+            scheduledAlerts[alert.id].map { abs($0.timeIntervalSince(alert.date)) < 30 } ?? false
+        }
+        guard !unchanged else { return }
         let clock = self.clock
-        await NotificationService.shared.schedule(
-            TripAlerts.alighting(for: journey),
-            prefix: TripAlerts.alightPrefix,
-            realDate: { clock.real($0) }
-        )
+        await NotificationService.shared.schedule(alerts, prefix: TripAlerts.alightPrefix, keeping: keeping, realDate: { clock.real($0) })
+        for alert in wanted { scheduledAlerts[alert.id] = alert.date }
+        for id in Array(scheduledAlerts.keys) where !keeping.contains(id) && !alerts.contains(where: { $0.id == id }) {
+            scheduledAlerts[id] = nil
+        }
     }
 
     // MARK: Temps réel
@@ -598,6 +617,16 @@ final class GuidanceSession: Identifiable {
             let options = try await service.journeys(JourneyRequest(from: from, to: destination, date: date))
             guard let best = options.min(by: { $0.arrival < $1.arrival }) else { return }
             let proposal = ride.map { journey.splicing(ride: $0.leg, upToStop: $0.stop, then: best) } ?? best
+            // Même itinéraire, à peine décalé : on ne dérange personne.
+            if !force, proposal.isSameRoute(as: journey) {
+                if abs(proposal.arrival.timeIntervalSince(journey.arrival)) >= 60 { await apply(proposal) }
+                return
+            }
+            // Au-delà de 2 recalculs automatiques en 10 min, on propose au lieu d'imposer.
+            var automatic = automatic
+            automaticReplans.removeAll { Date().timeIntervalSince($0) > 600 }
+            if automatic && automaticReplans.count >= 2 { automatic = false }
+            if automatic { automaticReplans.append(Date()) }
             if automatic || force {
                 suggestion = nil
                 ignoredReason = nil
@@ -642,15 +671,19 @@ final class GuidanceSession: Identifiable {
             missed = true
             certain = false
         }
-        guard missed, let line = leg.line, let stop = leg.boardingStop else { return }
+        guard missed, let line = leg.line, let stop = leg.boardingStop, !missedHandled.contains(leg.id) else { return }
         missedCheckedAt = Date()
         if let passages = try? await service.departures(stopPointID: stop.id, lineID: line.id, count: 4),
            let delta = Realtime.delta(of: leg, at: 0, arrival: false, in: passages),
            stop.departure.addingTimeInterval(delta) > now.addingTimeInterval(-20) {
             // Le train n'est pas encore parti : simple retard.
             await apply(journey.delayed(by: delta, fromLeg: index))
+            missedCheckedAt = Date().addingTimeInterval(45)
             return
         }
+        // Une seule alerte « train raté » par section : sur le quai, un train en retard sans temps réel
+        // ressemblerait sinon à un train raté toutes les 15 secondes.
+        missedHandled.insert(leg.id)
         if certain {
             await replan(reason: "Vous avez raté le \(line.displayName)", automatic: true)
         } else {
@@ -714,7 +747,7 @@ final class GuidanceSession: Identifiable {
     }
 
     private func pushShareIfNeeded() async {
-        guard share != nil, progress.phase != .arrived else { return }
+        guard share != nil, progress.phase != .arrived, Date() >= shareRetryAt else { return }
         let due = Date().timeIntervalSince(sharePushedAt) >= 30 || progress.milestone != sharedMilestone || shareNeedsLegs
         if due { await pushShare(status: .active) }
     }
@@ -727,8 +760,10 @@ final class GuidanceSession: Identifiable {
             try await client.update(current, with: snapshot(status: status, includeLegs: includeLegs))
             sharedMilestone = progress.milestone
             if includeLegs { shareNeedsLegs = false }
+            shareRetryAt = .distantPast
         } catch {
-            // Nouvel essai au prochain passage (réseau coupé sous terre, par exemple).
+            // Réseau coupé sous terre, par exemple : nouvel essai dans 30 s, pas à chaque passage.
+            shareRetryAt = Date().addingTimeInterval(30)
         }
     }
 
@@ -778,6 +813,8 @@ final class GuidanceSession: Identifiable {
 
     private func proposeFollowerMessage(_ update: FollowUpdate) async {
         guard !followers.isEmpty else { return }
+        guard update == .arrived || Date().timeIntervalSince(lastFollowerProposal) >= 300 else { return }
+        lastFollowerProposal = Date()
         let body = FollowPolicy.message(for: update, journey: journey, url: share?.url, sender: senderName)
         pendingMessage = PendingMessage(recipients: followers.map(\.phone), body: body)
         lastSentArrival = journey.arrival

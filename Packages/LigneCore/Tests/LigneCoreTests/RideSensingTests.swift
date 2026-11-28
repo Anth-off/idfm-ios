@@ -120,7 +120,7 @@ final class RideObserverTests: XCTestCase {
         XCTAssertEqual(observer.dockedStop(in: journey.legs[1])?.id, stops[1].id)
         let progress = TripTracker.progress(for: journey, at: docked.addingTimeInterval(5))
         XCTAssertEqual(progress.stopsRemaining, stops.count - 2)
-        XCTAssertEqual(progress.position, stops[1].coordinate, "à quai à la bonne station")
+        XCTAssertLessThan(try XCTUnwrap(progress.position).distance(to: try XCTUnwrap(stops[1].coordinate)), 60, "à quai à la bonne station")
     }
 
     func testMissedStationIsRecoveredFromTheTiming() {
@@ -141,9 +141,11 @@ final class RideObserverTests: XCTestCase {
         // L'horaire voit la rame arrivée, mais elle roule encore.
         let late = stops[1].arrival.addingTimeInterval(10)
         let hold = try XCTUnwrap(observer.tick(now: late, journey: journey, legIndex: 1, riding: true, phase: .moving))
-        XCTAssertEqual(hold, .notBefore(legIndex: 1, stopIndex: 1, at: late.addingTimeInterval(6)))
+        XCTAssertEqual(hold, .notBefore(legIndex: 1, stopIndex: 1, at: late.addingTimeInterval(10)))
         let held = journey.applying(hold)
         XCTAssertEqual(TripTracker.progress(for: held, at: late).nextStop?.id, stops[1].id, "pas encore arrivée")
+        XCTAssertNil(observer.tick(now: late.addingTimeInterval(3), journey: held, legIndex: 1, riding: true, phase: .moving),
+                     "pas de nouveau recalage avant la fin du pas de 10 s")
         // Au-delà de la limite, on laisse filer (un arrêt a pu nous échapper).
         XCTAssertNil(observer.tick(now: late.addingTimeInterval(600), journey: held, legIndex: 1, riding: true, phase: .moving))
 
@@ -153,7 +155,7 @@ final class RideObserverTests: XCTestCase {
         _ = docked.handle(event(.stopped, stops[1].arrival), journey: journey, legIndex: 1, riding: true)
         let now = stops[1].departure.addingTimeInterval(30)
         XCTAssertEqual(docked.tick(now: now, journey: journey, legIndex: 1, riding: true, phase: .stopped),
-                       .departed(legIndex: 1, stopIndex: 1, at: now.addingTimeInterval(6)))
+                       .departed(legIndex: 1, stopIndex: 1, at: now.addingTimeInterval(10)))
     }
 
     func testBoardingIsConfirmedAfterTwentySecondsOfRiding() {
@@ -171,6 +173,15 @@ final class RideObserverTests: XCTestCase {
         _ = escalator.handle(event(.moving, leave), journey: journey, legIndex: 1, riding: false)
         _ = escalator.handle(event(.stopped, leave.addingTimeInterval(15)), journey: journey, legIndex: 1, riding: false)
         XCTAssertNil(escalator.tick(now: leave.addingTimeInterval(30), journey: journey, legIndex: 1, riding: false, phase: .stopped))
+    }
+}
+
+final class ReplanThrottleTests: XCTestCase {
+    func testSameRouteIsRecognised() throws {
+        let journeys = try DemoService.decodeJourneys(Fixture.data("journeys"))
+        XCTAssertTrue(journeys[0].isSameRoute(as: journeys[0].shifted(by: 60)))
+        XCTAssertFalse(journeys[0].isSameRoute(as: journeys[0].shifted(by: 600)))
+        XCTAssertFalse(journeys[0].isSameRoute(as: journeys[1]))
     }
 }
 
@@ -192,6 +203,36 @@ final class ObservedJourneyTests: XCTestCase {
         XCTAssertTrue(updated.legs[1].stops.allSatisfy { $0.departure <= early || $0.id == metro.stops[last].id })
         let progress = TripTracker.progress(for: updated, at: early.addingTimeInterval(5))
         XCTAssertNotEqual(progress.phase, .riding, "descendu : place à la correspondance")
+    }
+
+    /// Le cas de Saint-Michel : l'app croit encore au métro alors qu'on est déjà dans le RER.
+    func testManualBoardingOfTheNextLineEndsThePreviousOne() {
+        let metro = journey.legs[1]
+        let now = metro.stops[2].departure.addingTimeInterval(20)   // l'app voit encore le métro à mi-chemin
+        let updated = journey.boardedManually(legIndex: 4, at: now)
+        XCTAssertLessThanOrEqual(updated.legs[1].arrival, now)
+        XCTAssertEqual(updated.legs[4].departure, now, "RER pris plus tôt que prévu : parti maintenant")
+        let progress = TripTracker.progress(for: updated, at: now.addingTimeInterval(5))
+        XCTAssertEqual(progress.phase, .riding)
+        XCTAssertEqual(progress.legIndex, 4)
+
+        // Sur le quai, juste à l'heure : on garde l'horaire.
+        let onTime = journey.legs[4].departure.addingTimeInterval(-30)
+        let kept = journey.boardedManually(legIndex: 4, at: onTime)
+        XCTAssertEqual(kept.legs[4].departure, journey.legs[4].departure)
+
+        let alighted = journey.alightedManually(legIndex: 1, at: now)
+        XCTAssertEqual(alighted.legs[1].arrival, now)
+        XCTAssertNotEqual(TripTracker.progress(for: alighted, at: now.addingTimeInterval(1)).phase, .riding)
+    }
+
+    /// Recalé par le GPS sur un train plus tardif : la section d'avant ne redevient pas « en cours ».
+    func testLaterTrainDetectedByGPSDoesNotReopenThePreviousLeg() {
+        let rer = journey.legs[4]
+        let now = rer.departure.addingTimeInterval(900)
+        let updated = journey.boarding(legIndex: 4, shiftedBy: 900)
+        XCTAssertLessThanOrEqual(updated.legs[1].arrival, updated.legs[4].departure)
+        XCTAssertEqual(TripTracker.progress(for: updated, at: now.addingTimeInterval(30)).legIndex, 4)
     }
 
     func testLateDepartureShiftsTheRestOfTheRide() {
@@ -260,6 +301,32 @@ final class RealtimeMatchingTests: XCTestCase {
     }
 }
 
+final class PlatformTests2: XCTestCase {
+    /// Le tracé commence au quai de départ : le quai s'étend quand même des deux côtés de la gare.
+    func testPlatformIsCenteredOnTheStationAlongTheTrack() throws {
+        let station = Coordinate(latitude: 48.9180, longitude: 2.3620)
+        let path = (0...20).map { Coordinate(latitude: 48.9180 + 0.0004 * Double($0), longitude: 2.3620 + 0.0006 * Double($0)) }
+        let platform = PolylineMath.platform(around: station, on: path, length: 225)
+        let length = PolylineMath.cumulative(platform).last ?? 0
+        XCTAssertEqual(length, 225, accuracy: 3)
+        let first = try XCTUnwrap(platform.first), last = try XCTUnwrap(platform.last)
+        XCTAssertEqual(first.distance(to: station), 112.5, accuracy: 3, "moitié derrière la gare")
+        XCTAssertEqual(last.distance(to: station), 112.5, accuracy: 3, "moitié devant")
+        XCTAssertGreaterThan(path[1].bearing(to: path[0]), 0)
+        XCTAssertLessThan(abs(first.bearing(to: last) - path[0].bearing(to: path[1])), 1, "dans l'axe de la voie")
+    }
+
+    /// Le point PRIM d'une gare RER est au milieu du bâtiment, à 60 m des voies : le tracé n'y fait plus de crochet.
+    func testStationsAreSnappedOnTheTrack() {
+        let track = (0...60).map { Coordinate(latitude: 48.90, longitude: 2.30 + 0.0005 * Double($0)) }
+        let stationA = Coordinate(latitude: 48.9005, longitude: 2.3051)   // ~55 m au nord de la voie
+        let stationB = Coordinate(latitude: 48.8995, longitude: 2.3201)
+        let cleaned = PathCleaner.clean(path: track, stops: [stationA, stationB])
+        XCTAssertTrue(cleaned.allSatisfy { abs($0.latitude - 48.90) < 0.00002 }, "toujours sur la voie")
+        XCTAssertLessThan(PathCleaner.snap(stationA, onto: track).distance(to: Coordinate(latitude: 48.90, longitude: 2.3051)), 2)
+    }
+}
+
 final class SensingHelpersTests: XCTestCase {
     func testRunProfileAcceleratesCruisesAndBrakes() {
         let start = RunProfile.state(elapsed: 5, duration: 90, length: 900, acceleration: 1)
@@ -321,5 +388,32 @@ final class SensingHelpersTests: XCTestCase {
         XCTAssertFalse(coarse.positionIsEstimated)
         XCTAssertLessThan(PolylineMath.distance(from: try XCTUnwrap(coarse.position), to: rer.path), 2, "recalé sur la voie")
         XCTAssertNotNil(TripTracker.progress(for: journey, at: now).speed)
+    }
+}
+
+final class VoiceScriptTests: XCTestCase {
+    func testSpokenSentences() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let metro = journey.legs[1]
+        XCTAssertTrue(VoiceScript.time(metro.departure).contains(" h ") || VoiceScript.time(metro.departure).hasSuffix("heures"))
+        XCTAssertEqual(VoiceScript.minutes(30), "moins d'une minute")
+        XCTAssertEqual(VoiceScript.minutes(65), "1 minute")
+        XCTAssertEqual(VoiceScript.minutes(300), "5 minutes")
+        XCTAssertEqual(VoiceScript.line(try XCTUnwrap(metro.line)), "le métro 9")
+        XCTAssertEqual(VoiceScript.line(try XCTUnwrap(journey.legs[4].line)), "le RER A")
+
+        let start = VoiceScript.start(journey: journey, now: journey.departure)
+        XCTAssertTrue(start.hasPrefix("C'est parti pour 14 Place Carpeaux."))
+        XCTAssertTrue(start.contains("Prenez le métro 9 à Oberkampf"))
+
+        let riding = TripTracker.progress(for: journey, at: metro.stops[2].departure.addingTimeInterval(20))
+        XCTAssertEqual(VoiceScript.step(progress: riding, journey: journey, boarding: nil, now: metro.stops[2].departure),
+                       "Vous êtes dans le métro 9. Descendez à Havre-Caumartin, dans 5 arrêts.")
+        let last = try XCTUnwrap(metro.alightingStop)
+        XCTAssertEqual(VoiceScript.docked(at: last, remaining: 0, isAlighting: true), "Havre-Caumartin. Descendez ici.")
+        XCTAssertNil(VoiceScript.docked(at: metro.stops[1], remaining: 6, isAlighting: false), "pas de bavardage loin de la descente")
+        XCTAssertEqual(VoiceScript.trainArriving(journey.legs[4]), "Le RER A arrive. Montez.")
+        XCTAssertTrue(VoiceScript.arrivalChanged(journey, by: 300).hasPrefix("Retard de 5 minutes."))
+        XCTAssertEqual(VoiceScript.spoken("RER B perturbé · travaux"), "RER B perturbé , travaux")
     }
 }

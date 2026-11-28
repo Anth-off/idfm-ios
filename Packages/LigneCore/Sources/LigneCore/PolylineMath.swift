@@ -90,6 +90,38 @@ public enum PolylineMath {
         return [first] + middle + [last]
     }
 
+    /// Le quai autour d'un arrêt, le long de la voie : `length` mètres centrés sur la projection de l'arrêt.
+    /// Le tracé d'une section commence à son premier arrêt : on le prolonge alors en ligne droite
+    /// vers l'arrière (les voies sont droites le long d'un quai), sinon le quai ne s'étendrait que d'un côté.
+    public static func platform(around stop: Coordinate, on path: [Coordinate], length: Double) -> [Coordinate] {
+        guard path.count >= 2, length > 0 else { return [] }
+        let cum = cumulative(path)
+        guard let total = cum.last, total > 1 else { return [] }
+        let center = project(stop, onto: path, cumulative: cum)
+        let half = length / 2
+        var extended = path
+        var offset = 0.0
+        if center - half < 0, let a = point(on: path, cumulative: cum, at: 0),
+           let b = point(on: path, cumulative: cum, at: min(total, 80)), a.distance(to: b) > 1 {
+            offset = half - center + 1
+            extended.insert(extrapolate(from: b, through: a, by: offset), at: 0)
+        }
+        if center + half > total, let a = point(on: path, cumulative: cum, at: total),
+           let b = point(on: path, cumulative: cum, at: max(0, total - 80)), a.distance(to: b) > 1 {
+            extended.append(extrapolate(from: b, through: a, by: center + half - total + 1))
+        }
+        return slice(extended, from: offset + center - half, to: offset + center + half)
+    }
+
+    /// Point à `distance` mètres au-delà de `b`, dans le prolongement de `a` → `b`.
+    static func extrapolate(from a: Coordinate, through b: Coordinate, by distance: Double) -> Coordinate {
+        let d = a.distance(to: b)
+        guard d > 0 else { return b }
+        let f = distance / d
+        return Coordinate(latitude: b.latitude + (b.latitude - a.latitude) * f,
+                          longitude: b.longitude + (b.longitude - a.longitude) * f)
+    }
+
     /// Point situé à une fraction de la longueur totale du tracé.
     public static func point(on path: [Coordinate], fraction: Double) -> Coordinate? {
         let cum = cumulative(path)

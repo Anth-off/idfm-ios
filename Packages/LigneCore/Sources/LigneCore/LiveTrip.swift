@@ -119,6 +119,18 @@ extension Journey {
         return copy
     }
 
+    /// Même itinéraire (mêmes lignes, mêmes arrêts de montée, départs à 2 min près) : un recalcul qui
+    /// retombe dessus ne doit ni notifier ni prévenir les proches.
+    public func isSameRoute(as other: Journey, tolerance: TimeInterval = 120) -> Bool {
+        let a = transitLegs, b = other.transitLegs
+        guard a.count == b.count else { return false }
+        return zip(a, b).allSatisfy { x, y in
+            x.line?.id == y.line?.id && x.line?.code == y.line?.code
+                && LigneFormat.shortName(x.boardingStop?.name ?? "") == LigneFormat.shortName(y.boardingStop?.name ?? "")
+                && abs(x.departure.timeIntervalSince(y.departure)) <= tolerance
+        }
+    }
+
     /// Index de la première ligne à prendre qu'on ne peut plus attraper.
     public func firstBrokenConnection(after now: Date, margin: TimeInterval = 20) -> Int? {
         for index in legs.indices where legs[index].kind == .transit && legs[index].departure > now {
@@ -492,6 +504,8 @@ extension Journey {
         }
         copy.departure += delta
         if index >= legs.count { copy.arrival += delta }
+        // Dans un train plus tardif : les sections d'avant sont finies, même si on les croyait plus longues.
+        copy.pullEarlierLegs(before: legIndex, notAfter: copy.legs[legIndex].departure)
         return copy
     }
 }

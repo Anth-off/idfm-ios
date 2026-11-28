@@ -184,11 +184,11 @@ public enum TripTracker {
         progress.upcomingStops = Array(stops[(k + 1)...])
 
         if now < current.departure {
-            // La rame est à quai.
-            progress.position = current.coordinate
+            // La rame est à quai : sur la voie, au droit de la gare.
+            progress.position = onTrack(current.coordinate, leg.path)
             progress.speed = 0
         } else if now >= next.arrival {
-            progress.position = next.coordinate
+            progress.position = onTrack(next.coordinate, leg.path)
             progress.speed = 0
         } else {
             let duration = next.arrival.timeIntervalSince(current.departure)
@@ -213,6 +213,16 @@ public enum TripTracker {
                 progress.speed = run.speed
             }
         }
+    }
+
+    /// Un arrêt ramené sur le tracé (le point PRIM d'une gare est parfois au milieu du bâtiment).
+    static func onTrack(_ coordinate: Coordinate?, _ path: [Coordinate]) -> Coordinate? {
+        guard let coordinate, path.count >= 2 else { return coordinate }
+        let cum = PolylineMath.cumulative(path)
+        let along = PolylineMath.project(coordinate, onto: path, cumulative: cum)
+        guard let point = PolylineMath.point(on: path, cumulative: cum, at: along),
+              point.distance(to: coordinate) <= 300 else { return coordinate }
+        return point
     }
 
     private static func previousArrival(before index: Int, in legs: [Leg]) -> Date? {

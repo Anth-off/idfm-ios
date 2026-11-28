@@ -9,6 +9,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationService()
 
     private var center: UNUserNotificationCenter { UNUserNotificationCenter.current() }
+    /// Dernière notification immédiate envoyée, par identifiant (garde-fou contre les rafales).
+    private var lastImmediate: [String: Date] = [:]
 
     func configure() {
         center.delegate = self
@@ -27,10 +29,13 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Remplace toutes les alertes dont l'identifiant commence par `prefix`.
-    func schedule(_ alerts: [PlannedAlert], prefix: String, realDate: (Date) -> Date = { $0 }) async {
-        await cancel(prefix: prefix)
-        for alert in alerts {
+    /// Remplace toutes les alertes dont l'identifiant commence par `prefix`, sauf celles de `keeping`
+    /// (déjà programmées pour sonner d'un instant à l'autre : les reprogrammer les ferait sonner en boucle).
+    func schedule(_ alerts: [PlannedAlert], prefix: String, keeping: Set<String> = [], realDate: (Date) -> Date = { $0 }) async {
+        let ids = await center.pendingNotificationRequests().map(\.identifier)
+            .filter { $0.hasPrefix(prefix) && !keeping.contains($0) }
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        for alert in alerts where !keeping.contains(alert.id) {
             let interval = realDate(alert.date).timeIntervalSinceNow
             guard interval > 2 else { continue }
             let content = UNMutableNotificationContent()
@@ -49,7 +54,10 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// Notification immédiate (ex. nouvel itinéraire proposé alors que l'écran est verrouillé).
-    func notifyNow(id: String, title: String, body: String) async {
+    /// Jamais plus d'une toutes les 2 minutes pour un même identifiant.
+    func notifyNow(id: String, title: String, body: String, minimumInterval: TimeInterval = 120) async {
+        if let last = lastImmediate[id], Date().timeIntervalSince(last) < minimumInterval { return }
+        lastImmediate[id] = Date()
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

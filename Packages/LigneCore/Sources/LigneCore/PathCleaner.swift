@@ -23,14 +23,30 @@ public enum PathCleaner {
         guard path.count >= 2 else { return stops }
 
         let graph = TrackGraph(path)
-        var result = [stops[0]]
-        for (a, b) in zip(stops, stops.dropFirst()) {
-            if let segment = graph.route(from: a, to: b) {
+        // Chaque arrêt est ramené sur la voie : PRIM place souvent le point d'une gare RER
+        // au milieu du bâtiment, à côté des quais. Le tracé ne fait plus de crochet à chaque gare.
+        let onTrack = stops.map { graph.project($0) ?? $0 }
+        var result = [onTrack[0]]
+        for k in 0..<(stops.count - 1) {
+            if var segment = graph.route(from: stops[k], to: stops[k + 1]) {
+                // Le sommet le plus proche de l'arrêt peut être juste derrière lui : pas de retour en arrière.
+                if segment.count >= 2, onTrack[k].distance(to: segment[1]) < segment[0].distance(to: segment[1]) {
+                    segment.removeFirst()
+                }
+                if segment.count >= 2,
+                   onTrack[k + 1].distance(to: segment[segment.count - 2]) < segment[segment.count - 1].distance(to: segment[segment.count - 2]) {
+                    segment.removeLast()
+                }
                 result += segment
             }
-            result.append(b)
+            result.append(onTrack[k + 1])
         }
         return deduplicated(result)
+    }
+
+    /// Le point de la voie le plus proche (à moins de `stopReach`), là où s'arrête vraiment la rame.
+    public static func snap(_ stop: Coordinate, onto path: [Coordinate]) -> Coordinate {
+        TrackGraph(path).project(stop) ?? stop
     }
 
     private static func deduplicated(_ points: [Coordinate]) -> [Coordinate] {
@@ -103,6 +119,22 @@ private struct TrackGraph {
         // Un détour démesuré veut dire que les données ne relient pas vraiment ces arrêts.
         guard found.1 <= a.distance(to: b) * 3 + 1000 else { return nil }
         return found.0.map { points[$0] }
+    }
+
+    /// Projection sur le morceau de voie le plus proche (segments entre points voisins d'un même morceau).
+    func project(_ p: Coordinate) -> Coordinate? {
+        guard points.count >= 2 else { return nil }
+        var best: (point: Coordinate, distance: Double)?
+        for i in 0..<(points.count - 1) where points[i].distance(to: points[i + 1]) < PathCleaner.pieceGap {
+            let segment = [points[i], points[i + 1]]
+            let cum = PolylineMath.cumulative(segment)
+            let along = PolylineMath.project(p, onto: segment, cumulative: cum)
+            guard let q = PolylineMath.point(on: segment, cumulative: cum, at: along) else { continue }
+            let d = p.distance(to: q)
+            if best == nil || d < best!.distance { best = (q, d) }
+        }
+        guard let best, best.distance <= PathCleaner.stopReach else { return nil }
+        return best.point
     }
 
     private func nearest(to p: Coordinate) -> (Int, Double)? {
