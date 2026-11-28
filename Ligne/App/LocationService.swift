@@ -19,6 +19,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// Faux si l'utilisateur a désactivé « Position exacte » pour Ligne.
     private(set) var isPrecise: Bool
     private(set) var isGuiding = false
+    /// Dernière position assez bonne pour suivre une rame (± 150 m), même ancienne.
+    private(set) var lastGoodFixAt: Date?
 
     /// Au-delà, la position GPS n'est pas assez fiable pour guider à pied vers un quai.
     static let maxAccuracy = 50.0
@@ -65,6 +67,42 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
               location.horizontalAccuracy <= Self.maxAccuracy,
               -location.timestamp.timeIntervalSinceNow < (isGuiding ? 20 : 120) else { return nil }
         return Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
+    }
+
+    /// Dans une rame : un GPS imprécis (jusqu'à ± 150 m) reste utile une fois recalé sur la voie.
+    var vehicleFix: (coordinate: Coordinate, accuracy: Double)? {
+        guard isPrecise, let location, location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 150,
+              -location.timestamp.timeIntervalSinceNow < 15 else { return nil }
+        return (Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude), location.horizontalAccuracy)
+    }
+
+    /// Position approximative mais récente (Wi-Fi ou antennes dans une gare, à ± 1 km au pire),
+    /// faute de mieux pour partir d'où l'on est.
+    var approximateCoordinate: Coordinate? {
+        guard let location, location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 1000,
+              -location.timestamp.timeIntervalSinceNow < 1800 else { return nil }
+        return Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
+    }
+
+    /// Le GPS est-il perdu (sous terre, dans un tunnel) depuis au moins `seconds` secondes ?
+    func hasLostSignal(for seconds: TimeInterval = 20) -> Bool {
+        guard isAuthorized else { return false }
+        guard let lastGoodFixAt else { return true }
+        return -lastGoodFixAt.timeIntervalSinceNow >= seconds
+    }
+
+    /// Demande une position et l'attend quelques secondes (précise de préférence, approximative sinon).
+    @MainActor
+    func waitForCoordinate(timeout: TimeInterval = 6) async -> Coordinate? {
+        if let coordinate { return coordinate }
+        guard isAuthorized else { return nil }
+        if !isGuiding { manager.requestLocation() }
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if let coordinate { return coordinate }
+        }
+        return approximateCoordinate
     }
 
     func requestAccess() {
@@ -117,6 +155,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         // Garde la plus précise des positions reçues d'un coup.
         if let best = locations.filter({ $0.horizontalAccuracy >= 0 }).min(by: { $0.horizontalAccuracy < $1.horizontalAccuracy }) {
             location = best
+            if best.horizontalAccuracy <= 150 { lastGoodFixAt = best.timestamp }
         }
     }
 

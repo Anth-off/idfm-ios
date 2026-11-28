@@ -1,0 +1,533 @@
+import Foundation
+
+// Suivre la rame sans GPS (sous terre) avec les capteurs de l'iPhone.
+//
+// Méthode éprouvée (SubwayPS, Stockx, Hecht et Schöning, 2014 ; reprise par l'app Transit,
+// « GO Underground ») : en marche, une rame vibre et secoue sans arrêt dans tous les sens ;
+// à quai, ces petites accélérations retombent presque à zéro. On en déduit « à l'arrêt » ou
+// « en marche », puis on compte les stations en comparant la durée de chaque trajet entre deux
+// arrêts aux horaires (un arrêt trop tôt est un arrêt en pleine voie, à un signal).
+// Seul, l'accéléromètre reconnaît environ 85 % des arrêts ; d'où la fusion avec le temps réel
+// PRIM, le podomètre (on descend : on marche) et le GPS dès qu'il revient.
+
+// MARK: - Recalage du trajet sur ce qu'on observe
+
+extension Journey {
+    /// La rame est arrivée (ou arrivera au plus tôt) à l'arrêt `stopIndex` de la section `legIndex` à `time`.
+    /// Cet arrêt et les suivants sont décalés d'autant, ainsi que la marche qui suit ;
+    /// les arrêts précédents, déjà passés, ne peuvent pas être plus tardifs.
+    public func arrived(legIndex: Int, stopIndex: Int, at time: Date) -> Journey {
+        guard legs.indices.contains(legIndex), legs[legIndex].kind == .transit,
+              legs[legIndex].stops.indices.contains(stopIndex) else { return self }
+        let delta = time.timeIntervalSince(legs[legIndex].stops[stopIndex].arrival)
+        var copy = abs(delta) >= 1 ? delayed(by: delta, fromLeg: legIndex, stop: stopIndex) : self
+        copy.legs[legIndex].clampStops(before: stopIndex, notAfter: time)
+        copy.departure = min(copy.departure, copy.legs[legIndex].departure)
+        copy.pullEarlierLegs(before: legIndex, notAfter: copy.legs[legIndex].departure)
+        return copy
+    }
+
+    /// La rame a quitté (ou quittera au plus tôt) l'arrêt `stopIndex` à `time` :
+    /// la suite de la section garde ses temps de parcours prévus à partir de là.
+    public func departed(legIndex: Int, stopIndex: Int, at time: Date) -> Journey {
+        guard legs.indices.contains(legIndex), legs[legIndex].kind == .transit,
+              legs[legIndex].stops.indices.contains(stopIndex),
+              stopIndex < legs[legIndex].stops.count - 1 else { return self }
+        let stop = legs[legIndex].stops[stopIndex]
+        let delta = time.timeIntervalSince(stop.departure)
+        var copy = abs(delta) >= 1 ? delayed(by: delta, fromLeg: legIndex, stop: stopIndex + 1) : self
+        copy.legs[legIndex].stops[stopIndex].departure = time
+        copy.legs[legIndex].stops[stopIndex].arrival = min(stop.arrival, time)
+        copy.legs[legIndex].clampStops(before: stopIndex, notAfter: time)
+        if stopIndex == 0 {
+            copy.legs[legIndex].departure = time
+        }
+        copy.departure = min(copy.departure, copy.legs[legIndex].departure)
+        copy.pullEarlierLegs(before: legIndex, notAfter: copy.legs[legIndex].departure)
+        return copy
+    }
+
+    /// Les sections avant `index` (marche, attente) se terminent au plus tard à `time`.
+    mutating func pullEarlierLegs(before index: Int, notAfter time: Date) {
+        for j in legs.indices where j < index && legs[j].arrival > time {
+            legs[j] = legs[j].retimed(by: time.timeIntervalSince(legs[j].arrival))
+        }
+    }
+}
+
+extension Leg {
+    /// Les arrêts avant `index` sont passés au plus tard à `time`.
+    mutating func clampStops(before index: Int, notAfter time: Date) {
+        for k in stops.indices where k < index {
+            stops[k].arrival = min(stops[k].arrival, time)
+            stops[k].departure = min(stops[k].departure, time)
+        }
+        if index > 0, let first = stops.first { departure = min(departure, first.departure) }
+    }
+}
+
+// MARK: - Arrêt ou marche, d'après l'accéléromètre
+
+public enum TrainMotionPhase: String, Equatable, Sendable {
+    case unknown, stopped, moving
+}
+
+public struct TrainMotionEvent: Equatable, Sendable {
+    public enum Kind: String, Equatable, Sendable { case stopped, moving }
+    public var kind: Kind
+    /// Début réel de l'arrêt ou du départ : la détection arrive quelques secondes après.
+    public var at: Date
+
+    public init(kind: Kind, at: Date) {
+        self.kind = kind
+        self.at = at
+    }
+}
+
+/// Détecte si la rame roule ou est arrêtée à partir de l'accélération de l'iPhone (sans la gravité).
+///
+/// - moyenne glissante sur 2 s de la norme de l'accélération (comme SubwayPS) ;
+/// - à l'arrêt après 5 s sous le seuil, en marche après 6 s au-dessus (hystérésis ±15 %) ;
+/// - seuil de départ 0,2 m/s², puis ajusté au voyage : sur les 10 dernières minutes, les niveaux
+///   forment deux groupes (à quai, en marche) ; le seuil se place entre les deux (méthode d'Otsu).
+///   Les métros sur pneus vibrent moins que les RER, chaque iPhone et chaque poche aussi ;
+/// - quand on manipule l'iPhone ou qu'on marche (grands chocs, rotations, pas), on n'en tire rien.
+///
+/// Une instance n'est pas partagée entre fils d'exécution : l'app la nourrit sur une seule file.
+public final class TrainMotionDetector {
+    public struct Settings: Sendable {
+        public var initialThreshold = 0.2
+        public var minThreshold = 0.06
+        public var maxThreshold = 0.35
+        public var blockDuration: TimeInterval = 0.5
+        public var smoothingBlocks = 4
+        public var stopDuration: TimeInterval = 5
+        public var moveDuration: TimeInterval = 6
+        /// Au-delà, c'est la main ou un pas, pas la rame.
+        public var handlingPeak = 3.5
+        public var handlingRotation = 1.5
+        public var walkingLevel = 1.4
+
+        public init() {}
+    }
+
+    public let settings: Settings
+    public private(set) var phase: TrainMotionPhase = .unknown
+    public private(set) var phaseStart: Date?
+    /// Niveau de vibration lissé (m/s²).
+    public private(set) var level: Double = 0
+    public private(set) var threshold: Double
+    /// L'utilisateur bouge l'iPhone ou marche : les mesures sont ignorées.
+    public private(set) var isUserActive = false
+
+    private var blockStart: Date?
+    private var blockSum = 0.0
+    private var blockCount = 0
+    private var blockPeak = 0.0
+    private var blockRotation = 0.0
+    private var recent: [Double] = []
+    private var lowSince: Date?
+    private var highSince: Date?
+    private var userActiveUntil: Date?
+    /// Niveaux récents (logarithme), pour placer le seuil entre le calme et les vibrations.
+    private var history: [Double] = []
+    private var blocksSinceLearning = 0
+    private var events: [TrainMotionEvent] = []
+
+    public init(settings: Settings = Settings()) {
+        self.settings = settings
+        self.threshold = settings.initialThreshold
+    }
+
+    /// Une mesure : norme de l'accélération sans la gravité (m/s²) et vitesse de rotation (rad/s).
+    public func add(acceleration: Double, rotation: Double = 0, at time: Date) {
+        if blockStart == nil { blockStart = time }
+        blockSum += acceleration
+        blockCount += 1
+        blockPeak = max(blockPeak, acceleration)
+        blockRotation = max(blockRotation, rotation)
+        if let start = blockStart, time.timeIntervalSince(start) >= settings.blockDuration {
+            closeBlock(at: time)
+        }
+    }
+
+    /// Le podomètre a compté des pas : on marche, les vibrations ne disent rien de la rame.
+    public func userIsWalking(at time: Date, for duration: TimeInterval = 3) {
+        let until = time.addingTimeInterval(duration)
+        userActiveUntil = max(userActiveUntil ?? until, until)
+    }
+
+    /// Arrêts et départs détectés depuis le dernier appel.
+    public func drainEvents() -> [TrainMotionEvent] {
+        defer { events.removeAll() }
+        return events
+    }
+
+    private func closeBlock(at time: Date) {
+        let mean = blockCount > 0 ? blockSum / Double(blockCount) : 0
+        let peak = blockPeak, rotation = blockRotation
+        blockStart = time
+        blockSum = 0
+        blockCount = 0
+        blockPeak = 0
+        blockRotation = 0
+
+        recent.append(mean)
+        if recent.count > settings.smoothingBlocks { recent.removeFirst(recent.count - settings.smoothingBlocks) }
+        let smoothed = recent.reduce(0, +) / Double(recent.count)
+        level = smoothed
+
+        if peak > settings.handlingPeak || rotation > settings.handlingRotation || smoothed > settings.walkingLevel {
+            userIsWalking(at: time, for: 2)
+        }
+        isUserActive = (userActiveUntil ?? .distantPast) > time
+        if isUserActive {
+            // Rien de fiable pendant qu'on bouge : on recommence à compter après.
+            lowSince = nil
+            highSince = nil
+            return
+        }
+
+        // Le lissage sur 2 s retarde la détection d'environ 1 s.
+        let lag = settings.blockDuration * Double(settings.smoothingBlocks) / 2
+        let start = time.addingTimeInterval(-lag)
+        if smoothed < threshold * 0.85 {
+            lowSince = lowSince ?? start
+            highSince = nil
+        } else if smoothed > threshold * 1.15 {
+            highSince = highSince ?? start
+            lowSince = nil
+        }
+
+        if phase != .stopped, let since = lowSince, time.timeIntervalSince(since) >= settings.stopDuration {
+            phase = .stopped
+            phaseStart = since
+            events.append(TrainMotionEvent(kind: .stopped, at: since))
+        } else if phase != .moving, let since = highSince, time.timeIntervalSince(since) >= settings.moveDuration {
+            phase = .moving
+            phaseStart = since
+            events.append(TrainMotionEvent(kind: .moving, at: since))
+        }
+        learn(smoothed)
+    }
+
+    /// Place le seuil entre les deux groupes de niveaux mesurés (calme à quai, vibrations en marche).
+    private func learn(_ value: Double) {
+        history.append(log(max(0.005, value)))
+        if history.count > 1200 { history.removeFirst(history.count - 1200) }
+        blocksSinceLearning += 1
+        guard blocksSinceLearning >= 20, history.count >= 60 else { return }
+        blocksSinceLearning = 0
+        if let split = Self.otsu(history) {
+            threshold = min(settings.maxThreshold, max(settings.minThreshold, split))
+        }
+    }
+
+    /// Seuil d'Otsu sur les logarithmes : `nil` si les niveaux ne forment pas deux groupes nets.
+    static func otsu(_ values: [Double]) -> Double? {
+        let sorted = values.sorted()
+        let n = Double(sorted.count)
+        let total = sorted.reduce(0, +)
+        var below = 0.0
+        var best: (score: Double, low: Double, high: Double, share: Double)?
+        for i in 0..<(sorted.count - 1) {
+            below += sorted[i]
+            let w0 = Double(i + 1) / n
+            let m0 = below / Double(i + 1)
+            let m1 = (total - below) / (n - Double(i + 1))
+            let score = w0 * (1 - w0) * (m1 - m0) * (m1 - m0)
+            if best == nil || score > best!.score { best = (score, m0, m1, w0) }
+        }
+        guard let best, best.share >= 0.15, best.share <= 0.85, best.high - best.low >= log(2.5) else { return nil }
+        return exp((best.low + best.high) / 2)
+    }
+}
+
+// MARK: - Compter les stations
+
+/// Fusionne les arrêts et départs détectés avec les horaires de la section en cours :
+/// à quai à quelle station, parti quand, et s'il faut retenir la rame (encore à quai,
+/// ou encore en marche alors que l'horaire la voit déjà arrivée).
+public struct RideObserver: Equatable, Sendable {
+    public enum Update: Equatable, Sendable {
+        /// La rame est à quai à cet arrêt depuis `at`.
+        case docked(legIndex: Int, stopIndex: Int, at: Date)
+        /// La rame a quitté cet arrêt à `at` (ou ne le quittera pas avant `at`).
+        case departed(legIndex: Int, stopIndex: Int, at: Date)
+        /// La rame roule encore : pas d'arrivée à cet arrêt avant `at`.
+        case notBefore(legIndex: Int, stopIndex: Int, at: Date)
+    }
+
+    public private(set) var legID: String?
+    /// Dernière station où la rame s'est arrêtée (ou qu'elle a quittée).
+    public private(set) var station: Int?
+    public private(set) var dockedSince: Date?
+    public private(set) var departedAt: Date?
+    public private(set) var movingSince: Date?
+    public private(set) var stoppedSince: Date?
+    /// Départ du quai de montée détecté, à confirmer (un escalator vibre aussi quelques secondes).
+    public private(set) var pendingBoarding: Date?
+    private var holdStarted: Date?
+    private var holdLimit: Date?
+
+    /// Un arrêt plus tôt que 65 % du temps prévu jusqu'à la station suivante est un arrêt en pleine voie.
+    public static let inBetweenRatio = 0.65
+    /// Un départ du quai de montée est retenu après 20 s de marche continue.
+    public static let boardingConfirmation: TimeInterval = 20
+
+    public init() {}
+
+    /// À quai, d'après les capteurs, à cet arrêt de la section en cours.
+    public func dockedStop(in leg: Leg) -> StopTime? {
+        guard leg.id == legID, dockedSince != nil, let station, leg.stops.indices.contains(station) else { return nil }
+        return leg.stops[station]
+    }
+
+    private mutating func follow(_ leg: Leg) {
+        guard leg.id != legID else { return }
+        self = RideObserver()
+        legID = leg.id
+    }
+
+    /// `riding` : vrai à bord de la section `legIndex`, faux tant qu'on l'attend sur le quai.
+    public mutating func handle(_ event: TrainMotionEvent, journey: Journey, legIndex: Int, riding: Bool) -> Update? {
+        guard journey.legs.indices.contains(legIndex) else { return nil }
+        let leg = journey.legs[legIndex]
+        guard leg.kind == .transit, leg.stops.count >= 2 else { return nil }
+        follow(leg)
+        let last = leg.stops.count - 1
+        let t = event.at
+
+        switch event.kind {
+        case .moving:
+            movingSince = t
+            stoppedSince = nil
+            holdStarted = nil
+            holdLimit = nil
+            guard riding else {
+                // Sur le quai : la rame part-elle avec nous ? À confirmer dans `tick`.
+                let gap = t.timeIntervalSince(leg.departure)
+                if gap >= -240 && gap <= 600 { pendingBoarding = t }
+                return nil
+            }
+            if let s = station, dockedSince != nil {
+                dockedSince = nil
+                departedAt = t
+                return s < last ? .departed(legIndex: legIndex, stopIndex: s, at: t) : nil
+            }
+            guard station == nil else { return nil }
+            // Premier départ observé : à quelle station étions-nous d'après les horaires ?
+            let candidates = leg.stops.indices.filter { k in
+                k < last && t >= leg.stops[k].arrival.addingTimeInterval(-90)
+                    && t <= TripTracker.dwellEnd(leg.stops[k]).addingTimeInterval(120)
+            }
+            guard let k = candidates.min(by: { abs(t.timeIntervalSince(leg.stops[$0].departure)) < abs(t.timeIntervalSince(leg.stops[$1].departure)) }) else { return nil }
+            station = k
+            departedAt = t
+            return .departed(legIndex: legIndex, stopIndex: k, at: t)
+
+        case .stopped:
+            stoppedSince = t
+            movingSince = nil
+            pendingBoarding = nil
+            holdStarted = nil
+            holdLimit = nil
+            guard riding else { return nil }
+            let from: Int
+            let leftAt: Date
+            if let s = station, let departed = departedAt {
+                from = s
+                leftAt = departed
+            } else {
+                from = leg.stops.lastIndex(where: { $0.departure <= t }) ?? 0
+                leftAt = leg.stops[from].departure
+            }
+            guard from < last else { return nil }
+            let elapsed = t.timeIntervalSince(leftAt)
+            guard elapsed >= 20 else { return nil }
+            let plannedStart = leg.stops[from].departure
+            var best: (index: Int, score: Double)?
+            for j in (from + 1)...last {
+                let expected = max(30, leg.stops[j].arrival.timeIntervalSince(plannedStart))
+                let ratio = elapsed / expected
+                guard ratio >= Self.inBetweenRatio else { continue }
+                let score = abs(log(ratio))
+                if best == nil || score < best!.score { best = (j, score) }
+            }
+            guard let j = best?.index else { return nil }  // arrêt en pleine voie
+            station = j
+            dockedSince = t
+            departedAt = nil
+            return .docked(legIndex: legIndex, stopIndex: j, at: t)
+        }
+    }
+
+    /// Appelé régulièrement : confirme un départ du quai de montée, retient la rame à quai
+    /// tant qu'elle ne repart pas, et en marche tant qu'elle n'est pas arrivée.
+    public mutating func tick(now: Date, journey: Journey, legIndex: Int, riding: Bool, phase: TrainMotionPhase) -> Update? {
+        guard journey.legs.indices.contains(legIndex) else { return nil }
+        let leg = journey.legs[legIndex]
+        guard leg.kind == .transit, leg.stops.count >= 2 else { return nil }
+        follow(leg)
+        let last = leg.stops.count - 1
+
+        if !riding {
+            guard let boarding = pendingBoarding, phase == .moving,
+                  now.timeIntervalSince(boarding) >= Self.boardingConfirmation else { return nil }
+            pendingBoarding = nil
+            station = 0
+            departedAt = boarding
+            dockedSince = nil
+            return .departed(legIndex: legIndex, stopIndex: 0, at: boarding)
+        }
+
+        // Toujours à quai alors que l'horaire la fait repartir (jusqu'à 5 min).
+        if phase == .stopped, let s = station, let since = dockedSince, s < last,
+           now >= leg.stops[s].departure.addingTimeInterval(-3), now.timeIntervalSince(since) <= 300 {
+            return .departed(legIndex: legIndex, stopIndex: s, at: now.addingTimeInterval(6))
+        }
+
+        // Toujours en marche alors que l'horaire la voit arrivée : on attend l'arrêt,
+        // dans la limite de 60 % du temps de parcours prévu (un arrêt a pu nous échapper).
+        if phase == .moving, let s = station, let left = departedAt, s < last {
+            let next = leg.stops[s + 1]
+            guard now >= next.arrival.addingTimeInterval(-3) else { return nil }
+            if holdStarted == nil {
+                holdStarted = now
+                let run = max(30, next.arrival.timeIntervalSince(left))
+                holdLimit = now.addingTimeInterval(max(45, run * 0.6))
+            }
+            guard let limit = holdLimit, now < limit else { return nil }
+            return .notBefore(legIndex: legIndex, stopIndex: s + 1, at: now.addingTimeInterval(6))
+        }
+        return nil
+    }
+}
+
+extension Journey {
+    /// Applique une observation des capteurs au trajet.
+    public func applying(_ update: RideObserver.Update) -> Journey {
+        switch update {
+        case .docked(let leg, let stop, let at):
+            return arrived(legIndex: leg, stopIndex: stop, at: at)
+        case .notBefore(let leg, let stop, let at):
+            guard legs.indices.contains(leg), legs[leg].stops.indices.contains(stop),
+                  legs[leg].stops[stop].arrival < at else { return self }
+            return arrived(legIndex: leg, stopIndex: stop, at: at)
+        case .departed(let leg, let stop, let at):
+            return departed(legIndex: leg, stopIndex: stop, at: at)
+        }
+    }
+}
+
+// MARK: - Vitesse entre deux arrêts
+
+/// Trajet entre deux arrêts : accélération, vitesse de croisière, freinage.
+/// Donne une position et une vitesse plus réalistes qu'une avance à vitesse constante.
+public enum RunProfile {
+    /// Distance parcourue (m) et vitesse (m/s) après `elapsed` secondes d'un trajet de `length` mètres en `duration` secondes.
+    public static func state(elapsed: TimeInterval, duration: TimeInterval, length: Double, acceleration: Double) -> (distance: Double, speed: Double) {
+        guard duration > 0, length > 0 else { return (elapsed >= duration ? length : 0, 0) }
+        let t = min(duration, max(0, elapsed))
+        var a = max(0.1, acceleration)
+        // Trajet trop court pour atteindre une vitesse de croisière : accélérer puis freiner aussitôt.
+        if a * duration * duration / 4 <= length { a = 4 * length / (duration * duration) }
+        let disc = max(0, a * a * duration * duration - 4 * a * length)
+        let cruise = (a * duration - disc.squareRoot()) / 2
+        let t1 = cruise / a
+        if t < t1 { return (0.5 * a * t * t, a * t) }
+        if t <= duration - t1 { return (0.5 * a * t1 * t1 + cruise * (t - t1), cruise) }
+        let remaining = duration - t
+        return (length - 0.5 * a * remaining * remaining, a * remaining)
+    }
+}
+
+extension TransitMode {
+    /// Accélération et freinage typiques (m/s²).
+    public var typicalAcceleration: Double {
+        switch self {
+        case .metro: return 1.0
+        case .rer, .train: return 0.7
+        case .tram: return 0.9
+        case .bus: return 0.9
+        case .cable: return 0.5
+        case .other: return 0.8
+        }
+    }
+}
+
+// MARK: - Sous terre ?
+
+public enum Underground {
+    /// Le tronçon est-il probablement souterrain ? Le métro, presque partout ; le RER et le train,
+    /// dans Paris et sous La Défense ; le tram, le bus et le câble, jamais.
+    /// Ne sert qu'à nommer la perte du GPS : on ne dit « sous terre » que si le GPS est vraiment perdu.
+    public static func isLikely(mode: TransitMode?, at position: Coordinate?) -> Bool {
+        switch mode {
+        case .metro: return true
+        case .rer, .train:
+            guard let position else { return false }
+            return contains(paris, position) || position.distance(to: laDefense) < 900
+        default: return false
+        }
+    }
+
+    static let laDefense = Coordinate(latitude: 48.8919, longitude: 2.2384)
+
+    /// Le boulevard périphérique, à grands traits.
+    static let paris: [Coordinate] = [
+        (48.8781, 2.2825), (48.8946, 2.3133), (48.8983, 2.3593), (48.8977, 2.3860),
+        (48.8885, 2.3925), (48.8645, 2.4085), (48.8470, 2.4105), (48.8337, 2.4024),
+        (48.8215, 2.3693), (48.8190, 2.3595), (48.8233, 2.3254), (48.8323, 2.2877),
+        (48.8379, 2.2570), (48.8478, 2.2585), (48.8605, 2.2690),
+    ].map { Coordinate(latitude: $0.0, longitude: $0.1) }
+
+    static func contains(_ polygon: [Coordinate], _ point: Coordinate) -> Bool {
+        var inside = false
+        var j = polygon.count - 1
+        for i in polygon.indices {
+            let a = polygon[i], b = polygon[j]
+            if (a.latitude > point.latitude) != (b.latitude > point.latitude) {
+                let x = (b.longitude - a.longitude) * (point.latitude - a.latitude) / (b.latitude - a.latitude) + a.longitude
+                if point.longitude < x { inside.toggle() }
+            }
+            j = i
+        }
+        return inside
+    }
+}
+
+// MARK: - Descente
+
+public enum Alighting {
+    /// Le GPS revient (sortie de la gare) et montre qu'on est descendu : au quai d'arrivée sans rouler,
+    /// ou déjà sur le chemin à pied qui suit, loin de la voie.
+    public static func byGPS(leg: Leg, next: Leg?, position: Coordinate, speed: Double?, now: Date) -> Bool {
+        guard leg.kind == .transit, let alight = leg.alightingStop, let mode = leg.line?.mode,
+              (speed ?? 0) < 3, now >= alight.arrival.addingTimeInterval(-600) else { return false }
+        if let stop = alight.coordinate, position.distance(to: stop) <= mode.atStopTolerance + 30 { return true }
+        guard let next, next.kind != .transit, next.path.count >= 2,
+              let stop = alight.coordinate, position.distance(to: stop) <= 800 else { return false }
+        let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
+        return PolylineMath.distance(from: position, to: next.path) <= 40
+            && PolylineMath.distance(from: position, to: track) >= 120
+    }
+
+    /// On marche alors que la rame est à quai à l'arrêt de descente
+    /// (ou arrêtée tout près de l'heure d'arrivée) : on est descendu.
+    ///
+    /// Pendant qu'on marche, l'accéléromètre ne dit plus rien de la rame (on se lève souvent avant
+    /// l'arrêt) : une marche d'au moins 12 s à l'heure d'arrivée suffit alors.
+    public static func byWalking(leg: Leg, dockedStop: Int?, motion: TrainMotionPhase, walkingFor: TimeInterval = 0, now: Date) -> Bool {
+        guard leg.kind == .transit, leg.stops.count >= 2 else { return false }
+        let last = leg.stops.count - 1
+        if dockedStop == last { return true }
+        if let docked = dockedStop, docked < last - 1 { return false }
+        let arrival = leg.stops[last].arrival
+        if motion == .moving {
+            return walkingFor >= 12 && now >= arrival.addingTimeInterval(-45)
+        }
+        let window: TimeInterval = dockedStop == last - 1 ? 60 : 150
+        return now >= arrival.addingTimeInterval(-window)
+    }
+}

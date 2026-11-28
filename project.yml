@@ -47,6 +47,11 @@ targets:
         UIUserInterfaceStyle: Dark
         UIBackgroundModes:
           - location
+        CFBundleURLTypes:
+          - CFBundleURLName: com.anthoff.ligne
+            CFBundleURLSchemes:
+              - ligne
+        NSMotionUsageDescription: Sous terre, sans GPS, Ligne compte vos pas pour savoir quand vous descendez de la rame.
         NSSupportsLiveActivities: true
         NSLocationWhenInUseUsageDescription: Ligne utilise votre position pour partir d'où vous êtes et vous guider pendant le trajet.
         NSLocationAlwaysAndWhenInUseUsageDescription: Ligne continue de suivre votre trajet écran verrouillé pour mettre à jour l'écran de verrouillage.

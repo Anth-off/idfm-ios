@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public struct JourneyRequest: Hashable, Sendable {
     public enum TimeMode: String, Sendable { case departure, arrival }

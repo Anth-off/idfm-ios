@@ -1,0 +1,139 @@
+import CoreMotion
+import Foundation
+import LigneCore
+import Observation
+
+/// Les capteurs de mouvement de l'iPhone pendant le guidage, pour suivre la rame sans GPS.
+///
+/// - Accéléromètre et gyroscope à 50 Hz (sans la gravité, calculée par iOS) → rame à l'arrêt ou en marche.
+///   Aucune autorisation n'est demandée pour ces mesures.
+/// - Podomètre → on marche (on descend de la rame, on change de quai). Demande l'accès
+///   « Mouvements et forme » ; sans lui, les grands mouvements de l'accéléromètre en tiennent lieu.
+///
+/// Les mesures sont traitées sur une file à part ; l'app ne reçoit que les arrêts et départs détectés.
+/// Le suivi continue écran verrouillé, car l'app reste active pour le GPS du guidage.
+@Observable
+final class MotionService {
+    private(set) var phase: TrainMotionPhase = .unknown
+    /// Début de l'état actuel (à l'arrêt ou en marche).
+    private(set) var phaseSince: Date?
+    /// Niveau de vibration et seuil (m/s²), pour le diagnostic.
+    private(set) var level: Double = 0
+    private(set) var threshold: Double = 0
+    private(set) var isRunning = false
+    /// Dernier pas compté par le podomètre (ou grand mouvement de l'iPhone).
+    private(set) var lastStepAt: Date?
+    /// Début de la marche en cours.
+    private(set) var walkingSince: Date?
+    private(set) var isUserActive = false
+
+    private let manager = CMMotionManager()
+    private let pedometer = CMPedometer()
+    private let queue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "ligne.motion"
+        queue.maxConcurrentOperationCount = 1
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+    // Utilisés seulement sur `queue`.
+    @ObservationIgnored private var detector = TrainMotionDetector()
+    @ObservationIgnored private var lastPublished = Date.distantPast
+    @ObservationIgnored private var lastStepCount = 0
+    // Lus et écrits sur le fil principal.
+    @ObservationIgnored private var pending: [TrainMotionEvent] = []
+
+    var isAvailable: Bool { manager.isDeviceMotionAvailable }
+
+    /// Marche-t-on en ce moment (pas comptés il y a moins de `window` secondes) ?
+    func isWalking(now: Date = Date(), window: TimeInterval = 8) -> Bool {
+        guard let lastStepAt else { return false }
+        return now.timeIntervalSince(lastStepAt) < window
+    }
+
+    /// Depuis combien de temps on marche sans s'arrêter (0 si on ne marche pas).
+    func walkingDuration(now: Date = Date()) -> TimeInterval {
+        guard isWalking(now: now), let walkingSince else { return 0 }
+        return now.timeIntervalSince(walkingSince)
+    }
+
+    /// Un pas (podomètre ou, à défaut, grand mouvement) : fil principal.
+    private func recordStep(at now: Date) {
+        if lastStepAt.map({ now.timeIntervalSince($0) > 6 }) ?? true { walkingSince = now }
+        lastStepAt = now
+    }
+
+    func start() {
+        guard !isRunning, manager.isDeviceMotionAvailable else { return }
+        isRunning = true
+        queue.addOperation { [weak self] in
+            self?.detector = TrainMotionDetector()
+            self?.lastStepCount = 0
+        }
+        manager.deviceMotionUpdateInterval = 1.0 / 50
+        manager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: queue) { [weak self] motion, _ in
+            guard let self, let motion else { return }
+            let a = motion.userAcceleration
+            let r = motion.rotationRate
+            let acceleration = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot() * 9.81
+            let rotation = (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot()
+            self.process(acceleration: acceleration, rotation: rotation)
+        }
+        if CMPedometer.isStepCountingAvailable() {
+            pedometer.startUpdates(from: Date()) { [weak self] data, _ in
+                guard let self, let data else { return }
+                let steps = data.numberOfSteps.intValue
+                self.queue.addOperation {
+                    guard steps > self.lastStepCount else { return }
+                    self.lastStepCount = steps
+                    let now = Date()
+                    self.detector.userIsWalking(at: now, for: 4)
+                    DispatchQueue.main.async { self.recordStep(at: now) }
+                }
+            }
+        }
+    }
+
+    func stop() {
+        guard isRunning else { return }
+        isRunning = false
+        manager.stopDeviceMotionUpdates()
+        pedometer.stopUpdates()
+        phase = .unknown
+        phaseSince = nil
+        lastStepAt = nil
+        walkingSince = nil
+        pending.removeAll()
+    }
+
+    /// Arrêts et départs détectés depuis le dernier appel (fil principal).
+    func drainEvents() -> [TrainMotionEvent] {
+        defer { pending.removeAll() }
+        return pending
+    }
+
+    private func process(acceleration: Double, rotation: Double) {
+        let now = Date()
+        detector.add(acceleration: acceleration, rotation: rotation, at: now)
+        let events = detector.drainEvents()
+        // Publie l'état 2 fois par seconde au plus, et tout de suite à chaque arrêt ou départ.
+        guard !events.isEmpty || now.timeIntervalSince(lastPublished) >= 0.5 else { return }
+        lastPublished = now
+        let phase = detector.phase, since = detector.phaseStart, level = detector.level, threshold = detector.threshold
+        let active = detector.isUserActive
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isRunning else { return }
+            self.pending.append(contentsOf: events)
+            if self.phase != phase {
+                self.phase = phase
+                self.phaseSince = since
+            }
+            self.level = level
+            self.threshold = threshold
+            if self.isUserActive != active {
+                self.isUserActive = active
+                if active && !CMPedometer.isStepCountingAvailable() { self.recordStep(at: now) }
+            }
+        }
+    }
+}

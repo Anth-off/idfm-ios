@@ -15,6 +15,88 @@ public enum Realtime {
         guard let match else { return nil }
         return match.time.timeIntervalSince(current)
     }
+
+    /// Notre rame parmi les prochains passages à l'arrêt `stopIndex` de `leg`.
+    ///
+    /// Dans l'ordre : même rame (identifiant Navitia), même numéro de train, puis même horaire
+    /// théorique (± 90 s) **et** même direction. À un arrêt RER partagé par les deux sens,
+    /// le train d'en face a souvent un horaire voisin : sans la direction, on le prenait pour le nôtre.
+    public static func passage(of leg: Leg, at stopIndex: Int, arrival: Bool = true, in passages: [Departure], tolerance: TimeInterval = 90) -> Departure? {
+        guard leg.stops.indices.contains(stopIndex) else { return nil }
+        let stop = leg.stops[stopIndex]
+        let reference = arrival
+            ? stop.baseArrival ?? stop.baseDeparture ?? stop.arrival
+            : stop.baseDeparture ?? stop.baseArrival ?? stop.departure
+        func gap(_ p: Departure) -> TimeInterval { abs((p.baseTime ?? p.time).timeIntervalSince(reference)) }
+
+        if let ours = leg.vehicleJourneyID.map(baseVehicleJourney) {
+            if let exact = passages.filter({ $0.vehicleJourneyID.map(baseVehicleJourney) == ours }).min(by: { gap($0) < gap($1) }) {
+                return exact
+            }
+        }
+        if let trip = leg.tripName {
+            if let same = passages.filter({ $0.tripName == trip && gap($0) <= 1800 }).min(by: { gap($0) < gap($1) }) {
+                return same
+            }
+        }
+        let candidates = passages.filter { p in
+            guard let base = p.baseTime, abs(base.timeIntervalSince(reference)) <= tolerance else { return false }
+            // Deux rames identifiées différemment ne sont pas la même rame.
+            if let ours = leg.vehicleJourneyID, let theirs = p.vehicleJourneyID,
+               baseVehicleJourney(ours) != baseVehicleJourney(theirs) { return false }
+            if let ours = leg.tripName, let theirs = p.tripName, ours != theirs { return false }
+            return sameDirection(leg.line, p)
+        }
+        return candidates.min { gap($0) < gap($1) }
+    }
+
+    /// Écart (en secondes) entre l'heure en temps réel de notre rame à l'arrêt `stopIndex` et l'heure retenue.
+    /// `nil` si la rame n'est pas retrouvée ou si l'écart est invraisemblable.
+    public static func delta(of leg: Leg, at stopIndex: Int, arrival: Bool = true, in passages: [Departure]) -> TimeInterval? {
+        guard let match = passage(of: leg, at: stopIndex, arrival: arrival, in: passages) else { return nil }
+        let stop = leg.stops[stopIndex]
+        let delta = match.time.timeIntervalSince(arrival ? stop.arrival : stop.departure)
+        // Rame reconnue avec certitude : on accepte un gros retard. Sinon, prudence.
+        let sure = leg.vehicleJourneyID != nil && match.vehicleJourneyID != nil
+        return abs(delta) <= (sure ? 3600 : 900) ? delta : nil
+    }
+
+    /// Notre rame n'apparaît plus aux prochaines arrivées alors que les suivantes y sont,
+    /// et elle devait arriver d'un instant à l'autre : elle est déjà arrivée (ou repartie).
+    public static func hasPassed(_ leg: Leg, stopIndex: Int, in passages: [Departure], now: Date, horizon: TimeInterval = 240) -> Bool {
+        guard leg.stops.indices.contains(stopIndex), passage(of: leg, at: stopIndex, in: passages) == nil else { return false }
+        let stop = leg.stops[stopIndex]
+        guard stop.arrival <= now.addingTimeInterval(horizon) else { return false }
+        let reference = stop.baseArrival ?? stop.arrival
+        // Une rame plus tardive, dans notre sens, prouve que la liste couvre bien notre horaire.
+        return passages.contains { p in
+            sameDirection(leg.line, p) && (p.baseTime ?? p.time) > reference.addingTimeInterval(30)
+        }
+    }
+
+    /// « vehicle_journey:IDFM:…:RealTime:123 » → « vehicle_journey:IDFM:… » : la rame modifiée en temps réel
+    /// garde l'identifiant de la rame prévue avant ce suffixe.
+    static func baseVehicleJourney(_ id: String) -> String {
+        for marker in [":RealTime:", ":modified:", ":Adapted:", ":adapted:"] {
+            if let range = id.range(of: marker) { return String(id[..<range.lowerBound]) }
+        }
+        return id
+    }
+
+    static func sameDirection(_ line: LineInfo?, _ passage: Departure) -> Bool {
+        guard let line else { return true }
+        if let id = line.id, let other = passage.line.id, id != other { return false }
+        let ours = [line.shortDirection, line.headsign ?? ""].map(fold).filter { !$0.isEmpty }
+        let theirs = [passage.direction, passage.line.shortDirection, passage.line.headsign ?? ""].map(fold).filter { !$0.isEmpty }
+        guard !ours.isEmpty, !theirs.isEmpty else { return true }
+        return ours.contains { a in theirs.contains { b in a == b || (min(a.count, b.count) >= 4 && (a.contains(b) || b.contains(a))) } }
+    }
+
+    static func fold(_ text: String) -> String {
+        let short = text.range(of: " (").map { String(text[..<$0.lowerBound]) } ?? text
+        return short.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
+            .trimmingCharacters(in: .whitespaces)
+    }
 }
 
 extension Journey {

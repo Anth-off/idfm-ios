@@ -22,28 +22,41 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        @Bindable var model = model
         TabView {
             HomeView()
+                .guidanceMiniBar()
                 .tabItem { Label("Trajet", systemImage: "map.fill") }
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
 
             NavigationStack { TrafficView() }
+                .guidanceMiniBar()
                 .tabItem { Label("Trafic", systemImage: "exclamationmark.triangle") }
                 .badge(model.worstStatuses.count)
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
 
             NavigationStack { SettingsView() }
+                .guidanceMiniBar()
                 .tabItem { Label("Réglages", systemImage: "gearshape") }
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
         }
         .tint(Theme.text)
-        .fullScreenCover(item: $model.guidance) { session in
-            GuidanceView(session: session)
-                .environment(model)
+        // Guidage en plein écran ; la croix le réduit sans arrêter le trajet.
+        .fullScreenCover(isPresented: Binding(
+            get: { model.guidance != nil && model.isGuidanceExpanded },
+            set: { presented in if !presented { model.minimizeGuidance() } }
+        )) {
+            if let session = model.guidance {
+                GuidanceView(session: session)
+                    .id(session.id)
+                    .environment(model)
+            }
+        }
+        // Toucher la Live Activity ou la Dynamic Island ramène au guidage.
+        .onOpenURL { url in
+            if url.scheme == "ligne", url.host == "guidance" { model.expandGuidance() }
         }
     }
 }

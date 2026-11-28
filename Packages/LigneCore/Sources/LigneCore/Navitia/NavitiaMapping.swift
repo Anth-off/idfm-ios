@@ -106,7 +106,9 @@ enum NavitiaMapper {
             stops: stops,
             path: path,
             instructions: (s.path ?? []).compactMap(\.instruction).filter { !$0.isEmpty },
-            isRealtime: s.dataFreshness == "realtime" || s.dataFreshness == "adapted_schedule"
+            isRealtime: s.dataFreshness == "realtime" || s.dataFreshness == "adapted_schedule",
+            vehicleJourneyID: kind == .transit ? vehicleJourney(in: s.links) : nil,
+            tripName: kind == .transit ? nonEmpty(s.displayInformations?.tripShortName) : nil
         )
     }
 
@@ -139,7 +141,9 @@ enum NavitiaMapper {
             direction: info.shortDirection,
             line: info,
             stopPointID: a.stopPoint?.id,
-            isRealtime: a.stopDateTime.dataFreshness == "realtime" || a.stopDateTime.dataFreshness == "adapted_schedule"
+            isRealtime: a.stopDateTime.dataFreshness == "realtime" || a.stopDateTime.dataFreshness == "adapted_schedule",
+            vehicleJourneyID: vehicleJourney(in: a.links),
+            tripName: nonEmpty(a.displayInformations.tripShortName)
         )
     }
 
@@ -152,8 +156,19 @@ enum NavitiaMapper {
             direction: info.shortDirection,
             line: info,
             stopPointID: d.stopPoint?.id,
-            isRealtime: d.stopDateTime.dataFreshness == "realtime" || d.stopDateTime.dataFreshness == "adapted_schedule"
+            isRealtime: d.stopDateTime.dataFreshness == "realtime" || d.stopDateTime.dataFreshness == "adapted_schedule",
+            vehicleJourneyID: vehicleJourney(in: d.links),
+            tripName: nonEmpty(d.displayInformations.tripShortName)
         )
+    }
+
+    static func vehicleJourney(in links: [NLink]?) -> String? {
+        links?.first(where: { $0.type == "vehicle_journey" })?.id
+    }
+
+    static func nonEmpty(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespaces), !value.isEmpty else { return nil }
+        return value
     }
 
     /// État de chaque ligne : seules les perturbations actives au niveau de la ligne comptent

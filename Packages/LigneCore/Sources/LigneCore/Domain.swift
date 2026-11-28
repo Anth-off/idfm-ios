@@ -217,8 +217,13 @@ public struct Leg: Hashable, Codable, Identifiable, Sendable {
     public var path: [Coordinate]
     public var instructions: [String]
     public var isRealtime: Bool
+    /// Identifiant Navitia de la rame (« vehicle_journey:… ») : sert à la retrouver sans erreur
+    /// parmi les prochains passages, au lieu de la confondre avec la suivante ou celle d'en face.
+    public var vehicleJourneyID: String?
+    /// Numéro du train (RER, Transilien), quand Navitia le donne.
+    public var tripName: String?
 
-    public init(id: String, kind: Kind, departure: Date, arrival: Date, from: Place?, to: Place?, line: LineInfo? = nil, stops: [StopTime] = [], path: [Coordinate] = [], instructions: [String] = [], isRealtime: Bool = false) {
+    public init(id: String, kind: Kind, departure: Date, arrival: Date, from: Place?, to: Place?, line: LineInfo? = nil, stops: [StopTime] = [], path: [Coordinate] = [], instructions: [String] = [], isRealtime: Bool = false, vehicleJourneyID: String? = nil, tripName: String? = nil) {
         self.id = id
         self.kind = kind
         self.departure = departure
@@ -230,6 +235,8 @@ public struct Leg: Hashable, Codable, Identifiable, Sendable {
         self.path = path
         self.instructions = instructions
         self.isRealtime = isRealtime
+        self.vehicleJourneyID = vehicleJourneyID
+        self.tripName = tripName
     }
 
     public var duration: TimeInterval { arrival.timeIntervalSince(departure) }
@@ -343,8 +350,12 @@ public struct Departure: Hashable, Codable, Identifiable, Sendable {
     public var platform: String?
     /// Code de mission du RER ou du train (ex. « ZEMA »).
     public var mission: String?
+    /// La rame (identifiant Navitia), pour la reconnaître à coup sûr.
+    public var vehicleJourneyID: String?
+    /// Numéro du train, quand il est connu.
+    public var tripName: String?
 
-    public init(time: Date, baseTime: Date?, direction: String, line: LineInfo, stopPointID: String?, isRealtime: Bool, platform: String? = nil, mission: String? = nil) {
+    public init(time: Date, baseTime: Date?, direction: String, line: LineInfo, stopPointID: String?, isRealtime: Bool, platform: String? = nil, mission: String? = nil, vehicleJourneyID: String? = nil, tripName: String? = nil) {
         self.time = time
         self.baseTime = baseTime
         self.direction = direction
@@ -353,5 +364,7 @@ public struct Departure: Hashable, Codable, Identifiable, Sendable {
         self.isRealtime = isRealtime
         self.platform = platform
         self.mission = mission
+        self.vehicleJourneyID = vehicleJourneyID
+        self.tripName = tripName
     }
 }

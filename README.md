@@ -4,7 +4,8 @@ Suivi de trajet en Île-de-France, façon GPS, avec les données temps réel d'�
 
 - **Recherche** : départ (votre position ou un lieu), arrivée, heure, option « sans escaliers ».
 - **Itinéraires** : durée, heure d'arrivée, enchaînement des lignes aux couleurs officielles, prochain départ, prix, rappel « Pars maintenant ».
-- **Guidage** : carte sombre, point bleu GPS précis (ou position estimée d'après les horaires sous terre), arrêts restants, consigne en grand, déplacement fluide.
+- **Guidage** : carte sombre, point bleu GPS précis (ou position estimée sous terre), arrêts restants, consigne en grand, déplacement fluide. La croix réduit le guidage : le trajet continue et une barre en bas de l'écran permet d'y revenir.
+- **Sous terre** : les capteurs de l'iPhone (accéléromètre, gyroscope, podomètre) sentent la rame s'arrêter à quai et repartir, comptent les stations et voient qu'on descend (voir plus bas).
 - **Quai** : repère du quai sur la carte, distance et flèche vers lui ; « Quai direction … », et pour les RER/trains la mission et la voie quand PRIM l'annonce.
 - **Temps réel** : retards suivis pendant le trajet ; correspondance ratée ou ligne interrompue → nouvel itinéraire proposé.
 - **Alertes** : « Prochain arrêt : … » avant la descente, même écran verrouillé.
@@ -80,6 +81,8 @@ Le relais ne laisse passer que les routes utilisées par l'app et met en cache l
 ### Position et quais
 
 Pendant le guidage, l'app utilise le GPS à la meilleure précision et la boussole. Si « Position exacte » est désactivée pour Ligne (Réglages iOS › Confidentialité › Service de localisation › Ligne), l'app la demande le temps du trajet ; sinon la position reste estimée. Sous terre, la position vient des horaires en temps réel.
+
+Sous terre, sans GPS, l'app suit la rame avec les capteurs de l'iPhone, comme l'app Transit (« GO Underground ») et la méthode de recherche SubwayPS : une rame qui roule vibre en permanence, à quai ces vibrations retombent presque à zéro. Chaque arrêt est rapproché des horaires (un arrêt trop tôt est un arrêt en pleine voie), la rame est retenue à quai tant qu'elle ne repart pas, et on est « descendu » quand on se met à marcher, rame à quai au bon arrêt. Seuls, les capteurs reconnaissent environ 85 à 90 % des arrêts ; ils sont donc complétés par le temps réel PRIM (notre rame, retrouvée par son identifiant, et plus annoncée une fois arrivée) et par le GPS dès qu'il revient. Toucher la pastille de position affiche le détail (GPS, niveau de vibration, seuil). Le podomètre demande l'accès « Mouvements et forme ».
 
 La voie d'un RER ou d'un train vient de l'API « Prochains passages » (SIRI) de PRIM : elle n'est affichée que si elle correspond au train prévu. Pour le métro et le tram, le quai se repère à la direction.
 

@@ -13,8 +13,8 @@ struct GuidanceView: View {
     @State private var cameraDistance: Double = 1600
     @State private var showTransfer = false
     @State private var showShare = false
-    @State private var confirmStop = false
     @State private var celebrate = false
+    @State private var showSensorDetails = false
 
     var body: some View {
         let p = session.progress
@@ -43,7 +43,7 @@ struct GuidanceView: View {
                         boarding: session.boarding,
                         finder: quayFinder,
                         stopState: session.stopState,
-                        onClose: { confirmStop = true }
+                        onClose: close
                     )
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
@@ -146,12 +146,6 @@ struct GuidanceView: View {
                 withAnimation(.easeIn(duration: 0.6)) { celebrate = false }
             }
         }
-        .confirmationDialog("Arrêter le guidage ?", isPresented: $confirmStop, titleVisibility: .visible) {
-            Button("Arrêter le guidage", role: .destructive) { model.stopGuidance() }
-            Button("Continuer", role: .cancel) {}
-        } message: {
-            Text("Le suivi sur l'écran verrouillé s'arrêtera aussi.")
-        }
         .sensoryFeedback(.impact(weight: .medium), trigger: p.phase)
         .sensoryFeedback(.success, trigger: p.phase == .arrived)
         // Petite vibration quand la rame s'arrête à quai, plus douce quand elle repart.
@@ -166,31 +160,131 @@ struct GuidanceView: View {
         }
     }
 
-    @ViewBuilder
-    private func positionChip(usesGPS: Bool) -> some View {
-        if !session.hasPreciseLocation {
-            chip("Position approximative : activez « Position exacte » pour Ligne dans Réglages", icon: "location.slash", color: Theme.warning)
-        } else if session.isDemo {
-            chip("Démo · position simulée", icon: "play.circle", color: Theme.warning)
-        } else if !usesGPS {
-            let underground = session.progress.phase == .riding && session.progress.leg?.line?.mode.isUnderground == true
-            chip(underground ? "Sous terre · position estimée en temps réel" : "GPS faible · position estimée d'après les horaires",
-                 icon: underground ? "tram.fill.tunnel" : "location.slash", color: Theme.textSecondary)
-        } else if let accuracy = session.gpsAccuracy {
-            chip("GPS ± \(Int(accuracy.rounded())) m", icon: "location.fill", color: Theme.live)
+    /// La croix réduit le guidage : on navigue dans l'app, le trajet continue (barre en bas pour revenir).
+    /// Une fois arrivé, elle termine le trajet.
+    private func close() {
+        if session.progress.phase == .arrived {
+            model.stopGuidance()
+        } else {
+            model.minimizeGuidance()
         }
     }
 
-    private func chip(_ text: String, icon: String, color: Color) -> some View {
-        Label(text, systemImage: icon)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(color)
-            .lineLimit(2)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Theme.surface.opacity(0.94), in: Capsule())
-            .contentTransition(.opacity)
+    private struct PositionStatus {
+        let text: String
+        let icon: String
+        let color: Color
+    }
+
+    @ViewBuilder
+    private func positionChip(usesGPS: Bool) -> some View {
+        if let status = positionStatus(usesGPS: usesGPS) {
+            Button {
+                withAnimation(.snappy) { showSensorDetails.toggle() }
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(status.text, systemImage: status.icon)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(status.color)
+                        .lineLimit(2)
+                        .contentTransition(.opacity)
+                    if showSensorDetails {
+                        Text(sensorDetail)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.muted)
+                            .monospacedDigit()
+                            .transition(.opacity)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Theme.surface.opacity(0.94), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(.plain)
             .transition(.opacity.combined(with: .move(edge: .leading)))
+            .accessibilityHint("Affiche le détail du GPS et des capteurs")
+        }
+    }
+
+    /// Ce qui donne la position, sans jamais dire « sous terre » quand on est à l'air libre :
+    /// GPS précis ; GPS imprécis recalé sur la ligne ; sans GPS, capteurs de l'iPhone ou horaires temps réel.
+    private func positionStatus(usesGPS: Bool) -> PositionStatus? {
+        let p = session.progress
+        if !session.hasPreciseLocation {
+            return PositionStatus(text: "Position approximative : activez « Position exacte » pour Ligne dans Réglages", icon: "location.slash", color: Theme.warning)
+        }
+        if session.isDemo {
+            return PositionStatus(text: "Démo · position simulée", icon: "play.circle", color: Theme.warning)
+        }
+        let riding = p.phase == .riding
+        if usesGPS {
+            guard let accuracy = session.gpsAccuracy else { return nil }
+            let meters = Int(accuracy.rounded())
+            if riding && accuracy > 50 {
+                return PositionStatus(text: "GPS ± \(meters) m · recalé sur la ligne", icon: "location.fill", color: Theme.live)
+            }
+            var text = "GPS ± \(meters) m"
+            if riding, let speed = session.liveSpeed, speed >= 2 { text += " · \(Int((speed * 3.6).rounded())) km/h" }
+            return PositionStatus(text: text, icon: "location.fill", color: Theme.live)
+        }
+
+        let lost = session.gpsSignalLost
+        let mode: TransitMode?
+        switch p.phase {
+        case .riding: mode = p.leg?.line?.mode
+        case .transfer, .waiting: mode = p.nextTransitLeg?.line?.mode
+        default: mode = nil
+        }
+        let underground = lost && Underground.isLikely(mode: mode, at: session.livePosition)
+        guard riding else {
+            if underground { return PositionStatus(text: "Dans la station · position estimée", icon: "tram.fill.tunnel", color: Theme.textSecondary) }
+            return PositionStatus(text: lost ? "Sans GPS · position estimée d'après les horaires" : "GPS faible · position estimée d'après les horaires",
+                                  icon: "location.slash", color: Theme.textSecondary)
+        }
+        let place = underground ? "Sous terre" : (lost ? "Sans GPS" : "GPS imprécis")
+        guard session.sensorsActive else {
+            return PositionStatus(text: "\(place) · position d'après les horaires temps réel",
+                                  icon: underground ? "tram.fill.tunnel" : "location.slash", color: Theme.textSecondary)
+        }
+        let state: String
+        if case .docked(let stop) = session.stopState {
+            state = "\((mode ?? .other).dockedLabel.lowercased()) à \(LigneFormat.shortName(stop.name))"
+        } else if session.motion.phase == .stopped {
+            state = "à l'arrêt"
+        } else if let speed = session.liveSpeed, speed >= 2 {
+            state = "en marche ≈ \(Int((speed * 3.6 / 5).rounded()) * 5) km/h"
+        } else {
+            state = "en marche"
+        }
+        return PositionStatus(text: "\(place) · \(state) · capteurs", icon: underground ? "tram.fill.tunnel" : "gyroscope", color: Theme.textSecondary)
+    }
+
+    /// Diagnostic (toucher la pastille) : utile pour vérifier les capteurs pendant un trajet.
+    private var sensorDetail: String {
+        var parts: [String] = []
+        if let accuracy = session.gpsAccuracy, !session.gpsSignalLost {
+            parts.append("GPS ± \(Int(accuracy.rounded())) m")
+        } else {
+            parts.append("GPS perdu")
+        }
+        let motion = session.motion
+        if motion.isRunning {
+            let phase: String
+            switch motion.phase {
+            case .moving: phase = "en marche"
+            case .stopped: phase = "à l'arrêt"
+            case .unknown: phase = "en analyse"
+            }
+            parts.append("vibrations \(Self.decimal(motion.level)) / seuil \(Self.decimal(motion.threshold)) m/s² · \(phase)")
+            if motion.isWalking() { parts.append("vous marchez") }
+        } else {
+            parts.append("capteurs inactifs")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private static func decimal(_ value: Double) -> String {
+        String(format: "%.2f", value).replacingOccurrences(of: ".", with: ",")
     }
 
     /// Distance et direction vers le quai, quand on marche vers une ligne avec un GPS fiable.
@@ -294,7 +388,8 @@ struct InstructionCard: View {
                 }
                 .frame(width: 44, height: 44, alignment: .topTrailing)
                 .frame(maxHeight: .infinity, alignment: .top)
-                .accessibilityLabel("Arrêter le guidage")
+                .accessibilityLabel(progress.phase == .arrived ? "Terminer le guidage" : "Réduire le guidage")
+                .accessibilityHint(progress.phase == .arrived ? "" : "Le trajet continue ; une barre en bas de l'écran permet d'y revenir")
             }
             .fixedSize(horizontal: false, vertical: true)
 

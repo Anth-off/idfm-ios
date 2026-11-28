@@ -29,6 +29,8 @@ public struct TripProgress: Equatable, Sendable {
     public var legEnd: Date
     public var arrival: Date
     public var remaining: TimeInterval
+    /// Vitesse estimée de la rame (m/s) : accélération, croisière et freinage entre deux arrêts.
+    public var speed: Double? = nil
 
     /// Changement visible pour l'utilisateur (sert à limiter les mises à jour de la Live Activity).
     public var milestone: String {
@@ -40,9 +42,14 @@ public enum TripTracker {
     /// Écart maximal (en mètres) entre le GPS et le tracé pour croire le GPS dans une rame.
     public static let gpsOnTrackTolerance = 150.0
 
-    public static func progress(for journey: Journey, at now: Date, userLocation: Coordinate? = nil) -> TripProgress {
+    /// `userAccuracy` : précision du GPS en mètres. Dans une rame, un GPS imprécis (jusqu'à ~150 m)
+    /// reste utile une fois recalé sur la voie.
+    public static func progress(for journey: Journey, at now: Date, userLocation: Coordinate? = nil, userAccuracy: Double? = nil) -> TripProgress {
         let legs = journey.legs
         let useful = legs.indices.filter { legs[$0].kind == .transit || legs[$0].duration >= 1 }
+        // À pied, seul un GPS précis vaut mieux que l'estimation ; dans une rame, on le recale sur la voie.
+        let riderLocation = userLocation
+        let userLocation = (userAccuracy ?? 0) <= 60 ? userLocation : nil
         let firstTransit = legs.first { $0.kind == .transit }
 
         var progress = TripProgress(
@@ -109,9 +116,20 @@ public enum TripTracker {
             fillRiding(&progress, leg: leg, now: now)
             // En surface (RER, train, tram), le vrai GPS est plus juste que l'horaire,
             // à condition d'être bien sur le tracé de la ligne.
-            if let userLocation {
+            if let userLocation = riderLocation {
                 let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
-                if PolylineMath.distance(from: userLocation, to: track) <= gpsOnTrackTolerance {
+                let accuracy = userAccuracy ?? 0
+                let tolerance = max(gpsOnTrackTolerance, accuracy * 1.5)
+                if track.count >= 2 {
+                    let cum = PolylineMath.cumulative(track)
+                    let along = PolylineMath.project(userLocation, onto: track, cumulative: cum)
+                    if let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
+                       userLocation.distance(to: nearest) <= tolerance {
+                        // GPS précis : tel quel. Imprécis : ramené sur la voie.
+                        progress.position = accuracy > 50 ? nearest : userLocation
+                        progress.positionIsEstimated = false
+                    }
+                } else if let point = track.first, userLocation.distance(to: point) <= tolerance {
                     progress.position = userLocation
                     progress.positionIsEstimated = false
                 }
@@ -168,9 +186,32 @@ public enum TripTracker {
         if now < current.departure {
             // La rame est à quai.
             progress.position = current.coordinate
+            progress.speed = 0
+        } else if now >= next.arrival {
+            progress.position = next.coordinate
+            progress.speed = 0
         } else {
+            let duration = next.arrival.timeIntervalSince(current.departure)
+            let elapsed = now.timeIntervalSince(current.departure)
+            let acceleration = leg.line?.mode.typicalAcceleration ?? 0.8
+            if leg.path.count >= 2, let a = current.coordinate, let b = next.coordinate {
+                let cum = PolylineMath.cumulative(leg.path)
+                let da = PolylineMath.project(a, onto: leg.path, cumulative: cum)
+                let db = PolylineMath.project(b, onto: leg.path, cumulative: cum)
+                if db > da {
+                    let run = RunProfile.state(elapsed: elapsed, duration: duration, length: db - da, acceleration: acceleration)
+                    progress.position = PolylineMath.point(on: leg.path, cumulative: cum, at: da + run.distance)
+                    progress.speed = run.speed
+                    return
+                }
+            }
             let f = fraction(now, from: current.departure, to: next.arrival)
             progress.position = PolylineMath.interpolate(path: leg.path, from: current.coordinate, to: next.coordinate, fraction: f)
+            if let a = current.coordinate, let b = next.coordinate {
+                let run = RunProfile.state(elapsed: elapsed, duration: duration, length: a.distance(to: b), acceleration: acceleration)
+                progress.position = PolylineMath.interpolate(path: [], from: a, to: b, fraction: run.distance / max(1, a.distance(to: b)))
+                progress.speed = run.speed
+            }
         }
     }
 

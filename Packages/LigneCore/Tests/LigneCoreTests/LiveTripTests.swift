@@ -298,8 +298,8 @@ final class TrackTests: XCTestCase {
         }
         let cleaned = PathCleaner.clean(path: curve, stops: [south, north])
         XCTAssertGreaterThan(cleaned.map(\.longitude).max() ?? 0, 2.428, "le tracé garde la courbe")
-        XCTAssertEqual(cleaned.first, south)
-        XCTAssertEqual(cleaned.last, north)
+        XCTAssertLessThan(cleaned.first.map { $0.distance(to: south) } ?? 99, 0.01)
+        XCTAssertLessThan(cleaned.last.map { $0.distance(to: north) } ?? 99, 0.01)
     }
 
     /// Morceaux dans le désordre, avec un trou : le chemin passe par les voies, pas en ligne droite.

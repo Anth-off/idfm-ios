@@ -16,6 +16,7 @@ struct TripLiveActivity: Widget {
             LockScreenTripView(state: context.state, destination: context.attributes.destinationName)
                 .activityBackgroundTint(Color(hex: "1A1E26"))
                 .activitySystemActionForegroundColor(Color(hex: "F2F4F7"))
+                .widgetURL(TripLiveActivity.openGuidance)
         } dynamicIsland: { context in
             let state = context.state
             return DynamicIsland {
@@ -64,8 +65,12 @@ struct TripLiveActivity: Widget {
                 ActivityLineBadge(state: state, size: 22)
             }
             .keylineTint(Color(hex: state.lineColorHex ?? "F2F4F7"))
+            .widgetURL(TripLiveActivity.openGuidance)
         }
     }
+
+    /// Ouvre l'app directement sur le guidage, même réduit.
+    static let openGuidance = URL(string: "ligne://guidance")
 }
 
 struct LockScreenTripView: View {

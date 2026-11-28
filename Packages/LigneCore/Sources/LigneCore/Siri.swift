@@ -174,12 +174,10 @@ public struct BoardingInfo: Equatable, Sendable {
             mission = headsign
         }
         var platform: String?
-        if let reference = leg.boardingStop?.baseDeparture ?? leg.boardingStop?.departure {
-            let candidates = realtime.filter { $0.platform != nil }
-            if let best = candidates.min(by: { gap($0, reference) < gap($1, reference) }), gap(best, reference) <= 90 {
-                platform = best.platform
-                mission = mission ?? best.mission
-            }
+        // La voie de notre train, jamais celle du train d'en face à la même heure.
+        if let ours = Realtime.passage(of: leg, at: 0, arrival: false, in: realtime.filter { $0.platform != nil }) {
+            platform = ours.platform
+            mission = mission ?? ours.mission
         }
         return BoardingInfo(direction: line.shortDirection, mission: mission, platform: platform, mode: line.mode)
     }
@@ -198,12 +196,22 @@ public enum Platforms {
                 (hint.platform != nil || hint.mission != nil)
                     && (hint.line.id == nil || departure.line.id == nil || hint.line.id == departure.line.id)
             }
-            guard let best = candidates.min(by: { BoardingInfo.gap($0, reference) < BoardingInfo.gap($1, reference) }),
-                  BoardingInfo.gap(best, reference) <= 90 else { return departure }
+            // Même sens de préférence (à un arrêt partagé, le train d'en face passe souvent à la même heure),
+            // sinon seulement un train à 30 s près.
+            let sameWay = candidates.filter { sameDirection($0, departure) }
+            let pool = sameWay.isEmpty ? candidates : sameWay
+            guard let best = pool.min(by: { BoardingInfo.gap($0, reference) < BoardingInfo.gap($1, reference) }),
+                  BoardingInfo.gap(best, reference) <= (sameWay.isEmpty ? 30 : 90) else { return departure }
             var copy = departure
             copy.platform = copy.platform ?? best.platform
             copy.mission = copy.mission ?? best.mission
             return copy
         }
+    }
+
+    static func sameDirection(_ a: Departure, _ b: Departure) -> Bool {
+        let x = Realtime.fold(a.direction), y = Realtime.fold(b.direction)
+        guard !x.isEmpty, !y.isEmpty else { return false }
+        return x == y || x.contains(y) || y.contains(x)
     }
 }

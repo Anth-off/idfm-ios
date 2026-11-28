@@ -68,6 +68,7 @@ struct NDisplayInformations: Decodable {
     let headsign: String?
     let network: String?
     let name: String?
+    let tripShortName: String?
 }
 
 struct NStopDateTime: Decodable {
@@ -165,6 +166,7 @@ struct NDeparture: Decodable {
     let displayInformations: NDisplayInformations
     let route: NRoute?
     let stopPoint: NStopPoint?
+    let links: [NLink]?
 }
 
 struct NArrivalStopDateTime: Decodable {
@@ -180,6 +182,7 @@ struct NArrival: Decodable {
     let displayInformations: NDisplayInformations
     let route: NRoute?
     let stopPoint: NStopPoint?
+    let links: [NLink]?
 }
 
 struct NArrivalsResponse: Decodable {

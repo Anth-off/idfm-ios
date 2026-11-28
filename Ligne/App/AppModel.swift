@@ -27,6 +27,7 @@ enum JourneySort: String, CaseIterable, Identifiable {
 final class AppModel {
     let config: AppConfig
     let location = LocationService()
+    let motion = MotionService()
 
     private(set) var service: TransitService
 
@@ -64,7 +65,18 @@ final class AppModel {
     private(set) var recents: [Place] = []
 
     // Guidage
-    var guidance: GuidanceSession?
+    var guidance: GuidanceSession? {
+        didSet {
+            if let old = oldValue, old !== guidance, let place = old.estimatedPlace {
+                lastTripPlace = (place, Date())
+            }
+            if guidance == nil || oldValue !== guidance { isGuidanceExpanded = true }
+        }
+    }
+    /// Faux quand le guidage est réduit : le trajet continue, une barre en bas permet d'y revenir.
+    var isGuidanceExpanded = true
+    /// Où l'on était à la fin du dernier guidage (gare estimée), pour repartir de là sans GPS.
+    private(set) var lastTripPlace: (place: Place, at: Date)?
 
     init(config: AppConfig = .load()) {
         self.config = config
@@ -84,6 +96,7 @@ final class AppModel {
             journey: trip.journey,
             service: service,
             location: location,
+            motion: motion,
             shareClient: shareClient,
             plannedArrival: trip.plannedArrival,
             share: shareClient == nil ? nil : trip.share,
@@ -114,16 +127,29 @@ final class AppModel {
         return "Rappel à \(LigneFormat.time(alert.date))"
     }
 
-    /// Le départ réel : le lieu choisi, sinon la position GPS (ou Oberkampf en démo).
+    /// Le départ réel : le lieu choisi, sinon la position GPS ; sous terre, sans GPS, la gare
+    /// où l'on est d'après le trajet en cours (ou tout juste terminé), puis une position approximative.
     var resolvedOrigin: Place? {
         if let origin { return origin }
         if let here = location.coordinate { return .currentLocation(here) }
+        if let estimated = estimatedOrigin { return estimated }
+        if let rough = location.approximateCoordinate { return .currentLocation(rough) }
         return isDemo ? DemoService.oberkampf : nil
+    }
+
+    /// La gare où l'on se trouve d'après le guidage (en cours, ou fini depuis moins de 20 min).
+    private var estimatedOrigin: Place? {
+        if let guidance, !guidance.isDemo, let place = guidance.estimatedPlace { return place }
+        if let last = lastTripPlace, -last.at.timeIntervalSinceNow < 1200 { return last.place }
+        return nil
     }
 
     var originLabel: String {
         if let origin { return origin.label }
         if isDemo && location.coordinate == nil { return "Ma position · Oberkampf (démo)" }
+        if location.coordinate == nil, let estimated = estimatedOrigin {
+            return "Ma position · \(LigneFormat.shortName(estimated.name))"
+        }
         return location.isDenied ? "Choisir un point de départ" : "Ma position"
     }
 
@@ -159,11 +185,18 @@ final class AppModel {
             journeyLoad = .failed("Choisissez une destination.")
             return
         }
-        guard let from = resolvedOrigin else {
-            journeyLoad = .failed("Activez la localisation ou choisissez un point de départ.")
+        journeyLoad = .loading
+        var start = resolvedOrigin
+        if start == nil, location.isAuthorized, let here = await location.waitForCoordinate() {
+            // Pas encore de position : on la demande et on l'attend quelques secondes.
+            start = .currentLocation(here)
+        }
+        guard let from = start else {
+            journeyLoad = .failed(location.isAuthorized
+                ? "Position introuvable pour l'instant (sous terre ?). Choisissez un point de départ, par exemple votre station."
+                : "Activez la localisation ou choisissez un point de départ.")
             return
         }
-        journeyLoad = .loading
         do {
             let request = JourneyRequest(from: from, to: destination, date: date, timeMode: timeMode, wheelchair: wheelchair)
             let found = try await service.journeys(request)
@@ -191,7 +224,7 @@ final class AppModel {
 
     func startGuidance(_ journey: Journey) {
         guidance?.stop()
-        let session = GuidanceSession(journey: journey, service: service, location: location, shareClient: shareClient)
+        let session = GuidanceSession(journey: journey, service: service, location: location, motion: motion, shareClient: shareClient)
         guidance = session
         session.start()
     }
@@ -199,6 +232,17 @@ final class AppModel {
     func stopGuidance() {
         guidance?.stop()
         guidance = nil
+    }
+
+    /// Revenir à l'app sans arrêter le trajet : il continue (Live Activity, alertes, partage).
+    func minimizeGuidance() {
+        guard guidance != nil else { return }
+        isGuidanceExpanded = false
+    }
+
+    func expandGuidance() {
+        guard guidance != nil else { return }
+        isGuidanceExpanded = true
     }
 
     func remember(_ place: Place) {
