@@ -104,5 +104,34 @@ class TesterTests(unittest.TestCase):
         self.assertEqual(link[2], {"data": [{"type": "betaTesters", "id": "t9"}]})
 
 
+class InviteTests(unittest.TestCase):
+    def test_status_and_invitation(self):
+        group = {"data": [{"id": "grp1", "attributes": {"name": asc.GROUP_NAME, "isInternalGroup": True}}]}
+        testers = {"data": [{"id": "t1", "attributes": {"email": "titulaire@example.com", "state": "INVITED"}}]}
+        client = FakeClient([
+            # add_testers
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/betaGroups", group),
+            ("GET", "/users?", {"data": [{"attributes": {"username": "titulaire@example.com"}}]}),
+            ("POST", "/betaTesters", asc.ApiError(409, "exists")),
+            ("GET", "/betaTesters?", {"data": [{"id": "t1"}]}),
+            ("POST", "/betaGroups/grp1/relationships/betaTesters", asc.ApiError(409, "already")),
+            # status
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/betaGroups", group),
+            ("GET", "/builds?", {"data": [{"id": "b7", "attributes": {"version": "7", "processingState": "VALID", "uploadedDate": "2026-11-28T09:10:12Z"}}]}),
+            ("GET", "/builds/b7/buildBetaDetail", {"data": {"attributes": {"internalBuildState": "IN_BETA_TESTING"}}}),
+            ("GET", "/betaGroups/grp1/betaTesters", testers),
+            # invite
+            ("GET", "/betaGroups/grp1/betaTesters", testers),
+            ("POST", "/betaTesterInvitations", {"data": {"id": "inv1"}}),
+        ])
+        asc.invite(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "TESTER_EMAIL": ""})
+        invitation = client.calls[-1]
+        self.assertEqual(invitation[1], "/betaTesterInvitations")
+        self.assertEqual(invitation[2]["data"]["relationships"]["betaTester"]["data"]["id"], "t1")
+        self.assertEqual(asc.mask("titulaire@example.com"), "t***@example.com")
+
+
 if __name__ == "__main__":
     unittest.main()

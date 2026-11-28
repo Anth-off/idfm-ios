@@ -6,6 +6,8 @@
                       Écrit LIGNE_TEAM_ID et LIGNE_BUNDLE_ID dans $GITHUB_ENV.
   asc.py add-tester   Crée le groupe interne « Équipe Ligne » (reçoit tous les builds)
                       et y ajoute TESTER_EMAIL, ou à défaut le titulaire du compte.
+  asc.py status       Affiche l'état des derniers builds et des testeurs du groupe.
+  asc.py invite       Comme add-tester, puis renvoie l'invitation TestFlight par e-mail.
 
 Variables : ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID, LIGNE_BUNDLE_ID,
             LIGNE_TEAM_ID (facultatif), TESTER_EMAIL (facultatif).
@@ -202,9 +204,91 @@ def add_testers(client, env):
         add_tester(client, group_id, person)
 
 
+# --- status / invite ---------------------------------------------------------
+
+def mask(email):
+    """a***@exemple.com : assez pour se reconnaître, sans exposer l'adresse dans les journaux."""
+    name, _, domain = email.partition("@")
+    return f"{name[:1]}***@{domain}" if domain else "***"
+
+
+def summary(lines):
+    for line in lines:
+        print(line)
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
+
+def build_lines(client, app_id):
+    params = query({"filter[app]": app_id, "sort": "-uploadedDate", "limit": 3})
+    builds = client.call("GET", f"/builds?{params}")["data"]
+    if not builds:
+        return ["- Aucun build reçu par Apple pour l'instant."]
+    lines = []
+    for build in builds:
+        attributes = build["attributes"]
+        beta = {}
+        try:
+            beta = client.call("GET", f"/builds/{build['id']}/buildBetaDetail")["data"]["attributes"]
+        except ApiError:
+            pass
+        lines.append(
+            f"- Build {attributes.get('version')} envoyé le {str(attributes.get('uploadedDate', ''))[:16].replace('T', ' ')} : "
+            f"traitement {attributes.get('processingState')}, test interne {beta.get('internalBuildState', '?')}"
+            + (" (expiré)" if attributes.get("expired") else "")
+        )
+    return lines
+
+
+def tester_lines(client, group_id):
+    testers = client.call("GET", f"/betaGroups/{group_id}/betaTesters?limit=50")["data"]
+    if not testers:
+        return ["- Aucun testeur dans le groupe."]
+    lines = []
+    for tester in testers:
+        attributes = tester["attributes"]
+        state = attributes.get("state") or attributes.get("inviteType") or "?"
+        lines.append(f"- {mask(attributes.get('email') or '')} : {state}")
+    return lines
+
+
+def status(client, env):
+    app_id = find_app(client, env["LIGNE_BUNDLE_ID"])
+    if not app_id:
+        fail(f"Aucune app {env['LIGNE_BUNDLE_ID']} dans App Store Connect.")
+    group_id = find_or_create_group(client, app_id)
+    summary(["### Builds", *build_lines(client, app_id), "", f"### Testeurs du groupe « {GROUP_NAME} »", *tester_lines(client, group_id)])
+    return app_id, group_id
+
+
+def invite(client, env):
+    add_testers(client, env)
+    app_id, group_id = status(client, env)
+    testers = client.call("GET", f"/betaGroups/{group_id}/betaTesters?limit=50")["data"]
+    sent = 0
+    for tester in testers:
+        try:
+            client.call("POST", "/betaTesterInvitations", {
+                "data": {
+                    "type": "betaTesterInvitations",
+                    "relationships": {
+                        "app": {"data": {"type": "apps", "id": app_id}},
+                        "betaTester": {"data": {"type": "betaTesters", "id": tester["id"]}},
+                    },
+                }
+            })
+            sent += 1
+            print(f"Invitation renvoyée à {mask(tester['attributes'].get('email') or '')}.")
+        except ApiError as error:
+            print(f"Invitation non renvoyée à {mask(tester['attributes'].get('email') or '')} ({error.status}) : {error.body[:300]}")
+    summary(["", f"Invitations TestFlight renvoyées : {sent}"])
+
+
 def main(argv):
-    if len(argv) != 2 or argv[1] not in ("prepare", "add-tester"):
-        sys.exit("usage : asc.py prepare | add-tester")
+    if len(argv) != 2 or argv[1] not in ("prepare", "add-tester", "status", "invite"):
+        sys.exit("usage : asc.py prepare | add-tester | status | invite")
     env = {name: os.environ.get(name, "").strip() for name in
            ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID", "LIGNE_TEAM_ID", "TESTER_EMAIL")}
     missing = [n for n in ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID") if not env[n]]
@@ -215,8 +299,12 @@ def main(argv):
     try:
         if argv[1] == "prepare":
             prepare(client, env)
-        else:
+        elif argv[1] == "add-tester":
             add_testers(client, env)
+        elif argv[1] == "status":
+            status(client, env)
+        else:
+            invite(client, env)
     except ApiError as error:
         if error.status in (401, 403):
             fail(
