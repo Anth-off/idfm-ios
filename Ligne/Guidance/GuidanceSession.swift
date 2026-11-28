@@ -117,6 +117,11 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var spokenArrival: Date?
     @ObservationIgnored private var spokenNotice: String?
     @ObservationIgnored private var isStepping = false
+    /// Sections dont la montée est confirmée (GPS, capteurs ou bouton).
+    @ObservationIgnored private var boardedLegs: Set<String> = []
+    /// Depuis quand on retient le départ faute de preuve qu'on est à bord.
+    @ObservationIgnored private var boardingHeldSince: [String: Date] = [:]
+    @ObservationIgnored private var holdSyncedAt = Date.distantPast
     @ObservationIgnored private var platformCache: [String: (points: [Coordinate], center: Coordinate)] = [:]
 
     /// En démo, le temps passe 8 fois plus vite pour voir le trajet avancer.
@@ -423,7 +428,9 @@ final class GuidanceSession: Identifiable {
         let followed: Int?
         if riding {
             followed = progress.legIndex
-        } else if progress.phase != .arrived, let leg = upcomingTransit, isNearBoarding(leg) {
+        } else if progress.phase != .arrived, gpsCoordinate == nil, let leg = upcomingTransit {
+            // Avant de monter, seulement sans GPS (sous terre) : en surface, le GPS dit mieux si la rame
+            // est partie avec nous ; un tapis roulant ou un escalator vibre comme une rame.
             followed = journey.legs.firstIndex { $0.id == leg.id }
         } else {
             followed = nil
@@ -451,18 +458,13 @@ final class GuidanceSession: Identifiable {
         }
     }
 
-    /// Avant de monter : on n'écoute les capteurs que près du quai (ou sans GPS, sous terre).
-    private func isNearBoarding(_ leg: Leg) -> Bool {
-        guard let here = gpsCoordinate, let quay = leg.boardingStop?.coordinate else { return true }
-        return here.distance(to: quay) <= (leg.line?.mode.atStopTolerance ?? 60) + 150
-    }
-
     private func observe(_ observation: RideObserver.Update, boarding: Bool) {
         let updated = journey.applying(observation)
         guard updated != journey else { return }
         if boarding, case .departed(let legIndex, 0, _) = observation, let line = updated.legs[legIndex].line {
             notice = "Départ détecté : vous êtes dans le \(line.displayName), le trajet suit votre rame."
         }
+        if case .departed(let legIndex, 0, _) = observation { boardedLegs.insert(updated.legs[legIndex].id) }
         journey = updated
         update()
         // Une simple retenue (rame encore à quai ou encore en marche) ne reprogramme rien.
@@ -491,6 +493,7 @@ final class GuidanceSession: Identifiable {
         journey = updated
         update()
         onBoardLegID = leg.id
+        boardedLegs.insert(leg.id)
         notice = leg.line.map { "C'est noté : le trajet suit votre \($0.displayName)." }
         needsSync = true
         voice?.say(VoiceScript.step(progress: progress, journey: journey, boarding: nil, now: now) ?? "")
@@ -512,6 +515,83 @@ final class GuidanceSession: Identifiable {
         guard !isDemo, let leg = upcomingTransit else { return false }
         if progress.phase == .riding { return true }
         return leg.departure.timeIntervalSince(now) < 15 * 60
+    }
+
+    // MARK: Montée et arrêts d'après le GPS
+
+    /// L'horaire dit la rame partie, mais rien ne montre qu'on est dedans (encore sur le quai, ou en
+    /// chemin) : on attend la suivante au lieu de faire avancer une rame fantôme. Métro, tram, navettes
+    /// (CDGVAL) : on attend aussi longtemps qu'il faut, une rame passe toutes les quelques minutes.
+    /// RER, train, bus : 2 minutes, puis « train raté » et nouvel itinéraire.
+    private func holdBoardingIfNotAboard() {
+        guard progress.phase == .riding, let index = progress.legIndex else { return }
+        let leg = journey.legs[index]
+        guard leg.stops.count >= 2, let first = leg.stops.first, !boardedLegs.contains(leg.id),
+              onBoardLegID != leg.id, !(observer.legID == leg.id && observer.departedAt != nil) else { return }
+        // Déjà au deuxième arrêt d'après l'horaire : trop tard pour en douter.
+        guard now < leg.stops[1].arrival else { return }
+
+        var notAboard = false
+        if let here = gpsCoordinate {
+            let speed = location.speed ?? 0
+            let mode = leg.line?.mode ?? .other
+            let nearQuay = first.coordinate.map { here.distance(to: $0) <= mode.atStopTolerance + 60 } ?? false
+            let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
+            let offTrack = PolylineMath.distance(from: here, to: track) > 150
+            notAboard = speed < 2.5 && (nearQuay || offTrack)
+        } else if sensorsActive {
+            notAboard = motion.phase != .moving || motion.isWalking()
+        }
+        guard notAboard else {
+            boardingHeldSince[leg.id] = nil
+            return
+        }
+        let since = boardingHeldSince[leg.id] ?? Date()
+        boardingHeldSince[leg.id] = since
+        let frequent: Bool
+        switch leg.line?.mode {
+        case .metro, .tram, .cable, .other, .none: frequent = true
+        default: frequent = false
+        }
+        guard Date().timeIntervalSince(since) < (frequent ? 1800 : 120) else { return }
+        journey = journey.departed(legIndex: index, stopIndex: 0, at: now.addingTimeInterval(15))
+        update()
+        // Alertes et Live Activity recalées de temps en temps, pas à chaque passage.
+        if Date().timeIntervalSince(holdSyncedAt) >= 30 {
+            holdSyncedAt = Date()
+            needsSync = true
+        }
+    }
+
+    /// GPS immobile à une station : la rame y est. On recale l'horaire si elle est en avance
+    /// (« 1 arrêt » alors qu'il en reste plusieurs) ou si elle est encore à quai en retard.
+    private func alignOnGPSDocking() {
+        guard progress.phase == .riding, let index = progress.legIndex, let here = gpsCoordinate,
+              let speed = location.speed, speed < 0.8 else { return }
+        let leg = journey.legs[index]
+        guard let mode = leg.line?.mode,
+              let k = leg.stops.indices.min(by: { gap(here, leg.stops[$0]) < gap(here, leg.stops[$1]) }),
+              k > 0, gap(here, leg.stops[k]) <= mode.atStopTolerance else { return }
+        let stop = leg.stops[k]
+        if now < stop.arrival.addingTimeInterval(-30) {
+            // La rame est déjà à cette station : on était en retard sur elle.
+            journey = journey.arrived(legIndex: index, stopIndex: k, at: now)
+            update()
+            needsSync = true
+        } else if k < leg.stops.count - 1, now > TripTracker.dwellEnd(stop).addingTimeInterval(20) {
+            // Encore à quai alors que l'horaire la voit repartie.
+            journey = journey.departed(legIndex: index, stopIndex: k, at: now.addingTimeInterval(10))
+            update()
+        }
+    }
+
+    private func gap(_ position: Coordinate, _ stop: StopTime) -> Double {
+        stop.coordinate.map { position.distance(to: $0) } ?? .infinity
+    }
+
+    /// L'utilisateur a fermé l'app (balayée) : tout s'arrête vraiment, rien ne se relance.
+    func terminate() {
+        stop()
     }
 
     /// Le GPS revient en sortant de la gare : descendu si on est au quai d'arrivée ou déjà sur le chemin à pied.
@@ -565,6 +645,8 @@ final class GuidanceSession: Identifiable {
         }
         if !isDemo {
             detectAlightingByGPS()
+            holdBoardingIfNotAboard()
+            alignOnGPSDocking()
             await detectOnBoard()
             await detectMissedDeparture()
             await checkWalkingRisk()
@@ -622,14 +704,16 @@ final class GuidanceSession: Identifiable {
     /// Le GPS montre-t-il qu'on est déjà dans une rame du trajet (même plus tôt ou plus tard que prévu) ?
     /// Si oui, le trajet est recalé sur ce train. En surface, cela suit aussi les retards au GPS.
     private func detectOnBoard() async {
-        guard Date().timeIntervalSince(onBoardCheckedAt) >= 10, let here = gpsCoordinate else { return }
+        guard Date().timeIntervalSince(onBoardCheckedAt) >= 10, let fix = gpsFix, fix.accuracy <= 65 else { return }
         onBoardCheckedAt = Date()
-        guard let match = OnBoard.detect(in: journey, at: here, course: location.course, speed: location.speed,
-                                         now: now, fromLeg: progress.legIndex ?? 0) else { return }
+        guard let match = OnBoard.detect(in: journey, at: fix.coordinate, course: location.course, speed: location.speed,
+                                         now: now, fromLeg: progress.legIndex ?? 0,
+                                         maxDistance: max(80, fix.accuracy + 30)) else { return }
         let alreadyThere = progress.phase == .riding && progress.legIndex == match.legIndex
         let legID = journey.legs[match.legIndex].id
-        // Déjà recalé sur ce train : seulement un vrai écart d'une minute ou plus.
-        guard abs(match.delta) >= 60 || (!alreadyThere && onBoardLegID != legID) else { return }
+        boardedLegs.insert(legID)
+        // Déjà recalé sur ce train : seulement un écart d'au moins 30 s (le GPS voit la rame rouler).
+        guard abs(match.delta) >= 30 || (!alreadyThere && onBoardLegID != legID) else { return }
         if !alreadyThere, onBoardLegID != legID, let line = journey.legs[match.legIndex].line {
             notice = "Vous êtes dans le \(line.displayName) : le trajet suit votre train."
         }

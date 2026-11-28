@@ -26,12 +26,12 @@ struct GuidanceView: View {
                     journey: session.journey,
                     livePosition: session.livePosition,
                     isEstimated: session.liveIsEstimated,
-                    showsUserLocation: usesGPS,
+                    showsUserLocation: session.gpsCoordinate != nil,
                     quay: session.boardingQuay,
                     platform: session.platformScene,
                     clock: session.clock,
                     vehicle: p.phase == .riding ? p.leg?.line.map { ($0, session.stopState) } : nil,
-                    vehicleAtPlatform: p.phase == .riding && session.stopState != .moving && session.platformScene != nil,
+                    vehicleAtPlatform: false,
                     camera: $camera,
                     onCameraDistance: { cameraDistance = min(8000, max(300, $0)) }
                 )

@@ -103,6 +103,10 @@ struct GuidanceMap: View {
                 }
             }
 
+            // Votre position GPS est toujours affichée quand elle est fiable, même à bord.
+            if showsUserLocation {
+                UserAnnotation()
+            }
             if let vehicle, let livePosition {
                 if !vehicleAtPlatform {
                     Annotation(vehicle.line.displayName, coordinate: livePosition.cl, anchor: .center) {
@@ -110,9 +114,7 @@ struct GuidanceMap: View {
                     }
                     .annotationTitles(.hidden)
                 }
-            } else if showsUserLocation {
-                UserAnnotation()
-            } else if let livePosition {
+            } else if !showsUserLocation, let livePosition {
                 Annotation("Position estimée", coordinate: livePosition.cl, anchor: .center) {
                     PositionPuck(estimated: isEstimated)
                 }

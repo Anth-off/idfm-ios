@@ -1,6 +1,9 @@
+import ActivityKit
 import Foundation
 import LigneCore
 import Observation
+import UIKit
+import UserNotifications
 
 enum LoadState: Equatable {
     case idle, loading, loaded, failed(String)
@@ -88,6 +91,30 @@ final class AppModel {
         self.work = Self.load(Place.self, key: Keys.work)
         self.recents = Self.load([Place].self, key: Keys.recents) ?? []
         resumeActiveTrip()
+        NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applicationWillTerminate() }
+        }
+    }
+
+    /// L'app est fermée (balayée) pendant un trajet : on arrête vraiment tout — GPS, capteurs,
+    /// Live Activity, alertes — et le trajet ne reprendra pas tout seul. (Si c'est iOS qui ferme l'app
+    /// faute de mémoire, ce message n'arrive pas : le trajet reprend au prochain lancement.)
+    private func applicationWillTerminate() {
+        guard let guidance else { return }
+        guidance.terminate()
+        self.guidance = nil
+        // Laisser à iOS le temps de retirer la Live Activity et les alertes avant la fin de l'app.
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            for activity in Activity<TripActivityAttributes>.activities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+            let center = UNUserNotificationCenter.current()
+            let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(TripAlerts.alightPrefix) }
+            center.removePendingNotificationRequests(withIdentifiers: pending)
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 2)
     }
 
     /// Reprend le guidage interrompu (mise à jour de l'app, redémarrage).
