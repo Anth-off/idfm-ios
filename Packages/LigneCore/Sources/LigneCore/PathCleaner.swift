@@ -1,60 +1,195 @@
 import Foundation
 
-/// Nettoie le tracé d'une section en transport.
+/// Reconstitue le tracé réel d'une section en transport à partir de la géométrie PRIM.
 ///
-/// PRIM renvoie parfois, pour une section de RER, le tracé de toute la ligne, en morceaux
-/// et dans le désordre (vu sur Auber → La Défense : le tracé va jusqu'à Nation).
-/// On ne garde que les points proches de la suite des arrêts réellement desservis,
-/// rangés dans le sens du trajet, du premier au dernier arrêt.
+/// PRIM renvoie souvent, pour un RER, le tracé de toute la ligne en plusieurs morceaux,
+/// dans le désordre et avec des trous (vu sur Auber → La Défense : 7 morceaux jusqu'à Nation).
+/// On en fait un petit réseau de voies, puis on cherche, entre chaque paire d'arrêts desservis,
+/// le plus court chemin le long des voies, comme un GPS routier. Le tracé suit ainsi la vraie voie,
+/// même entre deux gares très éloignées (Juvisy → Paris le long de la Seine).
 public enum PathCleaner {
-    /// Distance maximale (en mètres) entre un point du tracé et la ligne qui relie les arrêts.
-    static let corridor = 700.0
-    /// Espacement minimal entre deux points gardés.
-    static let spacing = 25.0
+    /// Écart au-delà duquel deux points consécutifs n'appartiennent pas au même morceau.
+    static let pieceGap = 400.0
+    /// Points de deux morceaux plus proches que ça : ils se touchent.
+    static let snap = 40.0
+    /// Pont entre les bouts de deux morceaux (trou dans les données), un peu pénalisé.
+    static let bridge = 1500.0
+    static let bridgePenalty = 1.5
+    /// Un arrêt doit être à moins de ça de la voie pour s'y raccrocher.
+    static let stopReach = 300.0
 
     public static func clean(path: [Coordinate], stops: [Coordinate]) -> [Coordinate] {
         guard stops.count >= 2 else { return path }
         guard path.count >= 2 else { return stops }
 
-        let ref = stops[0].latitude
-        func planar(_ c: Coordinate) -> (x: Double, y: Double) {
-            (c.longitude * cos(ref * .pi / 180) * 111_320, c.latitude * 110_540)
+        let graph = TrackGraph(path)
+        var result = [stops[0]]
+        for (a, b) in zip(stops, stops.dropFirst()) {
+            if let segment = graph.route(from: a, to: b) {
+                result += segment
+            }
+            result.append(b)
         }
-        let chain = stops.map(planar)
-        var cumulative = [0.0]
-        for i in 1..<chain.count {
-            cumulative.append(cumulative[i - 1] + hypot(chain[i].x - chain[i - 1].x, chain[i].y - chain[i - 1].y))
-        }
-        guard let total = cumulative.last, total > 0 else { return stops }
+        return deduplicated(result)
+    }
 
-        // Position de chaque point le long de la suite d'arrêts, et son écart latéral.
-        var kept: [(along: Double, point: Coordinate)] = []
-        for coordinate in path {
-            let p = planar(coordinate)
-            var best = (distance: Double.infinity, along: 0.0)
-            for i in 0..<(chain.count - 1) {
-                let a = chain[i], b = chain[i + 1]
-                let dx = b.x - a.x, dy = b.y - a.y
-                let length2 = dx * dx + dy * dy
-                let t = length2 > 0 ? min(1, max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2)) : 0
-                let d = hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
-                if d < best.distance {
-                    best = (d, cumulative[i] + t * (cumulative[i + 1] - cumulative[i]))
+    private static func deduplicated(_ points: [Coordinate]) -> [Coordinate] {
+        var out: [Coordinate] = []
+        for p in points where out.last.map({ $0.distance(to: p) > 1 }) ?? true {
+            out.append(p)
+        }
+        return out
+    }
+}
+
+/// Réseau de voies construit à partir des points du tracé.
+private struct TrackGraph {
+    let points: [Coordinate]
+    private(set) var edges: [[(to: Int, cost: Double)]]
+
+    init(_ points: [Coordinate]) {
+        self.points = points
+        let n = points.count
+        edges = Array(repeating: [], count: n)
+
+        // 1. Points consécutifs d'un même morceau.
+        var ends: Set<Int> = [0, n - 1]
+        for i in 0..<(n - 1) {
+            let d = points[i].distance(to: points[i + 1])
+            if d < PathCleaner.pieceGap {
+                connect(i, i + 1, d)
+            } else {
+                ends.insert(i)
+                ends.insert(i + 1)
+            }
+        }
+
+        // 2. Morceaux qui se touchent (grille d'environ 50 m pour aller vite).
+        var grid: [Cell: [Int]] = [:]
+        for (i, p) in points.enumerated() { grid[Cell(p), default: []].append(i) }
+        for (i, p) in points.enumerated() {
+            let c = Cell(p)
+            for dx in -1...1 {
+                for dy in -1...1 {
+                    for j in grid[Cell(x: c.x + dx, y: c.y + dy)] ?? [] where j > i + 1 {
+                        let d = p.distance(to: points[j])
+                        if d < PathCleaner.snap { connect(i, j, d) }
+                    }
                 }
             }
-            if best.distance <= corridor, best.along > 0, best.along < total {
-                kept.append((best.along, coordinate))
+        }
+
+        // 3. Ponts entre les bouts de morceaux proches (trous dans les données).
+        let endList = ends.sorted()
+        for x in endList.indices {
+            for y in endList.indices where y > x {
+                let i = endList[x], j = endList[y]
+                let d = points[i].distance(to: points[j])
+                if d < PathCleaner.bridge { connect(i, j, d * PathCleaner.bridgePenalty) }
             }
         }
-        kept.sort { $0.along < $1.along }
+    }
 
-        var result = [stops[0]]
-        var lastAlong = 0.0
-        for item in kept where item.along - lastAlong >= spacing && total - item.along >= spacing {
-            result.append(item.point)
-            lastAlong = item.along
+    private mutating func connect(_ i: Int, _ j: Int, _ cost: Double) {
+        edges[i].append((j, cost))
+        edges[j].append((i, cost))
+    }
+
+    /// Chemin le long des voies entre deux arrêts, ou nil (on tracera alors une ligne droite).
+    func route(from a: Coordinate, to b: Coordinate) -> [Coordinate]? {
+        guard let start = nearest(to: a), let end = nearest(to: b),
+              start.1 <= PathCleaner.stopReach, end.1 <= PathCleaner.stopReach, start.0 != end.0,
+              let found = shortestPath(from: start.0, to: end.0) else { return nil }
+        // Un détour démesuré veut dire que les données ne relient pas vraiment ces arrêts.
+        guard found.1 <= a.distance(to: b) * 3 + 1000 else { return nil }
+        return found.0.map { points[$0] }
+    }
+
+    private func nearest(to p: Coordinate) -> (Int, Double)? {
+        var best: (Int, Double)?
+        for (i, q) in points.enumerated() {
+            let d = p.distance(to: q)
+            if best == nil || d < best!.1 { best = (i, d) }
         }
-        result.append(stops[stops.count - 1])
-        return result
+        return best
+    }
+
+    /// Dijkstra avec un petit tas binaire.
+    private func shortestPath(from source: Int, to target: Int) -> ([Int], Double)? {
+        var distance = [Double](repeating: .infinity, count: points.count)
+        var previous = [Int](repeating: -1, count: points.count)
+        var heap = MinHeap()
+        distance[source] = 0
+        heap.push(0, source)
+        while let next = heap.pop() {
+            let (d, u) = next
+            if u == target { break }
+            if d > distance[u] { continue }
+            for edge in edges[u] {
+                let nd = d + edge.cost
+                if nd < distance[edge.to] {
+                    distance[edge.to] = nd
+                    previous[edge.to] = u
+                    heap.push(nd, edge.to)
+                }
+            }
+        }
+        guard distance[target].isFinite else { return nil }
+        var path = [target]
+        while let last = path.last, last != source {
+            path.append(previous[last])
+        }
+        return (path.reversed(), distance[target])
+    }
+}
+
+/// Case d'environ 50 m de côté en Île-de-France.
+private struct Cell: Hashable {
+    let x: Int
+    let y: Int
+
+    init(x: Int, y: Int) {
+        self.x = x
+        self.y = y
+    }
+
+    init(_ p: Coordinate) {
+        x = Int((p.latitude * 2200).rounded(.down))
+        y = Int((p.longitude * 1450).rounded(.down))
+    }
+}
+
+private struct MinHeap {
+    private var items: [(Double, Int)] = []
+
+    mutating func push(_ priority: Double, _ value: Int) {
+        items.append((priority, value))
+        var i = items.count - 1
+        while i > 0 {
+            let parent = (i - 1) / 2
+            guard items[i].0 < items[parent].0 else { break }
+            items.swapAt(i, parent)
+            i = parent
+        }
+    }
+
+    mutating func pop() -> (Double, Int)? {
+        guard !items.isEmpty else { return nil }
+        let top = items[0]
+        let last = items.removeLast()
+        if !items.isEmpty {
+            items[0] = last
+            var i = 0
+            while true {
+                let l = 2 * i + 1, r = l + 1
+                var smallest = i
+                if l < items.count && items[l].0 < items[smallest].0 { smallest = l }
+                if r < items.count && items[r].0 < items[smallest].0 { smallest = r }
+                if smallest == i { break }
+                items.swapAt(i, smallest)
+                i = smallest
+            }
+        }
+        return top
     }
 }

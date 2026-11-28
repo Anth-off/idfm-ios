@@ -286,3 +286,31 @@ final class StopStateTests: XCTestCase {
         XCTAssertEqual(StopState.docked(station).key, "docked-\(station.id)")
     }
 }
+
+final class TrackTests: XCTestCase {
+    /// Juvisy → Paris : la voie suit la Seine et s'écarte de plus de 2 km de la ligne droite entre les gares.
+    func testLongCurvedTrackIsKept() {
+        let south = Coordinate(latitude: 48.70, longitude: 2.40)
+        let north = Coordinate(latitude: 48.80, longitude: 2.40)
+        let curve = (0...40).map { i -> Coordinate in
+            let t = Double(i) / 40
+            return Coordinate(latitude: 48.70 + 0.10 * t, longitude: 2.40 + 0.03 * sin(t * .pi))
+        }
+        let cleaned = PathCleaner.clean(path: curve, stops: [south, north])
+        XCTAssertGreaterThan(cleaned.map(\.longitude).max() ?? 0, 2.428, "le tracé garde la courbe")
+        XCTAssertEqual(cleaned.first, south)
+        XCTAssertEqual(cleaned.last, north)
+    }
+
+    /// Morceaux dans le désordre, avec un trou : le chemin passe par les voies, pas en ligne droite.
+    func testPiecesInDisorderWithAGap() {
+        let a = Coordinate(latitude: 48.85, longitude: 2.30)
+        let b = Coordinate(latitude: 48.85, longitude: 2.36)
+        let east = (20...40).map { Coordinate(latitude: 48.85 + 0.004 * sin(Double($0) / 40 * .pi), longitude: 2.30 + 0.0015 * Double($0)) }
+        let west = (0...18).map { Coordinate(latitude: 48.85 + 0.004 * sin(Double($0) / 40 * .pi), longitude: 2.30 + 0.0015 * Double($0)) }
+        let junk = (0...10).map { Coordinate(latitude: 48.90, longitude: 2.40 + 0.002 * Double($0)) }
+        let cleaned = PathCleaner.clean(path: east + junk + west, stops: [a, b])
+        XCTAssertLessThan(cleaned.map(\.latitude).max() ?? 99, 48.86, "rien du morceau parasite")
+        XCTAssertGreaterThan(cleaned.map(\.latitude).max() ?? 0, 48.853, "on suit l'arc de la voie")
+    }
+}
