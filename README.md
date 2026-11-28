@@ -74,7 +74,7 @@ Dans le dépôt : Settings › Secrets and variables › Actions.
 | --- | --- |
 | `ASC_KEY_ID` | Key ID de la clé API |
 | `ASC_ISSUER_ID` | Issuer ID |
-| `ASC_KEY_P8_BASE64` | le fichier `.p8` encodé : `base64 -i AuthKey_XXXX.p8 \| pbcopy` sur Mac |
+| `ASC_KEY_P8` | tout le contenu du fichier `.p8`, collé tel quel (lignes `BEGIN`/`END PRIVATE KEY` comprises) |
 | `LIGNE_PROXY_TOKEN` | le même jeton que `APP_TOKEN` du relais |
 | `PRIM_API_KEY` | votre clé PRIM (seulement pour le workflow Relais PRIM) |
 | `CLOUDFLARE_API_TOKEN` | jeton API Cloudflare (seulement pour le workflow Relais PRIM) |

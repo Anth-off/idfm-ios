@@ -19,13 +19,14 @@ jobs:
 
       - name: Vérifier la configuration
         env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
           LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID }}
         run: |
           missing=""
           [ -n "$ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID(secret)"
           [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID(secret)"
-          [ -n "$ASC_KEY_P8_BASE64" ] || missing="$missing ASC_KEY_P8_BASE64(secret)"
+          [ -n "$ASC_KEY_P8$ASC_KEY_P8_BASE64" ] || missing="$missing ASC_KEY_P8(secret)"
           [ -n "$LIGNE_TEAM_ID" ] || missing="$missing LIGNE_TEAM_ID(variable)"
           [ -n "$LIGNE_BUNDLE_ID" ] || missing="$missing LIGNE_BUNDLE_ID(variable)"
           if [ -n "$missing" ]; then
@@ -51,11 +52,22 @@ jobs:
 
       - name: Installer la clé API App Store Connect
         env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
         run: |
           mkdir -p "$RUNNER_TEMP/asc"
-          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
-          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
+          key="$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          if [ -n "$ASC_KEY_P8" ]; then
+            # Contenu du fichier .p8 collé tel quel dans le secret.
+            printf '%s\n' "$ASC_KEY_P8" > "$key"
+          else
+            echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$key"
+          fi
+          if ! grep -q "BEGIN PRIVATE KEY" "$key"; then
+            echo "::error::Le secret ASC_KEY_P8 doit contenir tout le fichier .p8, lignes BEGIN/END PRIVATE KEY comprises."
+            exit 1
+          fi
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
 
       - name: Générer le projet Xcode
         run: |
