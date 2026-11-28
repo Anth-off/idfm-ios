@@ -1,0 +1,238 @@
+import LigneCore
+import SwiftUI
+
+/// Écran 2 de la maquette : les itinéraires proposés.
+struct JourneyListView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 20)
+                .padding(.bottom, 14)
+
+            ScrollView {
+                VStack(spacing: 12) {
+                    SortPicker(selection: $model.sort)
+                    content
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+            .refreshable { await model.searchJourneys() }
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .bottom) {
+            if let journey = model.selectedJourney, model.journeyLoad == .loaded {
+                Button {
+                    model.startGuidance(journey)
+                } label: {
+                    Label("Démarrer le guidage", systemImage: "location.north.fill")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+                .background(Theme.background.overlay(alignment: .top) { Rectangle().fill(Theme.surfaceRaised).frame(height: 1) })
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.journeyLoad)
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.sort)
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.surface, in: Circle())
+            }
+            .accessibilityLabel("Retour")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(LigneFormat.shortName(model.resolvedOrigin?.name ?? "Départ")) → \(LigneFormat.shortName(model.destination?.name ?? ""))")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            if model.isDemo { DemoBadge() }
+        }
+    }
+
+    private var subtitle: String {
+        guard let date = model.date else { return "Départ maintenant · \(LigneFormat.time(Date()))" }
+        return "\(model.timeMode == .departure ? "Départ" : "Arrivée") à \(LigneFormat.time(date))"
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch model.journeyLoad {
+        case .idle, .loading:
+            ForEach(0..<3, id: \.self) { _ in SkeletonCard() }
+        case .failed(let message):
+            VStack(spacing: 14) {
+                Image(systemName: "tram")
+                    .font(.system(size: 34))
+                    .foregroundStyle(Theme.faint)
+                Text(message)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                Button("Réessayer") { Task { await model.searchJourneys() } }
+                    .buttonStyle(ChipButtonStyle())
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 40)
+        case .loaded:
+            ForEach(Array(model.sortedJourneys.enumerated()), id: \.element.id) { index, journey in
+                JourneyCard(
+                    journey: journey,
+                    badge: index == 0 ? badge : nil,
+                    isSelected: journey.id == model.selectedJourney?.id
+                )
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.selectedJourneyID = journey.id }
+                }
+                .accessibilityAddTraits(.isButton)
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+            }
+        }
+    }
+
+    private var badge: String {
+        switch model.sort {
+        case .fastest: return "Recommandé"
+        case .lessWalking: return "Le moins de marche"
+        case .fewerTransfers: return "Le plus simple"
+        }
+    }
+}
+
+struct SortPicker: View {
+    @Binding var selection: JourneySort
+    @Namespace private var namespace
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(JourneySort.allCases) { sort in
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { selection = sort }
+                } label: {
+                    Text(sort.rawValue)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(selection == sort ? Theme.text : Theme.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background {
+                            if selection == sort {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Theme.track)
+                                    .matchedGeometryEffect(id: "sort", in: namespace)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == sort ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct JourneyCard: View {
+    let journey: Journey
+    let badge: String?
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let badge {
+                        Text(badge).eyebrowStyle(Theme.live)
+                    }
+                    Text(LigneFormat.duration(journey.duration))
+                        .font(Theme.display(badge == nil ? 30 : 40))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.text)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("\(LigneFormat.time(journey.departure)) → \(LigneFormat.time(journey.arrival))")
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(badge == nil ? Theme.muted : Theme.text)
+                    Text(LigneFormat.transfers(journey.transfers, hasTransit: !journey.transitLegs.isEmpty))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                }
+            }
+
+            SegmentBar(journey: journey)
+            LegChain(journey: journey)
+
+            if let first = journey.transitLegs.first, let line = first.line {
+                Rectangle().fill(Theme.divider).frame(height: 1)
+                HStack(spacing: 8) {
+                    if first.isRealtime { LiveDot() }
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        (Text(LigneFormat.countdown(to: first.departure, from: context.date)).bold().foregroundStyle(first.isRealtime ? Theme.live : Theme.text)
+                         + Text(" · \(LigneFormat.shortName(first.boardingStop?.name ?? "")), dir. \(line.shortDirection)").foregroundStyle(Theme.textSecondary))
+                            .font(.system(size: 13))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    if let fare = journey.fareCents {
+                        Text(LigneFormat.fare(cents: fare))
+                            .font(.system(size: 13))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(isSelected ? Theme.text : .clear, lineWidth: 1.5)
+        }
+        .scaleEffect(isSelected ? 1 : 0.985)
+        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+}
+
+/// Carte grise animée pendant le chargement.
+struct SkeletonCard: View {
+    @State private var dim = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            RoundedRectangle(cornerRadius: 6).frame(width: 110, height: 30)
+            Capsule().frame(height: 8)
+            RoundedRectangle(cornerRadius: 6).frame(width: 180, height: 22)
+        }
+        .foregroundStyle(Theme.track)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .opacity(dim ? 0.5 : 1)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
+        }
+        .accessibilityLabel("Chargement des itinéraires")
+    }
+}

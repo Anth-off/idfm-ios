@@ -1,0 +1,71 @@
+import LigneCore
+import SwiftUI
+import UIKit
+
+/// Onglet Réglages : source des données, localisation, à propos.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            Section {
+                HStack {
+                    Text("Source")
+                    Spacer()
+                    Text(model.isDemo ? "Démo hors ligne" : "PRIM · temps réel")
+                        .foregroundStyle(model.isDemo ? Theme.warning : Theme.live)
+                }
+                if let url = model.config.proxyURL {
+                    LabeledContent("Relais", value: url.host() ?? url.absoluteString)
+                    Toggle("Forcer le mode démo", isOn: $model.forceDemo)
+                } else {
+                    Text("Aucun relais n'est configuré dans cette version : l'app montre un trajet enregistré, Oberkampf → La Défense, en accéléré.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.muted)
+                }
+            } header: {
+                Text("Données")
+            } footer: {
+                Text("En mode démo, le guidage avance \(Int(GuidanceSession.demoSpeed)) fois plus vite que la réalité.")
+            }
+
+            Section("Localisation") {
+                LabeledContent("Autorisation", value: locationStatus)
+                if model.location.isDenied || model.location.authorization == .notDetermined {
+                    Button(model.location.isDenied ? "Ouvrir les réglages iOS" : "Autoriser la localisation") {
+                        if model.location.isDenied, let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
+                        } else {
+                            model.location.requestAccess()
+                        }
+                    }
+                }
+            }
+
+            Section("À propos") {
+                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+                Text("Données : Île-de-France Mobilités, via la plateforme PRIM (API Navitia).")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.muted)
+                Link("prim.iledefrance-mobilites.fr", destination: URL(string: "https://prim.iledefrance-mobilites.fr")!)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background.ignoresSafeArea())
+        .navigationTitle("Réglages")
+        .toolbarBackground(Theme.background, for: .navigationBar)
+    }
+
+    private var locationStatus: String {
+        switch model.location.authorization {
+        case .authorizedAlways: return "Toujours"
+        case .authorizedWhenInUse: return "Pendant l'utilisation"
+        case .denied: return "Refusée"
+        case .restricted: return "Restreinte"
+        case .notDetermined: return "Pas encore demandée"
+        @unknown default: return "Inconnue"
+        }
+    }
+}

@@ -1,0 +1,18 @@
+// Réglages partagés de l'app Ligne.
+// Ne mettez rien de secret ici : créez plutôt Config/Secrets.xcconfig (ignoré par git),
+// en copiant Config/Secrets.example.xcconfig.
+
+// Identifiant unique de l'app sur l'App Store (à créer dans App Store Connect).
+LIGNE_BUNDLE_ID = fr.exemple.ligne
+
+// Identifiant de votre équipe Apple Developer (10 caractères, visible sur developer.apple.com).
+LIGNE_TEAM_ID =
+
+// Adresse du relais PRIM, SANS "https://" (un "//" commencerait un commentaire ici).
+// Vide = l'app démarre en mode démo.
+LIGNE_PROXY_HOST =
+
+// Jeton partagé entre l'app et le relais (APP_TOKEN côté Worker).
+LIGNE_PROXY_TOKEN =
+
+#include? "Secrets.xcconfig"

@@ -1,0 +1,240 @@
+import LigneCore
+import SwiftUI
+
+/// Panneau du bas : heure d'arrivée, progression du trajet, prochains arrêts et étape suivante.
+struct GuidanceSheet: View {
+    let session: GuidanceSession
+    let onShowTransfer: () -> Void
+
+    var body: some View {
+        let p = session.progress
+        VStack(alignment: .leading, spacing: 16) {
+            Capsule()
+                .fill(Color(hex: "3A4150"))
+                .frame(width: 38, height: 5)
+                .frame(maxWidth: .infinity)
+
+            header(p)
+
+            JourneyProgressBar(journey: session.journey, now: session.now)
+
+            content(p)
+
+            if let next = nextRow(p) {
+                Button(action: onShowTransfer) { next }
+                    .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous)
+                .fill(Theme.surface)
+                .shadow(color: .black.opacity(0.4), radius: 20, y: -6)
+                .ignoresSafeArea(edges: .bottom)
+        )
+        .animation(.spring(response: 0.5, dampingFraction: 0.86), value: p.milestone)
+    }
+
+    private func header(_ p: TripProgress) -> some View {
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(LigneFormat.time(p.arrival))
+                    .font(Theme.display(44))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.text)
+                Text("Arrivée · \(LigneFormat.shortName(session.journey.destination?.name ?? "destination"))")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 6) {
+                Text(p.phase == .arrived ? "Terminé" : LigneFormat.duration(p.remaining))
+                    .font(.system(size: 20, weight: .bold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: true))
+                    .foregroundStyle(Theme.text)
+                freshness
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var freshness: some View {
+        if session.isDemo {
+            HStack(spacing: 6) {
+                DemoBadge()
+                Text("×\(Int(GuidanceSession.demoSpeed))")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.warning)
+            }
+        } else if session.journey.legs.contains(where: \.isRealtime) {
+            HStack(spacing: 6) {
+                LiveDot(size: 7)
+                Text("Temps réel")
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.live)
+        } else {
+            Text("Horaires prévus")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ p: TripProgress) -> some View {
+        switch p.phase {
+        case .riding:
+            StopTimeline(stops: Array(p.upcomingStops.prefix(4)), alighting: p.leg?.alightingStop, now: session.now, color: Color(hex: p.leg?.line?.colorHex ?? "F2F4F7"))
+        case .walking, .transfer, .waiting, .notStarted:
+            if let leg = p.nextTransitLeg, let line = leg.line {
+                HStack(spacing: 12) {
+                    LineBadge(line: line, size: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(line.displayName) · dir. \(line.shortDirection)")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                        Text("Départ de \(LigneFormat.shortName(leg.boardingStop?.name ?? "")) à \(LigneFormat.time(leg.departure))")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+            }
+        case .arrived:
+            Text("Bonne journée ! Le suivi s'arrête tout seul dans quelques minutes.")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private func nextRow(_ p: TripProgress) -> AnyView? {
+        guard p.phase != .arrived, let target = session.upcomingTransit, let line = target.line else { return nil }
+        let walk = session.connectionLeg.map { LigneFormat.duration($0.duration) }
+        let title = walk.map { "\($0) à pied vers \(LigneFormat.shortName(target.boardingStop?.name ?? ""))" }
+            ?? "\(line.displayName) à \(LigneFormat.shortName(target.boardingStop?.name ?? ""))"
+        return AnyView(
+            HStack(spacing: 12) {
+                Image(systemName: "figure.walk")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 34, height: 34)
+                    .background(Theme.track, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.phase == .riding ? "Ensuite" : "Correspondance")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                LineBadge(line: line, size: 26)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.faint)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
+            .accessibilityHint("Affiche le détail de la correspondance et les prochains passages")
+        )
+    }
+}
+
+/// Liste verticale des prochains arrêts, avec le trait de la ligne.
+struct StopTimeline: View {
+    let stops: [StopTime]
+    let alighting: StopTime?
+    let now: Date
+    let color: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
+                let isAlighting = stop.id == alighting?.id
+                HStack(spacing: 14) {
+                    marker(isFirst: index == 0, isAlighting: isAlighting)
+                    Text(LigneFormat.shortName(stop.name))
+                        .font(.system(size: 15, weight: index == 0 || isAlighting ? .bold : .regular))
+                        .foregroundStyle(index == 0 || isAlighting ? Theme.text : Theme.textSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    if isAlighting {
+                        Text("Descendre · \(LigneFormat.countdown(to: stop.arrival, from: now))")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Color(hex: "0E1116"))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    } else {
+                        Text(LigneFormat.countdown(to: stop.arrival, from: now))
+                            .font(.system(size: 13, weight: index == 0 ? .semibold : .regular))
+                            .foregroundStyle(index == 0 ? Theme.live : Theme.muted)
+                    }
+                }
+                .monospacedDigit()
+                .frame(height: 36)
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
+            }
+        }
+        .background(alignment: .leading) {
+            Capsule()
+                .fill(color)
+                .frame(width: 4)
+                .padding(.vertical, 12)
+                .padding(.leading, 8)
+        }
+    }
+
+    @ViewBuilder
+    private func marker(isFirst: Bool, isAlighting: Bool) -> some View {
+        if isFirst || isAlighting {
+            Circle()
+                .fill(isAlighting ? Theme.text : Theme.surface)
+                .frame(width: 20, height: 20)
+                .overlay(Circle().strokeBorder(color, lineWidth: 4))
+        } else {
+            Circle()
+                .fill(Theme.surface)
+                .frame(width: 10, height: 10)
+                .overlay(Circle().strokeBorder(color, lineWidth: 2))
+                .frame(width: 20, height: 20)
+        }
+    }
+}
+
+/// Barre du trajet entier : chaque section à sa couleur, remplie au fil du temps.
+struct JourneyProgressBar: View {
+    let journey: Journey
+    let now: Date
+
+    var body: some View {
+        let legs = journey.meaningfulLegs.filter { $0.kind != .wait }
+        let total = max(1, legs.reduce(0) { $0 + $1.duration })
+        GeometryReader { proxy in
+            let usable = proxy.size.width - 3 * CGFloat(max(0, legs.count - 1))
+            HStack(spacing: 3) {
+                ForEach(legs) { leg in
+                    let color = leg.line.map { Color(hex: $0.colorHex) } ?? Theme.walk
+                    let filled = min(1, max(0, now.timeIntervalSince(leg.departure) / max(1, leg.duration)))
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(color.opacity(0.25))
+                        Capsule().fill(color).frame(width: max(0, usable * CGFloat(leg.duration / total) * CGFloat(filled)))
+                    }
+                    .frame(width: max(6, usable * CGFloat(leg.duration / total)))
+                }
+            }
+        }
+        .frame(height: 6)
+        .animation(.easeInOut(duration: 0.8), value: now)
+        .accessibilityElement()
+        .accessibilityLabel("Progression du trajet")
+    }
+}

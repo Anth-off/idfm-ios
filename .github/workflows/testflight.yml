@@ -1,0 +1,112 @@
+name: TestFlight
+
+# Lancement manuel (onglet Actions › TestFlight › Run workflow) ou en poussant un tag v1.0, v1.1…
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  testflight:
+    name: Archiver et envoyer sur TestFlight
+    runs-on: macos-15
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      LIGNE_TEAM_ID: ${{ vars.LIGNE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier la configuration
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID }}
+        run: |
+          missing=""
+          [ -n "$ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID(secret)"
+          [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID(secret)"
+          [ -n "$ASC_KEY_P8_BASE64" ] || missing="$missing ASC_KEY_P8_BASE64(secret)"
+          [ -n "$LIGNE_TEAM_ID" ] || missing="$missing LIGNE_TEAM_ID(variable)"
+          [ -n "$LIGNE_BUNDLE_ID" ] || missing="$missing LIGNE_BUNDLE_ID(variable)"
+          if [ -n "$missing" ]; then
+            echo "::error::Réglages manquants dans GitHub (Settings › Secrets and variables › Actions) :$missing"
+            exit 1
+          fi
+
+      - name: Tests LigneCore
+        run: swift test --package-path Packages/LigneCore
+
+      - name: Écrire Config/Secrets.xcconfig
+        env:
+          LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID }}
+          LIGNE_PROXY_HOST: ${{ vars.LIGNE_PROXY_HOST }}
+          LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+        run: |
+          {
+            echo "LIGNE_BUNDLE_ID = $LIGNE_BUNDLE_ID"
+            echo "LIGNE_TEAM_ID = $LIGNE_TEAM_ID"
+            echo "LIGNE_PROXY_HOST = $LIGNE_PROXY_HOST"
+            echo "LIGNE_PROXY_TOKEN = $LIGNE_PROXY_TOKEN"
+          } > Config/Secrets.xcconfig
+
+      - name: Installer la clé API App Store Connect
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
+
+      - name: Générer le projet Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Archiver
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project Ligne.xcodeproj \
+            -scheme Ligne \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Ligne.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }}
+
+      - name: Exporter et envoyer sur TestFlight
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${LIGNE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Ligne.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Résumé
+        run: |
+          echo "### Build ${{ github.run_number }} envoyé sur TestFlight" >> "$GITHUB_STEP_SUMMARY"
+          echo "Il apparaît dans App Store Connect › TestFlight après le traitement par Apple (souvent 10 à 30 minutes)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Nettoyer la clé
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc" Config/Secrets.xcconfig

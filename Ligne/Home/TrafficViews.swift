@@ -1,0 +1,132 @@
+import LigneCore
+import SwiftUI
+
+/// Bloc « État du trafic » de l'accueil : pastilles des lignes et alerte la plus grave.
+struct TrafficSummary: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("État du trafic")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                if let updated = model.trafficUpdated {
+                    Text(updated, format: .relative(presentation: .named))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                }
+            }
+
+            switch model.trafficLoad {
+            case .failed(let message) where model.statuses.isEmpty:
+                Text(message).font(.system(size: 13)).foregroundStyle(Theme.muted)
+            case .loading where model.statuses.isEmpty:
+                ProgressView().tint(Theme.muted)
+            default:
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 34, maximum: 40), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(model.statuses) { status in
+                        StatusBadge(status: status)
+                    }
+                }
+                if let worst = model.worstStatuses.first, let message = worst.messages.first {
+                    TrafficAlert(title: worst.line.displayName, message: message)
+                }
+            }
+        }
+    }
+}
+
+struct StatusBadge: View {
+    let status: LineStatus
+
+    var body: some View {
+        LineBadge(line: status.line, size: 32)
+            .overlay(alignment: .topTrailing) {
+                if status.level != .normal {
+                    Circle()
+                        .fill(status.level == .blocked ? Theme.blocked : Theme.warning)
+                        .frame(width: 11, height: 11)
+                        .overlay(Circle().stroke(Theme.background, lineWidth: 2))
+                        .offset(x: 3, y: -3)
+                }
+            }
+            .accessibilityLabel("\(status.line.displayName) : \(TrafficText.label(status.level))")
+    }
+}
+
+enum TrafficText {
+    static func label(_ level: TrafficLevel) -> String {
+        switch level {
+        case .normal: return "trafic normal"
+        case .disrupted: return "perturbé"
+        case .blocked: return "interrompu"
+        }
+    }
+}
+
+/// Onglet Trafic : chaque ligne et ses messages.
+struct TrafficView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        List {
+            if model.isDemo {
+                Section {
+                    Text("Mode démo : ces états de ligne sont des exemples.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.warning)
+                }
+                .listRowBackground(Theme.warningBackground)
+            }
+            section("Métro", mode: .metro)
+            section("RER", mode: .rer)
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background.ignoresSafeArea())
+        .navigationTitle("Trafic")
+        .toolbarBackground(Theme.background, for: .navigationBar)
+        .refreshable { await model.refreshTraffic() }
+        .task { if model.statuses.isEmpty { await model.refreshTraffic() } }
+        .overlay {
+            if let message = model.trafficLoad.errorMessage, model.statuses.isEmpty {
+                ContentUnavailableView("Trafic indisponible", systemImage: "wifi.exclamationmark", description: Text(message))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, mode: TransitMode) -> some View {
+        let items = model.statuses.filter { $0.line.mode == mode }
+        if !items.isEmpty {
+            Section(title) {
+                ForEach(items) { status in
+                    HStack(alignment: .top, spacing: 14) {
+                        LineBadge(line: status.line, size: 30)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(status.level == .normal ? "Trafic normal" : TrafficText.label(status.level).capitalized)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(color(status.level))
+                            ForEach(status.messages, id: \.self) { message in
+                                Text(message)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .listRowBackground(Theme.surface)
+                }
+            }
+        }
+    }
+
+    private func color(_ level: TrafficLevel) -> Color {
+        switch level {
+        case .normal: return Theme.live
+        case .disrupted: return Theme.warning
+        case .blocked: return Theme.blocked
+        }
+    }
+}

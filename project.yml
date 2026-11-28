@@ -1,0 +1,91 @@
+# Projet Xcode généré par XcodeGen : `brew install xcodegen && xcodegen`
+name: Ligne
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: fr
+
+configFiles:
+  Debug: Config/Ligne.xcconfig
+  Release: Config/Ligne.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: $(LIGNE_TEAM_ID)
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+
+packages:
+  LigneCore:
+    path: Packages/LigneCore
+
+targets:
+  Ligne:
+    type: application
+    platform: iOS
+    sources:
+      - path: Ligne
+      - path: Shared
+    dependencies:
+      - package: LigneCore
+      - target: LigneWidgets
+    info:
+      path: Ligne/Info.plist
+      properties:
+        CFBundleDisplayName: Ligne
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.navigation
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIUserInterfaceStyle: Dark
+        UIBackgroundModes:
+          - location
+        NSSupportsLiveActivities: true
+        NSLocationWhenInUseUsageDescription: Ligne utilise votre position pour partir d'où vous êtes et vous guider pendant le trajet.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Ligne continue de suivre votre trajet écran verrouillé pour mettre à jour l'écran de verrouillage.
+        ITSAppUsesNonExemptEncryption: false
+        LigneProxyHost: $(LIGNE_PROXY_HOST)
+        LigneProxyToken: $(LIGNE_PROXY_TOKEN)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LIGNE_BUNDLE_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+  LigneWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LigneWidgets
+      - path: Shared
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: LigneWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Ligne
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LIGNE_BUNDLE_ID).widgets
+
+schemes:
+  Ligne:
+    build:
+      targets:
+        Ligne: all
+    run:
+      config: Debug
+    archive:
+      config: Release

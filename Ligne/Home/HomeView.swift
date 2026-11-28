@@ -1,0 +1,336 @@
+import LigneCore
+import SwiftUI
+
+enum PlaceField: String, Identifiable {
+    case origin, destination, home, work
+    var id: String { rawValue }
+}
+
+/// Écran 1 de la maquette : « Où va-t-on ? »
+struct HomeView: View {
+    @Environment(AppModel.self) private var model
+    @State private var picking: PlaceField?
+    @State private var showTime = false
+    @State private var showResults = false
+    @State private var appeared = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header
+                    searchCard
+                    optionChips
+                    Button {
+                        showResults = true
+                        Task { await model.searchJourneys() }
+                    } label: {
+                        Label("Voir les itinéraires", systemImage: "arrow.right")
+                            .labelStyle(TrailingIconLabelStyle())
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(model.destination == nil)
+                    .opacity(model.destination == nil ? 0.5 : 1)
+
+                    favorites
+                    if !model.recents.isEmpty { recents }
+                    TrafficSummary()
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
+                .opacity(appeared ? 1 : 0)
+                .offset(y: appeared ? 0 : 12)
+            }
+            .scrollIndicators(.hidden)
+            .background(Theme.background.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $showResults) { JourneyListView() }
+            .sheet(item: $picking) { field in
+                PlaceSearchView(field: field)
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showTime) {
+                TimeOptionsSheet()
+                    .presentationDetents([.medium])
+                    .presentationDragIndicator(.visible)
+            }
+            .task {
+                withAnimation(.spring(response: 0.6, dampingFraction: 0.85)) { appeared = true }
+                model.location.requestAccess()
+                if model.statuses.isEmpty { await model.refreshTraffic() }
+            }
+        }
+    }
+
+    // MARK: Sections
+
+    private var header: some View {
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Île-de-France · Temps réel").eyebrowStyle()
+                Text("Où va-t-on ?")
+                    .font(Theme.display(46))
+                    .foregroundStyle(Theme.text)
+            }
+            Spacer()
+            if model.isDemo {
+                DemoBadge()
+            } else {
+                HStack(spacing: 8) {
+                    LiveDot()
+                    Text("En direct")
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.live)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(Theme.liveBackground, in: Capsule())
+            }
+        }
+    }
+
+    private var searchCard: some View {
+        ZStack(alignment: .trailing) {
+            VStack(spacing: 0) {
+                fieldButton(label: "Départ", value: model.originLabel, isOrigin: true) { picking = .origin }
+                Rectangle().fill(Theme.divider).frame(height: 1).padding(.leading, 40).padding(.trailing, 64)
+                fieldButton(label: "Arrivée", value: model.destination?.label ?? "Choisir une destination", isOrigin: false, isPlaceholder: model.destination == nil) {
+                    picking = .destination
+                }
+            }
+            .padding(6)
+
+            Button {
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { model.swapPlaces() }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.surfaceRaised, in: Circle())
+                    .overlay(Circle().strokeBorder(Theme.stroke))
+            }
+            .padding(.trailing, 16)
+            .accessibilityLabel("Inverser départ et arrivée")
+            .sensoryFeedback(.selection, trigger: model.destination?.id)
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(alignment: .topLeading) {
+            // Pointillés entre le départ et l'arrivée.
+            DashedLine()
+                .rotation(.degrees(90))
+                .stroke(Color(hex: "5A6372"), style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
+                .frame(width: 40, height: 2)
+                .offset(x: 6, y: 66)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func fieldButton(label: String, value: String, isOrigin: Bool, isPlaceholder: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Group {
+                    if isOrigin {
+                        Circle().strokeBorder(Theme.text, lineWidth: 3)
+                    } else {
+                        RoundedRectangle(cornerRadius: 3).fill(Theme.text)
+                    }
+                }
+                .frame(width: 12, height: 12)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label).eyebrowStyle()
+                    Text(value)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(isPlaceholder ? Theme.muted : Theme.text)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 64)
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(label) : \(value)")
+    }
+
+    private var optionChips: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                Button { showTime = true } label: {
+                    Label(timeLabel, systemImage: "clock")
+                }
+                .buttonStyle(ChipButtonStyle())
+
+                Button {
+                    model.wheelchair.toggle()
+                } label: {
+                    Label("Sans escaliers", systemImage: model.wheelchair ? "checkmark" : "figure.roll")
+                }
+                .buttonStyle(ChipButtonStyle(isOn: model.wheelchair))
+                .accessibilityAddTraits(model.wheelchair ? .isSelected : [])
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private var timeLabel: String {
+        guard let date = model.date else { return "Partir maintenant" }
+        let prefix = model.timeMode == .departure ? "Départ" : "Arrivée"
+        let day = Calendar.current.isDateInToday(date) ? "" : date.formatted(.dateTime.weekday(.abbreviated).day()) + " "
+        return "\(prefix) \(day)\(LigneFormat.time(date))"
+    }
+
+    private var favorites: some View {
+        Grid(horizontalSpacing: 10) {
+            GridRow {
+                FavoriteTile(title: "Maison", systemImage: "house.fill", place: model.home) {
+                    open(model.home, or: .home)
+                } onEdit: { picking = .home } onClear: { model.home = nil }
+                FavoriteTile(title: "Travail", systemImage: "briefcase.fill", place: model.work) {
+                    open(model.work, or: .work)
+                } onEdit: { picking = .work } onClear: { model.work = nil }
+            }
+        }
+    }
+
+    private var recents: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Récents")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.text)
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(model.recents.prefix(6)) { place in
+                        Button { open(place, or: .destination) } label: {
+                            Label(place.name, systemImage: PlaceIcon.name(for: place.kind))
+                        }
+                        .buttonStyle(ChipButtonStyle())
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func open(_ place: Place?, or field: PlaceField) {
+        guard let place else {
+            picking = field
+            return
+        }
+        model.destination = place
+        showResults = true
+        Task { await model.searchJourneys() }
+    }
+}
+
+struct TrailingIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 10) {
+            configuration.title
+            configuration.icon
+        }
+    }
+}
+
+/// Raccourci Maison / Travail. Appui long pour modifier.
+struct FavoriteTile: View {
+    let title: String
+    let systemImage: String
+    let place: Place?
+    let onTap: () -> Void
+    let onEdit: () -> Void
+    let onClear: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 34, height: 34)
+                    .background(Theme.chip, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                    Text(place.map { LigneFormat.shortName($0.label) } ?? "Ajouter")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card(padding: 14, radius: 20)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Modifier", systemImage: "pencil", action: onEdit)
+            if place != nil {
+                Button("Retirer", systemImage: "trash", role: .destructive, action: onClear)
+            }
+        }
+    }
+}
+
+enum PlaceIcon {
+    static func name(for kind: Place.Kind) -> String {
+        switch kind {
+        case .stopArea, .stopPoint: return "tram.fill"
+        case .address: return "mappin.and.ellipse"
+        case .poi: return "star.fill"
+        case .city: return "building.2.fill"
+        case .currentLocation: return "location.fill"
+        case .other: return "mappin"
+        }
+    }
+}
+
+/// Réglage de l'heure et de l'accessibilité.
+struct TimeOptionsSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var mode: JourneyRequest.TimeMode = .departure
+    @State private var date = Date()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Quand partez-vous ?")
+                .font(Theme.display(30))
+                .foregroundStyle(Theme.text)
+            Picker("Type d'horaire", selection: $mode) {
+                Text("Partir à").tag(JourneyRequest.TimeMode.departure)
+                Text("Arriver à").tag(JourneyRequest.TimeMode.arrival)
+            }
+            .pickerStyle(.segmented)
+
+            DatePicker("Heure", selection: $date, in: Date().addingTimeInterval(-3600)..., displayedComponents: [.date, .hourAndMinute])
+                .datePickerStyle(.compact)
+                .environment(\.locale, Locale(identifier: "fr_FR"))
+                .foregroundStyle(Theme.text)
+
+            HStack(spacing: 10) {
+                Button("Maintenant") {
+                    model.date = nil
+                    model.timeMode = .departure
+                    dismiss()
+                }
+                .buttonStyle(ChipButtonStyle())
+                Button("Valider") {
+                    model.date = date
+                    model.timeMode = mode
+                    dismiss()
+                }
+                .buttonStyle(PrimaryButtonStyle())
+            }
+        }
+        .padding(24)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Theme.surface.ignoresSafeArea())
+        .onAppear {
+            date = model.date ?? Date()
+            mode = model.timeMode
+        }
+    }
+}
