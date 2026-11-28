@@ -303,7 +303,8 @@ final class GuidanceSession: Identifiable {
     private func detectOnBoard() async {
         guard Date().timeIntervalSince(onBoardCheckedAt) >= 10, let here = gpsCoordinate else { return }
         onBoardCheckedAt = Date()
-        guard let match = OnBoard.detect(in: journey, at: here, course: location.course, speed: location.speed, now: now) else { return }
+        guard let match = OnBoard.detect(in: journey, at: here, course: location.course, speed: location.speed,
+                                         now: now, fromLeg: progress.legIndex ?? 0) else { return }
         let alreadyThere = progress.phase == .riding && progress.legIndex == match.legIndex
         guard !alreadyThere || abs(match.delta) >= 60 else { return }
         if !alreadyThere, let line = journey.legs[match.legIndex].line {

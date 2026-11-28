@@ -345,11 +345,14 @@ public enum OnBoard {
         course: Double?,
         speed: Double?,
         now: Date,
+        fromLeg: Int = 0,
         maxDistance: Double = 80,
         minSpeed: Double = 5
     ) -> (legIndex: Int, delta: TimeInterval)? {
         guard let speed, speed >= minSpeed else { return nil }
-        for (index, leg) in journey.legs.enumerated() where leg.kind == .transit {
+        // Seulement la section en cours et les suivantes : à une correspondance,
+        // le tracé de la ligne qu'on vient de quitter passe souvent juste à côté.
+        for (index, leg) in journey.legs.enumerated() where leg.kind == .transit && index >= fromLeg {
             let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
             guard track.count >= 2 else { continue }
             let cum = PolylineMath.cumulative(track)

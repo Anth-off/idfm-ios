@@ -227,10 +227,11 @@ final class PlatformAndMissedTests: XCTestCase {
         let rer = journey.legs[4]
         let cum = PolylineMath.cumulative(rer.path)
         // 90 m après le point du quai d'Auber : encore le long du quai (RER de 225 m).
+        // On est à la correspondance (section 2) : le métro 9, déjà fait, passe tout près.
         let alongPlatform = try XCTUnwrap(PolylineMath.point(on: rer.path, cumulative: cum, at: 90))
-        XCTAssertNil(OnBoard.detect(in: journey, at: alongPlatform, course: nil, speed: 6, now: rer.departure))
+        XCTAssertNil(OnBoard.detect(in: journey, at: alongPlatform, course: nil, speed: 6, now: rer.departure, fromLeg: 2))
         let leftStation = try XCTUnwrap(PolylineMath.point(on: rer.path, cumulative: cum, at: 400))
-        XCTAssertEqual(OnBoard.detect(in: journey, at: leftStation, course: nil, speed: 12, now: rer.departure.addingTimeInterval(60))?.legIndex, 4)
+        XCTAssertEqual(OnBoard.detect(in: journey, at: leftStation, course: nil, speed: 12, now: rer.departure.addingTimeInterval(60), fromLeg: 2)?.legIndex, 4)
     }
 
     func testPlatformSlice() {
