@@ -74,6 +74,22 @@ final class AppModel {
         self.home = Self.load(Place.self, key: Keys.home)
         self.work = Self.load(Place.self, key: Keys.work)
         self.recents = Self.load([Place].self, key: Keys.recents) ?? []
+        resumeActiveTrip()
+    }
+
+    /// Reprend le guidage interrompu (mise à jour de l'app, redémarrage).
+    private func resumeActiveTrip() {
+        guard let trip = ActiveTripStore.load(), !service.isDemo else { return }
+        let session = GuidanceSession(
+            journey: trip.journey,
+            service: service,
+            location: location,
+            shareClient: shareClient,
+            plannedArrival: trip.plannedArrival,
+            share: shareClient == nil ? nil : trip.share
+        )
+        guidance = session
+        session.start()
     }
 
     var isDemo: Bool { service.isDemo }

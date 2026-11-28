@@ -54,19 +54,22 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var sharedMilestone = ""
     @ObservationIgnored private var shareNeedsLegs = false
     @ObservationIgnored private var finished = false
+    @ObservationIgnored private var onBoardCheckedAt = Date.distantPast
 
     /// En démo, le temps passe 8 fois plus vite pour voir le trajet avancer.
     nonisolated static let demoSpeed = 8.0
     /// Prénom affiché sur la page partagée (réglable dans Réglages).
     nonisolated static let senderKey = "share.senderName"
 
-    init(journey: Journey, service: TransitService, location: LocationService, shareClient: TripShareClient?) {
+    init(journey: Journey, service: TransitService, location: LocationService, shareClient: TripShareClient?,
+         plannedArrival: Date? = nil, share: TripShareClient.Created? = nil) {
         let demo = service.isDemo
         let clock = demo
             ? TripClock(realStart: Date(), tripStart: journey.departure.addingTimeInterval(-45), speed: GuidanceSession.demoSpeed)
             : TripClock(realStart: Date(), tripStart: Date(), speed: 1)
         self.journey = journey
-        self.plannedArrival = journey.arrival
+        self.plannedArrival = plannedArrival ?? journey.arrival
+        self.share = share
         self.service = service
         self.location = location
         self.shareClient = shareClient
@@ -135,6 +138,7 @@ final class GuidanceSession: Identifiable {
             staleDate: clock.real(progress.legEnd.addingTimeInterval(120))
         )
         lastMilestone = progress.milestone
+        save()
         updateMotion()
         motionLoop = Task { [weak self] in
             while !Task.isCancelled {
@@ -173,6 +177,7 @@ final class GuidanceSession: Identifiable {
         if share != nil {
             Task { await self.pushShare(status: arrived ? .arrived : .stopped) }
         }
+        ActiveTripStore.clear()
     }
 
     private var activityState: TripActivityAttributes.ContentState {
@@ -200,6 +205,7 @@ final class GuidanceSession: Identifiable {
     private func step() async {
         update()
         if !isDemo {
+            await detectOnBoard()
             await refreshRideRealtime()
             await refreshLineStatuses()
         }
@@ -218,6 +224,7 @@ final class GuidanceSession: Identifiable {
             await activity.end(state: activityState, dismissAfter: 300)
             await NotificationService.shared.cancel(prefix: TripAlerts.alightPrefix)
             await pushShare(status: .arrived)
+            ActiveTripStore.clear()
         }
     }
 
@@ -231,6 +238,30 @@ final class GuidanceSession: Identifiable {
             departuresKey = nil
         }
         await rescheduleAlerts()
+        save()
+    }
+
+    /// Sauvegarde le trajet suivi pour le reprendre après une mise à jour ou un redémarrage.
+    private func save() {
+        guard !isDemo, !finished else { return }
+        ActiveTripStore.save(ActiveTripStore.Trip(journey: journey, plannedArrival: plannedArrival, share: share))
+    }
+
+    // MARK: À bord
+
+    /// Le GPS montre-t-il qu'on est déjà dans une rame du trajet (même plus tôt ou plus tard que prévu) ?
+    /// Si oui, le trajet est recalé sur ce train. En surface, cela suit aussi les retards au GPS.
+    private func detectOnBoard() async {
+        guard Date().timeIntervalSince(onBoardCheckedAt) >= 10, let here = gpsCoordinate else { return }
+        onBoardCheckedAt = Date()
+        guard let match = OnBoard.detect(in: journey, at: here, course: location.course, speed: location.speed, now: now) else { return }
+        let alreadyThere = progress.phase == .riding && progress.legIndex == match.legIndex
+        guard !alreadyThere || abs(match.delta) >= 60 else { return }
+        if !alreadyThere, let line = journey.legs[match.legIndex].line {
+            notice = "Vous êtes dans le \(line.displayName) : le trajet suit votre train."
+        }
+        realtimeFetchedAt = Date()
+        await apply(journey.boarding(legIndex: match.legIndex, shiftedBy: match.delta))
     }
 
     private func rescheduleAlerts() async {
@@ -393,6 +424,7 @@ final class GuidanceSession: Identifiable {
         defer { isStartingShare = false }
         do {
             share = try await client.create(snapshot(status: .active, includeLegs: true))
+            save()
             sharePushedAt = Date()
             sharedMilestone = progress.milestone
             shareNeedsLegs = false
@@ -404,6 +436,7 @@ final class GuidanceSession: Identifiable {
     func stopSharing() async {
         guard let current = share, let client = shareClient else { return }
         share = nil
+        save()
         try? await client.stop(current)
     }
 

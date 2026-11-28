@@ -3,7 +3,7 @@ import LigneCore
 
 /// Publie l'état du trajet sur le relais pour la page web suivie par un proche.
 struct TripShareClient: Sendable {
-    struct Created: Equatable {
+    struct Created: Equatable, Codable {
         let id: String
         let editKey: String
         let url: URL

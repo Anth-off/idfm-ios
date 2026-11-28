@@ -41,6 +41,18 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         authorization == .denied || authorization == .restricted
     }
 
+    /// Vitesse en m/s (nil si inconnue).
+    var speed: Double? {
+        guard let location, location.speed >= 0, -location.timestamp.timeIntervalSinceNow < 20 else { return nil }
+        return location.speed
+    }
+
+    /// Direction du déplacement en degrés (0 = nord), nil si inconnue.
+    var course: Double? {
+        guard let location, location.course >= 0, location.speed >= 1 else { return nil }
+        return location.course
+    }
+
     /// Précision horizontale de la dernière position, en mètres.
     var accuracy: Double? {
         guard let location, location.horizontalAccuracy >= 0 else { return nil }

@@ -329,3 +329,82 @@ public enum ShareText {
         return text
     }
 }
+
+// MARK: - Détection « à bord »
+
+public enum OnBoard {
+    /// Le voyageur est-il dans la rame d'une des lignes du trajet ?
+    ///
+    /// Conditions : vitesse de véhicule, GPS à moins de `maxDistance` du tracé,
+    /// déjà passé le point de montée, et cap dans le sens de la ligne (pas le train d'en face).
+    /// Renvoie la section et l'écart entre l'heure actuelle et l'heure à laquelle le train prévu
+    /// passerait à cet endroit (négatif : on est dans un train plus tôt que prévu).
+    public static func detect(
+        in journey: Journey,
+        at position: Coordinate,
+        course: Double?,
+        speed: Double?,
+        now: Date,
+        maxDistance: Double = 80,
+        minSpeed: Double = 5
+    ) -> (legIndex: Int, delta: TimeInterval)? {
+        guard let speed, speed >= minSpeed else { return nil }
+        for (index, leg) in journey.legs.enumerated() where leg.kind == .transit {
+            let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
+            guard track.count >= 2 else { continue }
+            let cum = PolylineMath.cumulative(track)
+            guard let total = cum.last, total > 100 else { continue }
+            let along = PolylineMath.project(position, onto: track, cumulative: cum)
+            guard along > 30, along < total - 30,
+                  let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
+                  position.distance(to: nearest) <= maxDistance else { continue }
+
+            if let course, course >= 0,
+               let behind = PolylineMath.point(on: track, cumulative: cum, at: along - 40),
+               let ahead = PolylineMath.point(on: track, cumulative: cum, at: along + 40) {
+                let trackBearing = behind.bearing(to: ahead)
+                let gap = abs((course - trackBearing + 540).truncatingRemainder(dividingBy: 360) - 180)
+                guard gap <= 60 else { continue }
+            }
+
+            // Heure prévue du passage du train à cet endroit, entre deux arrêts.
+            let marks = leg.stops.compactMap { stop -> (along: Double, departure: Date, arrival: Date)? in
+                guard let c = stop.coordinate else { return nil }
+                return (PolylineMath.project(c, onto: track, cumulative: cum), stop.departure, stop.arrival)
+            }.sorted { $0.along < $1.along }
+            guard marks.count >= 2 else { continue }
+            var planned: Date?
+            for k in 0..<(marks.count - 1) where marks[k].along <= along && along <= marks[k + 1].along {
+                let span = marks[k + 1].along - marks[k].along
+                let f = span > 0 ? (along - marks[k].along) / span : 0
+                let travel = marks[k + 1].arrival.timeIntervalSince(marks[k].departure)
+                planned = marks[k].departure.addingTimeInterval(travel * f)
+                break
+            }
+            guard let planned else { continue }
+            return (index, now.timeIntervalSince(planned))
+        }
+        return nil
+    }
+}
+
+extension Journey {
+    /// Le voyageur est à bord de la section `legIndex` avec `delta` secondes d'écart sur l'horaire prévu :
+    /// cette section et tout ce qui la précède sont décalés (donc passés), ainsi que la marche qui suit,
+    /// jusqu'à la prochaine ligne, qui garde son horaire.
+    public func boarding(legIndex: Int, shiftedBy delta: TimeInterval) -> Journey {
+        guard legs.indices.contains(legIndex), abs(delta) >= 1 else { return self }
+        var copy = self
+        for j in 0...legIndex {
+            copy.legs[j] = legs[j].retimed(by: delta)
+        }
+        var index = legIndex + 1
+        while index < legs.count, legs[index].kind != .transit {
+            copy.legs[index] = legs[index].retimed(by: delta)
+            index += 1
+        }
+        copy.departure += delta
+        if index >= legs.count { copy.arrival += delta }
+        return copy
+    }
+}

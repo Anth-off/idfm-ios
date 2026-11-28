@@ -138,3 +138,46 @@ final class BearingTests: XCTestCase {
         XCTAssertEqual(here.bearing(to: Coordinate(latitude: 48.85, longitude: 2.34)), 270, accuracy: 0.5)
     }
 }
+
+final class OnBoardTests: XCTestCase {
+    var journey: Journey!
+
+    override func setUpWithError() throws {
+        journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+    }
+
+    /// Un point du tracé du métro, entre le 3e et le 4e arrêt, et le cap de la ligne à cet endroit.
+    private func pointOnMetro() throws -> (Coordinate, Double) {
+        let metro = journey.legs[1]
+        let a = try XCTUnwrap(metro.stops[2].coordinate), b = try XCTUnwrap(metro.stops[3].coordinate)
+        let mid = Coordinate(latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
+        let cum = PolylineMath.cumulative(metro.path)
+        let onTrack = try XCTUnwrap(PolylineMath.point(on: metro.path, cumulative: cum, at: PolylineMath.project(mid, onto: metro.path, cumulative: cum)))
+        return (onTrack, a.bearing(to: b))
+    }
+
+    func testDetectsAnEarlierTrain() throws {
+        let (position, course) = try pointOnMetro()
+        let metro = journey.legs[1]
+        // 20 minutes avant le passage prévu : on est dans un train plus tôt.
+        let now = metro.stops[2].departure.addingTimeInterval(-20 * 60)
+        let match = try XCTUnwrap(OnBoard.detect(in: journey, at: position, course: course, speed: 12, now: now))
+        XCTAssertEqual(match.legIndex, 1)
+        XCTAssertEqual(match.delta, -20 * 60, accuracy: 120)
+
+        let recaled = journey.boarding(legIndex: match.legIndex, shiftedBy: match.delta)
+        let progress = TripTracker.progress(for: recaled, at: now, userLocation: position)
+        XCTAssertEqual(progress.phase, .riding, "on suit le train réel, pas une marche vers la gare")
+        XCTAssertEqual(progress.legIndex, 1)
+        XCTAssertEqual(recaled.legs[4].departure, journey.legs[4].departure, "le RER garde son horaire")
+    }
+
+    func testIgnoresWalkingSpeedOppositeDirectionAndFarAway() throws {
+        let (position, course) = try pointOnMetro()
+        let now = journey.legs[1].stops[2].departure
+        XCTAssertNil(OnBoard.detect(in: journey, at: position, course: course, speed: 1.4, now: now), "à pied")
+        XCTAssertNil(OnBoard.detect(in: journey, at: position, course: (course + 180).truncatingRemainder(dividingBy: 360), speed: 12, now: now), "train d'en face")
+        XCTAssertNil(OnBoard.detect(in: journey, at: Coordinate(latitude: 48.80, longitude: 2.20), course: course, speed: 12, now: now), "loin de la ligne")
+        XCTAssertNotNil(OnBoard.detect(in: journey, at: position, course: nil, speed: 12, now: now), "sans cap, on se fie au tracé")
+    }
+}
