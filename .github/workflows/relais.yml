@@ -1,0 +1,65 @@
+name: Relais PRIM
+
+# Met en ligne le relais Cloudflare (dossier proxy/) avec la clé PRIM, sans jamais l'exposer dans l'app.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["proxy/**"]
+
+jobs:
+  deploy:
+    name: Tester et déployer le relais
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier la configuration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+          LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          [ -n "$PRIM_API_KEY" ] || missing="$missing PRIM_API_KEY"
+          [ -n "$LIGNE_PROXY_TOKEN" ] || missing="$missing LIGNE_PROXY_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::error::Secrets manquants dans GitHub (Settings › Secrets and variables › Actions) :$missing"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tests du relais
+        run: npm test
+        working-directory: proxy
+
+      - name: Déployer sur Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: proxy
+          secrets: |
+            PRIM_API_KEY
+            APP_TOKEN
+        env:
+          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+          APP_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+
+      - name: Vérifier que le relais répond
+        if: ${{ vars.LIGNE_PROXY_HOST != '' }}
+        env:
+          HOST: ${{ vars.LIGNE_PROXY_HOST }}
+          TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+        run: |
+          sleep 5
+          curl -fsS "https://$HOST/health"
+          echo
+          curl -fsS -H "X-Ligne-Token: $TOKEN" "https://$HOST/v2/navitia/places?q=chatelet&count=1" | head -c 300
+          echo

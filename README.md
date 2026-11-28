@@ -32,7 +32,11 @@ Une clé API placée dans une app iPhone peut être extraite par n'importe qui. 
 
 ### 1. Déployer le relais (gratuit, 5 minutes)
 
-Il faut un compte [Cloudflare](https://dash.cloudflare.com/sign-up) et Node.js.
+Il faut un compte [Cloudflare](https://dash.cloudflare.com/sign-up).
+
+**Depuis GitHub (sans rien installer)** : dans Cloudflare, ouvrez Workers & Pages une première fois pour choisir votre sous-domaine `*.workers.dev`, puis créez un jeton API (My Profile › API Tokens › modèle « Edit Cloudflare Workers »). Ajoutez dans les secrets GitHub (voir l'étape 3) `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` (visible sur la page d'accueil Workers), `PRIM_API_KEY` et `LIGNE_PROXY_TOKEN`, puis lancez Actions › **Relais PRIM** › Run workflow. L'adresse du relais est `ligne-prim-proxy.<votre-sous-domaine>.workers.dev`.
+
+**Ou depuis un ordinateur** avec Node.js :
 
 ```sh
 cd proxy
@@ -72,6 +76,9 @@ Dans le dépôt : Settings › Secrets and variables › Actions.
 | `ASC_ISSUER_ID` | Issuer ID |
 | `ASC_KEY_P8_BASE64` | le fichier `.p8` encodé : `base64 -i AuthKey_XXXX.p8 \| pbcopy` sur Mac |
 | `LIGNE_PROXY_TOKEN` | le même jeton que `APP_TOKEN` du relais |
+| `PRIM_API_KEY` | votre clé PRIM (seulement pour le workflow Relais PRIM) |
+| `CLOUDFLARE_API_TOKEN` | jeton API Cloudflare (seulement pour le workflow Relais PRIM) |
+| `CLOUDFLARE_ACCOUNT_ID` | identifiant de compte Cloudflare (seulement pour le workflow Relais PRIM) |
 
 ### 4. Envoyer sur TestFlight
 
