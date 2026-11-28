@@ -1,0 +1,133 @@
+// Relais PRIM pour l'app Ligne.
+//
+// L'app n'embarque jamais la clé PRIM : elle appelle ce Worker, qui ajoute
+// la clé côté serveur et ne laisse passer que les routes Navitia utilisées
+// par l'app. Les réponses peu changeantes (lieux, état des lignes) sont
+// mises en cache pour économiser le quota PRIM (1 000 requêtes/jour par défaut).
+
+export const UPSTREAM = "https://prim.iledefrance-mobilites.fr/marketplace";
+
+// Routes autorisées, avec la durée de cache en secondes (0 = pas de cache).
+const SEGMENT = "[A-Za-z0-9:_.\\-]+";
+export const ROUTES = [
+  { pattern: new RegExp("^/v2/navitia/places$"), ttl: 3600 },
+  { pattern: new RegExp("^/v2/navitia/journeys$"), ttl: 0 },
+  {
+    pattern: new RegExp(`^/v2/navitia/stop_points/${SEGMENT}/lines/${SEGMENT}/departures$`),
+    ttl: 20,
+  },
+  { pattern: new RegExp(`^/v2/navitia/stop_areas/${SEGMENT}/departures$`), ttl: 20 },
+  {
+    pattern: new RegExp(`^/v2/navitia/physical_modes/physical_mode:[A-Za-z]+/lines$`),
+    ttl: 120,
+  },
+];
+
+const MAX_QUERY_LENGTH = 1024;
+
+function json(status, body, extraHeaders = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", ...extraHeaders },
+  });
+}
+
+export function matchRoute(pathname) {
+  if (pathname.split("/").some((segment) => segment === "." || segment === "..")) return null;
+  return ROUTES.find((route) => route.pattern.test(pathname)) ?? null;
+}
+
+// Compare deux chaînes en temps constant pour ne pas révéler le jeton.
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+export async function handle(request, env, ctx, deps = {}) {
+  const fetchImpl = deps.fetch ?? fetch;
+  const cache = deps.cache ?? (typeof caches !== "undefined" ? caches.default : null);
+
+  if (request.method === "OPTIONS") return new Response(null, { status: 204 });
+  if (request.method !== "GET") {
+    return json(405, { error: "method_not_allowed", message: "Seules les requêtes GET sont acceptées." });
+  }
+
+  const url = new URL(request.url);
+
+  if (url.pathname === "/health") return json(200, { ok: true });
+
+  if (env.APP_TOKEN) {
+    const token = request.headers.get("x-ligne-token");
+    if (!safeEqual(token, env.APP_TOKEN)) {
+      return json(401, { error: "unauthorized", message: "Jeton d'application manquant ou invalide." });
+    }
+  }
+
+  const route = matchRoute(url.pathname);
+  if (!route) return json(404, { error: "not_found", message: "Route non prise en charge par le relais." });
+  if (url.search.length > MAX_QUERY_LENGTH) {
+    return json(414, { error: "query_too_long", message: "Paramètres de requête trop longs." });
+  }
+
+  if (!env.PRIM_API_KEY) {
+    return json(500, { error: "missing_key", message: "PRIM_API_KEY n'est pas configurée sur le relais." });
+  }
+
+  const upstreamURL = `${UPSTREAM}${url.pathname}${url.search}`;
+  const cacheKey = new Request(upstreamURL, { method: "GET" });
+
+  if (route.ttl > 0 && cache) {
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      const hit = new Response(cached.body, cached);
+      hit.headers.set("x-ligne-cache", "hit");
+      return hit;
+    }
+  }
+
+  let upstream;
+  try {
+    upstream = await fetchImpl(upstreamURL, {
+      method: "GET",
+      headers: { apikey: env.PRIM_API_KEY, accept: "application/json" },
+    });
+  } catch (error) {
+    return json(502, { error: "upstream_unreachable", message: "PRIM ne répond pas pour le moment." });
+  }
+
+  if (upstream.status === 401 || upstream.status === 403) {
+    return json(502, {
+      error: "upstream_auth",
+      message: "PRIM refuse la clé du relais. Vérifiez PRIM_API_KEY.",
+    });
+  }
+  if (upstream.status === 429) {
+    return json(429, { error: "quota", message: "Quota PRIM atteint. Réessayez plus tard." }, { "retry-after": "60" });
+  }
+
+  const response = new Response(upstream.body, {
+    status: upstream.status,
+    headers: {
+      "content-type": upstream.headers.get("content-type") ?? "application/json; charset=utf-8",
+      "cache-control": route.ttl > 0 ? `public, max-age=${route.ttl}` : "no-store",
+      "x-ligne-cache": "miss",
+    },
+  });
+
+  if (route.ttl > 0 && cache && upstream.ok) {
+    const toStore = response.clone();
+    const put = cache.put(cacheKey, toStore);
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put);
+    else await put;
+  }
+
+  return response;
+}
+
+export default {
+  fetch(request, env, ctx) {
+    return handle(request, env, ctx);
+  },
+};

@@ -1,0 +1,7 @@
+name = "ligne-prim-proxy"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+# Les secrets ne vont jamais dans ce fichier. Ajoutez-les avec :
+#   npx wrangler@3 secret put PRIM_API_KEY
+#   npx wrangler@3 secret put APP_TOKEN

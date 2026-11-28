@@ -1,0 +1,10 @@
+{
+  "name": "ligne-prim-proxy",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "dev": "npx wrangler@3 dev",
+    "deploy": "npx wrangler@3 deploy"
+  }
+}

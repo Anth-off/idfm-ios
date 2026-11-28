@@ -1,0 +1,280 @@
+import Foundation
+
+/// Point géographique, indépendant de CoreLocation pour rester testable partout.
+public struct Coordinate: Hashable, Codable, Sendable {
+    public var latitude: Double
+    public var longitude: Double
+
+    public init(latitude: Double, longitude: Double) {
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+
+    /// Format attendu par Navitia : "lon;lat".
+    public var navitiaValue: String {
+        String(format: "%.6f;%.6f", locale: Locale(identifier: "en_US_POSIX"), longitude, latitude)
+    }
+
+    /// Distance en mètres (formule de haversine).
+    public func distance(to other: Coordinate) -> Double {
+        let r = 6_371_000.0
+        let dLat = (other.latitude - latitude) * .pi / 180
+        let dLon = (other.longitude - longitude) * .pi / 180
+        let a = sin(dLat / 2) * sin(dLat / 2)
+            + cos(latitude * .pi / 180) * cos(other.latitude * .pi / 180) * sin(dLon / 2) * sin(dLon / 2)
+        return 2 * r * atan2(sqrt(a), sqrt(1 - a))
+    }
+}
+
+public struct Place: Hashable, Codable, Identifiable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case stopArea, stopPoint, address, poi, city, currentLocation, other
+    }
+
+    public var id: String
+    public var name: String
+    public var label: String
+    public var kind: Kind
+    public var coordinate: Coordinate?
+
+    public init(id: String, name: String, label: String? = nil, kind: Kind, coordinate: Coordinate?) {
+        self.id = id
+        self.name = name
+        self.label = label ?? name
+        self.kind = kind
+        self.coordinate = coordinate
+    }
+
+    /// Valeur à envoyer dans `from` / `to` d'une recherche d'itinéraire.
+    public var navitiaValue: String {
+        let isNavitiaID = id.hasPrefix("stop_area:") || id.hasPrefix("stop_point:") || id.hasPrefix("poi:")
+        if isNavitiaID { return id }
+        return coordinate?.navitiaValue ?? id
+    }
+
+    public static func currentLocation(_ coordinate: Coordinate) -> Place {
+        Place(id: coordinate.navitiaValue, name: "Ma position", kind: .currentLocation, coordinate: coordinate)
+    }
+}
+
+public enum TransitMode: String, Codable, Sendable {
+    case metro, rer, train, tram, bus, cable, other
+
+    public init(commercialMode: String?, physicalMode: String? = nil) {
+        let value = (commercialMode ?? physicalMode ?? "").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .init(identifier: "fr_FR"))
+        if value.contains("metro") { self = .metro }
+        else if value.contains("rer") { self = .rer }
+        else if value.contains("tram") { self = .tram }
+        else if value.contains("bus") || value.contains("noctilien") || value.contains("navette") { self = .bus }
+        else if value.contains("train") || value.contains("transilien") || value == "ter" { self = .train }
+        else if value.contains("cable") || value.contains("funiculaire") { self = .cable }
+        else { self = .other }
+    }
+
+    /// Le métro s'affiche dans un rond, le RER et le train dans un carré arrondi.
+    public var isUnderground: Bool { self == .metro || self == .rer }
+}
+
+public struct LineInfo: Hashable, Codable, Sendable {
+    public var id: String?
+    public var code: String
+    public var mode: TransitMode
+    public var modeName: String
+    public var colorHex: String
+    public var textColorHex: String
+    public var direction: String
+    public var headsign: String?
+    public var network: String?
+
+    public init(id: String?, code: String, mode: TransitMode, modeName: String, colorHex: String, textColorHex: String, direction: String, headsign: String? = nil, network: String? = nil) {
+        self.id = id
+        self.code = code
+        self.mode = mode
+        self.modeName = modeName
+        self.colorHex = colorHex
+        self.textColorHex = textColorHex
+        self.direction = direction
+        self.headsign = headsign
+        self.network = network
+    }
+
+    /// "Métro 9", "RER A", "Bus 20".
+    public var displayName: String {
+        switch mode {
+        case .metro: return "Métro \(code)"
+        case .rer: return "RER \(code)"
+        case .tram: return code.uppercased().hasPrefix("T") ? "Tram \(code)" : "Tram T\(code)"
+        case .bus: return "Bus \(code)"
+        default: return "\(modeName) \(code)".trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    /// Direction sans la commune entre parenthèses : "Pont de Sèvres".
+    public var shortDirection: String {
+        guard let range = direction.range(of: " (") else { return direction }
+        return String(direction[..<range.lowerBound])
+    }
+}
+
+public struct StopTime: Hashable, Codable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var coordinate: Coordinate?
+    public var arrival: Date
+    public var departure: Date
+    public var baseDeparture: Date?
+
+    public init(id: String, name: String, coordinate: Coordinate?, arrival: Date, departure: Date, baseDeparture: Date? = nil) {
+        self.id = id
+        self.name = name
+        self.coordinate = coordinate
+        self.arrival = arrival
+        self.departure = departure
+        self.baseDeparture = baseDeparture
+    }
+
+    /// Retard en secondes par rapport à l'horaire prévu.
+    public var delay: TimeInterval {
+        guard let baseDeparture else { return 0 }
+        return departure.timeIntervalSince(baseDeparture)
+    }
+}
+
+public struct Leg: Hashable, Codable, Identifiable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case walk, transit, transfer, wait
+    }
+
+    public var id: String
+    public var kind: Kind
+    public var departure: Date
+    public var arrival: Date
+    public var from: Place?
+    public var to: Place?
+    public var line: LineInfo?
+    public var stops: [StopTime]
+    public var path: [Coordinate]
+    public var instructions: [String]
+    public var isRealtime: Bool
+
+    public init(id: String, kind: Kind, departure: Date, arrival: Date, from: Place?, to: Place?, line: LineInfo? = nil, stops: [StopTime] = [], path: [Coordinate] = [], instructions: [String] = [], isRealtime: Bool = false) {
+        self.id = id
+        self.kind = kind
+        self.departure = departure
+        self.arrival = arrival
+        self.from = from
+        self.to = to
+        self.line = line
+        self.stops = stops
+        self.path = path
+        self.instructions = instructions
+        self.isRealtime = isRealtime
+    }
+
+    public var duration: TimeInterval { arrival.timeIntervalSince(departure) }
+
+    /// Point de montée : le premier arrêt de la section en transport.
+    public var boardingStop: StopTime? { stops.first }
+    public var alightingStop: StopTime? { stops.last }
+
+    public func shifted(by interval: TimeInterval) -> Leg {
+        var copy = self
+        copy.departure += interval
+        copy.arrival += interval
+        copy.stops = stops.map { stop in
+            var s = stop
+            s.arrival += interval
+            s.departure += interval
+            s.baseDeparture = stop.baseDeparture.map { $0 + interval }
+            return s
+        }
+        return copy
+    }
+}
+
+public struct Journey: Hashable, Codable, Identifiable, Sendable {
+    public var id: String
+    public var departure: Date
+    public var arrival: Date
+    public var transfers: Int
+    public var walkingDuration: TimeInterval
+    public var fareCents: Int?
+    public var status: String?
+    public var legs: [Leg]
+
+    public init(id: String, departure: Date, arrival: Date, transfers: Int, walkingDuration: TimeInterval, fareCents: Int?, status: String?, legs: [Leg]) {
+        self.id = id
+        self.departure = departure
+        self.arrival = arrival
+        self.transfers = transfers
+        self.walkingDuration = walkingDuration
+        self.fareCents = fareCents
+        self.status = status
+        self.legs = legs
+    }
+
+    public var duration: TimeInterval { arrival.timeIntervalSince(departure) }
+    public var transitLegs: [Leg] { legs.filter { $0.kind == .transit } }
+    public var lines: [LineInfo] { transitLegs.compactMap(\.line) }
+
+    /// Sections visibles : on retire les marches de zéro seconde.
+    public var meaningfulLegs: [Leg] {
+        legs.filter { $0.kind == .transit || $0.duration >= 30 }
+    }
+
+    /// Un trajet entièrement à pied n'est proposé que s'il reste raisonnable (40 min max).
+    public var isWorthShowing: Bool {
+        if !transitLegs.isEmpty { return true }
+        return duration > 0 && duration <= 40 * 60
+    }
+
+    public var origin: Place? { legs.first?.from }
+    public var destination: Place? { legs.last?.to }
+
+    /// Décale tout le trajet (utilisé par le mode démo).
+    public func shifted(by interval: TimeInterval) -> Journey {
+        var copy = self
+        copy.departure += interval
+        copy.arrival += interval
+        copy.legs = legs.map { $0.shifted(by: interval) }
+        return copy
+    }
+}
+
+public enum TrafficLevel: Int, Codable, Comparable, Sendable {
+    case normal = 0, disrupted = 1, blocked = 2
+
+    public static func < (lhs: TrafficLevel, rhs: TrafficLevel) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+public struct LineStatus: Hashable, Codable, Identifiable, Sendable {
+    public var id: String { line.id ?? "\(line.mode.rawValue)-\(line.code)" }
+    public var line: LineInfo
+    public var level: TrafficLevel
+    public var messages: [String]
+
+    public init(line: LineInfo, level: TrafficLevel, messages: [String]) {
+        self.line = line
+        self.level = level
+        self.messages = messages
+    }
+}
+
+public struct Departure: Hashable, Codable, Identifiable, Sendable {
+    public var id: String { "\(stopPointID ?? "")-\(direction)-\(time.timeIntervalSince1970)" }
+    public var time: Date
+    public var baseTime: Date?
+    public var direction: String
+    public var line: LineInfo
+    public var stopPointID: String?
+    public var isRealtime: Bool
+
+    public init(time: Date, baseTime: Date?, direction: String, line: LineInfo, stopPointID: String?, isRealtime: Bool) {
+        self.time = time
+        self.baseTime = baseTime
+        self.direction = direction
+        self.line = line
+        self.stopPointID = stopPointID
+        self.isRealtime = isRealtime
+    }
+}

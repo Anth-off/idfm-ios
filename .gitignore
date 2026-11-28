@@ -1,0 +1,22 @@
+# Xcode
+*.xcodeproj/
+!*.xcodeproj/project.xcworkspace/xcshareddata/
+xcuserdata/
+DerivedData/
+build/
+*.xcarchive
+*.ipa
+.swiftpm/
+.build/
+
+# Secrets locaux (jamais dans git)
+Config/Secrets.xcconfig
+*.p8
+.env
+
+# Relais
+proxy/node_modules/
+proxy/.wrangler/
+.dev.vars
+
+.DS_Store

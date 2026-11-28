@@ -1,0 +1,79 @@
+import Foundation
+
+/// Calculs sur des tracés (listes de points) à l'échelle d'une ville :
+/// une projection plane locale suffit largement en Île-de-France.
+public enum PolylineMath {
+    private static func planar(_ c: Coordinate, refLatitude: Double) -> (x: Double, y: Double) {
+        (c.longitude * cos(refLatitude * .pi / 180) * 111_320, c.latitude * 110_540)
+    }
+
+    /// Distances cumulées (en mètres) depuis le premier point.
+    public static func cumulative(_ points: [Coordinate]) -> [Double] {
+        guard !points.isEmpty else { return [] }
+        var result = [0.0]
+        for i in 1..<points.count {
+            result.append(result[i - 1] + points[i - 1].distance(to: points[i]))
+        }
+        return result
+    }
+
+    /// Distance le long du tracé du point le plus proche de `point`.
+    public static func project(_ point: Coordinate, onto points: [Coordinate], cumulative cum: [Double]) -> Double {
+        guard points.count >= 2 else { return 0 }
+        let ref = points[0].latitude
+        let p = planar(point, refLatitude: ref)
+        var best = (distance: Double.infinity, along: 0.0)
+        for i in 0..<(points.count - 1) {
+            let a = planar(points[i], refLatitude: ref)
+            let b = planar(points[i + 1], refLatitude: ref)
+            let dx = b.x - a.x, dy = b.y - a.y
+            let lengthSquared = dx * dx + dy * dy
+            var t = lengthSquared > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared : 0
+            t = min(1, max(0, t))
+            let qx = a.x + t * dx, qy = a.y + t * dy
+            let d = (p.x - qx) * (p.x - qx) + (p.y - qy) * (p.y - qy)
+            if d < best.distance {
+                best = (d, cum[i] + t * (cum[i + 1] - cum[i]))
+            }
+        }
+        return best.along
+    }
+
+    /// Point situé à `distance` mètres du début du tracé.
+    public static func point(on points: [Coordinate], cumulative cum: [Double], at distance: Double) -> Coordinate? {
+        guard let first = points.first else { return nil }
+        guard points.count >= 2, let total = cum.last, total > 0 else { return first }
+        let d = min(total, max(0, distance))
+        var i = 0
+        while i < points.count - 2 && cum[i + 1] < d { i += 1 }
+        let span = cum[i + 1] - cum[i]
+        let t = span > 0 ? (d - cum[i]) / span : 0
+        return Coordinate(
+            latitude: points[i].latitude + (points[i + 1].latitude - points[i].latitude) * t,
+            longitude: points[i].longitude + (points[i + 1].longitude - points[i].longitude) * t
+        )
+    }
+
+    /// Position entre deux arrêts, en suivant le tracé réel de la ligne quand il existe.
+    public static func interpolate(path: [Coordinate], from a: Coordinate?, to b: Coordinate?, fraction: Double) -> Coordinate? {
+        let f = min(1, max(0, fraction))
+        if path.count >= 2, let a, let b {
+            let cum = cumulative(path)
+            let da = project(a, onto: path, cumulative: cum)
+            let db = project(b, onto: path, cumulative: cum)
+            return point(on: path, cumulative: cum, at: da + (db - da) * f)
+        }
+        guard let a else { return b }
+        guard let b else { return a }
+        return Coordinate(
+            latitude: a.latitude + (b.latitude - a.latitude) * f,
+            longitude: a.longitude + (b.longitude - a.longitude) * f
+        )
+    }
+
+    /// Point situé à une fraction de la longueur totale du tracé.
+    public static func point(on path: [Coordinate], fraction: Double) -> Coordinate? {
+        let cum = cumulative(path)
+        return point(on: path, cumulative: cum, at: (cum.last ?? 0) * min(1, max(0, fraction)))
+    }
+}
