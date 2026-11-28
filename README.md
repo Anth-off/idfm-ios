@@ -3,9 +3,12 @@
 Suivi de trajet en Île-de-France, façon GPS, avec les données temps réel d'Île-de-France Mobilités (API PRIM).
 
 - **Recherche** : départ (votre position ou un lieu), arrivée, heure, option « sans escaliers ».
-- **Itinéraires** : durée, heure d'arrivée, enchaînement des lignes aux couleurs officielles, prochain départ, prix.
-- **Guidage** : carte sombre, position estimée en temps réel (même sous terre, d'après les horaires), arrêts restants, consigne en grand.
-- **Correspondance** : étapes à pied et prochains passages en direct, avec le train que vous aurez à temps.
+- **Itinéraires** : durée, heure d'arrivée, enchaînement des lignes aux couleurs officielles, prochain départ, prix, rappel « Pars maintenant ».
+- **Guidage** : carte sombre, point bleu GPS précis (ou position estimée d'après les horaires sous terre), arrêts restants, consigne en grand, déplacement fluide.
+- **Quai** : repère du quai sur la carte, distance et flèche vers lui ; « Quai direction … », et pour les RER/trains la mission et la voie quand PRIM l'annonce.
+- **Temps réel** : retards suivis pendant le trajet ; correspondance ratée ou ligne interrompue → nouvel itinéraire proposé.
+- **Alertes** : « Prochain arrêt : … » avant la descente, même écran verrouillé.
+- **Partage** : SMS avec un lien vers une page web qui suit le trajet en direct, sur n'importe quel téléphone.
 - **Écran verrouillé et Dynamic Island** : Live Activity qui avance toute seule.
 - **Trafic** : état des lignes de métro et de RER.
 - **Mode démo** : sans accès PRIM configuré, l'app rejoue un vrai trajet enregistré (Oberkampf → La Défense), en accéléré ×8.
@@ -54,33 +57,31 @@ Après le traitement par Apple (souvent 10 à 30 minutes), l'invitation arrive p
 
 **Variables facultatives** (onglet Variables) : `LIGNE_BUNDLE_ID` pour un autre identifiant, `LIGNE_TEAM_ID` si le Team ID n'est pas retrouvé, `TESTER_EMAIL` pour inviter une autre adresse que celle du titulaire.
 
-## Vraies données PRIM
+## Vraies données PRIM et partage en direct
 
 Trois possibilités, choisies automatiquement à chaque build :
 
-| Réglage | Données | Pour qui |
+| Réglage | Données | Partage |
 | --- | --- | --- |
-| rien | démo : un vrai trajet enregistré, rejoué en accéléré | essayer l'app |
-| secret `PRIM_API_KEY` | PRIM en direct, la clé est intégrée à l'app | usage personnel (TestFlight interne) : quiconque possède l'app pourrait extraire la clé |
-| variable `LIGNE_PROXY_HOST` + secret `LIGNE_PROXY_TOKEN` | PRIM via le relais, la clé reste sur le serveur | app partagée ou publique |
+| rien | démo : un vrai trajet enregistré, rejoué en accéléré | SMS avec un résumé |
+| secret `PRIM_API_KEY` | PRIM en direct, la clé est intégrée à l'app (usage personnel) | SMS avec un résumé |
+| `PRIM_API_KEY` + `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` | PRIM via le relais, la clé reste sur le serveur | SMS avec un lien de suivi en direct |
 
-### Le relais Cloudflare (gratuit)
+### Activer le relais Cloudflare (gratuit, 3 minutes)
 
-Le relais ajoute la clé PRIM côté serveur, ne laisse passer que les 5 routes utilisées par l'app et met en cache l'état des lignes (2 min) et les recherches de lieux (1 h) pour ménager le quota PRIM (1 000 requêtes par jour par défaut).
+1. Créez un compte sur [dash.cloudflare.com](https://dash.cloudflare.com/sign-up).
+2. Jeton API : My Profile › API Tokens › Create Token › modèle **Edit Cloudflare Workers** › Continue to summary › Create Token. Copiez-le.
+3. Identifiant de compte : page d'accueil du tableau de bord, menu « ⋯ » à côté du nom du compte › Copy account ID (ou dans l'URL : `dash.cloudflare.com/<identifiant>`).
+4. Ajoutez les secrets GitHub `CLOUDFLARE_API_TOKEN` et `CLOUDFLARE_ACCOUNT_ID`.
+5. Relancez **TestFlight** : le workflow crée le stockage des trajets partagés, choisit l'adresse du relais, le met en ligne avec votre clé PRIM et y branche l'app. Rien d'autre à régler.
 
-**Depuis GitHub** : dans [Cloudflare](https://dash.cloudflare.com/sign-up), ouvrez Workers & Pages une première fois pour choisir votre sous-domaine `*.workers.dev`, puis créez un jeton API (My Profile › API Tokens › modèle « Edit Cloudflare Workers »). Ajoutez les secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` (page d'accueil Workers), `PRIM_API_KEY` et `LIGNE_PROXY_TOKEN` (un long jeton inventé), puis lancez Actions › **Relais PRIM**. Ajoutez enfin la variable `LIGNE_PROXY_HOST` = `ligne-prim-proxy.<votre-sous-domaine>.workers.dev` et relancez TestFlight.
+Le relais ne laisse passer que les routes utilisées par l'app et met en cache l'état des lignes (2 min) et les recherches de lieux (1 h) pour ménager le quota PRIM (1 000 requêtes par jour par défaut). Les trajets partagés s'effacent tout seuls 24 h après leur dernière mise à jour (6 h après l'arrivée).
 
-**Ou depuis un ordinateur** avec Node.js :
+### Position et quais
 
-```sh
-cd proxy
-npx wrangler@3 login
-npx wrangler@3 deploy                  # affiche l'adresse du relais
-npx wrangler@3 secret put PRIM_API_KEY # collez votre clé PRIM
-npx wrangler@3 secret put APP_TOKEN    # le même jeton que LIGNE_PROXY_TOKEN
-```
+Pendant le guidage, l'app utilise le GPS à la meilleure précision et la boussole. Si « Position exacte » est désactivée pour Ligne (Réglages iOS › Confidentialité › Service de localisation › Ligne), l'app la demande le temps du trajet ; sinon la position reste estimée. Sous terre, la position vient des horaires en temps réel.
 
-Vérification : `https://<adresse>/health` doit répondre `{"ok":true}`.
+La voie d'un RER ou d'un train vient de l'API « Prochains passages » (SIRI) de PRIM : elle n'est affichée que si elle correspond au train prévu. Pour le métro et le tram, le quai se repère à la direction.
 
 ## Développer sur un Mac
 
