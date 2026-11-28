@@ -45,6 +45,8 @@ public protocol TransitService: Sendable {
     func places(matching query: String, near: Coordinate?) async throws -> [Place]
     func journeys(_ request: JourneyRequest) async throws -> [Journey]
     func departures(stopPointID: String, lineID: String?, count: Int) async throws -> [Departure]
+    /// Prochaines arrivées d'une ligne à un arrêt (pour suivre le retard de la rame à bord).
+    func arrivals(stopPointID: String, lineID: String, count: Int) async throws -> [Departure]
     func lineStatuses() async throws -> [LineStatus]
 }
 
@@ -115,6 +117,14 @@ public final class PrimClient: TransitService, @unchecked Sendable {
             URLQueryItem(name: "data_freshness", value: "realtime"),
         ])
         return (response.departures ?? []).compactMap(NavitiaMapper.departure)
+    }
+
+    public func arrivals(stopPointID: String, lineID: String, count: Int) async throws -> [Departure] {
+        let response: NArrivalsResponse = try await get("v2/navitia/stop_points/\(stopPointID)/lines/\(lineID)/arrivals", [
+            URLQueryItem(name: "count", value: String(count)),
+            URLQueryItem(name: "data_freshness", value: "realtime"),
+        ])
+        return (response.arrivals ?? []).compactMap(NavitiaMapper.arrival)
     }
 
     public func lineStatuses() async throws -> [LineStatus] {

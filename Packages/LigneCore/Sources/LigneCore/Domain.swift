@@ -123,14 +123,24 @@ public struct StopTime: Hashable, Codable, Identifiable, Sendable {
     public var arrival: Date
     public var departure: Date
     public var baseDeparture: Date?
+    public var baseArrival: Date?
 
-    public init(id: String, name: String, coordinate: Coordinate?, arrival: Date, departure: Date, baseDeparture: Date? = nil) {
+    public init(id: String, name: String, coordinate: Coordinate?, arrival: Date, departure: Date, baseDeparture: Date? = nil, baseArrival: Date? = nil) {
         self.id = id
         self.name = name
         self.coordinate = coordinate
         self.arrival = arrival
         self.departure = departure
         self.baseDeparture = baseDeparture
+        self.baseArrival = baseArrival
+    }
+
+    /// Décale les heures prévues sans toucher aux horaires théoriques (retard en temps réel).
+    public func retimed(by interval: TimeInterval) -> StopTime {
+        var copy = self
+        copy.arrival += interval
+        copy.departure += interval
+        return copy
     }
 
     /// Retard en secondes par rapport à l'horaire prévu.
@@ -186,8 +196,18 @@ public struct Leg: Hashable, Codable, Identifiable, Sendable {
             s.arrival += interval
             s.departure += interval
             s.baseDeparture = stop.baseDeparture.map { $0 + interval }
+            s.baseArrival = stop.baseArrival.map { $0 + interval }
             return s
         }
+        return copy
+    }
+
+    /// Retard en temps réel : décale la section à partir de l'arrêt `fromStop`, horaires théoriques inchangés.
+    public func retimed(by interval: TimeInterval, fromStop: Int = 0) -> Leg {
+        var copy = self
+        if fromStop == 0 { copy.departure += interval }
+        copy.arrival += interval
+        copy.stops = stops.enumerated().map { index, stop in index >= fromStop ? stop.retimed(by: interval) : stop }
         return copy
     }
 }

@@ -70,7 +70,8 @@ enum NavitiaMapper {
             coordinate: s.stopPoint.coord?.coordinate,
             arrival: arrival,
             departure: departure,
-            baseDeparture: NavitiaDate.parse(s.baseDepartureDateTime)
+            baseDeparture: NavitiaDate.parse(s.baseDepartureDateTime),
+            baseArrival: NavitiaDate.parse(s.baseArrivalDateTime)
         )
     }
 
@@ -126,6 +127,19 @@ enum NavitiaMapper {
             fareCents: fare,
             status: j.status?.isEmpty == true ? nil : j.status,
             legs: legs
+        )
+    }
+
+    static func arrival(_ a: NArrival) -> Departure? {
+        guard let time = NavitiaDate.parse(a.stopDateTime.arrivalDateTime ?? a.stopDateTime.departureDateTime) else { return nil }
+        let info = line(a.displayInformations, lineID: a.route?.line?.id)
+        return Departure(
+            time: time,
+            baseTime: NavitiaDate.parse(a.stopDateTime.baseArrivalDateTime ?? a.stopDateTime.baseDepartureDateTime),
+            direction: info.shortDirection,
+            line: info,
+            stopPointID: a.stopPoint?.id,
+            isRealtime: a.stopDateTime.dataFreshness == "realtime" || a.stopDateTime.dataFreshness == "adapted_schedule"
         )
     }
 

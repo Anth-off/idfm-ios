@@ -167,6 +167,26 @@ struct NDeparture: Decodable {
     let stopPoint: NStopPoint?
 }
 
+struct NArrivalStopDateTime: Decodable {
+    let arrivalDateTime: String?
+    let baseArrivalDateTime: String?
+    let departureDateTime: String?
+    let baseDepartureDateTime: String?
+    let dataFreshness: String?
+}
+
+struct NArrival: Decodable {
+    let stopDateTime: NArrivalStopDateTime
+    let displayInformations: NDisplayInformations
+    let route: NRoute?
+    let stopPoint: NStopPoint?
+}
+
+struct NArrivalsResponse: Decodable {
+    let arrivals: [NArrival]?
+    let error: NError?
+}
+
 struct NDeparturesResponse: Decodable {
     let departures: [NDeparture]?
     let error: NError?

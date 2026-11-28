@@ -1,0 +1,266 @@
+import Foundation
+
+// MARK: - Retards en temps réel
+
+public enum Realtime {
+    /// Écart entre l'heure en temps réel du véhicule prévu et l'heure actuellement retenue.
+    ///
+    /// Le véhicule est retrouvé parmi les passages par son horaire théorique (± `tolerance`),
+    /// pour ne jamais confondre la rame prévue avec la suivante.
+    public static func delta(plannedBase: Date?, current: Date, in passages: [Departure], tolerance: TimeInterval = 90) -> TimeInterval? {
+        guard let reference = plannedBase else { return nil }
+        let match = passages
+            .filter { $0.baseTime != nil && abs($0.baseTime!.timeIntervalSince(reference)) <= tolerance }
+            .min { abs($0.baseTime!.timeIntervalSince(reference)) < abs($1.baseTime!.timeIntervalSince(reference)) }
+        guard let match else { return nil }
+        return match.time.timeIntervalSince(current)
+    }
+}
+
+extension Journey {
+    /// Applique un retard à partir de l'arrêt `stop` de la section `legIndex`.
+    ///
+    /// La marche et l'attente qui suivent sont décalées, mais pas la prochaine ligne :
+    /// elle ne nous attend pas. Si la correspondance devient impossible,
+    /// `firstBrokenConnection(after:)` le signale.
+    public func delayed(by delta: TimeInterval, fromLeg legIndex: Int, stop: Int = 0) -> Journey {
+        guard abs(delta) >= 1, legs.indices.contains(legIndex) else { return self }
+        var copy = self
+        copy.legs[legIndex] = legs[legIndex].retimed(by: delta, fromStop: stop)
+        var index = legIndex + 1
+        while index < legs.count, legs[index].kind != .transit {
+            copy.legs[index] = legs[index].retimed(by: delta)
+            index += 1
+        }
+        if index >= legs.count { copy.arrival += delta }
+        if legIndex == 0 && stop == 0 { copy.departure += delta }
+        return copy
+    }
+
+    /// Index de la première ligne à prendre qu'on ne peut plus attraper.
+    public func firstBrokenConnection(after now: Date, margin: TimeInterval = 20) -> Int? {
+        for index in legs.indices where legs[index].kind == .transit && legs[index].departure > now {
+            guard let previous = legs[..<index].last(where: { $0.kind != .wait && $0.duration > 0 }) else { continue }
+            if previous.arrival > legs[index].departure.addingTimeInterval(margin) { return index }
+        }
+        return nil
+    }
+}
+
+// MARK: - Textes du guidage (écran verrouillé, partage)
+
+/// Textes courts décrivant l'étape en cours, communs à la Live Activity et à la page partagée.
+public struct TripTexts: Equatable, Sendable {
+    public var phase: String
+    public var line: LineInfo?
+    public var caption: String
+    public var headline: String
+    public var bigValue: String
+    public var bigUnit: String
+    public var next: String?
+
+    public static func make(progress p: TripProgress, journey: Journey, now: Date) -> TripTexts {
+        let line = p.phase == .riding ? p.leg?.line : p.nextTransitLeg?.line
+        let target = LigneFormat.shortName(p.targetName)
+        var texts = TripTexts(phase: p.phase.rawValue, line: line, caption: "", headline: target, bigValue: "", bigUnit: "min", next: nil)
+
+        switch p.phase {
+        case .riding:
+            let stops = p.stopsRemaining ?? 0
+            texts.caption = "Descendez à"
+            texts.bigValue = "\(stops)"
+            texts.bigUnit = stops <= 1 ? "arrêt" : "arrêts"
+        case .walking:
+            texts.caption = "Marchez jusqu'à"
+            texts.bigValue = "\(max(1, LigneFormat.minutes(p.legEnd.timeIntervalSince(now))))"
+        case .transfer:
+            texts.caption = "Correspondance · \(line?.displayName ?? "à pied")"
+            texts.bigValue = "\(max(1, LigneFormat.minutes(p.legEnd.timeIntervalSince(now))))"
+        case .waiting:
+            texts.caption = "Prochain départ · \(line?.displayName ?? "")"
+            let departure = p.nextTransitLeg?.departure ?? p.legEnd
+            texts.bigValue = "\(LigneFormat.minutes(departure.timeIntervalSince(now)))"
+        case .notStarted:
+            texts.caption = "Départ dans"
+            texts.headline = target.isEmpty ? "Votre trajet" : target
+            texts.bigValue = "\(LigneFormat.minutes(journey.departure.timeIntervalSince(now)))"
+        case .arrived:
+            texts.caption = "Arrivé"
+            texts.headline = journey.destination.map { LigneFormat.shortName($0.name) } ?? "Destination"
+            texts.bigUnit = ""
+        }
+
+        if let nextLeg = p.nextLeg, p.phase != .arrived {
+            if let nextLine = nextLeg.line {
+                let stop = nextLeg.boardingStop.map { " · \(LigneFormat.shortName($0.name))" } ?? ""
+                texts.next = "Ensuite \(nextLine.displayName)\(stop)"
+            } else {
+                texts.next = "Ensuite \(LigneFormat.duration(nextLeg.duration)) à pied"
+            }
+        }
+        return texts
+    }
+}
+
+// MARK: - Alertes programmées
+
+public struct PlannedAlert: Equatable, Sendable {
+    public var id: String
+    public var date: Date
+    public var title: String
+    public var body: String
+}
+
+public enum TripAlerts {
+    public static let alightPrefix = "ligne.alight."
+    public static let leavePrefix = "ligne.leave."
+
+    /// Une alerte par ligne empruntée, quand la rame quitte l'avant-dernier arrêt.
+    public static func alighting(for journey: Journey) -> [PlannedAlert] {
+        journey.legs.enumerated().compactMap { index, leg -> PlannedAlert? in
+            guard leg.kind == .transit, let line = leg.line, let alight = leg.alightingStop, leg.stops.count >= 2 else { return nil }
+            let trigger = leg.stops.count >= 3 ? leg.stops[leg.stops.count - 2].departure : leg.departure
+            let rest = journey.legs[(index + 1)...]
+            var body = "Préparez-vous à descendre du \(line.displayName)."
+            if let nextTransit = rest.first(where: { $0.kind == .transit }), let nextLine = nextTransit.line {
+                let stop = nextTransit.boardingStop.map { " à \(LigneFormat.shortName($0.name))" } ?? ""
+                body += " Ensuite : \(nextLine.displayName)\(stop), départ \(LigneFormat.time(nextTransit.departure))."
+            } else if let walk = rest.first(where: { $0.duration >= 60 }) {
+                body += " Ensuite : \(LigneFormat.duration(walk.duration)) à pied."
+            }
+            return PlannedAlert(
+                id: "\(alightPrefix)\(index)",
+                date: trigger,
+                title: "Prochain arrêt : \(LigneFormat.shortName(alight.name))",
+                body: body
+            )
+        }
+    }
+
+    /// « Pars maintenant » : `lead` secondes avant l'heure de départ du trajet.
+    public static func leaveNow(for journey: Journey, lead: TimeInterval = 120) -> PlannedAlert? {
+        guard let first = journey.transitLegs.first, let line = first.line else { return nil }
+        let from = LigneFormat.shortName(first.boardingStop?.name ?? journey.origin?.name ?? "")
+        return PlannedAlert(
+            id: "\(leavePrefix)\(journey.id)",
+            date: journey.departure.addingTimeInterval(-lead),
+            title: "Pars maintenant",
+            body: "\(line.displayName) à \(LigneFormat.time(first.departure)) depuis \(from). Arrivée prévue \(LigneFormat.time(journey.arrival))."
+        )
+    }
+}
+
+// MARK: - Partage
+
+/// État du trajet envoyé au relais pour la page web suivie par un proche.
+public struct TripShareSnapshot: Codable, Equatable, Sendable {
+    public struct Line: Codable, Equatable, Sendable {
+        public var code: String
+        public var name: String
+        public var color: String
+        public var textColor: String
+        public var round: Bool
+    }
+
+    public struct Position: Codable, Equatable, Sendable {
+        public var lat: Double
+        public var lon: Double
+        public var estimated: Bool
+    }
+
+    public struct LegInfo: Codable, Equatable, Sendable {
+        public var kind: String
+        public var line: Line?
+        public var from: String?
+        public var to: String?
+        public var departure: Date
+        public var arrival: Date
+        public var path: [[Double]]
+    }
+
+    public enum Status: String, Codable, Sendable { case active, arrived, stopped }
+
+    public var status: Status
+    public var sender: String?
+    public var origin: String?
+    public var destination: String
+    public var departure: Date
+    public var arrival: Date
+    public var arrivalText: String
+    public var delayMinutes: Double
+    public var phase: String
+    public var caption: String
+    public var headline: String
+    public var bigValue: String
+    public var bigUnit: String
+    public var next: String?
+    public var line: Line?
+    public var progress: Double
+    public var position: Position?
+    public var notice: String?
+    public var demo: Bool
+    /// Le tracé n'est envoyé qu'à la création et quand l'itinéraire change.
+    public var legs: [LegInfo]?
+
+    public static func make(
+        journey: Journey,
+        progress: TripProgress,
+        now: Date,
+        status: Status,
+        delay: TimeInterval,
+        sender: String?,
+        notice: String?,
+        demo: Bool,
+        includeLegs: Bool
+    ) -> TripShareSnapshot {
+        let texts = TripTexts.make(progress: progress, journey: journey, now: now)
+        return TripShareSnapshot(
+            status: status,
+            sender: sender?.trimmingCharacters(in: .whitespaces).isEmpty == false ? sender : nil,
+            origin: journey.origin.map { LigneFormat.shortName($0.name) },
+            destination: journey.destination.map { LigneFormat.shortName($0.name) } ?? "Destination",
+            departure: journey.departure,
+            arrival: journey.arrival,
+            arrivalText: LigneFormat.time(journey.arrival),
+            delayMinutes: (delay / 60).rounded(),
+            phase: texts.phase,
+            caption: texts.caption,
+            headline: texts.headline,
+            bigValue: texts.bigValue,
+            bigUnit: texts.bigUnit,
+            next: texts.next,
+            line: texts.line.map(Self.line),
+            progress: progress.journeyFraction,
+            position: progress.position.map { Position(lat: rounded($0.latitude), lon: rounded($0.longitude), estimated: progress.positionIsEstimated) },
+            notice: notice,
+            demo: demo,
+            legs: includeLegs ? journey.meaningfulLegs.map(legInfo) : nil
+        )
+    }
+
+    static func line(_ info: LineInfo) -> Line {
+        Line(code: info.code, name: info.displayName, color: info.colorHex, textColor: info.textColorHex, round: info.mode == .metro)
+    }
+
+    static func legInfo(_ leg: Leg) -> LegInfo {
+        LegInfo(
+            kind: leg.kind.rawValue,
+            line: leg.line.map(line),
+            from: (leg.boardingStop?.name ?? leg.from?.name).map(LigneFormat.shortName),
+            to: (leg.alightingStop?.name ?? leg.to?.name).map(LigneFormat.shortName),
+            departure: leg.departure,
+            arrival: leg.arrival,
+            path: decimate(leg.path, max: 80).map { [rounded($0.latitude), rounded($0.longitude)] }
+        )
+    }
+
+    static func decimate(_ points: [Coordinate], max: Int) -> [Coordinate] {
+        guard points.count > max, max >= 2 else { return points }
+        let step = Double(points.count - 1) / Double(max - 1)
+        return (0..<max).map { points[Int((Double($0) * step).rounded())] }
+    }
+
+    static func rounded(_ value: Double) -> Double {
+        (value * 100_000).rounded() / 100_000
+    }
+}

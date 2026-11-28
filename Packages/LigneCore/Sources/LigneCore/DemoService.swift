@@ -70,6 +70,11 @@ public final class DemoService: TransitService, @unchecked Sendable {
         }
     }
 
+    /// En démo, pas de retard simulé : la rame arrive à l'heure prévue.
+    public func arrivals(stopPointID: String, lineID: String, count: Int) async throws -> [Departure] {
+        []
+    }
+
     public func lineStatuses() async throws -> [LineStatus] {
         let metro: [(String, String, String)] = [
             ("1", "FFBE00", "000000"), ("2", "0055C8", "FFFFFF"), ("3", "6E6E00", "FFFFFF"), ("3B", "82C8E6", "000000"),
