@@ -15,6 +15,22 @@ final class GuidanceSession: Identifiable {
         let reason: String
     }
 
+    /// Un proche prévenu par SMS à chaque moment clé du trajet.
+    struct Follower: Codable, Equatable, Identifiable {
+        var id: String { phone }
+        let name: String
+        let phone: String
+
+        var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
+    }
+
+    /// SMS prêt à envoyer (iOS demande toujours de toucher « Envoyer »).
+    struct PendingMessage: Identifiable, Equatable {
+        let id = UUID()
+        let recipients: [String]
+        let body: String
+    }
+
     let id = UUID()
     let isDemo: Bool
     let clock: TripClock
@@ -36,6 +52,9 @@ final class GuidanceSession: Identifiable {
     /// Position affichée sur la carte, recalculée 5 fois par seconde pour un déplacement fluide.
     private(set) var livePosition: Coordinate?
     private(set) var liveIsEstimated = true
+    private(set) var followers: [Follower] = []
+    /// Message préparé à un moment clé ; la vue l'ouvre dans l'écran d'envoi de SMS.
+    var pendingMessage: PendingMessage?
 
     private let service: TransitService
     private let location: LocationService
@@ -55,6 +74,8 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var shareNeedsLegs = false
     @ObservationIgnored private var finished = false
     @ObservationIgnored private var onBoardCheckedAt = Date.distantPast
+    @ObservationIgnored private var lastSentArrival: Date?
+    @ObservationIgnored private var sentArrived = false
 
     /// En démo, le temps passe 8 fois plus vite pour voir le trajet avancer.
     nonisolated static let demoSpeed = 8.0
@@ -62,7 +83,8 @@ final class GuidanceSession: Identifiable {
     nonisolated static let senderKey = "share.senderName"
 
     init(journey: Journey, service: TransitService, location: LocationService, shareClient: TripShareClient?,
-         plannedArrival: Date? = nil, share: TripShareClient.Created? = nil) {
+         plannedArrival: Date? = nil, share: TripShareClient.Created? = nil,
+         followers: [Follower] = [], lastSentArrival: Date? = nil) {
         let demo = service.isDemo
         let clock = demo
             ? TripClock(realStart: Date(), tripStart: journey.departure.addingTimeInterval(-45), speed: GuidanceSession.demoSpeed)
@@ -70,6 +92,8 @@ final class GuidanceSession: Identifiable {
         self.journey = journey
         self.plannedArrival = plannedArrival ?? journey.arrival
         self.share = share
+        self.followers = followers
+        self.lastSentArrival = lastSentArrival
         self.service = service
         self.location = location
         self.shareClient = shareClient
@@ -216,6 +240,7 @@ final class GuidanceSession: Identifiable {
             await activity.update(state: activityState, staleDate: clock.real(progress.legEnd.addingTimeInterval(120)))
         }
         await pushShareIfNeeded()
+        await checkFollowerUpdates()
         if progress.phase == .arrived && !finished {
             finished = true
             loop?.cancel()
@@ -244,7 +269,10 @@ final class GuidanceSession: Identifiable {
     /// Sauvegarde le trajet suivi pour le reprendre après une mise à jour ou un redémarrage.
     private func save() {
         guard !isDemo, !finished else { return }
-        ActiveTripStore.save(ActiveTripStore.Trip(journey: journey, plannedArrival: plannedArrival, share: share))
+        ActiveTripStore.save(ActiveTripStore.Trip(
+            journey: journey, plannedArrival: plannedArrival, share: share,
+            followers: followers, lastSentArrival: lastSentArrival
+        ))
     }
 
     // MARK: À bord
@@ -408,6 +436,7 @@ final class GuidanceSession: Identifiable {
         notice = nil
         await apply(suggestion.journey, routeChanged: true)
         await pushShare(status: .active)
+        await proposeFollowerMessage(.rerouted)
     }
 
     func dismissSuggestion() {
@@ -473,6 +502,49 @@ final class GuidanceSession: Identifiable {
         )
         let clock = self.clock
         return isDemo ? snapshot.mappingDates { clock.real($0) } : snapshot
+    }
+
+    // MARK: Proches prévenus par SMS
+
+    /// Ajoute un proche et prépare tout de suite le message de départ.
+    func addFollower(name: String, phone: String) async {
+        let follower = Follower(name: name, phone: phone)
+        guard !followers.contains(follower) else { return }
+        if canShareLive && share == nil { await startSharing() }
+        followers.append(follower)
+        save()
+        let body = FollowPolicy.message(for: .started, journey: journey, url: share?.url, sender: senderName)
+        pendingMessage = PendingMessage(recipients: [follower.phone], body: body)
+        if lastSentArrival == nil { lastSentArrival = journey.arrival }
+    }
+
+    func removeFollower(_ follower: Follower) {
+        followers.removeAll { $0 == follower }
+        save()
+    }
+
+    /// Comme Plans : un message si l'arrivée bouge d'au moins 5 minutes, et à l'arrivée.
+    private func checkFollowerUpdates() async {
+        guard !followers.isEmpty, pendingMessage == nil,
+              let update = FollowPolicy.due(lastSentArrival: lastSentArrival, currentArrival: journey.arrival,
+                                            arrived: progress.phase == .arrived, sentArrived: sentArrived),
+              update != .started else { return }
+        await proposeFollowerMessage(update)
+    }
+
+    private func proposeFollowerMessage(_ update: FollowUpdate) async {
+        guard !followers.isEmpty else { return }
+        let body = FollowPolicy.message(for: update, journey: journey, url: share?.url, sender: senderName)
+        pendingMessage = PendingMessage(recipients: followers.map(\.phone), body: body)
+        lastSentArrival = journey.arrival
+        if update == .arrived { sentArrived = true }
+        save()
+        let names = followers.map(\.firstName).joined(separator: ", ")
+        await NotificationService.shared.notifyNow(
+            id: "ligne.follow",
+            title: "Prévenir \(names)",
+            body: "\(FollowPolicy.summary(for: update, journey: journey)). Touchez pour envoyer le SMS."
+        )
     }
 
     // MARK: Démo

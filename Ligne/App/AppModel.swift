@@ -86,7 +86,9 @@ final class AppModel {
             location: location,
             shareClient: shareClient,
             plannedArrival: trip.plannedArrival,
-            share: shareClient == nil ? nil : trip.share
+            share: shareClient == nil ? nil : trip.share,
+            followers: trip.followers ?? [],
+            lastSentArrival: trip.lastSentArrival
         )
         guidance = session
         session.start()

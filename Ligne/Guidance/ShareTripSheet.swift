@@ -10,41 +10,55 @@ struct ShareTripSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showMessages = false
     @State private var copied = false
+    @State private var pickContact = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Partager mon trajet")
-                    .font(Theme.display(32))
-                    .foregroundStyle(Theme.text)
-                Text(intro)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Partager mon trajet")
+                        .font(Theme.display(32))
+                        .foregroundStyle(Theme.text)
+                    Text(intro)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                followersSection
+
+                if session.canShareLive {
+                    liveSection
+                }
+
+                if !session.canShareLive || session.share != nil {
+                    sendButtons
+                }
+
+                Text(session.shareMessage)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.muted)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Aperçu du message : \(session.shareMessage)")
             }
-
-            if session.canShareLive {
-                liveSection
-            }
-
-            if !session.canShareLive || session.share != nil {
-                sendButtons
-            }
-
-            Text(session.shareMessage)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.muted)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .textSelection(.enabled)
-                .accessibilityLabel("Aperçu du message : \(session.shareMessage)")
-
-            Spacer(minLength: 0)
+            .padding(24)
         }
-        .padding(24)
+        .scrollIndicators(.hidden)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.surface.ignoresSafeArea())
+        .background(
+            ContactPicker(isPresented: $pickContact) { name, phone in
+                dismiss()
+                Task {
+                    try? await Task.sleep(nanoseconds: 700_000_000)
+                    await session.addFollower(name: name, phone: phone)
+                }
+            }
+            .frame(width: 0, height: 0)
+        )
         .sheet(isPresented: $showMessages) {
             MessageComposeView(messageBody: session.shareMessage) { showMessages = false }
                 .ignoresSafeArea()
@@ -53,6 +67,50 @@ struct ShareTripSheet: View {
             if session.canShareLive && session.share == nil {
                 await session.startSharing()
             }
+        }
+    }
+
+    /// Comme « Partager l'heure d'arrivée » de Plans : un contact, des SMS aux moments clés.
+    private var followersSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Prévenir un proche").eyebrowStyle()
+            ForEach(session.followers) { follower in
+                HStack(spacing: 12) {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(Theme.live)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(follower.name)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text(follower.phone)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    Button {
+                        withAnimation { session.removeFollower(follower) }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(Theme.faint)
+                    }
+                    .accessibilityLabel("Ne plus prévenir \(follower.name)")
+                }
+                .padding(12)
+                .background(Theme.liveBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            Button {
+                pickContact = true
+            } label: {
+                Label(session.followers.isEmpty ? "Choisir un contact" : "Ajouter un contact", systemImage: "person.crop.circle.badge.plus")
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            Text("Un SMS prêt à partir au départ, si l'arrivée change de 5 minutes ou plus, et à l'arrivée. iOS ne laisse aucune app envoyer un SMS seule : une notification vous propose chaque message, il suffit de toucher Envoyer.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -141,6 +199,7 @@ struct ShareTripSheet: View {
 /// Écran d'envoi de SMS d'iOS, prérempli.
 struct MessageComposeView: UIViewControllerRepresentable {
     let messageBody: String
+    var recipients: [String] = []
     let onFinish: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onFinish: onFinish) }
@@ -148,6 +207,7 @@ struct MessageComposeView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> MFMessageComposeViewController {
         let controller = MFMessageComposeViewController()
         controller.body = messageBody
+        controller.recipients = recipients
         controller.messageComposeDelegate = context.coordinator
         return controller
     }

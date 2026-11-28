@@ -1,5 +1,6 @@
 import LigneCore
 import MapKit
+import MessageUI
 import SwiftUI
 
 /// Écran 3 de la maquette : la carte en plein écran, la consigne en haut, le suivi en bas.
@@ -101,6 +102,22 @@ struct GuidanceView: View {
             }
             .animation(.spring(response: 0.45, dampingFraction: 0.85), value: session.suggestion)
             .animation(.easeInOut(duration: 0.4), value: session.notice)
+            // SMS préparé à un moment clé (départ, retard, arrivée) : il ne reste qu'à toucher Envoyer.
+            .sheet(item: Binding(get: { session.pendingMessage }, set: { session.pendingMessage = $0 })) { message in
+                if MFMessageComposeViewController.canSendText() {
+                    MessageComposeView(messageBody: message.body, recipients: message.recipients) {
+                        session.pendingMessage = nil
+                    }
+                    .ignoresSafeArea()
+                } else {
+                    ShareLink(item: message.body) {
+                        Label("Envoyer le message", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .padding(24)
+                    .presentationDetents([.height(140)])
+                }
+            }
         }
         .sheet(isPresented: $showShare) {
             ShareTripSheet(session: session)

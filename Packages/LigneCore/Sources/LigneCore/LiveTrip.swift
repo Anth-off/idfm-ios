@@ -408,3 +408,61 @@ extension Journey {
         return copy
     }
 }
+
+// MARK: - Messages aux proches (comme « Partager l'heure d'arrivée » de Plans)
+
+public enum FollowUpdate: Equatable, Sendable {
+    case started
+    case later(previous: Date)
+    case earlier(previous: Date)
+    case rerouted
+    case arrived
+}
+
+public enum FollowPolicy {
+    /// Faut-il prévenir les proches ? Comme Plans : au départ, si l'arrivée bouge d'au moins
+    /// `threshold` (5 min) depuis le dernier message, et à l'arrivée.
+    public static func due(lastSentArrival: Date?, currentArrival: Date, arrived: Bool, sentArrived: Bool,
+                           threshold: TimeInterval = 300) -> FollowUpdate? {
+        if arrived { return sentArrived ? nil : .arrived }
+        guard let last = lastSentArrival else { return .started }
+        let shift = currentArrival.timeIntervalSince(last)
+        if shift >= threshold { return .later(previous: last) }
+        if shift <= -threshold { return .earlier(previous: last) }
+        return nil
+    }
+
+    public static func message(for update: FollowUpdate, journey: Journey, url: URL?, sender: String?) -> String {
+        let destination = journey.destination.map { LigneFormat.shortName($0.name) } ?? "destination"
+        let arrival = LigneFormat.time(journey.arrival)
+        var text: String
+        switch update {
+        case .started:
+            return ShareText.message(journey: journey, url: url, sender: sender)
+        case .later(let previous):
+            text = "Petit retard : j'arriverai à \(destination) vers \(arrival) (au lieu de \(LigneFormat.time(previous)))."
+        case .earlier(let previous):
+            text = "Bonne nouvelle : j'arriverai à \(destination) vers \(arrival) (au lieu de \(LigneFormat.time(previous)))."
+        case .rerouted:
+            text = "J'ai changé d'itinéraire : arrivée à \(destination) vers \(arrival)."
+        case .arrived:
+            text = "Je suis arrivé à \(destination)."
+            if let sender, !sender.trimmingCharacters(in: .whitespaces).isEmpty { text += " — \(sender)" }
+            return text
+        }
+        if let url { text += " Suivi en direct : \(url.absoluteString)" }
+        return text
+    }
+
+    /// Texte court de la notification qui propose d'envoyer le message.
+    public static func summary(for update: FollowUpdate, journey: Journey) -> String {
+        let arrival = LigneFormat.time(journey.arrival)
+        switch update {
+        case .started: return "Envoyer votre heure d'arrivée (\(arrival))"
+        case .later: return "Arrivée repoussée à \(arrival)"
+        case .earlier: return "Arrivée avancée à \(arrival)"
+        case .rerouted: return "Nouvel itinéraire, arrivée à \(arrival)"
+        case .arrived: return "Vous êtes arrivé"
+        }
+    }
+}

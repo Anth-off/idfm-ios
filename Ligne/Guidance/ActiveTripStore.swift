@@ -8,6 +8,8 @@ enum ActiveTripStore {
         var journey: Journey
         var plannedArrival: Date
         var share: TripShareClient.Created?
+        var followers: [GuidanceSession.Follower]?
+        var lastSentArrival: Date?
         var savedAt = Date()
     }
 

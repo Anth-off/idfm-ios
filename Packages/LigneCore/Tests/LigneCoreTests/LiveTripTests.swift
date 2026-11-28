@@ -181,3 +181,26 @@ final class OnBoardTests: XCTestCase {
         XCTAssertNotNil(OnBoard.detect(in: journey, at: position, course: nil, speed: 12, now: now), "sans cap, on se fie au tracé")
     }
 }
+
+final class FollowTests: XCTestCase {
+    func testWhenToNotifyRelatives() {
+        let arrival = Date(timeIntervalSince1970: 50_000)
+        XCTAssertEqual(FollowPolicy.due(lastSentArrival: nil, currentArrival: arrival, arrived: false, sentArrived: false), .started)
+        XCTAssertNil(FollowPolicy.due(lastSentArrival: arrival, currentArrival: arrival.addingTimeInterval(240), arrived: false, sentArrived: false), "4 min : pas de message")
+        XCTAssertEqual(FollowPolicy.due(lastSentArrival: arrival, currentArrival: arrival.addingTimeInterval(360), arrived: false, sentArrived: false), .later(previous: arrival))
+        XCTAssertEqual(FollowPolicy.due(lastSentArrival: arrival, currentArrival: arrival.addingTimeInterval(-400), arrived: false, sentArrived: false), .earlier(previous: arrival))
+        XCTAssertEqual(FollowPolicy.due(lastSentArrival: arrival, currentArrival: arrival, arrived: true, sentArrived: false), .arrived)
+        XCTAssertNil(FollowPolicy.due(lastSentArrival: arrival, currentArrival: arrival, arrived: true, sentArrived: true))
+    }
+
+    func testMessages() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let url = URL(string: "https://relais.example/s/abc")
+        let late = FollowPolicy.message(for: .later(previous: journey.arrival.addingTimeInterval(-420)), journey: journey, url: url, sender: nil)
+        XCTAssertTrue(late.hasPrefix("Petit retard : j'arriverai à 14 Place Carpeaux vers "))
+        XCTAssertTrue(late.hasSuffix("Suivi en direct : https://relais.example/s/abc"))
+        XCTAssertEqual(FollowPolicy.message(for: .arrived, journey: journey, url: url, sender: "Anthony"), "Je suis arrivé à 14 Place Carpeaux. — Anthony")
+        XCTAssertTrue(FollowPolicy.message(for: .started, journey: journey, url: nil, sender: nil).hasPrefix("Je suis en route vers"))
+        XCTAssertTrue(FollowPolicy.summary(for: .later(previous: journey.arrival), journey: journey).hasPrefix("Arrivée repoussée à "))
+    }
+}
