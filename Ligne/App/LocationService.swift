@@ -79,10 +79,18 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         return Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
     }
 
-    /// Dans une rame : un GPS imprécis (jusqu'à ± 150 m) reste utile une fois recalé sur la voie.
+    /// Vraie position GPS (avec une vitesse mesurée). Sous terre, iOS donne encore des positions
+    /// Wi-Fi ou antennes, sans vitesse, qui restent collées à la gare pendant que la rame roule.
+    var hasGPSSpeed: Bool {
+        guard let location else { return false }
+        return location.speed >= 0 && -location.timestamp.timeIntervalSinceNow < 15
+    }
+
+    /// Dans une rame : un GPS imprécis (jusqu'à ± 150 m) reste utile une fois recalé sur la voie,
+    /// mais seulement un vrai GPS (une position Wi-Fi figée à la gare ferait croire la rame arrêtée).
     var vehicleFix: (coordinate: Coordinate, accuracy: Double)? {
         guard isPrecise, let location, location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 150,
-              -location.timestamp.timeIntervalSinceNow < 15 else { return nil }
+              location.speed >= 0, -location.timestamp.timeIntervalSinceNow < 15 else { return nil }
         return (Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude), location.horizontalAccuracy)
     }
 

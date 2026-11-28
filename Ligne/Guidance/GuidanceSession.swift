@@ -428,7 +428,7 @@ final class GuidanceSession: Identifiable {
         let followed: Int?
         if riding {
             followed = progress.legIndex
-        } else if progress.phase != .arrived, gpsCoordinate == nil, let leg = upcomingTransit {
+        } else if progress.phase != .arrived, gpsCoordinate == nil || !location.hasGPSSpeed, let leg = upcomingTransit {
             // Avant de monter, seulement sans GPS (sous terre) : en surface, le GPS dit mieux si la rame
             // est partie avec nous ; un tapis roulant ou un escalator vibre comme une rame.
             followed = journey.legs.firstIndex { $0.id == leg.id }
@@ -532,8 +532,10 @@ final class GuidanceSession: Identifiable {
         guard now < leg.stops[1].arrival else { return }
 
         var notAboard = false
-        if let here = gpsCoordinate {
-            let speed = location.speed ?? 0
+        if sensorsActive, motion.phase == .moving, !motion.isWalking() {
+            // Les capteurs sentent une rame qui roule : on ne retient rien, quoi que dise une position figée.
+            notAboard = false
+        } else if let here = gpsCoordinate, location.hasGPSSpeed, let speed = location.speed {
             let mode = leg.line?.mode ?? .other
             let nearQuay = first.coordinate.map { here.distance(to: $0) <= mode.atStopTolerance + 60 } ?? false
             let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
@@ -553,7 +555,9 @@ final class GuidanceSession: Identifiable {
         case .metro, .tram, .cable, .other, .none: frequent = true
         default: frequent = false
         }
-        guard Date().timeIntervalSince(since) < (frequent ? 1800 : 120) else { return }
+        // Jamais plus de 6 min (métro, navettes) ou 2 min (RER, train, bus) : ensuite, l'horaire reprend
+        // la main (et « train raté » si on est vraiment resté sur le quai).
+        guard Date().timeIntervalSince(since) < (frequent ? 360 : 120) else { return }
         journey = journey.departed(legIndex: index, stopIndex: 0, at: now.addingTimeInterval(15))
         update()
         // Alertes et Live Activity recalées de temps en temps, pas à chaque passage.
@@ -567,7 +571,7 @@ final class GuidanceSession: Identifiable {
     /// (« 1 arrêt » alors qu'il en reste plusieurs) ou si elle est encore à quai en retard.
     private func alignOnGPSDocking() {
         guard progress.phase == .riding, let index = progress.legIndex, let here = gpsCoordinate,
-              let speed = location.speed, speed < 0.8 else { return }
+              location.hasGPSSpeed, let speed = location.speed, speed < 0.8 else { return }
         let leg = journey.legs[index]
         guard let mode = leg.line?.mode,
               let k = leg.stops.indices.min(by: { gap(here, leg.stops[$0]) < gap(here, leg.stops[$1]) }),

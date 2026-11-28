@@ -463,3 +463,15 @@ final class RouteStepsTests: XCTestCase {
         XCTAssertEqual(RouteSteps.oneLine(journey), "Métro 9 jusqu'à Havre-Caumartin, puis RER A jusqu'à La Défense")
     }
 }
+
+final class LineNameTests: XCTestCase {
+    func testShuttleNamesAreShort() {
+        let val = LineInfo(id: nil, code: "CDG VAL", mode: .other, modeName: "Orlyval, CDG VAL", colorHex: "6EC4E8", textColorHex: "FFFFFF", direction: "Terminal 1")
+        XCTAssertEqual(val.displayName, "CDG VAL")
+        let funiculaire = LineInfo(id: nil, code: "FUN", mode: .other, modeName: "Funiculaire", colorHex: "000000", textColorHex: "FFFFFF", direction: "")
+        XCTAssertEqual(funiculaire.displayName, "Funiculaire FUN")
+        XCTAssertEqual(TransitMode.rer.arrivedLabel, "Vous êtes à la gare")
+        XCTAssertEqual(TransitMode.other.arrivedLabel, "Vous êtes à la station")
+        XCTAssertEqual(TransitMode.bus.arrivedLabel, "Vous êtes à l'arrêt")
+    }
+}

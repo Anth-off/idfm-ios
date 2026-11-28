@@ -99,6 +99,16 @@ public enum TransitMode: String, Codable, Sendable {
     /// Distance au point du quai en deçà de laquelle on est « sur le quai » (moitié du quai + marge GPS).
     public var atStopTolerance: Double { platformLength / 2 + 25 }
 
+    /// À côté du point de la gare, le GPS ne sait pas à quel étage on est (hall, couloir, quai) :
+    /// on dit « à la gare » ou « à la station », pas « sur le quai ».
+    public var arrivedLabel: String {
+        switch self {
+        case .bus, .tram: return "Vous êtes à l'arrêt"
+        case .rer, .train: return "Vous êtes à la gare"
+        default: return "Vous êtes à la station"
+        }
+    }
+
     /// Un bus s'attend à un « arrêt », le reste sur un « quai ».
     public var stopNoun: String { self == .bus ? "Arrêt" : "Quai" }
 
@@ -156,7 +166,15 @@ public struct LineInfo: Hashable, Codable, Sendable {
         case .bus:
             if modeName.localizedCaseInsensitiveContains("noctilien") { return "Noctilien \(code)" }
             return "Bus \(code)"
-        default: return "\(modeName) \(code)".trimmingCharacters(in: .whitespaces)
+        default:
+            // Navettes (CDGVAL, Orlyval…) : le code se suffit, le nom du mode le répète souvent.
+            func words(_ text: String) -> Set<String> {
+                Set(text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                    .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+            }
+            let codeWords = words(code)
+            if !codeWords.isEmpty, codeWords.isSubset(of: words(modeName)) { return code }
+            return "\(modeName) \(code)".trimmingCharacters(in: .whitespaces)
         }
     }
 

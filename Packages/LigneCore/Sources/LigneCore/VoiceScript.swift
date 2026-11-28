@@ -103,8 +103,7 @@ public enum VoiceScript {
     /// Sur le quai, le bon : la rame à prendre.
     public static func onPlatform(leg: Leg, info: BoardingInfo?, now: Date) -> String? {
         guard let line = leg.line else { return nil }
-        let noun = line.mode == .bus ? "à l'arrêt" : "sur le quai"
-        return "Vous êtes \(noun). \(capitalized(Self.line(line))) direction \(place(line.shortDirection)) part dans \(minutes(leg.departure.timeIntervalSince(now)))."
+        return "\(line.mode.arrivedLabel). \(capitalized(Self.line(line))) direction \(place(line.shortDirection)) part dans \(minutes(leg.departure.timeIntervalSince(now)))."
     }
 
     /// La rame à prendre entre en station.
