@@ -41,6 +41,17 @@ final class NavitiaDecodingTests: XCTestCase {
         XCTAssertEqual(j.lines.map(\.code), ["9", "A"])
     }
 
+    func testRerPathIsCleaned() throws {
+        // PRIM renvoie ici le tracé de toute la ligne A, jusqu'à l'est de Paris.
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let rer = journey.legs[4]
+        XCTAssertLessThan(rer.path.map(\.longitude).max() ?? 99, 2.335, "rien au-delà d'Auber vers l'est")
+        XCTAssertEqual(rer.path.first, rer.boardingStop?.coordinate)
+        XCTAssertEqual(rer.path.last, rer.alightingStop?.coordinate)
+        XCTAssertLessThan(rer.path.count, 120)
+        XCTAssertEqual(PathCleaner.clean(path: [], stops: []), [])
+    }
+
     func testDecodesPlaces() throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase

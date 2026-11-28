@@ -86,10 +86,14 @@ enum NavitiaMapper {
         default: return nil
         }
         let lineID = s.links?.first(where: { $0.type == "line" })?.id
-        let path = (s.geojson?.coordinates ?? []).compactMap { pair -> Coordinate? in
+        let rawPath = (s.geojson?.coordinates ?? []).compactMap { pair -> Coordinate? in
             guard pair.count >= 2 else { return nil }
             return Coordinate(latitude: pair[1], longitude: pair[0])
         }
+        let stops = (s.stopDateTimes ?? []).compactMap(stop)
+        let path = kind == .transit
+            ? PathCleaner.clean(path: rawPath, stops: stops.compactMap(\.coordinate))
+            : rawPath
         return Leg(
             id: s.id ?? "section-\(index)",
             kind: kind,
@@ -98,7 +102,7 @@ enum NavitiaMapper {
             from: s.from.map(place),
             to: s.to.map(place),
             line: kind == .transit ? s.displayInformations.map { line($0, lineID: lineID) } : nil,
-            stops: (s.stopDateTimes ?? []).compactMap(stop),
+            stops: stops,
             path: path,
             instructions: (s.path ?? []).compactMap(\.instruction).filter { !$0.isEmpty },
             isRealtime: s.dataFreshness == "realtime" || s.dataFreshness == "adapted_schedule"

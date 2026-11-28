@@ -5,6 +5,8 @@
 // par l'app. Les réponses peu changeantes (lieux, état des lignes) sont
 // mises en cache pour économiser le quota PRIM (1 000 requêtes/jour par défaut).
 
+import { handleShare } from "./share.js";
+
 export const UPSTREAM = "https://prim.iledefrance-mobilites.fr/marketplace";
 
 // Routes autorisées, avec la durée de cache en secondes (0 = pas de cache).
@@ -13,7 +15,7 @@ export const ROUTES = [
   { pattern: new RegExp("^/v2/navitia/places$"), ttl: 3600 },
   { pattern: new RegExp("^/v2/navitia/journeys$"), ttl: 0 },
   {
-    pattern: new RegExp(`^/v2/navitia/stop_points/${SEGMENT}/lines/${SEGMENT}/departures$`),
+    pattern: new RegExp(`^/v2/navitia/stop_points/${SEGMENT}/lines/${SEGMENT}/(departures|arrivals)$`),
     ttl: 20,
   },
   { pattern: new RegExp(`^/v2/navitia/stop_areas/${SEGMENT}/departures$`), ttl: 20 },
@@ -50,13 +52,18 @@ export async function handle(request, env, ctx, deps = {}) {
   const cache = deps.cache ?? (typeof caches !== "undefined" ? caches.default : null);
 
   if (request.method === "OPTIONS") return new Response(null, { status: 204 });
-  if (request.method !== "GET") {
-    return json(405, { error: "method_not_allowed", message: "Seules les requêtes GET sont acceptées." });
-  }
 
   const url = new URL(request.url);
 
-  if (url.pathname === "/health") return json(200, { ok: true });
+  if (url.pathname === "/health") return json(200, { ok: true, share: Boolean(env.SHARES) });
+
+  // Partage de trajet (page publique, création et mises à jour par l'app).
+  const shared = await handleShare(request, url, env);
+  if (shared) return shared;
+
+  if (request.method !== "GET") {
+    return json(405, { error: "method_not_allowed", message: "Seules les requêtes GET sont acceptées." });
+  }
 
   if (env.APP_TOKEN) {
     const token = request.headers.get("x-ligne-token");
