@@ -12,15 +12,15 @@ struct HomeView: View {
     @State private var picking: PlaceField?
     @State private var showTime = false
     @State private var showResults = false
-    @State private var appeared = false
+    @State private var swapTurns = 0.0
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    header
-                    searchCard
-                    optionChips
+                    header.staggeredAppear(0)
+                    searchCard.staggeredAppear(1)
+                    optionChips.staggeredAppear(2)
                     Button {
                         showResults = true
                         Task { await model.searchJourneys() }
@@ -31,16 +31,16 @@ struct HomeView: View {
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(model.destination == nil)
                     .opacity(model.destination == nil ? 0.5 : 1)
+                    .animation(.easeInOut(duration: 0.25), value: model.destination == nil)
+                    .staggeredAppear(3)
 
-                    favorites
-                    if !model.recents.isEmpty { recents }
-                    TrafficSummary()
+                    favorites.staggeredAppear(4)
+                    if !model.recents.isEmpty { recents.staggeredAppear(5) }
+                    TrafficSummary().staggeredAppear(6)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
                 .padding(.bottom, 24)
-                .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 12)
             }
             .scrollIndicators(.hidden)
             .background(Theme.background.ignoresSafeArea())
@@ -56,7 +56,6 @@ struct HomeView: View {
                     .presentationDragIndicator(.visible)
             }
             .task {
-                withAnimation(.spring(response: 0.6, dampingFraction: 0.85)) { appeared = true }
                 model.location.requestAccess()
                 if model.statuses.isEmpty { await model.refreshTraffic() }
             }
@@ -102,9 +101,13 @@ struct HomeView: View {
             .padding(6)
 
             Button {
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { model.swapPlaces() }
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
+                    swapTurns += 180
+                    model.swapPlaces()
+                }
             } label: {
                 Image(systemName: "arrow.up.arrow.down")
+                    .rotationEffect(.degrees(swapTurns))
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.text)
                     .frame(width: 44, height: 44)
@@ -116,6 +119,8 @@ struct HomeView: View {
             .sensoryFeedback(.selection, trigger: model.destination?.id)
         }
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .animation(.spring(response: 0.45, dampingFraction: 0.8), value: model.destination?.id)
+        .animation(.spring(response: 0.45, dampingFraction: 0.8), value: model.origin?.id)
         .overlay(alignment: .topLeading) {
             // Pointillés entre le départ et l'arrivée.
             DashedLine()
@@ -145,13 +150,15 @@ struct HomeView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(isPlaceholder ? Theme.muted : Theme.text)
                         .lineLimit(1)
+                        .id(value)
+                        .transition(.push(from: isOrigin ? .bottom : .top))
                 }
                 Spacer(minLength: 64)
             }
             .padding(14)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(scale: 0.98))
         .accessibilityLabel("\(label) : \(value)")
     }
 
@@ -202,11 +209,12 @@ struct HomeView: View {
                 .foregroundStyle(Theme.text)
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
-                    ForEach(model.recents.prefix(6)) { place in
+                    ForEach(Array(model.recents.prefix(6).enumerated()), id: \.element.id) { index, place in
                         Button { open(place, or: .destination) } label: {
                             Label(place.name, systemImage: PlaceIcon.name(for: place.kind))
                         }
                         .buttonStyle(ChipButtonStyle())
+                        .popIn(index)
                     }
                 }
             }
@@ -264,7 +272,7 @@ struct FavoriteTile: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(padding: 14, radius: 20)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .contextMenu {
             Button("Modifier", systemImage: "pencil", action: onEdit)
             if place != nil {

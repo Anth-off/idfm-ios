@@ -17,7 +17,9 @@ struct GuidanceSheet: View {
                 HStack {
                     Spacer()
                     Button(action: onShare) {
-                        Label(session.share == nil ? "Partager" : "Partagé", systemImage: session.share == nil ? "square.and.arrow.up" : "dot.radiowaves.left.and.right")
+                        Label(session.share == nil ? "Partager" : "En direct", systemImage: session.share == nil ? "square.and.arrow.up" : "dot.radiowaves.left.and.right")
+                            .symbolEffect(.variableColor.iterative, isActive: session.share != nil)
+                            .contentTransition(.symbolEffect(.replace))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(session.share == nil ? Theme.text : Theme.live)
                             .padding(.horizontal, 12)
@@ -60,7 +62,9 @@ struct GuidanceSheet: View {
                 Text(LigneFormat.time(p.arrival))
                     .font(Theme.display(44))
                     .monospacedDigit()
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(session.delay >= 90 ? Theme.warning : Theme.text)
+                    .contentTransition(.numericText())
+                    .animation(.snappy, value: p.arrival)
                 Text("Arrivée · \(LigneFormat.shortName(session.journey.destination?.name ?? "destination"))")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)

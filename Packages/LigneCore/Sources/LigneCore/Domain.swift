@@ -15,6 +15,16 @@ public struct Coordinate: Hashable, Codable, Sendable {
         String(format: "%.6f;%.6f", locale: Locale(identifier: "en_US_POSIX"), longitude, latitude)
     }
 
+    /// Cap en degrés (0 = nord, 90 = est) pour aller vers `other`.
+    public func bearing(to other: Coordinate) -> Double {
+        let lat1 = latitude * .pi / 180, lat2 = other.latitude * .pi / 180
+        let dLon = (other.longitude - longitude) * .pi / 180
+        let y = sin(dLon) * cos(lat2)
+        let x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
+        let degrees = atan2(y, x) * 180 / .pi
+        return (degrees + 360).truncatingRemainder(dividingBy: 360)
+    }
+
     /// Distance en mètres (formule de haversine).
     public func distance(to other: Coordinate) -> Double {
         let r = 6_371_000.0

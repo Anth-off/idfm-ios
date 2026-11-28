@@ -33,12 +33,16 @@ final class GuidanceSession: Identifiable {
     private(set) var isStartingShare = false
     private(set) var shareError: String?
     private(set) var tick = 0
+    /// Position affichée sur la carte, recalculée 5 fois par seconde pour un déplacement fluide.
+    private(set) var livePosition: Coordinate?
+    private(set) var liveIsEstimated = true
 
     private let service: TransitService
     private let location: LocationService
     private let shareClient: TripShareClient?
     private let activity = LiveActivityController()
     @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var motionLoop: Task<Void, Never>?
     @ObservationIgnored private var lastMilestone = ""
     @ObservationIgnored private var departuresKey: String?
     @ObservationIgnored private var departuresFetchedAt = Date.distantPast
@@ -72,6 +76,20 @@ final class GuidanceSession: Identifiable {
     }
 
     var now: Date { clock.now() }
+
+    /// Position GPS fiable (jamais en démo).
+    var gpsCoordinate: Coordinate? { isDemo ? nil : location.coordinate }
+    var heading: Double? { isDemo ? nil : location.heading }
+    var gpsAccuracy: Double? { isDemo ? nil : location.accuracy }
+    /// Faux si « Position exacte » est désactivée pour Ligne dans Réglages iOS.
+    var hasPreciseLocation: Bool { isDemo || location.isPrecise || !location.isAuthorized }
+
+    /// Le quai où monter dans la prochaine ligne, tant qu'on n'est pas à bord.
+    var boardingQuay: (coordinate: Coordinate, label: String, line: LineInfo?)? {
+        guard progress.phase != .riding, progress.phase != .arrived,
+              let leg = upcomingTransit, let coordinate = leg.boardingStop?.coordinate else { return nil }
+        return (coordinate, boarding?.title ?? "Quai", leg.line)
+    }
 
     /// Retard sur l'heure d'arrivée annoncée au départ (positif = en retard).
     var delay: TimeInterval { journey.arrival.timeIntervalSince(plannedArrival) }
@@ -117,6 +135,14 @@ final class GuidanceSession: Identifiable {
             staleDate: clock.real(progress.legEnd.addingTimeInterval(120))
         )
         lastMilestone = progress.milestone
+        updateMotion()
+        motionLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.updateMotion()
+            }
+        }
         Task {
             if await NotificationService.shared.requestAuthorization() {
                 await rescheduleAlerts()
@@ -134,6 +160,8 @@ final class GuidanceSession: Identifiable {
     func stop() {
         loop?.cancel()
         loop = nil
+        motionLoop?.cancel()
+        motionLoop = nil
         if !isDemo { location.stopGuidance() }
         let arrived = progress.phase == .arrived
         let finalState = activityState
@@ -152,9 +180,21 @@ final class GuidanceSession: Identifiable {
     }
 
     private func update() {
-        let userLocation = isDemo ? nil : location.coordinate
-        progress = TripTracker.progress(for: journey, at: now, userLocation: userLocation)
+        progress = TripTracker.progress(for: journey, at: now, userLocation: gpsCoordinate)
         tick += 1
+    }
+
+    /// Calcul léger, 5 fois par seconde : seulement la position affichée.
+    private func updateMotion() {
+        let gps = gpsCoordinate
+        if let gps, progress.phase != .riding {
+            livePosition = gps
+            liveIsEstimated = false
+            return
+        }
+        let p = TripTracker.progress(for: journey, at: now, userLocation: gps)
+        livePosition = p.position
+        liveIsEstimated = p.positionIsEstimated
     }
 
     private func step() async {
@@ -173,6 +213,7 @@ final class GuidanceSession: Identifiable {
         if progress.phase == .arrived && !finished {
             finished = true
             loop?.cancel()
+            motionLoop?.cancel()
             if !isDemo { location.stopGuidance() }
             await activity.end(state: activityState, dismissAfter: 300)
             await NotificationService.shared.cancel(prefix: TripAlerts.alightPrefix)

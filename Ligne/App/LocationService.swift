@@ -2,7 +2,11 @@ import CoreLocation
 import LigneCore
 import Observation
 
-/// Position de l'utilisateur. Pendant le guidage, le suivi continue écran verrouillé
+/// Position de l'utilisateur.
+///
+/// Hors guidage : une position ponctuelle, précise à ~10 m, pour partir d'où l'on est.
+/// Pendant le guidage : GPS à la meilleure précision, mis à jour en continu (même à l'arrêt),
+/// avec la boussole pour orienter la flèche vers le quai. Le suivi continue écran verrouillé
 /// (mode « location » en arrière-plan) pour garder la Live Activity à jour.
 @Observable
 final class LocationService: NSObject, CLLocationManagerDelegate {
@@ -10,11 +14,20 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     private(set) var authorization: CLAuthorizationStatus
     private(set) var location: CLLocation?
+    /// Cap de l'iPhone en degrés (0 = nord), quand la boussole est disponible.
+    private(set) var heading: Double?
+    /// Faux si l'utilisateur a désactivé « Position exacte » pour Ligne.
+    private(set) var isPrecise: Bool
+    private(set) var isGuiding = false
+
+    /// Au-delà, la position GPS n'est pas assez fiable pour guider à pied vers un quai.
+    static let maxAccuracy = 50.0
 
     override init() {
         let manager = CLLocationManager()
         self.manager = manager
         self.authorization = manager.authorizationStatus
+        self.isPrecise = manager.accuracyAuthorization == .fullAccuracy
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
@@ -28,10 +41,17 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         authorization == .denied || authorization == .restricted
     }
 
-    /// Position récente et assez précise pour guider à pied.
+    /// Précision horizontale de la dernière position, en mètres.
+    var accuracy: Double? {
+        guard let location, location.horizontalAccuracy >= 0 else { return nil }
+        return location.horizontalAccuracy
+    }
+
+    /// Position récente et assez précise pour guider à pied ; sinon l'app estime la position.
     var coordinate: Coordinate? {
-        guard let location, location.horizontalAccuracy >= 0, location.horizontalAccuracy < 80,
-              -location.timestamp.timeIntervalSinceNow < 120 else { return nil }
+        guard isPrecise, let location, location.horizontalAccuracy >= 0,
+              location.horizontalAccuracy <= Self.maxAccuracy,
+              -location.timestamp.timeIntervalSinceNow < (isGuiding ? 20 : 120) else { return nil }
         return Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
     }
 
@@ -45,28 +65,52 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     func startGuidance() {
         guard isAuthorized else { return }
+        isGuiding = true
+        manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+        manager.distanceFilter = kCLDistanceFilterNone
         manager.activityType = .otherNavigation
-        manager.distanceFilter = 10
         manager.pausesLocationUpdatesAutomatically = false
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = true
+        if manager.accuracyAuthorization == .reducedAccuracy {
+            // Demande « Position exacte » le temps du trajet (texte dans Info.plist, clé « Guidage »).
+            manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "Guidage")
+        }
         manager.startUpdatingLocation()
+        if CLLocationManager.headingAvailable() {
+            manager.headingFilter = 3
+            manager.startUpdatingHeading()
+        }
     }
 
     func stopGuidance() {
+        isGuiding = false
         manager.stopUpdatingLocation()
+        manager.stopUpdatingHeading()
         manager.allowsBackgroundLocationUpdates = false
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        manager.distanceFilter = 10
+        heading = nil
     }
 
     // MARK: CLLocationManagerDelegate
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorization = manager.authorizationStatus
-        if isAuthorized { manager.requestLocation() }
+        isPrecise = manager.accuracyAuthorization == .fullAccuracy
+        if isAuthorized && !isGuiding { manager.requestLocation() }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        if let last = locations.last { location = last }
+        // Garde la plus précise des positions reçues d'un coup.
+        if let best = locations.filter({ $0.horizontalAccuracy >= 0 }).min(by: { $0.horizontalAccuracy < $1.horizontalAccuracy }) {
+            location = best
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        guard newHeading.headingAccuracy >= 0 else { return }
+        heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

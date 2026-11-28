@@ -37,6 +37,9 @@ public struct TripProgress: Equatable, Sendable {
 }
 
 public enum TripTracker {
+    /// Écart maximal (en mètres) entre le GPS et le tracé pour croire le GPS dans une rame.
+    public static let gpsOnTrackTolerance = 150.0
+
     public static func progress(for journey: Journey, at now: Date, userLocation: Coordinate? = nil) -> TripProgress {
         let legs = journey.legs
         let useful = legs.indices.filter { legs[$0].kind == .transit || legs[$0].duration >= 1 }
@@ -104,6 +107,15 @@ public enum TripTracker {
         case .transit where now >= leg.departure:
             progress.phase = .riding
             fillRiding(&progress, leg: leg, now: now)
+            // En surface (RER, train, tram), le vrai GPS est plus juste que l'horaire,
+            // à condition d'être bien sur le tracé de la ligne.
+            if let userLocation {
+                let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
+                if PolylineMath.distance(from: userLocation, to: track) <= gpsOnTrackTolerance {
+                    progress.position = userLocation
+                    progress.positionIsEstimated = false
+                }
+            }
         case .transit, .wait:
             progress.phase = .waiting
             let boarding = progress.nextTransitLeg?.boardingStop

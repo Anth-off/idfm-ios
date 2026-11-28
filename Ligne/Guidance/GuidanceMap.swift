@@ -7,11 +7,18 @@ extension Coordinate {
     var cl: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
 }
 
-/// Carte sombre du trajet : lignes à leurs couleurs, marche en pointillés, stations et position.
+/// Carte sombre du trajet : lignes à leurs couleurs, marche en pointillés, stations,
+/// quai à rejoindre et position (point bleu d'Apple Plans quand le GPS est fiable,
+/// point estimé d'après les horaires sinon).
 struct GuidanceMap: View {
     let journey: Journey
-    let progress: TripProgress
+    let livePosition: Coordinate?
+    let isEstimated: Bool
+    let showsUserLocation: Bool
+    let quay: (coordinate: Coordinate, label: String, line: LineInfo?)?
     @Binding var camera: MapCameraPosition
+    /// Niveau de zoom choisi par l'utilisateur, gardé quand la caméra suit la position.
+    var onCameraDistance: (Double) -> Void = { _ in }
 
     private struct StationMark: Identifiable {
         let id: String
@@ -56,6 +63,12 @@ struct GuidanceMap: View {
                 }
             }
 
+            if let quay {
+                Annotation(quay.label, coordinate: quay.coordinate.cl, anchor: .bottom) {
+                    QuayMarker(line: quay.line)
+                }
+            }
+
             if let destination = journey.destination?.coordinate {
                 Annotation("Arrivée", coordinate: destination.cl, anchor: .bottom) {
                     Image(systemName: "flag.checkered")
@@ -66,18 +79,71 @@ struct GuidanceMap: View {
                 }
             }
 
-            if let position = progress.position {
-                Annotation("Vous", coordinate: position.cl, anchor: .center) {
-                    PositionPuck(estimated: progress.positionIsEstimated)
+            if showsUserLocation {
+                UserAnnotation()
+            } else if let livePosition {
+                Annotation("Position estimée", coordinate: livePosition.cl, anchor: .center) {
+                    PositionPuck(estimated: isEstimated)
                 }
                 .annotationTitles(.hidden)
             }
         }
         .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: false))
+        .mapControls {
+            MapCompass()
+            MapScaleView()
+        }
+        .onMapCameraChange(frequency: .onEnd) { context in
+            onCameraDistance(context.camera.distance)
+        }
     }
 }
 
-/// Point bleu de position, avec deux ondes qui se propagent.
+/// Repère du quai à rejoindre, aux couleurs de la ligne, qui rebondit doucement.
+struct QuayMarker: View {
+    let line: LineInfo?
+    @State private var bounce = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Image(systemName: "tram.fill")
+                    .font(.system(size: 11, weight: .bold))
+                Text("Quai")
+                    .font(.system(size: 12, weight: .heavy))
+            }
+            .foregroundStyle(Color(hex: line?.textColorHex ?? "0E1116"))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color(hex: line?.colorHex ?? "F2F4F7"), in: Capsule())
+            .overlay(Capsule().stroke(Theme.background, lineWidth: 2))
+            Triangle()
+                .fill(Color(hex: line?.colorHex ?? "F2F4F7"))
+                .frame(width: 10, height: 6)
+        }
+        .offset(y: bounce ? -4 : 0)
+        .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { bounce = true }
+        }
+    }
+}
+
+struct Triangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Point de position. Estimé (d'après les horaires, sous terre) : blanc avec un halo diffus,
+/// pour ne jamais le confondre avec le point bleu du GPS.
 struct PositionPuck: View {
     let estimated: Bool
     @State private var pulse = false
@@ -85,24 +151,38 @@ struct PositionPuck: View {
 
     var body: some View {
         ZStack {
-            ForEach(0..<2) { i in
+            if estimated {
                 Circle()
-                    .fill(Theme.text.opacity(0.35))
-                    .frame(width: 36, height: 36)
-                    .scaleEffect(pulse ? 2.4 : 0.5)
-                    .opacity(pulse ? 0 : 0.8)
-                    .animation(
-                        reduceMotion ? nil : .easeOut(duration: 2.2).repeatForever(autoreverses: false).delay(Double(i) * 1.1),
-                        value: pulse
-                    )
+                    .fill(Theme.text.opacity(0.12))
+                    .frame(width: 64, height: 64)
+                    .overlay(Circle().strokeBorder(Theme.text.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [3, 4])))
+                    .scaleEffect(pulse ? 1.15 : 0.9)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 1.6).repeatForever(autoreverses: true), value: pulse)
+                Circle()
+                    .fill(Theme.background)
+                    .frame(width: 20, height: 20)
+                    .overlay(Circle().stroke(Theme.text, lineWidth: 4))
+                    .overlay(Circle().fill(Theme.text).frame(width: 6, height: 6))
+            } else {
+                ForEach(0..<2) { i in
+                    Circle()
+                        .fill(Theme.position.opacity(0.35))
+                        .frame(width: 36, height: 36)
+                        .scaleEffect(pulse ? 2.4 : 0.5)
+                        .opacity(pulse ? 0 : 0.8)
+                        .animation(
+                            reduceMotion ? nil : .easeOut(duration: 2.2).repeatForever(autoreverses: false).delay(Double(i) * 1.1),
+                            value: pulse
+                        )
+                }
+                Circle()
+                    .fill(Theme.position)
+                    .frame(width: 20, height: 20)
+                    .overlay(Circle().stroke(Theme.text, lineWidth: 4))
             }
-            Circle()
-                .fill(Theme.position)
-                .frame(width: 20, height: 20)
-                .overlay(Circle().stroke(Theme.text, lineWidth: 4))
-                .shadow(color: .black.opacity(0.6), radius: 6, y: 2)
         }
+        .shadow(color: .black.opacity(0.6), radius: 6, y: 2)
         .onAppear { pulse = true }
-        .accessibilityLabel(estimated ? "Position estimée" : "Votre position")
+        .accessibilityLabel(estimated ? "Position estimée d'après les horaires" : "Votre position")
     }
 }

@@ -128,3 +128,13 @@ final class ReplanTests: XCTestCase {
         XCTAssertTrue(text.hasSuffix("— Anthony"))
     }
 }
+
+final class BearingTests: XCTestCase {
+    func testBearing() {
+        let here = Coordinate(latitude: 48.85, longitude: 2.35)
+        XCTAssertEqual(here.bearing(to: Coordinate(latitude: 48.86, longitude: 2.35)), 0, accuracy: 0.5)
+        XCTAssertEqual(here.bearing(to: Coordinate(latitude: 48.85, longitude: 2.36)), 90, accuracy: 0.5)
+        XCTAssertEqual(here.bearing(to: Coordinate(latitude: 48.84, longitude: 2.35)), 180, accuracy: 0.5)
+        XCTAssertEqual(here.bearing(to: Coordinate(latitude: 48.85, longitude: 2.34)), 270, accuracy: 0.5)
+    }
+}

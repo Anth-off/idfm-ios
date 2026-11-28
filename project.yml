@@ -50,6 +50,8 @@ targets:
         NSSupportsLiveActivities: true
         NSLocationWhenInUseUsageDescription: Ligne utilise votre position pour partir d'où vous êtes et vous guider pendant le trajet.
         NSLocationAlwaysAndWhenInUseUsageDescription: Ligne continue de suivre votre trajet écran verrouillé pour mettre à jour l'écran de verrouillage.
+        NSLocationTemporaryUsageDescriptionDictionary:
+          Guidage: Ligne a besoin de votre position exacte pour vous guider jusqu'au bon quai.
         ITSAppUsesNonExemptEncryption: false
         LigneProxyHost: $(LIGNE_PROXY_HOST)
         LigneProxyToken: $(LIGNE_PROXY_TOKEN)

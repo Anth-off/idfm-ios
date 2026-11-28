@@ -119,6 +119,8 @@ struct TransferView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(minHeight: 42)
+                .staggeredAppear(index, step: 0.06)
+                .animation(.spring(response: 0.4, dampingFraction: 0.8), value: current)
             }
         }
         .padding(.horizontal, 16)
@@ -158,6 +160,7 @@ struct TransferView: View {
 
             ForEach(Array(session.departures.enumerated()), id: \.element.id) { index, departure in
                 DepartureRow(departure: departure, status: statuses[index], now: session.now)
+                    .staggeredAppear(index, step: 0.07)
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: session.departures)

@@ -71,6 +71,15 @@ public enum PolylineMath {
         )
     }
 
+    /// Distance (en mètres) entre un point et le tracé.
+    public static func distance(from point: Coordinate, to path: [Coordinate]) -> Double {
+        guard path.count >= 2 else { return path.first.map { point.distance(to: $0) } ?? .infinity }
+        let cum = cumulative(path)
+        let along = project(point, onto: path, cumulative: cum)
+        guard let nearest = self.point(on: path, cumulative: cum, at: along) else { return .infinity }
+        return point.distance(to: nearest)
+    }
+
     /// Point situé à une fraction de la longueur totale du tracé.
     public static func point(on path: [Coordinate], fraction: Double) -> Coordinate? {
         let cum = cumulative(path)

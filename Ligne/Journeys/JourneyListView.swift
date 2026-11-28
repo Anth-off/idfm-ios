@@ -43,8 +43,10 @@ struct JourneyListView: View {
                                 withAnimation { reminder = message }
                             }
                         } label: {
-                            Image(systemName: "bell.badge")
+                            Image(systemName: reminder == nil ? "bell" : "bell.badge.fill")
                                 .font(.system(size: 18, weight: .semibold))
+                                .symbolEffect(.bounce, value: reminder)
+                                .contentTransition(.symbolEffect(.replace))
                                 .foregroundStyle(Theme.text)
                                 .frame(width: 56, height: 56)
                                 .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -103,7 +105,7 @@ struct JourneyListView: View {
     private var content: some View {
         switch model.journeyLoad {
         case .idle, .loading:
-            ForEach(0..<3, id: \.self) { _ in SkeletonCard() }
+            ForEach(0..<3, id: \.self) { index in SkeletonCard().staggeredAppear(index, step: 0.08) }
         case .failed(let message):
             VStack(spacing: 14) {
                 Image(systemName: "tram")
@@ -120,15 +122,17 @@ struct JourneyListView: View {
             .padding(.vertical, 40)
         case .loaded:
             ForEach(Array(model.sortedJourneys.enumerated()), id: \.element.id) { index, journey in
-                JourneyCard(
-                    journey: journey,
-                    badge: index == 0 ? badge : nil,
-                    isSelected: journey.id == model.selectedJourney?.id
-                )
-                .onTapGesture {
+                Button {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.selectedJourneyID = journey.id }
+                } label: {
+                    JourneyCard(
+                        journey: journey,
+                        badge: index == 0 ? badge : nil,
+                        isSelected: journey.id == model.selectedJourney?.id
+                    )
                 }
-                .accessibilityAddTraits(.isButton)
+                .buttonStyle(PressableStyle(scale: 0.98))
+                .staggeredAppear(index, step: 0.07)
                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
             }
         }
@@ -192,6 +196,7 @@ struct JourneyCard: View {
                         .font(Theme.display(badge == nil ? 30 : 40))
                         .monospacedDigit()
                         .foregroundStyle(Theme.text)
+                        .contentTransition(.numericText())
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {

@@ -71,6 +71,9 @@ struct ChipButtonStyle: ButtonStyle {
             .frame(minHeight: 36)
             .background(Theme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(isOn ? Theme.stroke : Theme.divider))
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.65), value: configuration.isPressed)
+            .animation(.easeInOut(duration: 0.2), value: isOn)
     }
 }

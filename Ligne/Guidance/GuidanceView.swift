@@ -9,23 +9,40 @@ struct GuidanceView: View {
 
     @State private var camera: MapCameraPosition = .automatic
     @State private var following = true
+    @State private var cameraDistance: Double = 1600
     @State private var showTransfer = false
     @State private var showShare = false
     @State private var confirmStop = false
+    @State private var celebrate = false
 
     var body: some View {
         let p = session.progress
+        let usesGPS = !session.liveIsEstimated && !session.isDemo
         NavigationStack {
             ZStack(alignment: .top) {
-                GuidanceMap(journey: session.journey, progress: p, camera: $camera)
-                    .safeAreaPadding(.top, 150)
-                    .safeAreaPadding(.bottom, 330)
-                    .ignoresSafeArea()
+                GuidanceMap(
+                    journey: session.journey,
+                    livePosition: session.livePosition,
+                    isEstimated: session.liveIsEstimated,
+                    showsUserLocation: usesGPS,
+                    quay: session.boardingQuay,
+                    camera: $camera,
+                    onCameraDistance: { cameraDistance = min(8000, max(300, $0)) }
+                )
+                .safeAreaPadding(.top, 150)
+                .safeAreaPadding(.bottom, 330)
+                .ignoresSafeArea()
 
                 VStack(spacing: 12) {
-                    InstructionCard(progress: p, now: session.now, boarding: session.boarding, onClose: { confirmStop = true })
-                        .padding(.horizontal, 12)
-                        .padding(.top, 8)
+                    InstructionCard(
+                        progress: p,
+                        now: session.now,
+                        boarding: session.boarding,
+                        finder: quayFinder,
+                        onClose: { confirmStop = true }
+                    )
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
 
                     if let suggestion = session.suggestion {
                         SuggestionBanner(
@@ -45,15 +62,7 @@ struct GuidanceView: View {
                     Spacer(minLength: 0)
 
                     HStack(alignment: .bottom) {
-                        if p.positionIsEstimated && p.phase == .riding {
-                            Label("Sous terre · position estimée en temps réel", systemImage: "tram.fill.tunnel")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(Theme.textSecondary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(Theme.surface.opacity(0.94), in: Capsule())
-                                .transition(.opacity.combined(with: .move(edge: .leading)))
-                        }
+                        positionChip(usesGPS: usesGPS)
                         Spacer()
                         if !following {
                             Button {
@@ -66,14 +75,23 @@ struct GuidanceView: View {
                                     .frame(width: 44, height: 44)
                                     .background(Theme.surface.opacity(0.94), in: Circle())
                             }
+                            .buttonStyle(PressableStyle())
                             .accessibilityLabel("Recentrer la carte")
                             .transition(.scale.combined(with: .opacity))
                         }
                     }
                     .padding(.horizontal, 16)
-                    .animation(.easeInOut(duration: 0.3), value: following)
+                    .animation(.spring(response: 0.35, dampingFraction: 0.8), value: following)
+                    .animation(.easeInOut(duration: 0.3), value: session.liveIsEstimated)
 
                     GuidanceSheet(session: session, onShowTransfer: { showTransfer = true }, onShare: { showShare = true })
+                }
+
+                if celebrate {
+                    ArrivalCelebration(colors: session.journey.lines.map { Color(hex: $0.colorHex) })
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
                 }
             }
             .background(Theme.background)
@@ -82,6 +100,7 @@ struct GuidanceView: View {
                 TransferView(session: session)
             }
             .animation(.spring(response: 0.45, dampingFraction: 0.85), value: session.suggestion)
+            .animation(.easeInOut(duration: 0.4), value: session.notice)
         }
         .sheet(isPresented: $showShare) {
             ShareTripSheet(session: session)
@@ -89,11 +108,23 @@ struct GuidanceView: View {
                 .presentationDragIndicator(.visible)
         }
         .onAppear { recenter(animated: false) }
-        .onChange(of: p.position) { _, _ in
+        // Suivi fluide : la position change 5 fois par seconde, la caméra glisse avec elle.
+        .onChange(of: session.livePosition) { _, _ in
+            if following && !usesGPS { recenter(animated: true) }
+        }
+        .onChange(of: usesGPS) { _, _ in
             if following { recenter(animated: true) }
         }
         .onChange(of: camera) { _, newValue in
             if newValue.positionedByUser { following = false }
+        }
+        .onChange(of: p.phase) { _, phase in
+            guard phase == .arrived else { return }
+            withAnimation(.easeOut(duration: 0.3)) { celebrate = true }
+            Task {
+                try? await Task.sleep(nanoseconds: 3_500_000_000)
+                withAnimation(.easeIn(duration: 0.6)) { celebrate = false }
+            }
         }
         .confirmationDialog("Arrêter le guidage ?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Arrêter le guidage", role: .destructive) { model.stopGuidance() }
@@ -102,20 +133,77 @@ struct GuidanceView: View {
             Text("Le suivi sur l'écran verrouillé s'arrêtera aussi.")
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: p.phase)
+        .sensoryFeedback(.success, trigger: p.phase == .arrived)
         // Vibration plus forte quand il ne reste qu'un arrêt.
         .sensoryFeedback(trigger: p.stopsRemaining) { _, new in
             new == 1 ? .warning : .selection
         }
     }
 
+    @ViewBuilder
+    private func positionChip(usesGPS: Bool) -> some View {
+        if !session.hasPreciseLocation {
+            chip("Position approximative : activez « Position exacte » pour Ligne dans Réglages", icon: "location.slash", color: Theme.warning)
+        } else if session.isDemo {
+            chip("Démo · position simulée", icon: "play.circle", color: Theme.warning)
+        } else if !usesGPS {
+            chip(session.progress.phase == .riding ? "Sous terre · position estimée en temps réel" : "GPS faible · position estimée", icon: "tram.fill.tunnel", color: Theme.textSecondary)
+        } else if let accuracy = session.gpsAccuracy {
+            chip("GPS ± \(Int(accuracy.rounded())) m", icon: "location.fill", color: Theme.live)
+        }
+    }
+
+    private func chip(_ text: String, icon: String, color: Color) -> some View {
+        Label(text, systemImage: icon)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(color)
+            .lineLimit(2)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Theme.surface.opacity(0.94), in: Capsule())
+            .contentTransition(.opacity)
+            .transition(.opacity.combined(with: .move(edge: .leading)))
+    }
+
+    /// Distance et direction vers le quai, quand on marche vers une ligne avec un GPS fiable.
+    private var quayFinder: QuayFinder? {
+        let phase = session.progress.phase
+        guard phase == .walking || phase == .transfer || phase == .waiting || phase == .notStarted,
+              let here = session.gpsCoordinate, let quay = session.boardingQuay else { return nil }
+        let distance = here.distance(to: quay.coordinate)
+        let relative = session.heading.map { here.bearing(to: quay.coordinate) - $0 }
+        return QuayFinder(label: quay.label, distance: distance, relativeBearing: relative)
+    }
+
     private func recenter(animated: Bool) {
-        guard let position = session.progress.position else { return }
-        let target = MapCameraPosition.camera(MapCamera(centerCoordinate: position.cl, distance: 2200))
+        let target: MapCameraPosition
+        if !session.liveIsEstimated && !session.isDemo {
+            target = .userLocation(followsHeading: false, fallback: .automatic)
+        } else if let position = session.livePosition {
+            target = .camera(MapCamera(centerCoordinate: position.cl, distance: cameraDistance))
+        } else {
+            return
+        }
         if animated {
-            withAnimation(.easeInOut(duration: 0.9)) { camera = target }
+            withAnimation(.linear(duration: 0.25)) { camera = target }
         } else {
             camera = target
         }
+    }
+}
+
+/// Où est le quai : « Quai à 120 m » et une flèche orientée avec la boussole.
+struct QuayFinder: Equatable {
+    let label: String
+    let distance: Double
+    let relativeBearing: Double?
+
+    var isThere: Bool { distance < 25 }
+
+    var text: String {
+        if isThere { return "Vous êtes au quai" }
+        let rounded = distance < 100 ? Int((distance / 5).rounded() * 5) : Int((distance / 10).rounded() * 10)
+        return "\(label) à \(rounded) m"
     }
 }
 
@@ -124,6 +212,7 @@ struct InstructionCard: View {
     let progress: TripProgress
     let now: Date
     var boarding: BoardingInfo?
+    var finder: QuayFinder?
     let onClose: () -> Void
 
     /// Dernier arrêt avant la descente : la carte s'entoure de la couleur de la ligne.
@@ -142,6 +231,8 @@ struct InstructionCard: View {
                         .foregroundStyle(Theme.text)
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
+                        .id(headline)
+                        .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
                     if let line = displayedLine {
                         HStack(spacing: 7) {
                             LineBadge(line: line, size: 20)
@@ -260,19 +351,28 @@ struct InstructionCard: View {
                 }
             }
         case .walking, .transfer:
-            if let instruction = progress.currentInstruction {
+            if let finder {
+                QuayFinderRow(finder: finder)
+            } else if let instruction = progress.currentInstruction {
                 Label(instruction, systemImage: "figure.walk")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
+                    .id(instruction)
+                    .transition(.push(from: .bottom))
             } else {
                 ProgressBar(fraction: progress.legFraction, color: Theme.text)
             }
-        case .waiting:
-            if let boarding {
-                BoardingLabel(info: boarding)
+        case .waiting, .notStarted:
+            VStack(alignment: .leading, spacing: 8) {
+                if let finder {
+                    QuayFinderRow(finder: finder)
+                }
+                if let boarding, progress.phase == .waiting {
+                    BoardingLabel(info: boarding)
+                }
             }
-        default:
+        case .arrived:
             EmptyView()
         }
     }
@@ -390,5 +490,43 @@ struct SuggestionBanner: View {
         let diff = LigneFormat.minutes(arrival.timeIntervalSince(currentArrival))
         let change = arrival > currentArrival.addingTimeInterval(30) ? " (+\(diff) min)" : ""
         return "Nouvel itinéraire : arrivée à \(LigneFormat.time(arrival))\(change)"
+    }
+}
+
+/// « Quai à 120 m » avec une flèche qui pointe vers le quai (boussole).
+struct QuayFinderRow: View {
+    let finder: QuayFinder
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().fill(finder.isThere ? Theme.live : Theme.text)
+                if finder.isThere {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(Theme.background)
+                        .transition(.scale.combined(with: .opacity))
+                } else if let bearing = finder.relativeBearing {
+                    Image(systemName: "location.north.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.background)
+                        .rotationEffect(.degrees(bearing))
+                        .animation(.spring(response: 0.5, dampingFraction: 0.75), value: bearing)
+                } else {
+                    Image(systemName: "figure.walk")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.background)
+                }
+            }
+            .frame(width: 28, height: 28)
+            Text(finder.text)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(finder.isThere ? Theme.live : Theme.text)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(.snappy, value: finder.text)
+        }
+        .sensoryFeedback(.success, trigger: finder.isThere)
+        .accessibilityElement(children: .combine)
     }
 }

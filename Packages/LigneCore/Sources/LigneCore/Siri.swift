@@ -90,8 +90,10 @@ struct SiriEnvelope: Decodable {
 public enum Siri {
     /// "stop_point:IDFM:473924" → "STIF:StopPoint:Q:473924:"
     public static func monitoringRef(for stopPointID: String) -> String? {
-        guard let last = stopPointID.split(separator: ":").last, !last.isEmpty, last.allSatisfy(\.isNumber) else { return nil }
-        return "STIF:StopPoint:Q:\(last):"
+        let parts = stopPointID.split(separator: ":")
+        guard parts.count == 3, parts[0] == "stop_point", parts[1] == "IDFM",
+              !parts[2].isEmpty, parts[2].allSatisfy(\.isNumber) else { return nil }
+        return "STIF:StopPoint:Q:\(parts[2]):"
     }
 
     /// "STIF:Line::C01742:" → "line:IDFM:C01742"

@@ -164,6 +164,23 @@ final class TripTrackerTests: XCTestCase {
         XCTAssertEqual(p3.journeyFraction, 1)
     }
 
+    func testRidingUsesGPSOnlyWhenOnTheTrack() throws {
+        let metro = journey.legs[1]
+        let a = metro.stops[2], b = metro.stops[3]
+        let now = a.departure.addingTimeInterval(b.arrival.timeIntervalSince(a.departure) / 2)
+
+        let onTrack = try XCTUnwrap(metro.path.dropFirst(metro.path.count / 2).first)
+        let p1 = TripTracker.progress(for: journey, at: now, userLocation: onTrack)
+        XCTAssertEqual(p1.position, onTrack)
+        XCTAssertFalse(p1.positionIsEstimated)
+        XCTAssertEqual(p1.stopsRemaining, 5, "les arrêts restants viennent toujours des horaires")
+
+        let farAway = Coordinate(latitude: 48.80, longitude: 2.20)
+        let p2 = TripTracker.progress(for: journey, at: now, userLocation: farAway)
+        XCTAssertNotEqual(p2.position, farAway)
+        XCTAssertTrue(p2.positionIsEstimated)
+    }
+
     func testFinalWalkUsesGPSWhenAvailable() {
         let walk = journey.legs[5]
         let here = Coordinate(latitude: 48.8921, longitude: 2.2380)
