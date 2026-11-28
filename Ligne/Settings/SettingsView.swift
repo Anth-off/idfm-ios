@@ -6,6 +6,7 @@ import UIKit
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
+    @AppStorage(GuidanceSession.senderKey) private var senderName = ""
 
     var body: some View {
         @Bindable var model = model
@@ -34,6 +35,18 @@ struct SettingsView: View {
                 Text("Données")
             } footer: {
                 Text("En mode démo, le guidage avance \(Int(GuidanceSession.demoSpeed)) fois plus vite que la réalité.")
+            }
+
+            Section {
+                TextField("Ton prénom", text: $senderName)
+                    .textContentType(.givenName)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("Partage de trajet")
+            } footer: {
+                Text(model.shareClient == nil
+                     ? "Le partage envoie un résumé par SMS. Le suivi en direct sur une page web demande le relais Cloudflare."
+                     : "Affiché sur la page que suivent tes proches. Le lien expire tout seul après le trajet.")
             }
 
             Section("Localisation") {

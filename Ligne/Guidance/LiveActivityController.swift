@@ -40,62 +40,18 @@ final class LiveActivityController {
 extension TripActivityAttributes.ContentState {
     /// Prépare les textes de la Live Activity à partir de la progression du trajet.
     init(progress p: TripProgress, journey: Journey, now: Date, clock: TripClock) {
-        let line = p.phase == .riding ? p.leg?.line : p.nextTransitLeg?.line
-        let target = LigneFormat.shortName(p.targetName)
-
-        var caption: String
-        var headline = target
-        var bigValue: String
-        var bigUnit = "min"
-
-        switch p.phase {
-        case .riding:
-            let stops = p.stopsRemaining ?? 0
-            caption = "Descendez à"
-            bigValue = "\(stops)"
-            bigUnit = stops <= 1 ? "arrêt" : "arrêts"
-        case .walking:
-            caption = "Marchez jusqu'à"
-            bigValue = "\(max(1, LigneFormat.minutes(p.legEnd.timeIntervalSince(now))))"
-        case .transfer:
-            caption = "Correspondance · \(line?.displayName ?? "à pied")"
-            bigValue = "\(max(1, LigneFormat.minutes(p.legEnd.timeIntervalSince(now))))"
-        case .waiting:
-            caption = "Prochain départ · \(line?.displayName ?? "")"
-            let departure = p.nextTransitLeg?.departure ?? p.legEnd
-            bigValue = "\(LigneFormat.minutes(departure.timeIntervalSince(now)))"
-        case .notStarted:
-            caption = "Départ dans"
-            headline = target.isEmpty ? "Votre trajet" : target
-            bigValue = "\(LigneFormat.minutes(journey.departure.timeIntervalSince(now)))"
-        case .arrived:
-            caption = "Vous êtes arrivé"
-            headline = journey.destination.map { LigneFormat.shortName($0.name) } ?? "Destination"
-            bigValue = ""
-            bigUnit = ""
-        }
-
-        var next: String?
-        if let nextLeg = p.nextLeg, p.phase != .arrived {
-            if let nextLine = nextLeg.line {
-                let stop = nextLeg.boardingStop.map { " · \(LigneFormat.shortName($0.name))" } ?? ""
-                next = "Ensuite \(nextLine.displayName)\(stop)"
-            } else {
-                next = "Ensuite \(LigneFormat.duration(nextLeg.duration)) à pied"
-            }
-        }
-
+        let texts = TripTexts.make(progress: p, journey: journey, now: now)
         self.init(
-            phase: p.phase.rawValue,
-            lineCode: line?.code,
-            lineColorHex: line?.colorHex,
-            lineTextColorHex: line?.textColorHex,
-            lineIsRound: line?.mode == .metro,
-            caption: caption,
-            headline: headline,
-            bigValue: bigValue,
-            bigUnit: bigUnit,
-            next: next,
+            phase: texts.phase,
+            lineCode: texts.line?.code,
+            lineColorHex: texts.line?.colorHex,
+            lineTextColorHex: texts.line?.textColorHex,
+            lineIsRound: texts.line?.mode == .metro,
+            caption: p.phase == .arrived ? "Vous êtes arrivé" : texts.caption,
+            headline: texts.headline,
+            bigValue: texts.bigValue,
+            bigUnit: texts.bigUnit,
+            next: texts.next,
             legStart: clock.real(p.legStart),
             legEnd: clock.real(max(p.legEnd, p.legStart.addingTimeInterval(1))),
             arrival: clock.real(journey.arrival),

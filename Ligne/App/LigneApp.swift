@@ -5,6 +5,10 @@ import SwiftUI
 struct LigneApp: App {
     @State private var model = AppModel()
 
+    init() {
+        NotificationService.shared.configure()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

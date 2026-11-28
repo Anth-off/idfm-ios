@@ -47,6 +47,8 @@ public protocol TransitService: Sendable {
     func departures(stopPointID: String, lineID: String?, count: Int) async throws -> [Departure]
     /// Prochaines arrivées d'une ligne à un arrêt (pour suivre le retard de la rame à bord).
     func arrivals(stopPointID: String, lineID: String, count: Int) async throws -> [Departure]
+    /// Voies et missions annoncées à un quai (API SIRI « Prochains passages »).
+    func platformHints(stopPointID: String) async throws -> [Departure]
     func lineStatuses() async throws -> [LineStatus]
 }
 
@@ -125,6 +127,12 @@ public final class PrimClient: TransitService, @unchecked Sendable {
             URLQueryItem(name: "data_freshness", value: "realtime"),
         ])
         return (response.arrivals ?? []).compactMap(NavitiaMapper.arrival)
+    }
+
+    public func platformHints(stopPointID: String) async throws -> [Departure] {
+        guard let ref = Siri.monitoringRef(for: stopPointID) else { return [] }
+        let envelope: SiriEnvelope = try await get("stop-monitoring", [URLQueryItem(name: "MonitoringRef", value: ref)])
+        return Siri.departures(envelope)
     }
 
     public func lineStatuses() async throws -> [LineStatus] {

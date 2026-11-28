@@ -264,3 +264,68 @@ public struct TripShareSnapshot: Codable, Equatable, Sendable {
         (value * 100_000).rounded() / 100_000
     }
 }
+
+// MARK: - Recalcul en route
+
+extension Journey {
+    /// Nouvel itinéraire calculé depuis le prochain arrêt, précédé du bout de trajet en cours
+    /// dans la rame (pour que le guidage continue sans trou jusqu'à cet arrêt).
+    public func splicing(ride leg: Leg, upToStop stopIndex: Int, then next: Journey) -> Journey {
+        guard leg.stops.indices.contains(stopIndex), stopIndex > 0 else { return next }
+        var ride = leg
+        ride.stops = Array(leg.stops[...stopIndex])
+        let end = leg.stops[stopIndex]
+        ride.arrival = end.arrival
+        ride.to = Place(id: end.id, name: end.name, kind: .stopPoint, coordinate: end.coordinate)
+        if let target = end.coordinate, !leg.path.isEmpty {
+            let cum = PolylineMath.cumulative(leg.path)
+            let cut = PolylineMath.project(target, onto: leg.path, cumulative: cum)
+            ride.path = zip(leg.path, cum).filter { $0.1 <= cut }.map { $0.0 } + [target]
+        }
+        return Journey(
+            id: next.id,
+            departure: min(leg.departure, next.departure),
+            arrival: next.arrival,
+            transfers: next.transfers + (next.transitLegs.first?.line?.id == leg.line?.id ? 0 : 1),
+            walkingDuration: next.walkingDuration,
+            fareCents: next.fareCents,
+            status: next.status,
+            legs: [ride] + next.legs
+        )
+    }
+
+    /// Le point de départ d'un recalcul : l'arrêt où la rame arrive ensuite.
+    public static func replanStart(for stop: StopTime) -> Place {
+        Place(id: stop.id, name: stop.name, kind: .stopPoint, coordinate: stop.coordinate)
+    }
+}
+
+extension TripShareSnapshot {
+    /// Convertit toutes les heures (utile en démo, où le temps du trajet est accéléré).
+    public func mappingDates(_ transform: (Date) -> Date) -> TripShareSnapshot {
+        var copy = self
+        copy.departure = transform(departure)
+        copy.arrival = transform(arrival)
+        copy.legs = legs?.map { leg in
+            var l = leg
+            l.departure = transform(leg.departure)
+            l.arrival = transform(leg.arrival)
+            return l
+        }
+        return copy
+    }
+}
+
+/// Texte court à envoyer par SMS.
+public enum ShareText {
+    public static func message(journey: Journey, url: URL?, sender: String?) -> String {
+        let destination = journey.destination.map { LigneFormat.shortName($0.name) } ?? "ma destination"
+        let lines = journey.lines.map(\.displayName)
+        var text = "Je suis en route vers \(destination)"
+        if !lines.isEmpty { text += " (\(lines.joined(separator: " puis ")))" }
+        text += ". Arrivée prévue à \(LigneFormat.time(journey.arrival))."
+        if let url { text += " Suis mon trajet en direct : \(url.absoluteString)" }
+        if let sender, !sender.trimmingCharacters(in: .whitespaces).isEmpty { text += " — \(sender)" }
+        return text
+    }
+}

@@ -23,6 +23,8 @@ export const ROUTES = [
     pattern: new RegExp(`^/v2/navitia/physical_modes/physical_mode:[A-Za-z]+/lines$`),
     ttl: 120,
   },
+  // Prochains passages SIRI (voie et mission des trains).
+  { pattern: new RegExp("^/stop-monitoring$"), ttl: 20 },
 ];
 
 const MAX_QUERY_LENGTH = 1024;

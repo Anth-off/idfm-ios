@@ -78,6 +78,24 @@ final class AppModel {
 
     var isDemo: Bool { service.isDemo }
 
+    /// Partage en direct : seulement avec le relais, qui héberge la page web.
+    var shareClient: TripShareClient? {
+        guard case .proxy(let url, let token) = config.source else { return nil }
+        return TripShareClient(baseURL: url, token: token)
+    }
+
+    /// « Pars maintenant » : rappel 2 minutes avant l'heure de départ du trajet.
+    func scheduleLeaveReminder(for journey: Journey) async -> String {
+        guard let alert = TripAlerts.leaveNow(for: journey), alert.date.timeIntervalSinceNow > 30 else {
+            return "Départ trop proche pour un rappel."
+        }
+        guard await NotificationService.shared.requestAuthorization() else {
+            return "Autorisez les notifications de Ligne dans Réglages iOS."
+        }
+        await NotificationService.shared.schedule([alert], prefix: TripAlerts.leavePrefix)
+        return "Rappel à \(LigneFormat.time(alert.date))"
+    }
+
     /// Le départ réel : le lieu choisi, sinon la position GPS (ou Oberkampf en démo).
     var resolvedOrigin: Place? {
         if let origin { return origin }
@@ -155,7 +173,7 @@ final class AppModel {
 
     func startGuidance(_ journey: Journey) {
         guidance?.stop()
-        let session = GuidanceSession(journey: journey, service: service, location: location)
+        let session = GuidanceSession(journey: journey, service: service, location: location, shareClient: shareClient)
         guidance = session
         session.start()
     }

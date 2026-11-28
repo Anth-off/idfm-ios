@@ -1,6 +1,9 @@
 name = "ligne-prim-proxy"
 main = "src/index.js"
 compatibility_date = "2024-11-01"
+workers_dev = true
+
+# Le stockage des trajets partagés (liaison SHARES) est ajouté par le workflow « Relais PRIM ».
 
 # Les secrets ne vont jamais dans ce fichier. Ajoutez-les avec :
 #   npx wrangler@3 secret put PRIM_API_KEY

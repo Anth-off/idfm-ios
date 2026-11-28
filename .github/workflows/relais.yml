@@ -1,45 +1,90 @@
 name: Relais PRIM
 
-# Met en ligne le relais Cloudflare (dossier proxy/) avec la clé PRIM, sans jamais l'exposer dans l'app.
+# Met en ligne le relais Cloudflare (dossier proxy/) : clé PRIM côté serveur, cache,
+# et pages web des trajets partagés. Appelé aussi par le workflow TestFlight.
+#
+# Secrets nécessaires : CLOUDFLARE_API_TOKEN (modèle « Edit Cloudflare Workers »),
+# CLOUDFLARE_ACCOUNT_ID et PRIM_API_KEY. Sans eux, le relais est simplement ignoré.
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths: ["proxy/**"]
+  workflow_call:
+    outputs:
+      host:
+        description: Adresse du relais (vide s'il n'est pas configuré)
+        value: ${{ jobs.deploy.outputs.host }}
 
 jobs:
   deploy:
     name: Tester et déployer le relais
     runs-on: ubuntu-latest
+    outputs:
+      host: ${{ steps.cloudflare.outputs.host }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+      LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Vérifier la configuration
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
-          LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+        id: config
         run: |
           missing=""
           [ -n "$CLOUDFLARE_API_TOKEN" ] || missing="$missing CLOUDFLARE_API_TOKEN"
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
           [ -n "$PRIM_API_KEY" ] || missing="$missing PRIM_API_KEY"
-          [ -n "$LIGNE_PROXY_TOKEN" ] || missing="$missing LIGNE_PROXY_TOKEN"
           if [ -n "$missing" ]; then
-            echo "::error::Secrets manquants dans GitHub (Settings › Secrets and variables › Actions) :$missing"
-            exit 1
+            echo "::notice::Relais non déployé, secrets absents :$missing. L'app utilisera PRIM en direct ou la démo, et le partage se fera par SMS sans page en direct."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/setup-node@v4
+        if: steps.config.outputs.enabled == 'true'
         with:
           node-version: 22
 
       - name: Tests du relais
+        if: steps.config.outputs.enabled == 'true'
         run: npm test
         working-directory: proxy
 
+      - name: Préparer Cloudflare (stockage des trajets partagés, sous-domaine)
+        id: cloudflare
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          api() { curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" "$@"; }
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+
+          kv=$(api "$base/storage/kv/namespaces?per_page=100" | jq -r '.result[] | select(.title == "ligne-shares") | .id' | head -1)
+          if [ -z "$kv" ]; then
+            kv=$(api -X POST "$base/storage/kv/namespaces" -d '{"title":"ligne-shares"}' | jq -r '.result.id')
+            echo "Stockage « ligne-shares » créé."
+          fi
+          printf '\n[[kv_namespaces]]\nbinding = "SHARES"\nid = "%s"\n' "$kv" >> proxy/wrangler.toml
+
+          sub=$(api "$base/workers/subdomain" 2>/dev/null | jq -r '.result.subdomain // empty' || true)
+          if [ -z "$sub" ]; then
+            sub="ligne-$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | cut -c1-8)"
+            api -X PUT "$base/workers/subdomain" -d "{\"subdomain\":\"$sub\"}" > /dev/null
+            echo "Sous-domaine $sub.workers.dev créé."
+          fi
+          echo "host=ligne-prim-proxy.$sub.workers.dev" >> "$GITHUB_OUTPUT"
+
+      - name: Jeton partagé app / relais
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          token="${LIGNE_PROXY_TOKEN:-$(printf 'ligne-app:%s' "$PRIM_API_KEY" | sha256sum | cut -c1-40)}"
+          echo "::add-mask::$token"
+          echo "APP_TOKEN=$token" >> "$GITHUB_ENV"
+
       - name: Déployer sur Cloudflare
+        if: steps.config.outputs.enabled == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -48,18 +93,19 @@ jobs:
           secrets: |
             PRIM_API_KEY
             APP_TOKEN
-        env:
-          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
-          APP_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
 
       - name: Vérifier que le relais répond
-        if: ${{ vars.LIGNE_PROXY_HOST != '' }}
+        if: steps.config.outputs.enabled == 'true'
         env:
-          HOST: ${{ vars.LIGNE_PROXY_HOST }}
-          TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+          HOST: ${{ steps.cloudflare.outputs.host }}
         run: |
-          sleep 5
-          curl -fsS "https://$HOST/health"
-          echo
-          curl -fsS -H "X-Ligne-Token: $TOKEN" "https://$HOST/v2/navitia/places?q=chatelet&count=1" | head -c 300
-          echo
+          for i in 1 2 3 4 5 6; do
+            if body=$(curl -fsS "https://$HOST/health"); then
+              echo "$body"
+              echo "$body" | grep -q '"share":true' || echo "::warning::Le relais répond mais le stockage des trajets partagés n'est pas branché."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Le relais ne répond pas sur https://$HOST/health"
+          exit 1

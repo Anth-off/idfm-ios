@@ -103,3 +103,28 @@ final class LiveTripTests: XCTestCase {
         XCTAssertEqual(light.sender, "Anthony")
     }
 }
+
+final class ReplanTests: XCTestCase {
+    func testSplicingKeepsTheRideUntilTheNextStop() throws {
+        let journeys = try DemoService.decodeJourneys(Fixture.data("journeys"))
+        let current = journeys[0]
+        let alternative = journeys[1]
+        let metro = current.legs[1]
+        let spliced = current.splicing(ride: metro, upToStop: 3, then: alternative)
+        XCTAssertEqual(spliced.legs.count, alternative.legs.count + 1)
+        XCTAssertEqual(spliced.legs[0].stops.count, 4)
+        XCTAssertEqual(spliced.legs[0].arrival, metro.stops[3].arrival)
+        XCTAssertEqual(spliced.legs[0].to?.id, metro.stops[3].id)
+        XCTAssertEqual(spliced.legs[0].path.last, metro.stops[3].coordinate)
+        XCTAssertEqual(spliced.arrival, alternative.arrival)
+        XCTAssertEqual(Journey.replanStart(for: metro.stops[3]).navitiaValue, metro.stops[3].id)
+    }
+
+    func testShareMessage() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let text = ShareText.message(journey: journey, url: URL(string: "https://relais.example/s/abc"), sender: "Anthony")
+        XCTAssertTrue(text.hasPrefix("Je suis en route vers 14 Place Carpeaux (Métro 9 puis RER A). Arrivée prévue à "))
+        XCTAssertTrue(text.contains("https://relais.example/s/abc"))
+        XCTAssertTrue(text.hasSuffix("— Anthony"))
+    }
+}

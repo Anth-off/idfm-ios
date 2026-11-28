@@ -2,46 +2,89 @@ import Foundation
 import LigneCore
 import Observation
 
-/// Un trajet suivi en direct : recalcule la progression régulièrement,
-/// tient la Live Activity à jour et charge les prochains passages à la correspondance.
+/// Un trajet suivi en direct.
+///
+/// Toutes les quelques secondes : recalcule la position, suit les retards en temps réel,
+/// vérifie que les correspondances tiennent (sinon propose un nouvel itinéraire),
+/// tient à jour la Live Activity, les alertes « Prochain arrêt » et la page partagée.
 @Observable
 @MainActor
 final class GuidanceSession: Identifiable {
+    struct Suggestion: Equatable {
+        let journey: Journey
+        let reason: String
+    }
+
     let id = UUID()
-    let journey: Journey
     let isDemo: Bool
     let clock: TripClock
 
+    private(set) var journey: Journey
+    /// Heure d'arrivée prévue au départ du guidage, pour mesurer le retard.
+    private(set) var plannedArrival: Date
     private(set) var progress: TripProgress
     private(set) var departures: [Departure] = []
     private(set) var departuresError: String?
+    private(set) var boarding: BoardingInfo?
+    private(set) var suggestion: Suggestion?
+    private(set) var isReplanning = false
+    private(set) var notice: String?
+    private(set) var share: TripShareClient.Created?
+    private(set) var isStartingShare = false
+    private(set) var shareError: String?
     private(set) var tick = 0
 
     private let service: TransitService
     private let location: LocationService
+    private let shareClient: TripShareClient?
     private let activity = LiveActivityController()
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var lastMilestone = ""
     @ObservationIgnored private var departuresKey: String?
     @ObservationIgnored private var departuresFetchedAt = Date.distantPast
+    @ObservationIgnored private var realtimeFetchedAt = Date.distantPast
+    @ObservationIgnored private var statusesFetchedAt = Date.distantPast
+    @ObservationIgnored private var lastReplanAt = Date.distantPast
+    @ObservationIgnored private var ignoredReason: String?
+    @ObservationIgnored private var sharePushedAt = Date.distantPast
+    @ObservationIgnored private var sharedMilestone = ""
+    @ObservationIgnored private var shareNeedsLegs = false
+    @ObservationIgnored private var finished = false
 
     /// En démo, le temps passe 8 fois plus vite pour voir le trajet avancer.
-    static let demoSpeed = 8.0
+    nonisolated static let demoSpeed = 8.0
+    /// Prénom affiché sur la page partagée (réglable dans Réglages).
+    nonisolated static let senderKey = "share.senderName"
 
-    init(journey: Journey, service: TransitService, location: LocationService) {
+    init(journey: Journey, service: TransitService, location: LocationService, shareClient: TripShareClient?) {
         let demo = service.isDemo
         let clock = demo
             ? TripClock(realStart: Date(), tripStart: journey.departure.addingTimeInterval(-45), speed: GuidanceSession.demoSpeed)
             : TripClock(realStart: Date(), tripStart: Date(), speed: 1)
         self.journey = journey
+        self.plannedArrival = journey.arrival
         self.service = service
         self.location = location
+        self.shareClient = shareClient
         self.isDemo = demo
         self.clock = clock
         self.progress = TripTracker.progress(for: journey, at: clock.now())
     }
 
     var now: Date { clock.now() }
+
+    /// Retard sur l'heure d'arrivée annoncée au départ (positif = en retard).
+    var delay: TimeInterval { journey.arrival.timeIntervalSince(plannedArrival) }
+
+    var canShareLive: Bool { shareClient != nil }
+
+    var shareMessage: String {
+        ShareText.message(journey: journey, url: share?.url, sender: senderName)
+    }
+
+    private var senderName: String? {
+        UserDefaults.standard.string(forKey: Self.senderKey)
+    }
 
     /// Prochaine ligne à prendre (après celle en cours si on est déjà à bord).
     var upcomingTransit: Leg? {
@@ -63,15 +106,22 @@ final class GuidanceSession: Identifiable {
         max(now, connectionLeg?.arrival ?? now)
     }
 
+    // MARK: Cycle de vie
+
     func start() {
         if !isDemo { location.startGuidance() }
         update()
         activity.start(
             destination: journey.destination.map { LigneFormat.shortName($0.name) } ?? "Destination",
-            state: TripActivityAttributes.ContentState(progress: progress, journey: journey, now: now, clock: clock),
+            state: activityState,
             staleDate: clock.real(progress.legEnd.addingTimeInterval(120))
         )
         lastMilestone = progress.milestone
+        Task {
+            if await NotificationService.shared.requestAuthorization() {
+                await rescheduleAlerts()
+            }
+        }
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: (self?.isDemo ?? false) ? 1_000_000_000 : 3_000_000_000)
@@ -85,10 +135,20 @@ final class GuidanceSession: Identifiable {
         loop?.cancel()
         loop = nil
         if !isDemo { location.stopGuidance() }
-        let finalState = TripActivityAttributes.ContentState(progress: progress, journey: journey, now: now, clock: clock)
         let arrived = progress.phase == .arrived
+        let finalState = activityState
         let activity = self.activity
-        Task { await activity.end(state: finalState, dismissAfter: arrived ? 300 : 0) }
+        Task {
+            await activity.end(state: finalState, dismissAfter: arrived ? 300 : 0)
+            await NotificationService.shared.cancel(prefix: TripAlerts.alightPrefix)
+        }
+        if share != nil {
+            Task { await self.pushShare(status: arrived ? .arrived : .stopped) }
+        }
+    }
+
+    private var activityState: TripActivityAttributes.ContentState {
+        TripActivityAttributes.ContentState(progress: progress, journey: journey, now: now, clock: clock)
     }
 
     private func update() {
@@ -99,29 +159,73 @@ final class GuidanceSession: Identifiable {
 
     private func step() async {
         update()
-        if progress.milestone != lastMilestone {
-            lastMilestone = progress.milestone
-            await activity.update(
-                state: TripActivityAttributes.ContentState(progress: progress, journey: journey, now: now, clock: clock),
-                staleDate: clock.real(progress.legEnd.addingTimeInterval(120))
-            )
+        if !isDemo {
+            await refreshRideRealtime()
+            await refreshLineStatuses()
         }
         await refreshDeparturesIfNeeded()
-        if progress.phase == .arrived {
+        await checkConnections()
+        if progress.milestone != lastMilestone {
+            lastMilestone = progress.milestone
+            await activity.update(state: activityState, staleDate: clock.real(progress.legEnd.addingTimeInterval(120)))
+        }
+        await pushShareIfNeeded()
+        if progress.phase == .arrived && !finished {
+            finished = true
             loop?.cancel()
             if !isDemo { location.stopGuidance() }
-            let finalState = TripActivityAttributes.ContentState(progress: progress, journey: journey, now: now, clock: clock)
-            await activity.end(state: finalState, dismissAfter: 300)
+            await activity.end(state: activityState, dismissAfter: 300)
+            await NotificationService.shared.cancel(prefix: TripAlerts.alightPrefix)
+            await pushShare(status: .arrived)
         }
     }
 
-    /// Prochains passages au quai de la prochaine ligne, rafraîchis toutes les 30 s.
+    /// Remplace le trajet suivi (retard, nouvel itinéraire) et remet tout à jour.
+    private func apply(_ updated: Journey, routeChanged: Bool = false) async {
+        journey = updated
+        update()
+        lastMilestone = ""
+        if routeChanged {
+            shareNeedsLegs = true
+            departuresKey = nil
+        }
+        await rescheduleAlerts()
+    }
+
+    private func rescheduleAlerts() async {
+        let clock = self.clock
+        await NotificationService.shared.schedule(
+            TripAlerts.alighting(for: journey),
+            prefix: TripAlerts.alightPrefix,
+            realDate: { clock.real($0) }
+        )
+    }
+
+    // MARK: Temps réel
+
+    /// Dans la rame : l'heure d'arrivée réelle au point de descente, toutes les 30 s.
+    private func refreshRideRealtime() async {
+        guard progress.phase == .riding, let index = progress.legIndex,
+              Date().timeIntervalSince(realtimeFetchedAt) >= 30 else { return }
+        let leg = journey.legs[index]
+        guard let lineID = leg.line?.id, let alight = leg.alightingStop, alight.baseArrival != nil else { return }
+        realtimeFetchedAt = Date()
+        guard let arrivals = try? await service.arrivals(stopPointID: alight.id, lineID: lineID, count: 6),
+              let delta = Realtime.delta(plannedBase: alight.baseArrival, current: alight.arrival, in: arrivals),
+              abs(delta) >= 30 else { return }
+        let nextStop = leg.stops.firstIndex { $0.arrival > now } ?? (leg.stops.count - 1)
+        await apply(journey.delayed(by: delta, fromLeg: index, stop: nextStop))
+    }
+
+    /// Prochains passages et voie au quai de la prochaine ligne, rafraîchis toutes les 30 s.
     func refreshDeparturesIfNeeded(force: Bool = false) async {
         guard let leg = upcomingTransit, let stop = leg.boardingStop else {
             if !departures.isEmpty { departures = [] }
+            boarding = nil
             departuresKey = nil
             return
         }
+        if boarding == nil { boarding = BoardingInfo.make(leg: leg, realtime: departures) }
         let key = "\(stop.id)|\(leg.line?.id ?? "")"
         if !force, key == departuresKey, Date().timeIntervalSince(departuresFetchedAt) < 30 { return }
         departuresKey = key
@@ -129,16 +233,175 @@ final class GuidanceSession: Identifiable {
 
         if isDemo {
             departures = Self.demoDepartures(for: leg)
+            boarding = BoardingInfo.make(leg: leg, realtime: departures)
             return
         }
         do {
-            let found = try await service.departures(stopPointID: stop.id, lineID: leg.line?.id, count: 4)
+            var found = try await service.departures(stopPointID: stop.id, lineID: leg.line?.id, count: 4)
+            if leg.line?.mode == .rer || leg.line?.mode == .train,
+               let hints = try? await service.platformHints(stopPointID: stop.id) {
+                found = Platforms.enrich(found, with: hints)
+            }
             departures = found.filter { $0.time >= now.addingTimeInterval(-60) }
             departuresError = nil
+            boarding = BoardingInfo.make(leg: leg, realtime: found)
+            if let index = journey.legs.firstIndex(where: { $0.id == leg.id }),
+               let delta = Realtime.delta(plannedBase: stop.baseDeparture, current: stop.departure, in: found),
+               abs(delta) >= 30 {
+                await apply(journey.delayed(by: delta, fromLeg: index))
+            }
         } catch {
             departuresError = error.localizedDescription
         }
     }
+
+    /// État des lignes du trajet, toutes les 5 minutes.
+    private func refreshLineStatuses() async {
+        guard progress.phase != .arrived, Date().timeIntervalSince(statusesFetchedAt) >= 300 else { return }
+        statusesFetchedAt = Date()
+        guard let statuses = try? await service.lineStatuses() else { return }
+        let remaining = journey.legs.filter { $0.kind == .transit && $0.arrival > now }.compactMap(\.line)
+        let affected: [(LineInfo, LineStatus)] = remaining.compactMap { line in
+            let status = statuses.first { s in
+                (s.line.id != nil && s.line.id == line.id) || (s.line.mode == line.mode && s.line.code == line.code)
+            }
+            guard let status, status.level != .normal else { return nil }
+            return (line, status)
+        }
+        if let blocked = affected.first(where: { $0.1.level == .blocked }) {
+            notice = "\(blocked.0.displayName) : \(blocked.1.messages.first ?? "trafic interrompu")"
+            await replan(reason: "\(blocked.0.displayName) : trafic interrompu")
+        } else if let disrupted = affected.first {
+            notice = "\(disrupted.0.displayName) perturbé\(disrupted.1.messages.first.map { " : \($0)" } ?? "")"
+        } else {
+            notice = nil
+        }
+    }
+
+    // MARK: Recalcul
+
+    private func checkConnections() async {
+        guard !isDemo, suggestion == nil, !isReplanning, progress.phase != .arrived,
+              let broken = journey.firstBrokenConnection(after: now), let line = journey.legs[broken].line else { return }
+        let stop = journey.legs[broken].boardingStop.map { " à \(LigneFormat.shortName($0.name))" } ?? ""
+        await replan(reason: "Correspondance ratée avec le \(line.displayName)\(stop)")
+    }
+
+    /// Cherche un nouvel itinéraire depuis le prochain arrêt (dans la rame) ou depuis la position actuelle.
+    func replan(reason: String) async {
+        guard !isDemo, !isReplanning, reason != ignoredReason,
+              Date().timeIntervalSince(lastReplanAt) > 120,
+              let destination = journey.destination else { return }
+        isReplanning = true
+        lastReplanAt = Date()
+        defer { isReplanning = false }
+
+        var ride: (leg: Leg, stop: Int)?
+        let from: Place
+        let date: Date
+        if progress.phase == .riding, let index = progress.legIndex, let next = progress.nextStop,
+           let stopIndex = journey.legs[index].stops.firstIndex(where: { $0.id == next.id }) {
+            from = Journey.replanStart(for: next)
+            date = next.arrival
+            ride = (journey.legs[index], stopIndex)
+        } else if let here = location.coordinate {
+            from = .currentLocation(here)
+            date = now
+        } else if let position = progress.position {
+            from = Place(id: position.navitiaValue, name: "Position estimée", kind: .address, coordinate: position)
+            date = now
+        } else {
+            return
+        }
+
+        do {
+            let options = try await service.journeys(JourneyRequest(from: from, to: destination, date: date))
+            guard let best = options.min(by: { $0.arrival < $1.arrival }) else { return }
+            let proposal = ride.map { journey.splicing(ride: $0.leg, upToStop: $0.stop, then: best) } ?? best
+            suggestion = Suggestion(journey: proposal, reason: reason)
+            await NotificationService.shared.notifyNow(
+                id: "ligne.replan",
+                title: "Nouvel itinéraire proposé",
+                body: "\(reason). Arrivée à \(LigneFormat.time(proposal.arrival)) en le suivant."
+            )
+        } catch {
+            notice = "Recalcul impossible : \(error.localizedDescription)"
+        }
+    }
+
+    func acceptSuggestion() async {
+        guard let suggestion else { return }
+        self.suggestion = nil
+        ignoredReason = nil
+        notice = nil
+        await apply(suggestion.journey, routeChanged: true)
+        await pushShare(status: .active)
+    }
+
+    func dismissSuggestion() {
+        ignoredReason = suggestion?.reason
+        suggestion = nil
+    }
+
+    // MARK: Partage
+
+    func startSharing() async {
+        guard share == nil, !isStartingShare, let client = shareClient else { return }
+        isStartingShare = true
+        shareError = nil
+        defer { isStartingShare = false }
+        do {
+            share = try await client.create(snapshot(status: .active, includeLegs: true))
+            sharePushedAt = Date()
+            sharedMilestone = progress.milestone
+            shareNeedsLegs = false
+        } catch {
+            shareError = error.localizedDescription
+        }
+    }
+
+    func stopSharing() async {
+        guard let current = share, let client = shareClient else { return }
+        share = nil
+        try? await client.stop(current)
+    }
+
+    private func pushShareIfNeeded() async {
+        guard share != nil, progress.phase != .arrived else { return }
+        let due = Date().timeIntervalSince(sharePushedAt) >= 30 || progress.milestone != sharedMilestone || shareNeedsLegs
+        if due { await pushShare(status: .active) }
+    }
+
+    private func pushShare(status: TripShareSnapshot.Status) async {
+        guard let current = share, let client = shareClient else { return }
+        let includeLegs = shareNeedsLegs
+        sharePushedAt = Date()
+        do {
+            try await client.update(current, with: snapshot(status: status, includeLegs: includeLegs))
+            sharedMilestone = progress.milestone
+            if includeLegs { shareNeedsLegs = false }
+        } catch {
+            // Nouvel essai au prochain passage (réseau coupé sous terre, par exemple).
+        }
+    }
+
+    private func snapshot(status: TripShareSnapshot.Status, includeLegs: Bool) -> TripShareSnapshot {
+        let snapshot = TripShareSnapshot.make(
+            journey: journey,
+            progress: progress,
+            now: now,
+            status: status,
+            delay: delay,
+            sender: senderName,
+            notice: suggestion?.reason ?? notice,
+            demo: isDemo,
+            includeLegs: includeLegs
+        )
+        let clock = self.clock
+        return isDemo ? snapshot.mappingDates { clock.real($0) } : snapshot
+    }
+
+    // MARK: Démo
 
     /// En démo, des passages autour de l'horaire prévu : un trop juste, le bon, un suivant.
     private static func demoDepartures(for leg: Leg) -> [Departure] {

@@ -5,6 +5,7 @@ import SwiftUI
 struct JourneyListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var reminder: String?
 
     var body: some View {
         @Bindable var model = model
@@ -28,12 +29,35 @@ struct JourneyListView: View {
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
             if let journey = model.selectedJourney, model.journeyLoad == .loaded {
-                Button {
-                    model.startGuidance(journey)
-                } label: {
-                    Label("Démarrer le guidage", systemImage: "location.north.fill")
+                VStack(spacing: 8) {
+                    if let reminder {
+                        Text(reminder)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.live)
+                            .transition(.opacity)
+                    }
+                    HStack(spacing: 10) {
+                        Button {
+                            Task {
+                                let message = await model.scheduleLeaveReminder(for: journey)
+                                withAnimation { reminder = message }
+                            }
+                        } label: {
+                            Image(systemName: "bell.badge")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                                .frame(width: 56, height: 56)
+                                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        }
+                        .accessibilityLabel("Me prévenir quand partir")
+                        Button {
+                            model.startGuidance(journey)
+                        } label: {
+                            Label("Démarrer le guidage", systemImage: "location.north.fill")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                    }
                 }
-                .buttonStyle(PrimaryButtonStyle())
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
                 .padding(.bottom, 8)

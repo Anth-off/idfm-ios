@@ -37,10 +37,10 @@ test("autorise uniquement les routes utilisées par l'app", () => {
   assert.ok(matchRoute("/v2/navitia/stop_points/stop_point:IDFM:463054/lines/line:IDFM:C01379/departures"));
   assert.ok(matchRoute("/v2/navitia/stop_areas/stop_area:IDFM:71803/departures"));
   assert.ok(matchRoute("/v2/navitia/physical_modes/physical_mode:Metro/lines"));
+  assert.ok(matchRoute("/stop-monitoring"));
   assert.equal(matchRoute("/v2/navitia/coverage"), null);
   assert.equal(matchRoute("/v2/navitia/stop_areas/../../secret/departures"), null);
   assert.equal(matchRoute("/v2/navitia/stop_areas/../departures"), null);
-  assert.equal(matchRoute("/stop-monitoring"), null);
 });
 
 test("ajoute la clé PRIM et transmet la requête", async () => {

@@ -145,6 +145,10 @@ struct TransferView: View {
                 }
             }
 
+            if let boarding = session.boarding {
+                BoardingLabel(info: boarding)
+            }
+
             if session.departures.isEmpty {
                 Text(session.departuresError ?? "Recherche des prochains passages…")
                     .font(.system(size: 14))
@@ -206,10 +210,17 @@ struct TransferView: View {
         guard let line = target?.line else {
             return ["Marchez jusqu'à \(LigneFormat.shortName(connection.to?.name ?? "destination")) · \(minutes)"]
         }
+        let platform: String
+        if let voie = session.boarding?.platform {
+            platform = "Rejoignez la voie \(voie), direction \(line.shortDirection)"
+        } else {
+            platform = "Rejoignez le quai direction \(line.shortDirection)"
+        }
+        let mission = session.boarding?.mission.map { " · mission \($0)" } ?? ""
         return [
             "Suivez « \(line.displayName) – \(LigneFormat.shortName(connection.to?.name ?? "")) »",
             "Marchez \(minutes) dans les couloirs",
-            "Rejoignez le quai direction \(line.shortDirection)",
+            platform + mission,
         ]
     }
 }
@@ -224,14 +235,29 @@ struct DepartureRow: View {
         let isYours: Bool = { if case .yours = status { return true }; return false }()
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(departure.direction)
-                    .font(.system(size: isYours ? 16 : 15, weight: isYours ? .bold : .semibold))
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(departure.direction)
+                        .font(.system(size: isYours ? 16 : 15, weight: isYours ? .bold : .semibold))
+                        .lineLimit(1)
+                    if let mission = departure.mission {
+                        Text(mission)
+                            .font(.system(size: 11, weight: .bold).monospaced())
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
                 Text(subtitle)
                     .font(.system(size: 12, weight: isYours ? .semibold : .regular))
                     .foregroundStyle(isYours ? Theme.live : (status == .tooTight ? Theme.faint : Theme.muted))
             }
             Spacer()
+            if let platform = departure.platform {
+                Text("Voie \(platform)")
+                    .font(.system(size: 12, weight: .heavy))
+                    .foregroundStyle(Theme.background)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(status == .tooTight ? Theme.faint : Theme.text, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
             countdown(isYours: isYours)
         }
         .foregroundStyle(status == .tooTight ? Theme.faint : Theme.text)

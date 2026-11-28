@@ -5,14 +5,30 @@ import SwiftUI
 struct GuidanceSheet: View {
     let session: GuidanceSession
     let onShowTransfer: () -> Void
+    let onShare: () -> Void
 
     var body: some View {
         let p = session.progress
         VStack(alignment: .leading, spacing: 16) {
-            Capsule()
-                .fill(Color(hex: "3A4150"))
-                .frame(width: 38, height: 5)
-                .frame(maxWidth: .infinity)
+            ZStack {
+                Capsule()
+                    .fill(Color(hex: "3A4150"))
+                    .frame(width: 38, height: 5)
+                HStack {
+                    Spacer()
+                    Button(action: onShare) {
+                        Label(session.share == nil ? "Partager" : "Partagé", systemImage: session.share == nil ? "square.and.arrow.up" : "dot.radiowaves.left.and.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(session.share == nil ? Theme.text : Theme.live)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 32)
+                            .background(Theme.surfaceRaised, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Envoyer le trajet par SMS ou par un lien à suivre en direct")
+                }
+            }
+            .frame(maxWidth: .infinity)
 
             header(p)
 
@@ -64,7 +80,11 @@ struct GuidanceSheet: View {
 
     @ViewBuilder
     private var freshness: some View {
-        if session.isDemo {
+        if session.delay >= 90 {
+            Label("+\(LigneFormat.minutes(session.delay)) min", systemImage: "clock.badge.exclamationmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.warning)
+        } else if session.isDemo {
             HStack(spacing: 6) {
                 DemoBadge()
                 Text("×\(Int(GuidanceSession.demoSpeed))")
@@ -102,6 +122,10 @@ struct GuidanceSheet: View {
                         Text("Départ de \(LigneFormat.shortName(leg.boardingStop?.name ?? "")) à \(LigneFormat.time(leg.departure))")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.muted)
+                        if let boarding = session.boarding {
+                            BoardingLabel(info: boarding, compact: true)
+                                .padding(.top, 2)
+                        }
                     }
                 }
             }

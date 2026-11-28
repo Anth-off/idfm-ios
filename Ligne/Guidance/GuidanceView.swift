@@ -10,6 +10,7 @@ struct GuidanceView: View {
     @State private var camera: MapCameraPosition = .automatic
     @State private var following = true
     @State private var showTransfer = false
+    @State private var showShare = false
     @State private var confirmStop = false
 
     var body: some View {
@@ -22,9 +23,24 @@ struct GuidanceView: View {
                     .ignoresSafeArea()
 
                 VStack(spacing: 12) {
-                    InstructionCard(progress: p, now: session.now, onClose: { confirmStop = true })
+                    InstructionCard(progress: p, now: session.now, boarding: session.boarding, onClose: { confirmStop = true })
                         .padding(.horizontal, 12)
                         .padding(.top, 8)
+
+                    if let suggestion = session.suggestion {
+                        SuggestionBanner(
+                            suggestion: suggestion,
+                            currentArrival: session.journey.arrival,
+                            onAccept: { Task { await session.acceptSuggestion() } },
+                            onDismiss: { session.dismissSuggestion() }
+                        )
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    } else if let notice = session.notice {
+                        TrafficAlert(title: "Info trafic", message: notice)
+                            .padding(.horizontal, 12)
+                            .transition(.opacity)
+                    }
 
                     Spacer(minLength: 0)
 
@@ -57,7 +73,7 @@ struct GuidanceView: View {
                     .padding(.horizontal, 16)
                     .animation(.easeInOut(duration: 0.3), value: following)
 
-                    GuidanceSheet(session: session, onShowTransfer: { showTransfer = true })
+                    GuidanceSheet(session: session, onShowTransfer: { showTransfer = true }, onShare: { showShare = true })
                 }
             }
             .background(Theme.background)
@@ -65,6 +81,12 @@ struct GuidanceView: View {
             .navigationDestination(isPresented: $showTransfer) {
                 TransferView(session: session)
             }
+            .animation(.spring(response: 0.45, dampingFraction: 0.85), value: session.suggestion)
+        }
+        .sheet(isPresented: $showShare) {
+            ShareTripSheet(session: session)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .onAppear { recenter(animated: false) }
         .onChange(of: p.position) { _, _ in
@@ -80,7 +102,10 @@ struct GuidanceView: View {
             Text("Le suivi sur l'écran verrouillé s'arrêtera aussi.")
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: p.phase)
-        .sensoryFeedback(.selection, trigger: p.stopsRemaining)
+        // Vibration plus forte quand il ne reste qu'un arrêt.
+        .sensoryFeedback(trigger: p.stopsRemaining) { _, new in
+            new == 1 ? .warning : .selection
+        }
     }
 
     private func recenter(animated: Bool) {
@@ -98,7 +123,11 @@ struct GuidanceView: View {
 struct InstructionCard: View {
     let progress: TripProgress
     let now: Date
+    var boarding: BoardingInfo?
     let onClose: () -> Void
+
+    /// Dernier arrêt avant la descente : la carte s'entoure de la couleur de la ligne.
+    private var isLastStop: Bool { progress.phase == .riding && progress.stopsRemaining == 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -145,6 +174,13 @@ struct InstructionCard: View {
         .padding(.vertical, 16)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .background(Theme.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay {
+            if isLastStop {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(Color(hex: progress.leg?.line?.colorHex ?? "F2F4F7"), lineWidth: 2)
+                    .phaseAnimator([1.0, 0.35]) { content, opacity in content.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.8) }
+            }
+        }
         .shadow(color: .black.opacity(0.45), radius: 20, y: 12)
         .environment(\.colorScheme, .dark)
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: progress.milestone)
@@ -232,6 +268,10 @@ struct InstructionCard: View {
             } else {
                 ProgressBar(fraction: progress.legFraction, color: Theme.text)
             }
+        case .waiting:
+            if let boarding {
+                BoardingLabel(info: boarding)
+            }
         default:
             EmptyView()
         }
@@ -274,5 +314,81 @@ struct ProgressBar: View {
         .onAppear { shimmer = true }
         .accessibilityLabel("Progression")
         .accessibilityValue("\(Int(fraction * 100)) %")
+    }
+}
+
+/// « Voie 2 · direction Saint-Germain-en-Laye · mission ZEMA »
+struct BoardingLabel: View {
+    let info: BoardingInfo
+    var compact = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(info.platform.map { "Voie \($0)" } ?? "Quai")
+                .font(.system(size: 12, weight: .heavy))
+                .foregroundStyle(Theme.background)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(info.platform != nil ? Theme.live : Theme.text, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            Text(info.platform != nil ? (info.detail ?? "") : ["direction \(info.direction)", info.mission.map { "mission \($0)" }].compactMap { $0 }.joined(separator: " · "))
+                .font(.system(size: compact ? 12 : 13))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Bandeau « Correspondance ratée · nouvel itinéraire ».
+struct SuggestionBanner: View {
+    let suggestion: GuidanceSession.Suggestion
+    let currentArrival: Date
+    let onAccept: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.warning)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(suggestion.reason)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(detail)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(Array(suggestion.journey.lines.enumerated()), id: \.offset) { _, line in
+                    LineBadge(line: line, size: 22)
+                }
+                Spacer()
+                Button("Ignorer", action: onDismiss)
+                    .buttonStyle(ChipButtonStyle(isOn: false))
+                Button(action: onAccept) {
+                    Text("Suivre")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Theme.background)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 36)
+                        .background(Theme.text, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .background(Theme.warningBackground.opacity(0.97), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
+    }
+
+    private var detail: String {
+        let arrival = suggestion.journey.arrival
+        let diff = LigneFormat.minutes(arrival.timeIntervalSince(currentArrival))
+        let change = arrival > currentArrival.addingTimeInterval(30) ? " (+\(diff) min)" : ""
+        return "Nouvel itinéraire : arrivée à \(LigneFormat.time(arrival))\(change)"
     }
 }

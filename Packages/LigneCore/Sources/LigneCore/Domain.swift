@@ -288,13 +288,19 @@ public struct Departure: Hashable, Codable, Identifiable, Sendable {
     public var line: LineInfo
     public var stopPointID: String?
     public var isRealtime: Bool
+    /// Voie ou quai annoncé en temps réel (surtout pour les trains SNCF et RER).
+    public var platform: String?
+    /// Code de mission du RER ou du train (ex. « ZEMA »).
+    public var mission: String?
 
-    public init(time: Date, baseTime: Date?, direction: String, line: LineInfo, stopPointID: String?, isRealtime: Bool) {
+    public init(time: Date, baseTime: Date?, direction: String, line: LineInfo, stopPointID: String?, isRealtime: Bool, platform: String? = nil, mission: String? = nil) {
         self.time = time
         self.baseTime = baseTime
         self.direction = direction
         self.line = line
         self.stopPointID = stopPointID
         self.isRealtime = isRealtime
+        self.platform = platform
+        self.mission = mission
     }
 }
