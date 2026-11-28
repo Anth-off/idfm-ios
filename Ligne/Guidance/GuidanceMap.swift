@@ -16,6 +16,10 @@ struct GuidanceMap: View {
     let isEstimated: Bool
     let showsUserLocation: Bool
     let quay: (coordinate: Coordinate, label: String, line: LineInfo?)?
+    /// Le quai sur toute sa longueur, dessiné le long de la voie.
+    var platform: [Coordinate]? = nil
+    /// À bord : la rame, aux couleurs de la ligne, à la place du point.
+    var vehicle: (line: LineInfo, state: StopState)? = nil
     @Binding var camera: MapCameraPosition
     /// Niveau de zoom choisi par l'utilisateur, gardé quand la caméra suit la position.
     var onCameraDistance: (Double) -> Void = { _ in }
@@ -63,6 +67,13 @@ struct GuidanceMap: View {
                 }
             }
 
+            if let platform, platform.count >= 2 {
+                MapPolyline(coordinates: platform.map(\.cl))
+                    .stroke(Theme.text.opacity(0.35), style: StrokeStyle(lineWidth: 22, lineCap: .round))
+                MapPolyline(coordinates: platform.map(\.cl))
+                    .stroke(Theme.text, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 5]))
+            }
+
             if let quay {
                 Annotation(quay.label, coordinate: quay.coordinate.cl, anchor: .bottom) {
                     QuayMarker(line: quay.line)
@@ -79,7 +90,12 @@ struct GuidanceMap: View {
                 }
             }
 
-            if showsUserLocation {
+            if let vehicle, let livePosition {
+                Annotation(vehicle.line.displayName, coordinate: livePosition.cl, anchor: .center) {
+                    VehicleMarker(line: vehicle.line, state: vehicle.state)
+                }
+                .annotationTitles(.hidden)
+            } else if showsUserLocation {
                 UserAnnotation()
             } else if let livePosition {
                 Annotation("Position estimée", coordinate: livePosition.cl, anchor: .center) {
@@ -108,9 +124,9 @@ struct QuayMarker: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                Image(systemName: "tram.fill")
+                Image(systemName: line?.mode == .bus ? "bus.fill" : "tram.fill")
                     .font(.system(size: 11, weight: .bold))
-                Text("Quai")
+                Text(line?.mode.stopNoun ?? "Quai")
                     .font(.system(size: 12, weight: .heavy))
             }
             .foregroundStyle(Color(hex: line?.textColorHex ?? "0E1116"))

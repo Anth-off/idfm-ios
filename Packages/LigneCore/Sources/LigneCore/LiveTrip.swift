@@ -355,7 +355,9 @@ public enum OnBoard {
             let cum = PolylineMath.cumulative(track)
             guard let total = cum.last, total > 100 else { continue }
             let along = PolylineMath.project(position, onto: track, cumulative: cum)
-            guard along > 30, along < total - 30,
+            // Tant qu'on est le long du quai de départ (train long), on n'est pas encore « parti ».
+            let platformEdge = max(30, (leg.line?.mode.platformLength ?? 60) / 2 + 20)
+            guard along > platformEdge, along < total - 30,
                   let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
                   position.distance(to: nearest) <= maxDistance else { continue }
 
@@ -464,5 +466,101 @@ public enum FollowPolicy {
         case .rerouted: return "Nouvel itinéraire, arrivée à \(arrival)"
         case .arrived: return "Vous êtes arrivé"
         }
+    }
+}
+
+// MARK: - Train raté
+
+public enum Missed {
+    /// Le train de la section `leg` est parti sans nous : on est resté sur le quai,
+    /// ou on n'est ni dans le train ni sur la ligne. Vérifié de 45 s à 10 min après le départ prévu.
+    public static func departure(of leg: Leg, now: Date, position: Coordinate?, speed: Double?, grace: TimeInterval = 45) -> Bool {
+        let elapsed = now.timeIntervalSince(leg.departure)
+        guard leg.kind == .transit, elapsed >= grace, elapsed <= 600, let position,
+              let mode = leg.line?.mode, let boarding = leg.boardingStop?.coordinate else { return false }
+        // Dans un train qui roule, on va plus vite qu'à pied.
+        guard (speed ?? 0) < 3 else { return false }
+        if position.distance(to: boarding) <= mode.atStopTolerance + 20 { return true }
+        let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
+        return PolylineMath.distance(from: position, to: track) > 250
+    }
+
+    /// À pied vers le quai : arrivera-t-on après le départ ? (distance × 1,3 pour les détours, 1,25 m/s)
+    public static func walkingRisk(from position: Coordinate, to quay: Coordinate, tolerance: Double,
+                                   departure: Date, now: Date, margin: TimeInterval = 60) -> Bool {
+        let distance = max(0, position.distance(to: quay) - tolerance) * 1.3
+        return now.addingTimeInterval(distance / 1.25) > departure.addingTimeInterval(margin)
+    }
+}
+
+// MARK: - À quai, départ, arrivée
+
+/// Ce que fait la rame en ce moment, pour animer l'arrêt à quai et le départ.
+public enum StopState: Equatable, Sendable {
+    case moving
+    /// Moins de 30 s avant l'arrêt suivant.
+    case arriving(StopTime)
+    /// À quai (ou à l'arrêt pour un bus).
+    case docked(StopTime)
+    /// Moins de 15 s après avoir quitté l'arrêt.
+    case departing(StopTime)
+
+    public var stop: StopTime? {
+        switch self {
+        case .moving: return nil
+        case .arriving(let s), .docked(let s), .departing(let s): return s
+        }
+    }
+
+    /// Identifiant stable pour animer les changements d'état.
+    public var key: String {
+        switch self {
+        case .moving: return "moving"
+        case .arriving(let s): return "arriving-\(s.id)"
+        case .docked(let s): return "docked-\(s.id)"
+        case .departing(let s): return "departing-\(s.id)"
+        }
+    }
+}
+
+extension TripTracker {
+    /// État de la rame d'après les horaires, corrigé par le GPS quand il est disponible :
+    /// immobile près d'un arrêt → à quai (même en avance) ; en mouvement → pas à quai.
+    public static func stopState(for progress: TripProgress, now: Date, position: Coordinate? = nil, speed: Double? = nil) -> StopState {
+        guard progress.phase == .riding, let leg = progress.leg, let mode = leg.line?.mode else { return .moving }
+        let stops = leg.stops
+
+        if let speed, let position {
+            if speed < 0.8, let nearest = stops.min(by: { distance(position, $0) < distance(position, $1) }),
+               distance(position, nearest) <= mode.atStopTolerance, nearest.id != stops.first?.id || now >= leg.departure {
+                return .docked(nearest)
+            }
+            if speed > 3 {
+                if let left = stops.last(where: { dwellEnd($0) <= now }), now.timeIntervalSince(dwellEnd(left)) < 15 {
+                    return .departing(left)
+                }
+                if let next = progress.nextStop, next.arrival.timeIntervalSince(now) < 30 { return .arriving(next) }
+                return .moving
+            }
+        }
+
+        // D'après les horaires : quelques secondes de marge autour de l'arrêt.
+        for stop in stops.dropFirst() where stop.arrival.addingTimeInterval(-5) <= now && now < dwellEnd(stop) {
+            return .docked(stop)
+        }
+        if let left = stops.last(where: { dwellEnd($0) <= now }), now.timeIntervalSince(dwellEnd(left)) < 15 {
+            return .departing(left)
+        }
+        if let next = progress.nextStop, next.arrival.timeIntervalSince(now) < 30 { return .arriving(next) }
+        return .moving
+    }
+
+    /// Fin de l'arrêt à quai, avec au moins 15 s d'arrêt affiché (les horaires indiquent souvent 0 s).
+    public static func dwellEnd(_ stop: StopTime) -> Date {
+        max(stop.departure, stop.arrival.addingTimeInterval(15))
+    }
+
+    private static func distance(_ position: Coordinate, _ stop: StopTime) -> Double {
+        stop.coordinate.map { position.distance(to: $0) } ?? .infinity
     }
 }

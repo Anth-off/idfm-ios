@@ -80,6 +80,16 @@ public enum PolylineMath {
         return point.distance(to: nearest)
     }
 
+    /// Portion du tracé entre deux distances depuis le début (ex. : la longueur d'un quai).
+    public static func slice(_ path: [Coordinate], from start: Double, to end: Double) -> [Coordinate] {
+        guard path.count >= 2 else { return path }
+        let cum = cumulative(path)
+        let a = max(0, min(start, end)), b = min(cum.last ?? 0, max(start, end))
+        guard b > a, let first = point(on: path, cumulative: cum, at: a), let last = point(on: path, cumulative: cum, at: b) else { return [] }
+        let middle = zip(path, cum).filter { $0.1 > a && $0.1 < b }.map { $0.0 }
+        return [first] + middle + [last]
+    }
+
     /// Point situé à une fraction de la longueur totale du tracé.
     public static func point(on path: [Coordinate], fraction: Double) -> Coordinate? {
         let cum = cumulative(path)

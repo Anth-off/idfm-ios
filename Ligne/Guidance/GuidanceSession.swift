@@ -52,6 +52,8 @@ final class GuidanceSession: Identifiable {
     /// Position affichée sur la carte, recalculée 5 fois par seconde pour un déplacement fluide.
     private(set) var livePosition: Coordinate?
     private(set) var liveIsEstimated = true
+    /// À quai, départ, arrivée : recalculé 5 fois par seconde pour animer la rame.
+    private(set) var stopState: StopState = .moving
     private(set) var followers: [Follower] = []
     /// Message préparé à un moment clé ; la vue l'ouvre dans l'écran d'envoi de SMS.
     var pendingMessage: PendingMessage?
@@ -74,6 +76,8 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var shareNeedsLegs = false
     @ObservationIgnored private var finished = false
     @ObservationIgnored private var onBoardCheckedAt = Date.distantPast
+    @ObservationIgnored private var missedCheckedAt = Date.distantPast
+    @ObservationIgnored private var riskSuggestedFor: String?
     @ObservationIgnored private var lastSentArrival: Date?
     @ObservationIgnored private var sentArrived = false
 
@@ -115,7 +119,19 @@ final class GuidanceSession: Identifiable {
     var boardingQuay: (coordinate: Coordinate, label: String, line: LineInfo?)? {
         guard progress.phase != .riding, progress.phase != .arrived,
               let leg = upcomingTransit, let coordinate = leg.boardingStop?.coordinate else { return nil }
-        return (coordinate, boarding?.title ?? "Quai", leg.line)
+        return (coordinate, boarding?.title ?? leg.line?.mode.stopNoun ?? "Quai", leg.line)
+    }
+
+    /// Le quai sur toute sa longueur, le long de la voie (un RER fait jusqu'à 225 m).
+    var boardingPlatform: [Coordinate]? {
+        guard boardingQuay != nil, let leg = upcomingTransit, let stop = leg.boardingStop?.coordinate,
+              let mode = leg.line?.mode, mode != .bus, leg.path.count >= 2 else { return nil }
+        let cum = PolylineMath.cumulative(leg.path)
+        let center = PolylineMath.project(stop, onto: leg.path, cumulative: cum)
+        // Le premier point du tracé est le quai de départ : le quai s'étend surtout dans le sens du train.
+        let half = mode.platformLength / 2
+        let slice = PolylineMath.slice(leg.path, from: center - half, to: center + half)
+        return slice.count >= 2 ? slice : nil
     }
 
     /// Retard sur l'heure d'arrivée annoncée au départ (positif = en retard).
@@ -219,17 +235,22 @@ final class GuidanceSession: Identifiable {
         if let gps, progress.phase != .riding {
             livePosition = gps
             liveIsEstimated = false
+            if stopState != .moving { stopState = .moving }
             return
         }
         let p = TripTracker.progress(for: journey, at: now, userLocation: gps)
         livePosition = p.position
         liveIsEstimated = p.positionIsEstimated
+        let state = TripTracker.stopState(for: p, now: now, position: gps, speed: isDemo ? nil : location.speed)
+        if state != stopState { stopState = state }
     }
 
     private func step() async {
         update()
         if !isDemo {
             await detectOnBoard()
+            await detectMissedDeparture()
+            await checkWalkingRisk()
             await refreshRideRealtime()
             await refreshLineStatuses()
         }
@@ -384,13 +405,15 @@ final class GuidanceSession: Identifiable {
         guard !isDemo, suggestion == nil, !isReplanning, progress.phase != .arrived,
               let broken = journey.firstBrokenConnection(after: now), let line = journey.legs[broken].line else { return }
         let stop = journey.legs[broken].boardingStop.map { " à \(LigneFormat.shortName($0.name))" } ?? ""
-        await replan(reason: "Correspondance ratée avec le \(line.displayName)\(stop)")
+        await replan(reason: "Correspondance ratée avec le \(line.displayName)\(stop)", automatic: true)
     }
 
     /// Cherche un nouvel itinéraire depuis le prochain arrêt (dans la rame) ou depuis la position actuelle.
-    func replan(reason: String) async {
-        guard !isDemo, !isReplanning, reason != ignoredReason,
-              Date().timeIntervalSince(lastReplanAt) > 120,
+    /// `automatic` : l'ancien plan est impossible (train raté), on bascule tout de suite, comme un GPS.
+    /// `force` : demandé par l'utilisateur (bouton « Recalculer »).
+    func replan(reason: String, automatic: Bool = false, force: Bool = false) async {
+        guard !isDemo, !isReplanning, force || reason != ignoredReason,
+              force || Date().timeIntervalSince(lastReplanAt) > 120,
               let destination = journey.destination else { return }
         isReplanning = true
         lastReplanAt = Date()
@@ -418,15 +441,63 @@ final class GuidanceSession: Identifiable {
             let options = try await service.journeys(JourneyRequest(from: from, to: destination, date: date))
             guard let best = options.min(by: { $0.arrival < $1.arrival }) else { return }
             let proposal = ride.map { journey.splicing(ride: $0.leg, upToStop: $0.stop, then: best) } ?? best
-            suggestion = Suggestion(journey: proposal, reason: reason)
-            await NotificationService.shared.notifyNow(
-                id: "ligne.replan",
-                title: "Nouvel itinéraire proposé",
-                body: "\(reason). Arrivée à \(LigneFormat.time(proposal.arrival)) en le suivant."
-            )
+            if automatic || force {
+                suggestion = nil
+                ignoredReason = nil
+                await apply(proposal, routeChanged: true)
+                notice = "\(reason). Nouvel itinéraire : arrivée à \(LigneFormat.time(proposal.arrival))."
+                await pushShare(status: .active)
+                await proposeFollowerMessage(.rerouted)
+                await NotificationService.shared.notifyNow(
+                    id: "ligne.replan",
+                    title: "Itinéraire recalculé",
+                    body: "\(reason). Arrivée à \(LigneFormat.time(proposal.arrival))."
+                )
+            } else {
+                suggestion = Suggestion(journey: proposal, reason: reason)
+                await NotificationService.shared.notifyNow(
+                    id: "ligne.replan",
+                    title: "Nouvel itinéraire proposé",
+                    body: "\(reason). Arrivée à \(LigneFormat.time(proposal.arrival)) en le suivant."
+                )
+            }
         } catch {
             notice = "Recalcul impossible : \(error.localizedDescription)"
         }
+    }
+
+    // MARK: Train raté
+
+    /// Le train est parti et le GPS montre qu'on est resté sur le quai (ou ailleurs) :
+    /// on vérifie d'abord qu'il n'est pas simplement en retard, puis on recalcule.
+    private func detectMissedDeparture() async {
+        guard progress.phase == .riding, let index = progress.legIndex,
+              Date().timeIntervalSince(missedCheckedAt) >= 15 else { return }
+        let leg = journey.legs[index]
+        guard Missed.departure(of: leg, now: now, position: gpsCoordinate, speed: location.speed),
+              let line = leg.line, let stop = leg.boardingStop else { return }
+        missedCheckedAt = Date()
+        if let passages = try? await service.departures(stopPointID: stop.id, lineID: line.id, count: 4),
+           let delta = Realtime.delta(plannedBase: stop.baseDeparture, current: stop.departure, in: passages),
+           stop.departure.addingTimeInterval(delta) > now.addingTimeInterval(-20) {
+            // Le train n'est pas encore parti : simple retard.
+            await apply(journey.delayed(by: delta, fromLeg: index))
+            return
+        }
+        await replan(reason: "Vous avez raté le \(line.displayName)", automatic: true)
+    }
+
+    /// À pied vers le quai : si on n'arrivera pas à temps, on propose déjà une autre solution.
+    private func checkWalkingRisk() async {
+        guard progress.phase == .walking || progress.phase == .transfer || progress.phase == .notStarted,
+              suggestion == nil, let here = gpsCoordinate, let leg = upcomingTransit,
+              let quay = leg.boardingStop?.coordinate, let mode = leg.line?.mode, let line = leg.line,
+              riskSuggestedFor != leg.id,
+              leg.departure.timeIntervalSince(now) < 15 * 60,
+              Missed.walkingRisk(from: here, to: quay, tolerance: mode.atStopTolerance, departure: leg.departure, now: now)
+        else { return }
+        riskSuggestedFor = leg.id
+        await replan(reason: "Vous risquez de rater le \(line.displayName) de \(LigneFormat.time(leg.departure))")
     }
 
     func acceptSuggestion() async {

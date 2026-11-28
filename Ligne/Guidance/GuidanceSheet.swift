@@ -15,6 +15,22 @@ struct GuidanceSheet: View {
                     .fill(Color(hex: "3A4150"))
                     .frame(width: 38, height: 5)
                 HStack {
+                    if !session.isDemo && session.progress.phase != .arrived {
+                        Button {
+                            Task { await session.replan(reason: "Itinéraire recalculé depuis votre position", force: true) }
+                        } label: {
+                            Label(session.isReplanning ? "Calcul…" : "Recalculer", systemImage: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                                .symbolEffect(.pulse, isActive: session.isReplanning)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 32)
+                                .background(Theme.surfaceRaised, in: Capsule())
+                        }
+                        .buttonStyle(PressableStyle())
+                        .disabled(session.isReplanning)
+                        .accessibilityHint("Cherche un nouvel itinéraire depuis votre position, par exemple si vous avez raté votre train")
+                    }
                     Spacer()
                     Button(action: onShare) {
                         Label(session.share == nil ? "Partager" : "En direct", systemImage: session.share == nil ? "square.and.arrow.up" : "dot.radiowaves.left.and.right")

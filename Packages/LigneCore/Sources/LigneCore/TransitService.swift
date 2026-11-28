@@ -138,8 +138,16 @@ public final class PrimClient: TransitService, @unchecked Sendable {
     public func lineStatuses() async throws -> [LineStatus] {
         async let metro: NLinesResponse = get("v2/navitia/physical_modes/physical_mode:Metro/lines", Self.linesQuery)
         async let rer: NLinesResponse = get("v2/navitia/physical_modes/physical_mode:RapidTransit/lines", Self.linesQuery)
+        async let tram: NLinesResponse = get("v2/navitia/physical_modes/physical_mode:Tramway/lines", Self.linesQuery)
+        async let train: NLinesResponse = get("v2/navitia/physical_modes/physical_mode:LocalTrain/lines", Self.linesQuery)
         let (m, r) = try await (metro, rer)
-        return LineOrdering.sorted(NavitiaMapper.statuses(m, mode: .metro) + NavitiaMapper.statuses(r, mode: .rer))
+        // Trams et Transilien en plus : une erreur sur ces deux-là ne bloque pas l'onglet.
+        let t = try? await tram
+        let l = try? await train
+        var statuses = NavitiaMapper.statuses(m, mode: .metro) + NavitiaMapper.statuses(r, mode: .rer)
+        if let t { statuses += NavitiaMapper.statuses(t, mode: .tram) }
+        if let l { statuses += NavitiaMapper.statuses(l, mode: .train) }
+        return LineOrdering.sorted(statuses)
     }
 
     private static let linesQuery = [

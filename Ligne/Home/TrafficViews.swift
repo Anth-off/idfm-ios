@@ -85,6 +85,8 @@ struct TrafficView: View {
             }
             section("Métro", mode: .metro)
             section("RER", mode: .rer)
+            section("Transilien", mode: .train)
+            section("Tramway", mode: .tram)
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background.ignoresSafeArea())

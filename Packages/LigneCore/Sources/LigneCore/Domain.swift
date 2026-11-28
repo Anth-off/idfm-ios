@@ -83,6 +83,45 @@ public enum TransitMode: String, Codable, Sendable {
 
     /// Le métro s'affiche dans un rond, le RER et le train dans un carré arrondi.
     public var isUnderground: Bool { self == .metro || self == .rer }
+
+    /// Longueur typique d'un quai (en mètres) : PRIM ne donne qu'un point par quai,
+    /// souvent au milieu, alors qu'un RER de 225 m s'étend bien au-delà.
+    public var platformLength: Double {
+        switch self {
+        case .rer, .train: return 225
+        case .metro: return 90
+        case .tram: return 45
+        case .cable: return 20
+        case .bus, .other: return 12
+        }
+    }
+
+    /// Distance au point du quai en deçà de laquelle on est « sur le quai » (moitié du quai + marge GPS).
+    public var atStopTolerance: Double { platformLength / 2 + 25 }
+
+    /// Un bus s'attend à un « arrêt », le reste sur un « quai ».
+    public var stopNoun: String { self == .bus ? "Arrêt" : "Quai" }
+
+    /// « À quai », « À l'arrêt », « En station ».
+    public var dockedLabel: String {
+        switch self {
+        case .bus: return "À l'arrêt"
+        case .cable: return "En station"
+        default: return "À quai"
+        }
+    }
+
+    /// Symbole SF du véhicule.
+    public var symbolName: String {
+        switch self {
+        case .metro: return "tram.fill"
+        case .rer, .train: return "train.side.front.car"
+        case .tram: return "lightrail.fill"
+        case .bus: return "bus.fill"
+        case .cable: return "cablecar.fill"
+        case .other: return "tram.fill"
+        }
+    }
 }
 
 public struct LineInfo: Hashable, Codable, Sendable {
@@ -114,7 +153,9 @@ public struct LineInfo: Hashable, Codable, Sendable {
         case .metro: return "Métro \(code)"
         case .rer: return "RER \(code)"
         case .tram: return code.uppercased().hasPrefix("T") ? "Tram \(code)" : "Tram T\(code)"
-        case .bus: return "Bus \(code)"
+        case .bus:
+            if modeName.localizedCaseInsensitiveContains("noctilien") { return "Noctilien \(code)" }
+            return "Bus \(code)"
         default: return "\(modeName) \(code)".trimmingCharacters(in: .whitespaces)
         }
     }

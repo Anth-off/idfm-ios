@@ -27,6 +27,8 @@ struct GuidanceView: View {
                     isEstimated: session.liveIsEstimated,
                     showsUserLocation: usesGPS,
                     quay: session.boardingQuay,
+                    platform: session.boardingPlatform,
+                    vehicle: p.phase == .riding ? p.leg?.line.map { ($0, session.stopState) } : nil,
                     camera: $camera,
                     onCameraDistance: { cameraDistance = min(8000, max(300, $0)) }
                 )
@@ -40,6 +42,7 @@ struct GuidanceView: View {
                         now: session.now,
                         boarding: session.boarding,
                         finder: quayFinder,
+                        stopState: session.stopState,
                         onClose: { confirmStop = true }
                     )
                     .padding(.horizontal, 12)
@@ -151,6 +154,12 @@ struct GuidanceView: View {
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: p.phase)
         .sensoryFeedback(.success, trigger: p.phase == .arrived)
+        // Petite vibration quand la rame s'arrête à quai, plus douce quand elle repart.
+        .sensoryFeedback(trigger: session.stopState.key) { _, key in
+            if key.hasPrefix("docked") { return .impact(weight: .light) }
+            if key.hasPrefix("departing") { return .impact(flexibility: .soft, intensity: 0.6) }
+            return nil
+        }
         // Vibration plus forte quand il ne reste qu'un arrêt.
         .sensoryFeedback(trigger: p.stopsRemaining) { _, new in
             new == 1 ? .warning : .selection
@@ -164,7 +173,9 @@ struct GuidanceView: View {
         } else if session.isDemo {
             chip("Démo · position simulée", icon: "play.circle", color: Theme.warning)
         } else if !usesGPS {
-            chip(session.progress.phase == .riding ? "Sous terre · position estimée en temps réel" : "GPS faible · position estimée", icon: "tram.fill.tunnel", color: Theme.textSecondary)
+            let underground = session.progress.phase == .riding && session.progress.leg?.line?.mode.isUnderground == true
+            chip(underground ? "Sous terre · position estimée en temps réel" : "GPS faible · position estimée d'après les horaires",
+                 icon: underground ? "tram.fill.tunnel" : "location.slash", color: Theme.textSecondary)
         } else if let accuracy = session.gpsAccuracy {
             chip("GPS ± \(Int(accuracy.rounded())) m", icon: "location.fill", color: Theme.live)
         }
@@ -189,7 +200,9 @@ struct GuidanceView: View {
               let here = session.gpsCoordinate, let quay = session.boardingQuay else { return nil }
         let distance = here.distance(to: quay.coordinate)
         let relative = session.heading.map { here.bearing(to: quay.coordinate) - $0 }
-        return QuayFinder(label: quay.label, distance: distance, relativeBearing: relative)
+        let mode = quay.line?.mode ?? .other
+        return QuayFinder(label: quay.label, distance: distance, relativeBearing: relative,
+                          tolerance: mode.atStopTolerance, halfLength: mode.platformLength / 2, isBus: mode == .bus)
     }
 
     private func recenter(animated: Bool) {
@@ -212,15 +225,24 @@ struct GuidanceView: View {
 /// Où est le quai : « Quai à 120 m » et une flèche orientée avec la boussole.
 struct QuayFinder: Equatable {
     let label: String
+    /// Distance au point du quai donné par PRIM (souvent le milieu du quai).
     let distance: Double
     let relativeBearing: Double?
+    /// Moitié de la longueur du quai + marge GPS : en tête d'un RER de 225 m, on est bien « au quai ».
+    var tolerance: Double = 25
+    var halfLength: Double = 0
+    var isBus = false
 
-    var isThere: Bool { distance < 25 }
+    var isThere: Bool { distance <= tolerance }
+
+    /// Distance jusqu'au bord du quai, pas jusqu'à son milieu.
+    var toEdge: Double { max(0, distance - halfLength) }
 
     var text: String {
-        if isThere { return "Vous êtes au quai" }
-        let rounded = distance < 100 ? Int((distance / 5).rounded() * 5) : Int((distance / 10).rounded() * 10)
-        return "\(label) à \(rounded) m"
+        if isThere { return isBus ? "Vous êtes à l'arrêt" : "Vous êtes sur le quai" }
+        let d = toEdge
+        let rounded = d < 100 ? Int((d / 5).rounded() * 5) : Int((d / 10).rounded() * 10)
+        return "\(label) à \(max(5, rounded)) m"
     }
 }
 
@@ -230,6 +252,7 @@ struct InstructionCard: View {
     let now: Date
     var boarding: BoardingInfo?
     var finder: QuayFinder?
+    var stopState: StopState = .moving
     let onClose: () -> Void
 
     /// Dernier arrêt avant la descente : la carte s'entoure de la couleur de la ligne.
@@ -292,6 +315,7 @@ struct InstructionCard: View {
         .shadow(color: .black.opacity(0.45), radius: 20, y: 12)
         .environment(\.colorScheme, .dark)
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: progress.milestone)
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: stopState.key)
     }
 
     private var displayedLine: LineInfo? {
@@ -358,14 +382,21 @@ struct InstructionCard: View {
     private var footer: some View {
         switch progress.phase {
         case .riding:
-            HStack(spacing: 10) {
-                ProgressBar(fraction: stopFraction, color: Color(hex: progress.leg?.line?.colorHex ?? "F2F4F7"))
-                if let next = progress.nextStop {
-                    (Text("Prochain : ").foregroundStyle(Theme.muted) + Text(LigneFormat.shortName(next.name)).bold())
-                        .font(.system(size: 13))
-                        .lineLimit(1)
-                        .fixedSize()
+            if stopState == .moving {
+                HStack(spacing: 10) {
+                    ProgressBar(fraction: stopFraction, color: Color(hex: progress.leg?.line?.colorHex ?? "F2F4F7"))
+                    if let next = progress.nextStop {
+                        (Text("Prochain : ").foregroundStyle(Theme.muted) + Text(LigneFormat.shortName(next.name)).bold())
+                            .font(.system(size: 13))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                 }
+                .transition(.push(from: .bottom))
+            } else {
+                StationStatusRow(state: stopState, line: progress.leg?.line, now: now)
+                    .id(stopState.key)
+                    .transition(.push(from: .bottom))
             }
         case .walking, .transfer:
             if let finder {

@@ -151,10 +151,11 @@ public struct BoardingInfo: Equatable, Sendable {
     public var direction: String
     public var mission: String?
     public var platform: String?
+    public var mode: TransitMode = .other
 
-    /// « Voie 2 » quand elle est connue, sinon « Quai direction Pont de Sèvres ».
+    /// « Voie 2 » quand elle est connue, sinon « Quai direction Pont de Sèvres » (« Arrêt » pour un bus).
     public var title: String {
-        platform.map { "Voie \($0)" } ?? "Quai direction \(direction)"
+        platform.map { "Voie \($0)" } ?? "\(mode.stopNoun) direction \(direction)"
     }
 
     public var detail: String? {
@@ -180,7 +181,7 @@ public struct BoardingInfo: Equatable, Sendable {
                 mission = mission ?? best.mission
             }
         }
-        return BoardingInfo(direction: line.shortDirection, mission: mission, platform: platform)
+        return BoardingInfo(direction: line.shortDirection, mission: mission, platform: platform, mode: line.mode)
     }
 
     static func gap(_ departure: Departure, _ reference: Date) -> TimeInterval {

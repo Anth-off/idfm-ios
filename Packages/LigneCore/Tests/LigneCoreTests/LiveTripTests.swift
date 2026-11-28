@@ -204,3 +204,84 @@ final class FollowTests: XCTestCase {
         XCTAssertTrue(FollowPolicy.summary(for: .later(previous: journey.arrival), journey: journey).hasPrefix("Arrivée repoussée à "))
     }
 }
+
+final class PlatformAndMissedTests: XCTestCase {
+    var journey: Journey!
+
+    override func setUpWithError() throws {
+        journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+    }
+
+    func testPlatformLengthsAndWording() throws {
+        XCTAssertEqual(TransitMode.rer.platformLength, 225)
+        XCTAssertGreaterThan(TransitMode.rer.atStopTolerance, 130, "en tête d'un RER, on est à plus de 100 m du point du quai")
+        XCTAssertLessThan(TransitMode.bus.atStopTolerance, 40)
+        let bus = LineInfo(id: nil, code: "N01", mode: .bus, modeName: "Noctilien", colorHex: "000000", textColorHex: "FFFFFF", direction: "Gare de Lyon")
+        XCTAssertEqual(bus.displayName, "Noctilien N01")
+        var leg = journey.legs[1]
+        leg.line = bus
+        XCTAssertEqual(BoardingInfo.make(leg: leg, realtime: [])?.title, "Arrêt direction Gare de Lyon")
+    }
+
+    func testOnBoardIgnoresALongTrainStillAlongThePlatform() throws {
+        let rer = journey.legs[4]
+        let cum = PolylineMath.cumulative(rer.path)
+        // 90 m après le point du quai d'Auber : encore le long du quai (RER de 225 m).
+        let alongPlatform = try XCTUnwrap(PolylineMath.point(on: rer.path, cumulative: cum, at: 90))
+        XCTAssertNil(OnBoard.detect(in: journey, at: alongPlatform, course: nil, speed: 6, now: rer.departure))
+        let leftStation = try XCTUnwrap(PolylineMath.point(on: rer.path, cumulative: cum, at: 400))
+        XCTAssertEqual(OnBoard.detect(in: journey, at: leftStation, course: nil, speed: 12, now: rer.departure.addingTimeInterval(60))?.legIndex, 4)
+    }
+
+    func testPlatformSlice() {
+        let path = [Coordinate(latitude: 48.85, longitude: 2.30), Coordinate(latitude: 48.85, longitude: 2.32)]
+        let slice = PolylineMath.slice(path, from: 100, to: 325)
+        XCTAssertEqual(slice.count, 2)
+        XCTAssertEqual(slice[0].distance(to: slice[1]), 225, accuracy: 1)
+    }
+
+    func testMissedDeparture() throws {
+        let rer = journey.legs[4]
+        let auber = try XCTUnwrap(rer.boardingStop?.coordinate)
+        let after = rer.departure.addingTimeInterval(90)
+        XCTAssertTrue(Missed.departure(of: rer, now: after, position: auber, speed: 0, grace: 45), "resté sur le quai")
+        XCTAssertFalse(Missed.departure(of: rer, now: rer.departure.addingTimeInterval(20), position: auber, speed: 0), "trop tôt pour conclure")
+        XCTAssertFalse(Missed.departure(of: rer, now: after, position: auber, speed: 10), "le train roule : on est dedans")
+        let onTrack = try XCTUnwrap(PolylineMath.point(on: rer.path, fraction: 0.4))
+        XCTAssertFalse(Missed.departure(of: rer, now: after, position: onTrack, speed: 0), "train arrêté en ligne")
+        XCTAssertTrue(Missed.departure(of: rer, now: after, position: Coordinate(latitude: 48.80, longitude: 2.45), speed: 1), "ailleurs")
+
+        let far = Coordinate(latitude: auber.latitude + 0.009, longitude: auber.longitude)  // ~1 km
+        XCTAssertTrue(Missed.walkingRisk(from: far, to: auber, tolerance: 137, departure: rer.departure, now: rer.departure.addingTimeInterval(-300)))
+        XCTAssertFalse(Missed.walkingRisk(from: far, to: auber, tolerance: 137, departure: rer.departure, now: rer.departure.addingTimeInterval(-1200)))
+    }
+}
+
+final class StopStateTests: XCTestCase {
+    func testDockedDepartingArrivingMoving() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let metro = journey.legs[1]
+
+        func state(at date: Date, position: Coordinate? = nil, speed: Double? = nil) -> StopState {
+            TripTracker.stopState(for: TripTracker.progress(for: journey, at: date), now: date, position: position, speed: speed)
+        }
+
+        // Une station précédée d'au moins 70 s de trajet, pour séparer nettement les états.
+        let index = try XCTUnwrap((2..<metro.stops.count - 1).first {
+            metro.stops[$0].arrival.timeIntervalSince(TripTracker.dwellEnd(metro.stops[$0 - 1])) >= 70
+        })
+        let station = metro.stops[index]
+        let previous = metro.stops[index - 1]
+
+        XCTAssertEqual(state(at: station.arrival.addingTimeInterval(2)), .docked(station))
+        XCTAssertEqual(state(at: TripTracker.dwellEnd(station).addingTimeInterval(5)), .departing(station))
+        XCTAssertEqual(state(at: station.arrival.addingTimeInterval(-20)), .arriving(station))
+        XCTAssertEqual(state(at: TripTracker.dwellEnd(previous).addingTimeInterval(20)), .moving)
+
+        // GPS : immobile à la station suivante, en avance sur l'horaire → à quai.
+        let early = station.arrival.addingTimeInterval(-40)
+        XCTAssertEqual(state(at: early, position: station.coordinate, speed: 0), .docked(station))
+        XCTAssertEqual(TransitMode.bus.dockedLabel, "À l'arrêt")
+        XCTAssertEqual(StopState.docked(station).key, "docked-\(station.id)")
+    }
+}
