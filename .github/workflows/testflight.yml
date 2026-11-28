@@ -102,6 +102,16 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
 
+      - name: Ajouter le testeur interne
+        if: ${{ vars.TESTER_EMAIL != '' }}
+        env:
+          LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID }}
+          TESTER_EMAIL: ${{ vars.TESTER_EMAIL }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
+          "$RUNNER_TEMP/venv/bin/python" scripts/asc_add_tester.py
+
       - name: Résumé
         run: |
           echo "### Build ${{ github.run_number }} envoyé sur TestFlight" >> "$GITHUB_STEP_SUMMARY"

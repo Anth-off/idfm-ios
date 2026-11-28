@@ -61,7 +61,8 @@ Dans le dépôt : Settings › Secrets and variables › Actions.
 | --- | --- |
 | `LIGNE_TEAM_ID` | `ABCDE12345` |
 | `LIGNE_BUNDLE_ID` | `fr.votrenom.ligne` |
-| `LIGNE_PROXY_HOST` | `ligne-prim-proxy.votre-compte.workers.dev` (sans `https://`) |
+| `LIGNE_PROXY_HOST` | `ligne-prim-proxy.votre-compte.workers.dev` (sans `https://`). Facultatif : vide, l'app est en mode démo. |
+| `TESTER_EMAIL` | l'adresse de votre compte App Store Connect. Facultatif : le workflow vous ajoute alors au groupe de test interne « Équipe Ligne », qui reçoit chaque nouveau build. |
 
 **Secrets** (onglet Secrets) :
 
@@ -74,7 +75,7 @@ Dans le dépôt : Settings › Secrets and variables › Actions.
 
 ### 4. Envoyer sur TestFlight
 
-Onglet **Actions** › **TestFlight** › **Run workflow**. Le build apparaît dans App Store Connect › TestFlight après le traitement par Apple (souvent 10 à 30 minutes). Ajoutez-vous comme testeur interne, puis installez l'app **TestFlight** sur l'iPhone.
+Onglet **Actions** › **TestFlight** › **Run workflow**. Le build apparaît dans App Store Connect › TestFlight après le traitement par Apple (souvent 10 à 30 minutes). Si `TESTER_EMAIL` est renseignée, vous recevez l'invitation TestFlight par e-mail ; sinon, ajoutez-vous à la main dans TestFlight › Test interne. Installez ensuite l'app **TestFlight** sur l'iPhone.
 
 Chaque lancement prend un nouveau numéro de build. Pousser un tag `v1.1` lance aussi l'envoi.
 
