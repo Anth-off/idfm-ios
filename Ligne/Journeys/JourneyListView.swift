@@ -6,6 +6,7 @@ struct JourneyListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var reminder: String?
+    @State private var detail: Journey?
 
     var body: some View {
         @Bindable var model = model
@@ -69,6 +70,10 @@ struct JourneyListView: View {
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.journeyLoad)
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.sort)
+        .sheet(item: $detail) { journey in
+            JourneyDetailView(journey: journey)
+                .presentationDragIndicator(.visible)
+        }
     }
 
     private var header: some View {
@@ -122,16 +127,16 @@ struct JourneyListView: View {
             .padding(.vertical, 40)
         case .loaded:
             ForEach(Array(model.sortedJourneys.enumerated()), id: \.element.id) { index, journey in
-                Button {
+                JourneyCard(
+                    journey: journey,
+                    badge: index == 0 ? badge : nil,
+                    isSelected: journey.id == model.selectedJourney?.id,
+                    onShowDetail: { detail = journey }
+                )
+                .onTapGesture {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.selectedJourneyID = journey.id }
-                } label: {
-                    JourneyCard(
-                        journey: journey,
-                        badge: index == 0 ? badge : nil,
-                        isSelected: journey.id == model.selectedJourney?.id
-                    )
                 }
-                .buttonStyle(PressableStyle(scale: 0.98))
+                .accessibilityAddTraits(.isButton)
                 .staggeredAppear(index, step: 0.07)
                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
             }
@@ -184,6 +189,7 @@ struct JourneyCard: View {
     let journey: Journey
     let badge: String?
     let isSelected: Bool
+    var onShowDetail: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -212,6 +218,11 @@ struct JourneyCard: View {
 
             SegmentBar(journey: journey)
             LegChain(journey: journey)
+            // Le trajet en clair : quelle ligne, jusqu'où.
+            Text(RouteSteps.oneLine(journey))
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             if let first = journey.transitLegs.first, let line = first.line {
                 Rectangle().fill(Theme.divider).frame(height: 1)
@@ -231,6 +242,26 @@ struct JourneyCard: View {
                             .foregroundStyle(Theme.muted)
                     }
                 }
+            }
+        }
+            if isSelected, let onShowDetail {
+                Button(action: onShowDetail) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "list.bullet.rectangle")
+                        Text("Voir le détail du trajet")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Theme.faint)
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(PressableStyle(scale: 0.98))
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .padding(18)

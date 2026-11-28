@@ -417,3 +417,49 @@ final class VoiceScriptTests: XCTestCase {
         XCTAssertEqual(VoiceScript.spoken("RER B perturbé · travaux"), "RER B perturbé , travaux")
     }
 }
+
+final class JourneyRecapTests: XCTestCase {
+    func testRecap() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        XCTAssertEqual(LigneFormat.distance(84), "80 m")
+        XCTAssertEqual(LigneFormat.distance(1234), "1,2 km")
+        XCTAssertEqual(LigneFormat.distance(12_600), "13 km")
+        XCTAssertEqual(LigneFormat.delay(185), "+3 min")
+        XCTAssertEqual(LigneFormat.delay(-120), "−2 min")
+        XCTAssertNil(LigneFormat.delay(20))
+
+        let metro = journey.legs[1]
+        XCTAssertEqual(metro.stopCount, 7)
+        XCTAssertEqual(metro.intermediateStops.count, 6)
+        XCTAssertGreaterThan(metro.distance, 2000)
+        XCTAssertGreaterThan(journey.transitDistance, journey.walkingDistance)
+        XCTAssertGreaterThanOrEqual(journey.waitingDuration, 0)
+
+        let riding = TripTracker.progress(for: journey, at: metro.stops[2].departure.addingTimeInterval(20))
+        XCTAssertEqual(riding.status(ofLeg: 0), .done)
+        XCTAssertEqual(riding.status(ofLeg: 1), .current)
+        XCTAssertEqual(riding.status(ofLeg: 4), .upcoming)
+        let late = journey.delayed(by: 240, fromLeg: 1, stop: 3)
+        XCTAssertEqual(late.legs[1].arrivalDelay, metro.arrivalDelay + 240, accuracy: 0.5)
+    }
+}
+
+final class RouteStepsTests: XCTestCase {
+    func testStepsReadLikeSentences() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let steps = RouteSteps.make(journey)
+        // Départ à la station même : pas de marche au début.
+        XCTAssertEqual(steps.map(\.kind), [.ride, .change, .ride, .walk, .arrive])
+        XCTAssertEqual(steps[0].title, "Prenez le métro 9 direction Pont de Sèvres")
+        XCTAssertTrue(steps[0].details[0].hasPrefix("Montez à Oberkampf · "))
+        XCTAssertTrue(steps[0].details[1].hasPrefix("Descendez à Havre-Caumartin · "))
+        XCTAssertTrue(steps[0].details[2].hasPrefix("7 arrêts · "))
+        XCTAssertEqual(steps[1].title, "Changez à Havre-Caumartin")
+        XCTAssertTrue(steps[1].details[0].contains("à pied vers le RER A à Auber"), steps[1].details[0])
+        XCTAssertEqual(steps[2].title, "Prenez le RER A direction Saint-Germain-en-Laye")
+        XCTAssertTrue(steps[2].details.contains { $0.contains("mission ZEMA") })
+        XCTAssertTrue(steps[3].title.hasPrefix("Marchez jusqu'à "))
+        XCTAssertEqual(steps.last?.title, "Arrivée à 14 Place Carpeaux")
+        XCTAssertEqual(RouteSteps.oneLine(journey), "Métro 9 jusqu'à Havre-Caumartin, puis RER A jusqu'à La Défense")
+    }
+}

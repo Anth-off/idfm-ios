@@ -15,6 +15,7 @@ struct GuidanceView: View {
     @State private var showShare = false
     @State private var celebrate = false
     @State private var showSensorDetails = false
+    @State private var showDetail = false
 
     var body: some View {
         let p = session.progress
@@ -91,7 +92,8 @@ struct GuidanceView: View {
                     .animation(.spring(response: 0.35, dampingFraction: 0.8), value: following)
                     .animation(.easeInOut(duration: 0.3), value: session.liveIsEstimated)
 
-                    GuidanceSheet(session: session, onShowTransfer: { showTransfer = true }, onShare: { showShare = true })
+                    GuidanceSheet(session: session, onShowTransfer: { showTransfer = true }, onShare: { showShare = true },
+                                  onShowDetail: { showDetail = true })
                 }
 
                 if celebrate {
@@ -128,6 +130,10 @@ struct GuidanceView: View {
         .sheet(isPresented: $showShare) {
             ShareTripSheet(session: session)
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showDetail) {
+            GuidanceJourneyDetail(session: session)
                 .presentationDragIndicator(.visible)
         }
         .onAppear { recenter(animated: false) }

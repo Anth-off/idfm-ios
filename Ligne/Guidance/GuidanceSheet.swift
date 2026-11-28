@@ -6,6 +6,7 @@ struct GuidanceSheet: View {
     let session: GuidanceSession
     let onShowTransfer: () -> Void
     let onShare: () -> Void
+    var onShowDetail: () -> Void = {}
 
     var body: some View {
         let p = session.progress
@@ -87,6 +88,20 @@ struct GuidanceSheet: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
+                Button(action: onShowDetail) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "list.bullet.rectangle")
+                        Text(p.phase == .arrived ? "Bilan du trajet" : "Détail du trajet")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .padding(.top, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Toutes les étapes du trajet, les arrêts et les horaires")
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 6) {

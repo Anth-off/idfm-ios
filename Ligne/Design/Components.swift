@@ -111,7 +111,7 @@ struct LegChain: View {
                 } else {
                     HStack(spacing: 2) {
                         Image(systemName: "figure.walk")
-                        Text("\(LigneFormat.minutes(leg.duration))")
+                        Text("\(max(1, LigneFormat.minutes(leg.duration))) min")
                             .monospacedDigit()
                     }
                     .font(.system(size: 13, weight: .medium))
