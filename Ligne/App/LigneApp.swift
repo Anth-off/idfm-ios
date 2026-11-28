@@ -20,6 +20,7 @@ struct LigneApp: App {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView {
@@ -57,6 +58,10 @@ struct RootView: View {
         // Toucher la Live Activity ou la Dynamic Island ramène au guidage.
         .onOpenURL { url in
             if url.scheme == "ligne", url.host == "guidance" { model.expandGuidance() }
+        }
+        // De retour à l'écran après l'arrière-plan : position, temps réel et carte à jour tout de suite.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.guidance?.refreshNow() }
         }
     }
 }

@@ -11,6 +11,8 @@ import Observation
 @Observable
 final class LocationService: NSObject, CLLocationManagerDelegate {
     private let manager: CLLocationManager
+    /// Garde le suivi actif écran verrouillé, même avec l'autorisation « Pendant l'utilisation » (iOS 17).
+    private var backgroundSession: CLBackgroundActivitySession?
 
     private(set) var authorization: CLAuthorizationStatus
     private(set) var location: CLLocation?
@@ -37,6 +39,14 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     var isAuthorized: Bool {
         authorization == .authorizedWhenInUse || authorization == .authorizedAlways
+    }
+
+    /// « Toujours » : iOS peut relancer l'app pour reprendre le trajet s'il l'a fermée.
+    var isAlwaysAuthorized: Bool { authorization == .authorizedAlways }
+
+    /// Demande « Toujours » (iOS ne pose la question qu'une fois ; sinon, Réglages iOS).
+    func requestAlwaysAccess() {
+        manager.requestAlwaysAuthorization()
     }
 
     var isDenied: Bool {
@@ -127,6 +137,12 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "Guidage")
         }
         manager.startUpdatingLocation()
+        // Le suivi continue en arrière-plan (indicateur bleu), sans dépendre de l'écran allumé.
+        if backgroundSession == nil { backgroundSession = CLBackgroundActivitySession() }
+        // Avec « Toujours », iOS relance l'app (et le trajet reprend) s'il a dû la fermer en route.
+        if isAlwaysAuthorized, CLLocationManager.significantLocationChangeMonitoringAvailable() {
+            manager.startMonitoringSignificantLocationChanges()
+        }
         if CLLocationManager.headingAvailable() {
             manager.headingFilter = 3
             manager.startUpdatingHeading()
@@ -136,6 +152,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     func stopGuidance() {
         isGuiding = false
         manager.stopUpdatingLocation()
+        manager.stopMonitoringSignificantLocationChanges()
+        backgroundSession?.invalidate()
+        backgroundSession = nil
         manager.stopUpdatingHeading()
         manager.allowsBackgroundLocationUpdates = false
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters

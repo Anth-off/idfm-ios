@@ -14,6 +14,7 @@ Suivi de trajet en Île-de-France, façon GPS, avec les données temps réel d'�
 - **Alertes** : « Prochain arrêt : … » avant la descente, même écran verrouillé.
 - **Partage** : SMS avec un lien vers une page web qui suit le trajet en direct, sur n'importe quel téléphone.
 - **Écran verrouillé et Dynamic Island** : Live Activity qui avance toute seule.
+- **Arrière-plan** : le guidage continue écran verrouillé ou dans une autre app (GPS, capteurs, temps réel, annonces vocales, alertes, Live Activity), au ralenti pour la batterie ; tout est remis à jour au retour dans l'app. Avec la localisation « Toujours » (Réglages), iOS relance Ligne et le trajet reprend s'il a dû la fermer en route.
 - **Trafic** : état des lignes de métro et de RER.
 - **Mode démo** : sans accès PRIM configuré, l'app rejoue un vrai trajet enregistré (Oberkampf → La Défense), en accéléré ×8.
 

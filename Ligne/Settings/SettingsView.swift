@@ -62,7 +62,7 @@ struct SettingsView: View {
                 Text("Les consignes sont dites à voix haute : la ligne à prendre, le quai, la rame qui arrive, les arrêts avant la descente, les retards. La musique baisse le temps de l'annonce. Rien n'est dit pendant un appel. Pour une voix plus naturelle, téléchargez une voix française « premium » dans Réglages › Accessibilité › Contenu énoncé › Voix.")
             }
 
-            Section("Localisation") {
+            Section {
                 LabeledContent("Autorisation", value: locationStatus)
                 if model.location.isDenied || model.location.authorization == .notDetermined {
                     Button(model.location.isDenied ? "Ouvrir les réglages iOS" : "Autoriser la localisation") {
@@ -73,6 +73,24 @@ struct SettingsView: View {
                         }
                     }
                 }
+                if model.location.authorization == .authorizedWhenInUse {
+                    Button("Autoriser « Toujours »") {
+                        model.location.requestAlwaysAccess()
+                        // iOS ne repose pas la question : sinon, c'est dans Réglages iOS.
+                        Task {
+                            try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            if !model.location.isAlwaysAuthorized, let url = URL(string: UIApplication.openSettingsURLString) {
+                                openURL(url)
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("Localisation et arrière-plan")
+            } footer: {
+                Text(model.location.isAlwaysAuthorized
+                     ? "Le guidage continue écran verrouillé ou dans une autre app : GPS, capteurs, temps réel, annonces et écran verrouillé. Si iOS ferme Ligne en route, le trajet reprend tout seul."
+                     : "Le guidage continue écran verrouillé ou dans une autre app (flèche bleue en haut de l'écran). Avec « Toujours », le trajet reprend aussi tout seul si iOS ferme Ligne en route. Évitez de fermer Ligne en la balayant pendant un trajet : iOS arrête alors le suivi.")
             }
 
             Section("À propos") {

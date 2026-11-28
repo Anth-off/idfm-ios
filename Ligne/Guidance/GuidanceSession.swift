@@ -1,6 +1,7 @@
 import Foundation
 import LigneCore
 import Observation
+import UIKit
 
 /// Un trajet suivi en direct.
 ///
@@ -115,6 +116,7 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var spokenKeys: Set<String> = []
     @ObservationIgnored private var spokenArrival: Date?
     @ObservationIgnored private var spokenNotice: String?
+    @ObservationIgnored private var isStepping = false
     @ObservationIgnored private var platformCache: [String: (points: [Coordinate], center: Coordinate)] = [:]
 
     /// En démo, le temps passe 8 fois plus vite pour voir le trajet avancer.
@@ -269,7 +271,10 @@ final class GuidanceSession: Identifiable {
         updateMotion()
         motionLoop = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 200_000_000)
+                // 5 fois par seconde à l'écran ; une fois par seconde en arrière-plan (capteurs, annonces),
+                // assez pour suivre la rame sans vider la batterie.
+                let background = UIApplication.shared.applicationState == .background
+                try? await Task.sleep(nanoseconds: background ? 1_000_000_000 : 200_000_000)
                 guard let self, !Task.isCancelled else { return }
                 self.updateMotion()
             }
@@ -540,7 +545,17 @@ final class GuidanceSession: Identifiable {
         }
     }
 
+    /// Retour au premier plan : tout est remis à jour sans attendre le prochain passage.
+    func refreshNow() {
+        guard !finished else { return }
+        updateMotion()
+        Task { await step() }
+    }
+
     private func step() async {
+        guard !isStepping else { return }
+        isStepping = true
+        defer { isStepping = false }
         update()
         if needsSync {
             needsSync = false

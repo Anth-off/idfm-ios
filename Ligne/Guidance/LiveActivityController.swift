@@ -9,9 +9,20 @@ final class LiveActivityController {
 
     func start(destination: String, state: TripActivityAttributes.ContentState, staleDate: Date?) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        // Trajet repris (app relancée, parfois en arrière-plan où iOS interdit d'en créer une) :
+        // on reprend la Live Activity déjà affichée au lieu de la fermer.
+        let existing = Activity<TripActivityAttributes>.activities
+        if let current = existing.first(where: { $0.attributes.destinationName == destination && $0.activityState == .active }) {
+            activity = current
+            for other in existing where other.id != current.id {
+                Task { await other.end(nil, dismissalPolicy: .immediate) }
+            }
+            Task { await current.update(ActivityContent(state: state, staleDate: staleDate)) }
+            return
+        }
         // Un seul trajet suivi à la fois.
-        for existing in Activity<TripActivityAttributes>.activities {
-            Task { await existing.end(nil, dismissalPolicy: .immediate) }
+        for other in existing {
+            Task { await other.end(nil, dismissalPolicy: .immediate) }
         }
         do {
             activity = try Activity.request(
