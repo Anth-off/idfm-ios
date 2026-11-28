@@ -54,6 +54,8 @@ struct GuidanceSheet: View {
 
             content(p)
 
+            confirmationRow(p)
+
             if let next = nextRow(p) {
                 Button(action: onShowTransfer) { next }
                     .buttonStyle(.plain)
@@ -129,7 +131,7 @@ struct GuidanceSheet: View {
     private func content(_ p: TripProgress) -> some View {
         switch p.phase {
         case .riding:
-            StopTimeline(stops: Array(p.upcomingStops.prefix(4)), alighting: p.leg?.alightingStop, now: session.now, color: Color(hex: p.leg?.line?.colorHex ?? "F2F4F7"))
+            StopTimeline(stops: Array(p.upcomingStops.prefix(3)), alighting: p.leg?.alightingStop, now: session.now, color: Color(hex: p.leg?.line?.colorHex ?? "F2F4F7"))
         case .walking, .transfer, .waiting, .notStarted:
             if let leg = p.nextTransitLeg, let line = leg.line {
                 HStack(spacing: 12) {
@@ -153,6 +155,39 @@ struct GuidanceSheet: View {
             Text("Bonne journée ! Le suivi s'arrête tout seul dans quelques minutes.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    /// Secours quand la détection (GPS, capteurs, temps réel) se trompe : un geste pour recaler le trajet.
+    @ViewBuilder
+    private func confirmationRow(_ p: TripProgress) -> some View {
+        let boardingLine = session.canConfirmBoarding ? session.upcomingTransit?.line : nil
+        if p.phase == .riding || boardingLine != nil {
+            HStack(spacing: 8) {
+                if p.phase == .riding {
+                    Button {
+                        session.confirmAlighted()
+                    } label: {
+                        Label("Je suis descendu", systemImage: "figure.walk.departure")
+                    }
+                    .buttonStyle(ChipButtonStyle())
+                }
+                if let line = boardingLine {
+                    Button {
+                        session.confirmBoarded()
+                    } label: {
+                        HStack(spacing: 6) {
+                            LineBadge(line: line, size: 18)
+                            Text(p.phase == .riding ? "Déjà dans le \(line.displayName)" : "Je suis dans le \(line.displayName)")
+                                .lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(ChipButtonStyle())
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .accessibilityElement(children: .contain)
         }
     }
 

@@ -47,6 +47,7 @@ targets:
         UIUserInterfaceStyle: Dark
         UIBackgroundModes:
           - location
+          - audio
         CFBundleURLTypes:
           - CFBundleURLName: com.anthoff.ligne
             CFBundleURLSchemes:

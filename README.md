@@ -5,6 +5,9 @@ Suivi de trajet en Île-de-France, façon GPS, avec les données temps réel d'�
 - **Recherche** : départ (votre position ou un lieu), arrivée, heure, option « sans escaliers ».
 - **Itinéraires** : durée, heure d'arrivée, enchaînement des lignes aux couleurs officielles, prochain départ, prix, rappel « Pars maintenant ».
 - **Guidage** : carte sombre, point bleu GPS précis (ou position estimée sous terre), arrêts restants, consigne en grand, déplacement fluide. La croix réduit le guidage : le trajet continue et une barre en bas de l'écran permet d'y revenir.
+- **Annonces vocales** (activables, bouton haut-parleur sur la carte et dans Réglages) : ligne et quai à prendre, rame qui arrive, arrêts avant la descente, retards, info trafic. La musique baisse le temps de l'annonce ; rien pendant un appel.
+- **Quai animé sur la carte** : le quai dessiné le long de la voie, à l'échelle, et la rame qui y entre en freinant, ouvre ses portes puis repart.
+- **Secours** : boutons « Je suis dans le RER B » et « Je suis descendu » si la détection se trompe.
 - **Sous terre** : les capteurs de l'iPhone (accéléromètre, gyroscope, podomètre) sentent la rame s'arrêter à quai et repartir, comptent les stations et voient qu'on descend (voir plus bas).
 - **Quai** : repère du quai sur la carte, distance et flèche vers lui ; « Quai direction … », et pour les RER/trains la mission et la voie quand PRIM l'annonce.
 - **Temps réel** : retards suivis pendant le trajet ; correspondance ratée ou ligne interrompue → nouvel itinéraire proposé.

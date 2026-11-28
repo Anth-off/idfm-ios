@@ -28,6 +28,7 @@ final class AppModel {
     let config: AppConfig
     let location = LocationService()
     let motion = MotionService()
+    let voice = VoiceGuide()
 
     private(set) var service: TransitService
 
@@ -97,6 +98,7 @@ final class AppModel {
             service: service,
             location: location,
             motion: motion,
+            voice: voice,
             shareClient: shareClient,
             plannedArrival: trip.plannedArrival,
             share: shareClient == nil ? nil : trip.share,
@@ -224,7 +226,7 @@ final class AppModel {
 
     func startGuidance(_ journey: Journey) {
         guidance?.stop()
-        let session = GuidanceSession(journey: journey, service: service, location: location, motion: motion, shareClient: shareClient)
+        let session = GuidanceSession(journey: journey, service: service, location: location, motion: motion, voice: voice, shareClient: shareClient)
         guidance = session
         session.start()
     }

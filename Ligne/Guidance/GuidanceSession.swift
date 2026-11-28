@@ -24,6 +24,18 @@ final class GuidanceSession: Identifiable {
         var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
     }
 
+    /// Le quai animé sur la carte : la dalle le long de la voie, et la rame qui y entre et en repart.
+    struct PlatformScene: Equatable {
+        let id: String
+        /// Le quai le long de la voie, de l'arrière vers l'avant (sens de marche de la rame).
+        let points: [Coordinate]
+        let center: Coordinate
+        let line: LineInfo
+        /// Arrivée et départ de la rame à ce quai ; nil : pas de rame attendue d'ici peu.
+        let arrival: Date?
+        let departure: Date?
+    }
+
     /// SMS prêt à envoyer (iOS demande toujours de toucher « Envoyer »).
     struct PendingMessage: Identifiable, Equatable {
         let id = UUID()
@@ -63,6 +75,8 @@ final class GuidanceSession: Identifiable {
     private let service: TransitService
     private let location: LocationService
     let motion: MotionService
+    /// Annonces vocales (nil : muet, par exemple en aperçu).
+    let voice: VoiceGuide?
     private let shareClient: TripShareClient?
     private let activity = LiveActivityController()
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -97,13 +111,19 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var shareRetryAt = Date.distantPast
     @ObservationIgnored private var onBoardLegID: String?
     @ObservationIgnored private var missedHandled: Set<String> = []
+    /// Annonces déjà faites (une seule fois chacune) et dernières valeurs annoncées.
+    @ObservationIgnored private var spokenKeys: Set<String> = []
+    @ObservationIgnored private var spokenArrival: Date?
+    @ObservationIgnored private var spokenNotice: String?
+    @ObservationIgnored private var platformCache: [String: (points: [Coordinate], center: Coordinate)] = [:]
 
     /// En démo, le temps passe 8 fois plus vite pour voir le trajet avancer.
     nonisolated static let demoSpeed = 8.0
     /// Prénom affiché sur la page partagée (réglable dans Réglages).
     nonisolated static let senderKey = "share.senderName"
 
-    init(journey: Journey, service: TransitService, location: LocationService, motion: MotionService, shareClient: TripShareClient?,
+    init(journey: Journey, service: TransitService, location: LocationService, motion: MotionService, voice: VoiceGuide? = nil,
+         shareClient: TripShareClient?,
          plannedArrival: Date? = nil, share: TripShareClient.Created? = nil,
          followers: [Follower] = [], lastSentArrival: Date? = nil) {
         let demo = service.isDemo
@@ -118,6 +138,7 @@ final class GuidanceSession: Identifiable {
         self.service = service
         self.location = location
         self.motion = motion
+        self.voice = voice
         self.shareClient = shareClient
         self.isDemo = demo
         self.clock = clock
@@ -153,6 +174,46 @@ final class GuidanceSession: Identifiable {
         // Centré sur la gare, le long de la voie, des deux côtés (le tracé commence au quai de départ).
         let platform = PolylineMath.platform(around: stop, on: leg.path, length: mode.platformLength)
         return platform.count >= 2 ? platform : nil
+    }
+
+    /// Le quai à animer : celui où la rame s'arrête (à bord), sinon celui où l'on va monter.
+    var platformScene: PlatformScene? {
+        let p = progress
+        if p.phase == .riding {
+            guard let leg = p.leg, let line = leg.line, let stop = stopState.stop,
+                  let geometry = platformGeometry(leg: leg, stop: stop) else { return nil }
+            let dwellEnd = TripTracker.dwellEnd(stop)
+            let arrival: Date, departure: Date
+            switch stopState {
+            case .docked:
+                arrival = min(stop.arrival, now.addingTimeInterval(-1))
+                departure = max(dwellEnd, now.addingTimeInterval(2))
+            case .departing:
+                arrival = stop.arrival
+                departure = min(dwellEnd, now)
+            default:
+                arrival = stop.arrival
+                departure = dwellEnd
+            }
+            return PlatformScene(id: "\(leg.id)-\(stop.id)", points: geometry.points, center: geometry.center,
+                                 line: line, arrival: arrival, departure: departure)
+        }
+        guard p.phase != .arrived, let leg = upcomingTransit, let line = leg.line, let stop = leg.boardingStop,
+              let geometry = platformGeometry(leg: leg, stop: stop) else { return nil }
+        // La rame entre en station 25 s avant son départ (temps réel compris).
+        let soon = leg.departure.timeIntervalSince(now) < 120
+        return PlatformScene(id: "\(leg.id)-\(stop.id)", points: geometry.points, center: geometry.center, line: line,
+                             arrival: soon ? leg.departure.addingTimeInterval(-25) : nil, departure: soon ? leg.departure : nil)
+    }
+
+    private func platformGeometry(leg: Leg, stop: StopTime) -> (points: [Coordinate], center: Coordinate)? {
+        let key = "\(leg.id)-\(stop.id)"
+        if let cached = platformCache[key] { return cached }
+        guard let coordinate = stop.coordinate, let mode = leg.line?.mode, leg.path.count >= 2 else { return nil }
+        let points = PolylineMath.platform(around: coordinate, on: leg.path, length: mode.platformLength)
+        guard points.count >= 2, let center = PolylineMath.point(on: points, fraction: 0.5) else { return nil }
+        platformCache[key] = (points, center)
+        return (points, center)
     }
 
     /// Retard sur l'heure d'arrivée annoncée au départ (positif = en retard).
@@ -203,6 +264,8 @@ final class GuidanceSession: Identifiable {
         )
         lastMilestone = progress.milestone
         save()
+        spokenArrival = journey.arrival
+        if progress.phase != .arrived { voice?.say(VoiceScript.start(journey: journey, now: now)) }
         updateMotion()
         motionLoop = Task { [weak self] in
             while !Task.isCancelled {
@@ -279,7 +342,69 @@ final class GuidanceSession: Identifiable {
             state = .docked(docked)
             liveSpeed = 0
         }
-        if state != stopState { stopState = state }
+        if state != stopState {
+            stopState = state
+            announceStop(state, in: p)
+        }
+    }
+
+    // MARK: Annonces vocales
+
+    private func say(_ text: String?, key: String, interrupt: Bool = false) {
+        guard let text, !text.isEmpty, let voice, voice.isEnabled, !spokenKeys.contains(key) else { return }
+        spokenKeys.insert(key)
+        voice.say(text, interrupt: interrupt)
+    }
+
+    /// La rame arrive à une station, ou repart vers celle où l'on descend.
+    private func announceStop(_ state: StopState, in p: TripProgress) {
+        guard p.phase == .riding, let leg = p.leg, let alighting = leg.alightingStop else { return }
+        switch state {
+        case .docked(let stop):
+            guard let k = leg.stops.firstIndex(where: { $0.id == stop.id }) else { return }
+            let remaining = leg.stops.count - 1 - k
+            say(VoiceScript.docked(at: stop, remaining: remaining, isAlighting: stop.id == alighting.id),
+                key: "docked-\(leg.id)-\(stop.id)", interrupt: stop.id == alighting.id)
+        case .departing(let stop):
+            guard let k = leg.stops.firstIndex(where: { $0.id == stop.id }), k == leg.stops.count - 2 else { return }
+            say(VoiceScript.nextIsAlighting(alighting), key: "next-\(leg.id)")
+        default:
+            break
+        }
+    }
+
+    /// Les autres moments clés : nouvelle étape, sur le quai, la rame arrive, retard, info trafic, arrivée.
+    private func announce() {
+        guard let voice, voice.isEnabled else { return }
+        let p = progress
+        if p.phase == .arrived {
+            say(VoiceScript.arrived(journey), key: "arrived")
+            return
+        }
+        say(VoiceScript.step(progress: p, journey: journey, boarding: boarding, now: now),
+            key: "step-\(p.phase.rawValue)-\(p.legIndex ?? -1)")
+
+        if p.phase != .riding, let leg = upcomingTransit {
+            if let here = gpsCoordinate, let quay = leg.boardingStop?.coordinate,
+               here.distance(to: quay) <= (leg.line?.mode.atStopTolerance ?? 60) {
+                say(VoiceScript.onPlatform(leg: leg, info: boarding, now: now), key: "platform-\(leg.id)")
+            }
+            let wait = leg.departure.timeIntervalSince(now)
+            if wait >= 0 && wait <= 40 {
+                say(VoiceScript.trainArriving(leg), key: "train-\(leg.id)", interrupt: true)
+            }
+        }
+
+        if let previous = spokenArrival, abs(journey.arrival.timeIntervalSince(previous)) >= 180 {
+            spokenArrival = journey.arrival
+            voice.say(VoiceScript.arrivalChanged(journey, by: journey.arrival.timeIntervalSince(previous)))
+        }
+        if let suggestion {
+            say("\(VoiceScript.spoken(suggestion.reason)). Un nouvel itinéraire vous est proposé.", key: "suggestion-\(suggestion.reason)")
+        } else if let notice, notice != spokenNotice {
+            spokenNotice = notice
+            voice.say(VoiceScript.spoken(notice))
+        }
     }
 
     // MARK: Capteurs (sous terre)
@@ -351,6 +476,39 @@ final class GuidanceSession: Identifiable {
         needsSync = true
     }
 
+    // MARK: Boutons de secours
+
+    /// « Je suis dans le RER B » : quand la détection se trompe, un geste suffit pour recaler le trajet.
+    func confirmBoarded() {
+        guard let leg = upcomingTransit, let index = journey.legs.firstIndex(where: { $0.id == leg.id }) else { return }
+        let updated = journey.boardedManually(legIndex: index, at: now)
+        guard updated != journey else { return }
+        journey = updated
+        update()
+        onBoardLegID = leg.id
+        notice = leg.line.map { "C'est noté : le trajet suit votre \($0.displayName)." }
+        needsSync = true
+        voice?.say(VoiceScript.step(progress: progress, journey: journey, boarding: nil, now: now) ?? "")
+    }
+
+    /// « Je suis descendu » : fin de la section en cours, place à la suite.
+    func confirmAlighted() {
+        guard progress.phase == .riding, let index = progress.legIndex else { return }
+        let updated = journey.alightedManually(legIndex: index, at: now)
+        guard updated != journey else { return }
+        alightedLegs.insert(journey.legs[index].id)
+        journey = updated
+        update()
+        needsSync = true
+    }
+
+    /// Le bouton « Je suis dans … » a du sens : à bord d'une autre rame, ou bientôt l'heure de monter.
+    var canConfirmBoarding: Bool {
+        guard !isDemo, let leg = upcomingTransit else { return false }
+        if progress.phase == .riding { return true }
+        return leg.departure.timeIntervalSince(now) < 15 * 60
+    }
+
     /// Le GPS revient en sortant de la gare : descendu si on est au quai d'arrivée ou déjà sur le chemin à pied.
     private func detectAlightingByGPS() {
         guard progress.phase == .riding, let index = progress.legIndex, let here = gpsCoordinate else { return }
@@ -406,6 +564,7 @@ final class GuidanceSession: Identifiable {
         }
         await pushShareIfNeeded()
         await checkFollowerUpdates()
+        announce()
         if progress.phase == .arrived && !finished {
             finished = true
             loop?.cancel()

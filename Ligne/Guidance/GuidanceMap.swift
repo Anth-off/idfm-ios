@@ -16,10 +16,14 @@ struct GuidanceMap: View {
     let isEstimated: Bool
     let showsUserLocation: Bool
     let quay: (coordinate: Coordinate, label: String, line: LineInfo?)?
-    /// Le quai sur toute sa longueur, dessiné le long de la voie.
-    var platform: [Coordinate]? = nil
+    /// Le quai animé (dalle, rame qui entre, portes) le long de la voie.
+    var platform: GuidanceSession.PlatformScene? = nil
+    /// Horloge du trajet (accélérée en démo), pour animer la rame à quai au bon moment.
+    var clock: TripClock = .live
     /// À bord : la rame, aux couleurs de la ligne, à la place du point.
     var vehicle: (line: LineInfo, state: StopState)? = nil
+    /// À quai, la rame est dessinée dans le quai : on masque alors la pastille.
+    var vehicleAtPlatform = false
     @Binding var camera: MapCameraPosition
     /// Niveau de zoom choisi par l'utilisateur, gardé quand la caméra suit la position.
     var onCameraDistance: (Double) -> Void = { _ in }
@@ -44,7 +48,15 @@ struct GuidanceMap: View {
         }
     }
 
+    @State private var cameraTick = MapCameraTick()
+
     var body: some View {
+        MapReader { proxy in
+            map(proxy)
+        }
+    }
+
+    private func map(_ proxy: MapProxy) -> some View {
         Map(position: $camera, interactionModes: [.pan, .zoom, .rotate]) {
             ForEach(journey.legs.filter { $0.path.count >= 2 }) { leg in
                 if let line = leg.line {
@@ -67,11 +79,12 @@ struct GuidanceMap: View {
                 }
             }
 
-            if let platform, platform.count >= 2 {
-                MapPolyline(coordinates: platform.map(\.cl))
-                    .stroke(Theme.text.opacity(0.35), style: StrokeStyle(lineWidth: 22, lineCap: .round))
-                MapPolyline(coordinates: platform.map(\.cl))
-                    .stroke(Theme.text, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 5]))
+            if let platform {
+                Annotation("Quai", coordinate: platform.center.cl, anchor: .center) {
+                    PlatformAnimationView(scene: platform, proxy: proxy, tick: cameraTick, clock: clock)
+                        .id(platform.id)
+                }
+                .annotationTitles(.hidden)
             }
 
             if let quay {
@@ -91,10 +104,12 @@ struct GuidanceMap: View {
             }
 
             if let vehicle, let livePosition {
-                Annotation(vehicle.line.displayName, coordinate: livePosition.cl, anchor: .center) {
-                    VehicleMarker(line: vehicle.line, state: vehicle.state)
+                if !vehicleAtPlatform {
+                    Annotation(vehicle.line.displayName, coordinate: livePosition.cl, anchor: .center) {
+                        VehicleMarker(line: vehicle.line, state: vehicle.state)
+                    }
+                    .annotationTitles(.hidden)
                 }
-                .annotationTitles(.hidden)
             } else if showsUserLocation {
                 UserAnnotation()
             } else if let livePosition {
@@ -112,13 +127,16 @@ struct GuidanceMap: View {
         .onMapCameraChange(frequency: .onEnd) { context in
             onCameraDistance(context.camera.distance)
         }
+        // Le quai suit le zoom et la rotation de la carte en direct.
+        .onMapCameraChange(frequency: .continuous) { _ in
+            cameraTick.version &+= 1
+        }
     }
 }
 
 /// Repère du quai à rejoindre, aux couleurs de la ligne, qui rebondit doucement.
 struct QuayMarker: View {
     let line: LineInfo?
-    @State private var bounce = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -138,11 +156,12 @@ struct QuayMarker: View {
                 .fill(Color(hex: line?.colorHex ?? "F2F4F7"))
                 .frame(width: 10, height: 6)
         }
-        .offset(y: bounce ? -4 : 0)
         .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { bounce = true }
+        // Rebond continu (phaseAnimator : fiable dans une annotation de carte, contrairement à onAppear).
+        .phaseAnimator(reduceMotion ? [0.0] : [0.0, -5.0]) { content, y in
+            content.offset(y: y)
+        } animation: { _ in
+            .easeInOut(duration: 0.9)
         }
     }
 }

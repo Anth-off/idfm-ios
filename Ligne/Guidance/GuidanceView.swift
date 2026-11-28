@@ -27,8 +27,10 @@ struct GuidanceView: View {
                     isEstimated: session.liveIsEstimated,
                     showsUserLocation: usesGPS,
                     quay: session.boardingQuay,
-                    platform: session.boardingPlatform,
+                    platform: session.platformScene,
+                    clock: session.clock,
                     vehicle: p.phase == .riding ? p.leg?.line.map { ($0, session.stopState) } : nil,
+                    vehicleAtPlatform: p.phase == .riding && session.stopState != .moving && session.platformScene != nil,
                     camera: $camera,
                     onCameraDistance: { cameraDistance = min(8000, max(300, $0)) }
                 )
@@ -68,6 +70,7 @@ struct GuidanceView: View {
                     HStack(alignment: .bottom) {
                         positionChip(usesGPS: usesGPS)
                         Spacer()
+                        voiceButton
                         if !following {
                             Button {
                                 following = true
@@ -158,6 +161,25 @@ struct GuidanceView: View {
         .sensoryFeedback(trigger: p.stopsRemaining) { _, new in
             new == 1 ? .warning : .selection
         }
+    }
+
+    /// Couper ou remettre les annonces vocales, d'un geste, comme dans un GPS.
+    private var voiceButton: some View {
+        let voice = model.voice
+        return Button {
+            voice.isEnabled.toggle()
+            if voice.isEnabled { voice.say("Annonces vocales activées.") }
+        } label: {
+            Image(systemName: voice.isEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(voice.isEnabled ? Theme.text : Theme.muted)
+                .symbolEffect(.variableColor.iterative, isActive: voice.isSpeaking)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 44, height: 44)
+                .background(Theme.surface.opacity(0.94), in: Circle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(voice.isEnabled ? "Couper les annonces vocales" : "Activer les annonces vocales")
     }
 
     /// La croix réduit le guidage : on navigue dans l'app, le trajet continue (barre en bas pour revenir).

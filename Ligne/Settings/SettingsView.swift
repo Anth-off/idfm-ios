@@ -49,6 +49,19 @@ struct SettingsView: View {
                      : "Affiché sur la page que suivent tes proches. Le lien expire tout seul après le trajet.")
             }
 
+            Section {
+                Toggle("Annonces vocales", isOn: Binding(get: { model.voice.isEnabled }, set: { model.voice.isEnabled = $0 }))
+                LabeledContent("Voix", value: model.voice.voiceDescription)
+                Button("Écouter un exemple") {
+                    model.voice.say("Prochain arrêt : Châtelet - Les Halles. Préparez-vous à descendre.", interrupt: true)
+                }
+                .disabled(!model.voice.isEnabled)
+            } header: {
+                Text("Guidage vocal")
+            } footer: {
+                Text("Les consignes sont dites à voix haute : la ligne à prendre, le quai, la rame qui arrive, les arrêts avant la descente, les retards. La musique baisse le temps de l'annonce. Rien n'est dit pendant un appel. Pour une voix plus naturelle, téléchargez une voix française « premium » dans Réglages › Accessibilité › Contenu énoncé › Voix.")
+            }
+
             Section("Localisation") {
                 LabeledContent("Autorisation", value: locationStatus)
                 if model.location.isDenied || model.location.authorization == .notDetermined {
