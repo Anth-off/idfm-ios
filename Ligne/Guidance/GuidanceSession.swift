@@ -107,7 +107,6 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var missedSuggestedFor: String?
     /// Garde-fous contre les rafales (recalculs, alertes, SMS, partage).
     @ObservationIgnored private var scheduledAlerts: [String: Date] = [:]
-    @ObservationIgnored private var automaticReplans: [Date] = []
     @ObservationIgnored private var lastFollowerProposal = Date.distantPast
     @ObservationIgnored private var shareRetryAt = Date.distantPast
     @ObservationIgnored private var onBoardLegID: String?
@@ -464,7 +463,10 @@ final class GuidanceSession: Identifiable {
         if boarding, case .departed(let legIndex, 0, _) = observation, let line = updated.legs[legIndex].line {
             notice = "Départ détecté : vous êtes dans le \(line.displayName), le trajet suit votre rame."
         }
-        if case .departed(let legIndex, 0, _) = observation { boardedLegs.insert(updated.legs[legIndex].id) }
+        if case .departed(let legIndex, 0, _) = observation {
+            boardedLegs.insert(updated.legs[legIndex].id)
+            refreshSuggestionAfterBoarding(updated.legs[legIndex])
+        }
         journey = updated
         update()
         // Une simple retenue (rame encore à quai ou encore en marche) ne reprogramme rien.
@@ -494,6 +496,7 @@ final class GuidanceSession: Identifiable {
         update()
         onBoardLegID = leg.id
         boardedLegs.insert(leg.id)
+        refreshSuggestionAfterBoarding(leg)
         notice = leg.line.map { "C'est noté : le trajet suit votre \($0.displayName)." }
         needsSync = true
         voice?.say(VoiceScript.step(progress: progress, journey: journey, boarding: nil, now: now) ?? "")
@@ -723,6 +726,7 @@ final class GuidanceSession: Identifiable {
         }
         onBoardLegID = legID
         realtimeFetchedAt = Date()
+        if !alreadyThere { refreshSuggestionAfterBoarding(journey.legs[match.legIndex]) }
         await apply(journey.boarding(legIndex: match.legIndex, shiftedBy: match.delta))
     }
 
@@ -843,7 +847,11 @@ final class GuidanceSession: Identifiable {
         guard !isDemo, suggestion == nil, !isReplanning, progress.phase != .arrived,
               let broken = journey.firstBrokenConnection(after: now), let line = journey.legs[broken].line else { return }
         let stop = journey.legs[broken].boardingStop.map { " à \(LigneFormat.shortName($0.name))" } ?? ""
-        await replan(reason: "Correspondance ratée avec le \(line.displayName)\(stop)", automatic: true)
+        // Qui est en retard : la ligne d'avant, quand il y en a une.
+        let late = journey.legs[..<broken].last { $0.kind == .transit }?.line
+        let reason = late.map { "\($0.displayName) en retard : correspondance avec le \(line.displayName)\(stop) compromise" }
+            ?? "Correspondance avec le \(line.displayName)\(stop) compromise"
+        await replan(reason: reason, automatic: true)
     }
 
     /// Cherche un nouvel itinéraire depuis le prochain arrêt (dans la rame) ou depuis la position actuelle.
@@ -884,12 +892,9 @@ final class GuidanceSession: Identifiable {
                 if abs(proposal.arrival.timeIntervalSince(journey.arrival)) >= 60 { await apply(proposal) }
                 return
             }
-            // Au-delà de 2 recalculs automatiques en 10 min, on propose au lieu d'imposer.
-            var automatic = automatic
-            automaticReplans.removeAll { Date().timeIntervalSince($0) > 600 }
-            if automatic && automaticReplans.count >= 2 { automatic = false }
-            if automatic { automaticReplans.append(Date()) }
-            if automatic || force {
+            // Jamais de changement d'itinéraire sans accord : on propose, le guidage continue sur le
+            // trajet en cours tant qu'on n'a pas touché « Suivre ». Seul « Recalculer » change tout de suite.
+            if force {
                 suggestion = nil
                 ignoredReason = nil
                 await apply(proposal, routeChanged: true)
@@ -905,8 +910,8 @@ final class GuidanceSession: Identifiable {
                 suggestion = Suggestion(journey: proposal, reason: reason)
                 await NotificationService.shared.notifyNow(
                     id: "ligne.replan",
-                    title: "Nouvel itinéraire proposé",
-                    body: "\(reason). Arrivée à \(LigneFormat.time(proposal.arrival)) en le suivant."
+                    title: automatic ? "Votre trajet est compromis" : "Nouvel itinéraire proposé",
+                    body: "\(reason). Autre itinéraire : arrivée à \(LigneFormat.time(proposal.arrival)). Ouvrez Ligne pour choisir."
                 )
             }
         } catch {
@@ -981,6 +986,18 @@ final class GuidanceSession: Identifiable {
     func dismissSuggestion() {
         ignoredReason = suggestion?.reason
         suggestion = nil
+    }
+
+    /// On vient de monter dans une rame du trajet : une proposition calculée avant (depuis le quai)
+    /// ne tient plus compte de cette rame. On l'enlève ; si la correspondance reste compromise,
+    /// une nouvelle proposition sera calculée depuis la rame, avec l'arrêt où descendre.
+    private func refreshSuggestionAfterBoarding(_ leg: Leg) {
+        guard let current = suggestion else { return }
+        let keepsRide = current.journey.transitLegs.contains { $0.line?.id == leg.line?.id && $0.line?.code == leg.line?.code }
+        guard !keepsRide else { return }
+        suggestion = nil
+        ignoredReason = nil
+        lastReplanAt = .distantPast
     }
 
     // MARK: Partage

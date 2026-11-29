@@ -16,6 +16,7 @@ struct GuidanceView: View {
     @State private var celebrate = false
     @State private var showSensorDetails = false
     @State private var showDetail = false
+    @State private var suggestionDetail: Journey?
 
     var body: some View {
         let p = session.progress
@@ -56,7 +57,8 @@ struct GuidanceView: View {
                             suggestion: suggestion,
                             currentArrival: session.journey.arrival,
                             onAccept: { Task { await session.acceptSuggestion() } },
-                            onDismiss: { session.dismissSuggestion() }
+                            onDismiss: { session.dismissSuggestion() },
+                            onShowDetail: { suggestionDetail = suggestion.journey }
                         )
                         .padding(.horizontal, 12)
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -134,6 +136,10 @@ struct GuidanceView: View {
         }
         .sheet(isPresented: $showDetail) {
             GuidanceJourneyDetail(session: session)
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $suggestionDetail) { journey in
+            JourneyDetailView(journey: journey, now: session.now)
                 .presentationDragIndicator(.visible)
         }
         .onAppear { recenter(animated: false) }
@@ -611,40 +617,74 @@ struct BoardingLabel: View {
     }
 }
 
-/// Bandeau « Correspondance ratée · nouvel itinéraire ».
+/// Proposition de nouvel itinéraire : rien ne change tant qu'on n'a pas touché « Suivre ».
+/// On voit pourquoi, ce que ça change (heure d'arrivée, lignes, où descendre), et le détail d'un geste.
 struct SuggestionBanner: View {
     let suggestion: GuidanceSession.Suggestion
     let currentArrival: Date
     let onAccept: () -> Void
     let onDismiss: () -> Void
+    var onShowDetail: () -> Void = {}
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "arrow.triangle.branch")
+                Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.warning)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(suggestion.reason)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                    Text(detail)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Votre trajet continue tel quel tant que vous ne choisissez pas.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
                 }
             }
-            HStack(spacing: 6) {
-                ForEach(Array(suggestion.journey.lines.enumerated()), id: \.offset) { _, line in
-                    LineBadge(line: line, size: 22)
+
+            Button(action: onShowDetail) {
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(arrivalText)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .monospacedDigit()
+                        HStack(spacing: 5) {
+                            ForEach(Array(suggestion.journey.lines.enumerated()), id: \.offset) { _, line in
+                                LineBadge(line: line, size: 20)
+                            }
+                        }
+                        Text(RouteSteps.oneLine(suggestion.journey))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 4)
+                    Text("Détail")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.faint)
                 }
-                Spacer()
-                Button("Ignorer", action: onDismiss)
+                .padding(10)
+                .background(Theme.background.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Affiche toutes les étapes du nouvel itinéraire")
+
+            HStack(spacing: 8) {
+                Button("Garder mon trajet", action: onDismiss)
                     .buttonStyle(ChipButtonStyle(isOn: false))
+                Spacer(minLength: 0)
                 Button(action: onAccept) {
                     Text("Suivre")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.background)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 18)
                         .frame(minHeight: 36)
                         .background(Theme.text, in: Capsule())
                 }
@@ -656,11 +696,11 @@ struct SuggestionBanner: View {
         .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
     }
 
-    private var detail: String {
+    private var arrivalText: String {
         let arrival = suggestion.journey.arrival
-        let diff = LigneFormat.minutes(arrival.timeIntervalSince(currentArrival))
-        let change = arrival > currentArrival.addingTimeInterval(30) ? " (+\(diff) min)" : ""
-        return "Nouvel itinéraire : arrivée à \(LigneFormat.time(arrival))\(change)"
+        let shift = arrival.timeIntervalSince(currentArrival)
+        let change = abs(shift) >= 60 ? " (\(LigneFormat.delay(shift) ?? ""))" : ""
+        return "Autre itinéraire : arrivée à \(LigneFormat.time(arrival))\(change)"
     }
 }
 
