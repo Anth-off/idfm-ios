@@ -90,7 +90,8 @@ final class AppModel {
         self.home = Self.load(Place.self, key: Keys.home)
         self.work = Self.load(Place.self, key: Keys.work)
         self.recents = Self.load([Place].self, key: Keys.recents) ?? []
-        resumeActiveTrip()
+        // Le trajet en cours ne reprend que quand on ouvre l'app (voir `resumeActiveTripIfNeeded`), jamais
+        // quand iOS la lance en arrière-plan (automatisation Navigo, position) : fermée, elle reste fermée.
         NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applicationWillTerminate() }
         }
@@ -118,6 +119,16 @@ final class AppModel {
     }
 
     /// Reprend le guidage interrompu (mise à jour de l'app, redémarrage).
+    /// App ouverte (au premier plan) : le trajet interrompu par iOS (mémoire, plantage) reprend.
+    func resumeActiveTripIfNeeded() {
+        guard !didTryResume else { return }
+        didTryResume = true
+        guard guidance == nil else { return }
+        resumeActiveTrip()
+    }
+
+    @ObservationIgnored private var didTryResume = false
+
     private func resumeActiveTrip() {
         guard let trip = ActiveTripStore.load(), !service.isDemo else { return }
         let session = GuidanceSession(

@@ -89,8 +89,8 @@ struct SettingsView: View {
                 Text("Localisation et arrière-plan")
             } footer: {
                 Text(model.location.isAlwaysAuthorized
-                     ? "Le guidage continue écran verrouillé ou dans une autre app : GPS, capteurs, temps réel, annonces et écran verrouillé. Si iOS ferme Ligne en route, le trajet reprend tout seul."
-                     : "Le guidage continue écran verrouillé ou dans une autre app (flèche bleue en haut de l'écran). Avec « Toujours », le trajet reprend aussi tout seul si iOS ferme Ligne en route. Évitez de fermer Ligne en la balayant pendant un trajet : iOS arrête alors le suivi.")
+                     ? "Le guidage continue écran verrouillé ou dans une autre app : GPS, capteurs, temps réel, annonces et écran verrouillé. Si iOS ferme Ligne en route, le trajet reprend dès que vous rouvrez l'app. Fermée en la balayant, Ligne s'arrête vraiment : plus de GPS ni de flèche bleue."
+                     : "Le guidage continue écran verrouillé ou dans une autre app (flèche bleue en haut de l'écran). Si iOS ferme Ligne en route, le trajet reprend dès que vous rouvrez l'app. Fermée en la balayant, Ligne s'arrête vraiment : plus de GPS ni de flèche bleue.")
             }
 
             Section {

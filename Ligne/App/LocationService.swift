@@ -1,6 +1,7 @@
 import CoreLocation
 import LigneCore
 import Observation
+import UIKit
 
 /// Position de l'utilisateur.
 ///
@@ -35,6 +36,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        // Les versions précédentes demandaient à iOS de relancer Ligne en arrière-plan après sa fermeture
+        // (« changements de position importants ») : on annule ces inscriptions restées actives.
+        manager.stopMonitoringSignificantLocationChanges()
     }
 
     var isAuthorized: Bool {
@@ -155,10 +159,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.startUpdatingLocation()
         // Le suivi continue en arrière-plan (indicateur bleu), sans dépendre de l'écran allumé.
         if backgroundSession == nil { backgroundSession = CLBackgroundActivitySession() }
-        // Avec « Toujours », iOS relance l'app (et le trajet reprend) s'il a dû la fermer en route.
-        if isAlwaysAuthorized, CLLocationManager.significantLocationChangeMonitoringAvailable() {
-            manager.startMonitoringSignificantLocationChanges()
-        }
+        // Pas d'inscription aux « changements de position importants » : elle faisait relancer Ligne par iOS
+        // en arrière-plan après qu'on l'avait fermée (flèche bleue toujours là). Fermée, Ligne reste fermée.
         if CLLocationManager.headingAvailable() {
             manager.headingFilter = 3
             manager.startUpdatingHeading()
@@ -183,7 +185,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorization = manager.authorizationStatus
         isPrecise = manager.accuracyAuthorization == .fullAccuracy
-        if isAuthorized && !isGuiding { manager.requestLocation() }
+        // Une position prête pour l'écran d'accueil, seulement app ouverte (pas quand l'automatisation Navigo
+        // la lance en arrière-plan au portique).
+        let foreground = Thread.isMainThread && MainActor.assumeIsolated { UIApplication.shared.applicationState != .background }
+        if isAuthorized && !isGuiding && foreground { manager.requestLocation() }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {

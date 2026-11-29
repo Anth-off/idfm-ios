@@ -67,7 +67,11 @@ struct RootView: View {
         }
         // De retour à l'écran après l'arrière-plan : position, temps réel et carte à jour tout de suite.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.guidance?.refreshNow() }
+            if phase == .active {
+                model.resumeActiveTripIfNeeded()
+                model.guidance?.refreshNow()
+            }
         }
+        .onAppear { model.resumeActiveTripIfNeeded() }
     }
 }
