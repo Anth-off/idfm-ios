@@ -228,7 +228,8 @@ final class AppModel {
         }
         do {
             let request = JourneyRequest(from: from, to: destination, date: date, timeMode: timeMode, wheelchair: wheelchair)
-            let found = try await service.journeys(request)
+            // Un lieu de Plans (commerce, centre commercial…) garde son nom jusqu'au guidage.
+            let found = try await service.journeys(request).map { $0.naming(origin: from, destination: destination) }
             journeys = found
             selectedJourneyID = sortedJourneys.first?.id
             journeyLoad = .loaded

@@ -46,14 +46,21 @@ public struct Place: Hashable, Codable, Identifiable, Sendable {
     public var label: String
     public var kind: Kind
     public var coordinate: Coordinate?
+    /// Catégorie d'un lieu d'Apple Plans (« MKPOICategoryStore »…), pour son icône.
+    public var category: String?
 
-    public init(id: String, name: String, label: String? = nil, kind: Kind, coordinate: Coordinate?) {
+    public init(id: String, name: String, label: String? = nil, kind: Kind, coordinate: Coordinate?, category: String? = nil) {
         self.id = id
         self.name = name
         self.label = label ?? name
         self.kind = kind
         self.coordinate = coordinate
+        self.category = category
     }
+
+    /// Préfixe des lieux trouvés dans Plans d'Apple (commerces, restaurants…), envoyés à PRIM par leurs coordonnées.
+    public static let mapsPrefix = "apple:"
+    public var isFromMaps: Bool { id.hasPrefix(Self.mapsPrefix) }
 
     /// Valeur à envoyer dans `from` / `to` d'une recherche d'itinéraire.
     public var navitiaValue: String {

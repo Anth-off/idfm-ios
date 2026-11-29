@@ -8,38 +8,87 @@ private struct FavoriteEntry: Identifiable {
     var id: String { name }
 }
 
-/// Recherche d'une gare, d'une adresse ou d'un lieu (API « places » de PRIM).
+/// Un lieu autour duquel chercher (destination, maison…), et son nom court.
+private struct AreaEntry: Identifiable {
+    let name: String
+    let place: Place
+    var id: String { place.id }
+}
+
+/// Recherche d'une gare, d'une adresse ou d'un lieu, comme dans une app de cartes : gares et arrêts
+/// (PRIM), commerces, centres commerciaux, restaurants, pharmacies… (Plans d'Apple), adresses.
+/// Une enseigne ou une catégorie (« Monoprix », « centre commercial ») donne d'abord les plus proches :
+/// de vous, ou de l'endroit où vous voulez aller (« Autour de »).
 struct PlaceSearchView: View {
     let field: PlaceField
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var results: [Place] = []
+    @State private var results = PlaceResults()
     @State private var state: LoadState = .idle
+    /// Autour de quoi chercher : vous (nil) ou un autre lieu.
+    @State private var area: Place?
+    /// On cherche l'endroit autour duquel chercher (le champ sert alors à le trouver).
+    @State private var pickingArea = false
+    @State private var areaQuery = ""
+    @State private var showMapPicker = false
     @FocusState private var focused: Bool
+
+    /// Recherches toutes prêtes, autour de vous ou du lieu choisi.
+    private static let categories: [(title: String, icon: String, query: String)] = [
+        ("Centres commerciaux", "bag.fill", "centre commercial"),
+        ("Supermarchés", "cart.fill", "supermarché"),
+        ("Pharmacies", "cross.case.fill", "pharmacie"),
+        ("Restaurants", "fork.knife", "restaurant"),
+        ("Cafés", "cup.and.saucer.fill", "café"),
+        ("Boulangeries", "basket.fill", "boulangerie"),
+        ("Hôpitaux", "cross.fill", "hôpital"),
+        ("Parcs", "tree.fill", "parc"),
+        ("Musées", "building.columns.fill", "musée"),
+        ("Cinémas", "film.fill", "cinéma"),
+        ("Hôtels", "bed.double.fill", "hôtel"),
+        ("Salles de sport", "dumbbell.fill", "salle de sport"),
+    ]
 
     var body: some View {
         NavigationStack {
             List {
-                if query.trimmingCharacters(in: .whitespaces).count < 2 {
-                    suggestions
+                if currentText.count < 2 {
+                    if pickingArea { areaHint } else { suggestions }
                 } else {
                     resultRows
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .background(Theme.background)
-            .safeAreaInset(edge: .top) { searchField }
-            .navigationTitle(title)
+            .safeAreaInset(edge: .top) {
+                VStack(spacing: 0) {
+                    searchField
+                    if !pickingArea { areaBar }
+                }
+                .background(Theme.background)
+            }
+            .navigationTitle(pickingArea ? "Autour de…" : title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Theme.background, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Fermer") { dismiss() }
+                    if pickingArea {
+                        Button("Annuler") { closeAreaPicker() }
+                    } else {
+                        Button("Fermer") { dismiss() }
+                    }
                 }
             }
-            .task(id: query) { await search() }
+            .task(id: searchKey) { await search() }
+            .navigationDestination(isPresented: $showMapPicker) {
+                MapPlacePicker(start: reference) { place in
+                    showMapPicker = false
+                    if pickingArea { chooseArea(place) } else { choose(place) }
+                }
+            }
             .onAppear { focused = true }
         }
     }
@@ -53,19 +102,38 @@ struct PlaceSearchView: View {
         }
     }
 
+    private var currentText: String {
+        (pickingArea ? areaQuery : query).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var searchKey: String {
+        "\(pickingArea)|\(currentText)|\(area?.id ?? "moi")"
+    }
+
+    /// Le point d'où se comptent les distances : le lieu choisi, sinon vous.
+    private var reference: Coordinate? {
+        pickingArea ? model.location.coordinate : (area?.coordinate ?? model.location.coordinate)
+    }
+
+    // MARK: Champ et « Autour de »
+
     private var searchField: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
-            TextField("Gare, adresse, lieu…", text: $query)
+            Image(systemName: pickingArea ? "scope" : "magnifyingglass").foregroundStyle(Theme.muted)
+            TextField(pickingArea ? "Ville, gare, adresse…" : "Lieu, commerce, adresse, gare…",
+                      text: pickingArea ? $areaQuery : $query)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .focused($focused)
                 .foregroundStyle(Theme.text)
+                .id(pickingArea)
             if state.isLoading {
                 ProgressView().controlSize(.small).tint(Theme.muted)
-            } else if !query.isEmpty {
-                Button { query = "" } label: {
+            } else if !(pickingArea ? areaQuery : query).isEmpty {
+                Button {
+                    if pickingArea { areaQuery = "" } else { query = "" }
+                } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.faint)
                 }
                 .accessibilityLabel("Effacer")
@@ -76,8 +144,73 @@ struct PlaceSearchView: View {
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(Theme.background)
     }
+
+    /// Les lieux autour desquels on peut chercher : destination, départ, maison, travail.
+    private var suggestedAreas: [AreaEntry] {
+        var list: [AreaEntry] = []
+        if let destination = model.destination {
+            list.append(AreaEntry(name: field == .destination ? "Destination actuelle" : LigneFormat.shortName(destination.name), place: destination))
+        }
+        if let origin = model.origin, origin.kind != .currentLocation {
+            list.append(AreaEntry(name: LigneFormat.shortName(origin.name), place: origin))
+        }
+        if let home = model.home { list.append(AreaEntry(name: "Maison", place: home)) }
+        if let work = model.work { list.append(AreaEntry(name: "Travail", place: work)) }
+        var seen = Set<String>()
+        return list.filter { $0.place.coordinate != nil && seen.insert($0.id).inserted }
+    }
+
+    private var areaBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Text("Autour de")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                areaChip("Moi", icon: "location.fill", selected: area == nil) { area = nil }
+                ForEach(suggestedAreas) { entry in
+                    areaChip(entry.name, icon: PlaceIcon.name(for: entry.place), selected: area?.id == entry.place.id) {
+                        area = entry.place
+                    }
+                }
+                if let area, !suggestedAreas.contains(where: { $0.place.id == area.id }) {
+                    areaChip(LigneFormat.shortName(area.name), icon: "mappin", selected: true) {}
+                }
+                areaChip("Ailleurs…", icon: "scope", selected: false) {
+                    areaQuery = ""
+                    pickingArea = true
+                    // Le champ est recréé pour cette recherche : le clavier revient juste après.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Chercher autour de")
+    }
+
+    private func areaChip(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11, weight: .bold))
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            }
+            .foregroundStyle(selected ? Theme.background : Theme.text)
+            .padding(.horizontal, 11)
+            .frame(height: 32)
+            .background(selected ? Theme.text : Theme.chip, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func closeAreaPicker() {
+        pickingArea = false
+        areaQuery = ""
+    }
+
+    // MARK: Avant de taper
 
     @ViewBuilder
     private var suggestions: some View {
@@ -86,6 +219,34 @@ struct PlaceSearchView: View {
                 model.origin = nil
                 model.location.requestAccess()
                 dismiss()
+            }
+        }
+        if !model.isDemo {
+            row(icon: "map.fill", title: "Choisir sur la carte", subtitle: "Commerces, monuments, adresses…") { showMapPicker = true }
+        }
+        if !model.isDemo && (field == .origin || field == .destination) {
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Self.categories, id: \.query) { category in
+                            Button { query = category.query } label: {
+                                Label(category.title, systemImage: category.icon)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.text)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 36)
+                                    .background(Theme.surface, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                .listRowBackground(Theme.background)
+                .listRowSeparator(.hidden)
+            } header: {
+                Text(area.map { "À proximité de \(LigneFormat.shortName($0.name))" } ?? "À proximité")
             }
         }
         let favorites = [
@@ -102,7 +263,7 @@ struct PlaceSearchView: View {
         if !model.recents.isEmpty {
             Section("Récents") {
                 ForEach(model.recents) { place in
-                    row(icon: PlaceIcon.name(for: place.kind), title: place.name, subtitle: place.label == place.name ? nil : place.label) { choose(place) }
+                    row(icon: PlaceIcon.name(for: place), title: place.name, subtitle: place.label == place.name ? nil : place.label) { choose(place) }
                 }
             }
         }
@@ -115,6 +276,20 @@ struct PlaceSearchView: View {
     }
 
     @ViewBuilder
+    private var areaHint: some View {
+        Text("Tapez une ville, une gare ou une adresse : les lieux seront classés du plus proche au plus loin de cet endroit.")
+            .font(.system(size: 14))
+            .foregroundStyle(Theme.muted)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        if !model.isDemo {
+            row(icon: "map.fill", title: "Choisir sur la carte", subtitle: "Placez le repère où vous voulez") { showMapPicker = true }
+        }
+    }
+
+    // MARK: Résultats
+
+    @ViewBuilder
     private var resultRows: some View {
         if let message = state.errorMessage {
             Text(message)
@@ -122,17 +297,43 @@ struct PlaceSearchView: View {
                 .foregroundStyle(Theme.muted)
                 .listRowBackground(Color.clear)
         } else if results.isEmpty && state == .loaded {
-            Text("Aucun résultat pour « \(query) ».")
+            Text("Aucun résultat pour « \(currentText) ».")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
                 .listRowBackground(Color.clear)
         }
-        ForEach(results) { place in
-            row(icon: PlaceIcon.name(for: place.kind), title: place.name, subtitle: place.label == place.name ? nil : place.label) { choose(place) }
+        ForEach(results.order, id: \.self) { section in
+            let items = results.items(section)
+            if !items.isEmpty {
+                Section {
+                    ForEach(items) { place in
+                        row(icon: PlaceIcon.name(for: place), title: place.name,
+                            subtitle: place.label == place.name ? nil : place.label,
+                            distance: PlaceSearch.distance(place, from: reference)) {
+                            if pickingArea { chooseArea(place) } else { choose(place) }
+                        }
+                    }
+                } header: {
+                    Text(header(for: section))
+                }
+            }
+        }
+        if !pickingArea, area == nil, model.location.coordinate == nil, !results.places.isEmpty {
+            Text("Activez la localisation pour voir d'abord les lieux les plus proches de vous.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.faint)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         }
     }
 
-    private func row(icon: String, title: String, subtitle: String?, action: @escaping () -> Void) -> some View {
+    private func header(for section: PlaceResults.Section) -> String {
+        guard section == .places, !pickingArea, reference != nil else { return section.title }
+        if let area { return "Les plus proches de \(LigneFormat.shortName(area.name))" }
+        return "Les plus proches de vous"
+    }
+
+    private func row(icon: String, title: String, subtitle: String?, distance: Double? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
@@ -144,6 +345,7 @@ struct PlaceSearchView: View {
                     Text(title)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.text)
+                        .lineLimit(2)
                     if let subtitle {
                         Text(subtitle)
                             .font(.system(size: 13))
@@ -151,7 +353,13 @@ struct PlaceSearchView: View {
                             .lineLimit(1)
                     }
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+                if let distance {
+                    Text(LigneFormat.distance(distance))
+                        .font(.system(size: 13, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.muted)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -171,25 +379,36 @@ struct PlaceSearchView: View {
         dismiss()
     }
 
+    /// L'endroit autour duquel chercher est choisi : on revient à la recherche, classée depuis là.
+    private func chooseArea(_ place: Place) {
+        area = place
+        closeAreaPicker()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = query.isEmpty }
+    }
+
     private func search() async {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = currentText
         guard text.count >= 2 else {
-            results = []
+            results = PlaceResults()
             state = .idle
             return
         }
-        // Petite pause pour ne pas appeler PRIM à chaque lettre (le quota est limité).
+        // Petite pause pour ne pas chercher à chaque lettre (le quota de PRIM est limité).
         try? await Task.sleep(nanoseconds: 350_000_000)
         guard !Task.isCancelled else { return }
         state = .loading
-        do {
-            let found = try await model.service.places(matching: text, near: model.location.coordinate)
-            guard !Task.isCancelled else { return }
-            results = found
+        let around = reference
+        let service = model.service
+        let withMaps = !model.isDemo
+        async let transit: [Place]? = try? service.places(matching: text, near: around)
+        async let nearby: [Place] = withMaps ? NearbySearch.places(matching: text, around: around) : []
+        let (fromTransit, fromMaps) = await (transit, nearby)
+        guard !Task.isCancelled else { return }
+        results = PlaceSearch.merge(query: text, transit: fromTransit ?? [], nearby: fromMaps, around: around)
+        if fromTransit == nil && fromMaps.isEmpty {
+            state = .failed("Recherche impossible pour l'instant. Vérifiez la connexion.")
+        } else {
             state = .loaded
-        } catch {
-            guard !Task.isCancelled else { return }
-            state = .failed(error.localizedDescription)
         }
     }
 }

@@ -211,7 +211,7 @@ struct HomeView: View {
                 HStack(spacing: 8) {
                     ForEach(Array(model.recents.prefix(6).enumerated()), id: \.element.id) { index, place in
                         Button { open(place, or: .destination) } label: {
-                            Label(place.name, systemImage: PlaceIcon.name(for: place.kind))
+                            Label(place.name, systemImage: PlaceIcon.name(for: place))
                         }
                         .buttonStyle(ChipButtonStyle())
                         .popIn(index)
@@ -283,6 +283,12 @@ struct FavoriteTile: View {
 }
 
 enum PlaceIcon {
+    /// L'icône de sa catégorie pour un lieu de Plans (magasin, pharmacie…), sinon celle de son type.
+    static func name(for place: Place) -> String {
+        if let category = place.category, let symbol = PlaceCategory.symbol(rawValue: category) { return symbol }
+        return name(for: place.kind)
+    }
+
     static func name(for kind: Place.Kind) -> String {
         switch kind {
         case .stopArea, .stopPoint: return "tram.fill"
