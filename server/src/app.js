@@ -5,6 +5,8 @@ import { KINDS as REPORT_KINDS, POSITIONS, activeGroups, cleanLine, groupKey, li
 import { KINDS } from './db.js';
 import { computeHabits } from './habits.js';
 import { privacyPage } from './privacy.js';
+import { isRelayPath, sendWebResponse, toWebRequest } from './relay.js';
+import { supportPage } from './support.js';
 
 const DAY = 86400_000;
 
@@ -59,7 +61,7 @@ function cleanString(value, max) {
  * @param {import('./db.js').Store} deps.store
  * @param {import('./apple.js').AppleAuth} deps.apple
  */
-export function createApp({ store, apple, engine = null, config = {}, now = () => Date.now(), log = () => {} }) {
+export function createApp({ store, apple, engine = null, relay = null, config = {}, now = () => Date.now(), log = () => {} }) {
   const sessionDays = config.sessionDays ?? 180;
   const trustProxy = Boolean(config.trustProxy);
   const maxBody = config.maxBodyBytes ?? 4 * 1024 * 1024;
@@ -77,6 +79,9 @@ export function createApp({ store, apple, engine = null, config = {}, now = () =
     return habits;
   }
   const globalLimiter = new RateLimiter({ max: config.rateLimit ?? 600, windowMs: 60_000, now });
+  // Le relais PRIM sert toute l'app (recherches, passages, trafic) : une adresse partagée par beaucoup
+  // d'abonnés mobiles (CGNAT) doit passer.
+  const relayLimiter = new RateLimiter({ max: config.relayRateLimit ?? 3000, windowMs: 60_000, now });
 
   function clientAddress(req) {
     if (trustProxy) {
@@ -186,11 +191,16 @@ export function createApp({ store, apple, engine = null, config = {}, now = () =
       return { status: 200, body: { ok: true } };
     },
 
-    'GET /': () => ({ status: 200, body: { name: 'Mon Réseau IDF', developer: 'N0thyTV', privacy: '/confidentialite' } }),
+    'GET /': () => ({ status: 200, body: { name: 'Mon Réseau IDF', developer: 'N0thyTV', privacy: '/confidentialite', support: '/support' } }),
 
     'GET /confidentialite': () => ({
       status: 200,
       html: privacyPage({ contactEmail: config.contactEmail }),
+    }),
+
+    'GET /support': () => ({
+      status: 200,
+      html: supportPage({ contactEmail: config.contactEmail }),
     }),
 
     'POST /v1/auth/apple': async (req) => {
@@ -417,6 +427,14 @@ export function createApp({ store, apple, engine = null, config = {}, now = () =
     const url = new URL(req.url ?? '/', 'http://localhost');
     let status = 500;
     try {
+      if (relay && isRelayPath(url.pathname)) {
+        if (!relayLimiter.allow(clientAddress(req))) throw new HTTPError(429, 'rate_limited', 'Trop de requêtes');
+        const proto = trustProxy ? (req.headers['x-forwarded-proto'] ?? 'https') : 'http';
+        const response = await relay.handle(await toWebRequest(req, `${proto}://${req.headers.host ?? 'localhost'}`));
+        status = response.status;
+        await sendWebResponse(res, response);
+        return;
+      }
       if (!globalLimiter.allow(clientAddress(req))) throw new HTTPError(429, 'rate_limited', 'Trop de requêtes');
       const route = routes[`${req.method} ${url.pathname}`];
       if (!route) {

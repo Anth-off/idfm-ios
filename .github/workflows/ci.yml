@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - run: npm test
         working-directory: proxy
+      - name: Le relais du serveur est bien celui de proxy/
+        run: diff -r proxy/src server/src/relay -x LISEZMOI.md
       - name: Tests du serveur des comptes
         run: npm test
         working-directory: server

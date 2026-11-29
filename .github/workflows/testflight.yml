@@ -124,7 +124,8 @@ jobs:
 
       - name: Écrire Config/Secrets.xcconfig
         env:
-          PROXY_HOST: ${{ vars.LIGNE_PROXY_HOST || needs.relais.outputs.host }}
+          # Relais PRIM : le Worker Cloudflare s'il est configuré, sinon le serveur Hetzner (clé PRIM côté serveur).
+          PROXY_HOST: ${{ vars.LIGNE_PROXY_HOST || needs.relais.outputs.host || needs.serveur.outputs.host }}
           ACCOUNT_HOST: ${{ vars.LIGNE_ACCOUNT_HOST || needs.serveur.outputs.host }}
           HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
           LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}

@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /** Les sortes d'éléments que l'app synchronise. */
 export const KINDS = ['place', 'favorite', 'trip', 'validation', 'setting'];
@@ -113,6 +113,17 @@ function migrate(db) {
         created_at INTEGER NOT NULL,
         PRIMARY KEY (line_key, stop_key, direction_key, purpose, user_id)
       );
+    `);
+  }
+  if (version < 3) {
+    db.exec(`
+      -- Stockage clé-valeur avec expiration (trajets partagés du relais).
+      CREATE TABLE IF NOT EXISTS kv (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        expires_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS kv_expiry ON kv(expires_at);
     `);
   }
   db.prepare(`INSERT INTO meta (key, value) VALUES ('schema', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
@@ -416,6 +427,28 @@ export class Store {
                             WHERE line_key = ? AND stop_key = ? AND direction_key = ? GROUP BY purpose, position`)
       .all(lineKey, stopKey, directionKey)
       .map((row) => ({ purpose: row.purpose, position: row.position, count: Number(row.n) }));
+  }
+
+  // Clé-valeur (trajets partagés)
+
+  kvGet(key, now) {
+    const row = this.sql('SELECT value, expires_at FROM kv WHERE key = ?').get(key);
+    if (!row || (row.expires_at !== null && row.expires_at <= now)) return null;
+    return row.value;
+  }
+
+  kvPut(key, value, expiresAt) {
+    this.sql(`INSERT INTO kv (key, value, expires_at) VALUES (?, ?, ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at`)
+      .run(key, value, expiresAt);
+  }
+
+  kvDelete(key) {
+    this.sql('DELETE FROM kv WHERE key = ?').run(key);
+  }
+
+  kvCleanup(now) {
+    this.sql('DELETE FROM kv WHERE expires_at IS NOT NULL AND expires_at <= ?').run(now);
   }
 
   /** Sauvegarde cohérente de la base (même pendant qu'elle sert). */

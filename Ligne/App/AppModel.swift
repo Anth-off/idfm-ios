@@ -390,7 +390,11 @@ final class AppModel {
         case .trip:
             return TripHistory.shared.trips.first { $0.id == id }.flatMap { SyncCoding.json($0) }
         case .validation:
-            return TripHistory.shared.validations.first { SyncCoding.validationID($0) == id }.flatMap { SyncCoding.json($0) }
+            // La station suffit : la position exacte du portique reste sur l'iPhone.
+            guard var validation = TripHistory.shared.validations.first(where: { SyncCoding.validationID($0) == id }) else { return nil }
+            validation.coordinate = nil
+            validation.accuracy = nil
+            return SyncCoding.json(validation)
         case .setting:
             return SettingsSync.current()[id]
         }

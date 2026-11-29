@@ -7,6 +7,7 @@ import { AppleAuth } from './apple.js';
 import { createApp } from './app.js';
 import { openStore } from './db.js';
 import { Prim } from './prim.js';
+import { createRelay } from './relay.js';
 
 function env(name, fallback = null) {
   const value = process.env[name];
@@ -32,10 +33,14 @@ const push = new APNs({
 const engine = new AlertEngine({ store, prim, push, log });
 engine.start(Number(env('ALERTS_INTERVAL_SECONDS', '180')) * 1000);
 
+// Relais PRIM : l'app passe par ici pour les données d'Île-de-France Mobilités (clé PRIM côté serveur).
+const relay = env('PRIM_API_KEY') ? createRelay({ store, primKey: env('PRIM_API_KEY'), appToken: env('APP_TOKEN') }) : null;
+
 const handle = createApp({
   store,
   apple,
   engine,
+  relay,
   config: {
     sessionDays: Number(env('SESSION_DAYS', '180')),
     trustProxy: env('TRUST_PROXY') === '1',
@@ -55,10 +60,12 @@ server.listen(port, () => {
   if (!apple.canRevoke) log('Clé « Sign in with Apple » absente : la suppression de compte ne pourra pas révoquer l\'accès Apple.');
   log(prim.configured ? 'Info trafic PRIM : active pour les alertes.' : 'Pas de clé PRIM (PRIM_API_KEY) : alertes d\'après les signalements seulement.');
   log(push.configured ? 'Notifications Apple : actives.' : 'Notifications Apple non configurées : l\'app relève les alertes elle-même.');
+  log(relay ? 'Relais PRIM : actif (cache commun, partage de trajet).' : 'Relais PRIM inactif (pas de PRIM_API_KEY).');
 });
 
 // Les sessions expirées sont effacées toutes les heures.
 const cleanup = setInterval(() => {
+  store.kvCleanup(Date.now());
   const removed = store.deleteExpiredSessions(Date.now());
   if (removed) log(`${removed} session(s) expirée(s) effacée(s)`);
   store.optimize();

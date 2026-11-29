@@ -215,5 +215,47 @@ class AppInfoTests(unittest.TestCase):
         self.assertEqual(last[2]["data"]["attributes"], {"privacyPolicyUrl": "https://1-2-3-4.sslip.io/confidentialite"})
         self.assertIn("nom refusé", lines[0])
 
+
+class StoreListingTests(unittest.TestCase):
+    def setUp(self):
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+    def test_listing_texts_categories_age_and_notes(self):
+        fiche = {"contentRights": "USES_THIRD_PARTY_CONTENT", "copyright": "2026 N0thyTV", "description": "Desc",
+                 "keywords": "metro,rer", "promotionalText": "Promo", "subtitle": "Guidage", "primaryCategory": "NAVIGATION",
+                 "secondaryCategory": "TRAVEL", "reviewNotes": "Notes"}
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("PATCH", "/apps/app1", {"data": {}}),
+            ("GET", "/apps/app1/appStoreVersions", {"data": [
+                {"id": "v0", "attributes": {"appStoreState": "READY_FOR_SALE"}},
+                {"id": "v1", "attributes": {"appStoreState": "PREPARE_FOR_SUBMISSION", "copyright": None}},
+            ]}),
+            ("PATCH", "/appStoreVersions/v1", {"data": {}}),
+            ("GET", "/appStoreVersions/v1/appStoreVersionLocalizations", {"data": [
+                {"id": "l1", "attributes": {"locale": "fr-FR", "description": None, "keywords": "metro,rer"}}]}),
+            ("PATCH", "/appStoreVersionLocalizations/l1", {"data": {}}),
+            ("GET", "/apps/app1/appInfos", {"data": [{"id": "i1", "attributes": {"state": "PREPARE_FOR_SUBMISSION"}}]}),
+            ("PATCH", "/appInfos/i1", {"data": {}}),
+            ("GET", "/appInfos/i1/appInfoLocalizations", {"data": [{"id": "il1", "attributes": {"subtitle": None}}]}),
+            ("PATCH", "/appInfoLocalizations/il1", {"data": {}}),
+            ("GET", "/appInfos/i1/ageRatingDeclaration", {"data": {"id": "a1", "attributes": {
+                "violenceRealistic": None, "gambling": None, "userGeneratedContent": None, "contests": "NONE"}}}),
+            ("PATCH", "/ageRatingDeclarations/a1", {"data": {}}),
+            ("GET", "/appStoreVersions/v1/appStoreReviewDetail", {"data": None}),
+            ("POST", "/appStoreReviewDetails", {"data": {}}),
+        ])
+        lines = asc.store_listing(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "ACCOUNT_HOST": "h.sslip.io"}, fiche)
+        calls = {(c[0], c[1].split("?")[0]): c[2] for c in client.calls}
+        texts = calls[("PATCH", "/appStoreVersionLocalizations/l1")]["data"]["attributes"]
+        self.assertEqual(texts, {"description": "Desc", "promotionalText": "Promo", "supportUrl": "https://h.sslip.io/support"},
+                         "les mots-clés déjà à jour ne sont pas renvoyés")
+        age = calls[("PATCH", "/ageRatingDeclarations/a1")]["data"]["attributes"]
+        self.assertEqual(age, {"violenceRealistic": "NONE", "gambling": False})
+        self.assertTrue(any("userGeneratedContent" in line for line in lines), "question nouvelle : laissée à l'utilisateur")
+        categories = calls[("PATCH", "/appInfos/i1")]["data"]["relationships"]
+        self.assertEqual(categories["primaryCategory"]["data"]["id"], "NAVIGATION")
+        self.assertEqual(calls[("POST", "/appStoreReviewDetails")]["data"]["attributes"]["notes"], "Notes")
+
 if __name__ == "__main__":
     unittest.main()

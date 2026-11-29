@@ -128,6 +128,10 @@ test('pages publiques : santé et confidentialité', async (t) => {
   assert.match(privacy.headers.get('content-type'), /text\/html/);
   assert.match(privacy.text, /Supprimer mon compte/);
   assert.match(privacy.text, /contact@example\.fr/);
+  const support = await s.call('GET', '/support');
+  assert.equal(support.status, 200);
+  assert.match(support.text, /Supprimer mon compte/);
+  assert.match(support.text, /contact@example\.fr/);
   assert.equal((await s.call('GET', '/inconnu')).status, 404);
   assert.equal((await s.call('PUT', '/v1/me')).status, 405);
 });

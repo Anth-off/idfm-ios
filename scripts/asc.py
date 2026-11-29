@@ -389,12 +389,118 @@ def app_info(client, env):
     return lines
 
 
+# --- store-listing -------------------------------------------------------------
+
+EDITABLE_VERSION_STATES = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
+AGE_RATING_NONE = [
+    "alcoholTobaccoOrDrugUseOrReferences", "contests", "gamblingSimulated", "horrorOrFearThemes", "matureOrSuggestiveThemes",
+    "medicalOrTreatmentInformation", "profanityOrCrudeHumor", "sexualContentGraphicAndNudity", "sexualContentOrNudity",
+    "violenceCartoonOrFantasy", "violenceRealistic", "violenceRealisticProlongedGraphicOrSadistic", "gunsOrOtherWeapons",
+]
+AGE_RATING_FALSE = ["gambling", "unrestrictedWebAccess", "lootBox", "messagingAndChat", "advertising", "parentalControls",
+                    "ageAssurance", "healthOrWellnessTopics"]
+
+
+def patch(client, kind, resource_id, attributes, lines, label):
+    try:
+        client.call("PATCH", f"/{kind}/{resource_id}", {"data": {"type": kind, "id": resource_id, "attributes": attributes}})
+        lines.append(f"- {label} : à jour")
+        return True
+    except ApiError as error:
+        print(f"::warning::{label} non mis à jour ({error.status}) : {error.body[:300]}")
+        lines.append(f"- {label} : refusé ({error.status})")
+        return False
+
+
+def store_listing(client, env, fiche):
+    """Fiche de la version en préparation : textes, catégories, droits, âge, notes pour l'examen."""
+    app_id = find_app(client, env["LIGNE_BUNDLE_ID"])
+    if not app_id:
+        return []
+    lines = []
+    host = env.get("ACCOUNT_HOST")
+    support = f"https://{host}/support" if host else None
+
+    patch(client, "apps", app_id, {"contentRightsDeclaration": fiche["contentRights"]}, lines, "Droits sur les contenus")
+
+    versions = client.call("GET", f"/apps/{app_id}/appStoreVersions?{query({'filter[platform]': 'IOS', 'limit': 10})}")["data"]
+    editable = [v for v in versions
+                if (v["attributes"].get("appStoreState") or v["attributes"].get("appVersionState")) in EDITABLE_VERSION_STATES]
+    if not editable:
+        print("::notice::Aucune version en préparation dans App Store Connect : textes de la fiche non mis à jour.")
+        return lines
+    version = editable[0]
+    if version["attributes"].get("copyright") != fiche["copyright"]:
+        patch(client, "appStoreVersions", version["id"], {"copyright": fiche["copyright"]}, lines, "Copyright")
+
+    for localization in client.call("GET", f"/appStoreVersions/{version['id']}/appStoreVersionLocalizations")["data"]:
+        current = localization["attributes"]
+        wanted = {"description": fiche["description"], "keywords": fiche["keywords"], "promotionalText": fiche["promotionalText"]}
+        if support:
+            wanted["supportUrl"] = support
+        changes = {key: value for key, value in wanted.items() if current.get(key) != value}
+        if changes:
+            patch(client, "appStoreVersionLocalizations", localization["id"], changes, lines,
+                  f"Textes ({current.get('locale', '?')})")
+
+    for info in client.call("GET", f"/apps/{app_id}/appInfos")["data"]:
+        if (info["attributes"].get("state") or info["attributes"].get("appStoreState")) in FROZEN_STATES:
+            continue
+        try:
+            client.call("PATCH", f"/appInfos/{info['id']}", {"data": {"type": "appInfos", "id": info["id"], "relationships": {
+                "primaryCategory": {"data": {"type": "appCategories", "id": fiche["primaryCategory"]}},
+                "secondaryCategory": {"data": {"type": "appCategories", "id": fiche["secondaryCategory"]}},
+            }}})
+            lines.append("- Catégories : Navigation, Voyages")
+        except ApiError as error:
+            print(f"::warning::Catégories non mises à jour ({error.status}) : {error.body[:300]}")
+        for localization in client.call("GET", f"/appInfos/{info['id']}/appInfoLocalizations")["data"]:
+            if localization["attributes"].get("subtitle") != fiche["subtitle"]:
+                patch(client, "appInfoLocalizations", localization["id"], {"subtitle": fiche["subtitle"]}, lines, "Sous-titre")
+        try:
+            declaration = client.call("GET", f"/appInfos/{info['id']}/ageRatingDeclaration")["data"]
+        except ApiError:
+            declaration = None
+        if declaration:
+            current = declaration.get("attributes") or {}
+            answers = {key: "NONE" for key in AGE_RATING_NONE if key in current and current[key] is None}
+            answers.update({key: False for key in AGE_RATING_FALSE if key in current and current[key] is None})
+            if answers:
+                patch(client, "ageRatingDeclarations", declaration["id"], answers, lines, "Classification par âge")
+            left = [key for key, value in current.items() if value is None and key not in answers]
+            if left:
+                lines.append(f"- Classification par âge, à compléter dans App Store Connect : {', '.join(left)}")
+        break
+
+    notes = {"notes": fiche["reviewNotes"], "demoAccountRequired": False}
+    for key, variable in (("contactEmail", "REVIEW_CONTACT_EMAIL"), ("contactPhone", "REVIEW_CONTACT_PHONE"),
+                          ("contactFirstName", "REVIEW_CONTACT_FIRST_NAME"), ("contactLastName", "REVIEW_CONTACT_LAST_NAME")):
+        if env.get(variable):
+            notes[key] = env[variable]
+    try:
+        detail = client.call("GET", f"/appStoreVersions/{version['id']}/appStoreReviewDetail").get("data")
+    except ApiError:
+        detail = None
+    if detail:
+        patch(client, "appStoreReviewDetails", detail["id"], notes, lines, "Notes pour l'examen")
+    else:
+        try:
+            client.call("POST", "/appStoreReviewDetails", {"data": {"type": "appStoreReviewDetails", "attributes": notes,
+                        "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": version["id"]}}}}})
+            lines.append("- Notes pour l'examen : créées")
+        except ApiError as error:
+            print(f"::warning::Notes pour l'examen non créées ({error.status}) : {error.body[:300]}")
+    summary(["### Fiche de la version", *lines])
+    return lines
+
+
 def main(argv):
     if len(argv) != 2 or argv[1] not in ("prepare", "add-tester", "status", "invite", "app-info"):
         sys.exit("usage : asc.py prepare | add-tester | status | invite | app-info")
     env = {name: os.environ.get(name, "").strip() for name in
            ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID", "LIGNE_TEAM_ID", "TESTER_EMAIL",
-            "APP_NAME", "ACCOUNT_HOST")}
+            "APP_NAME", "ACCOUNT_HOST", "REVIEW_CONTACT_EMAIL", "REVIEW_CONTACT_PHONE",
+            "REVIEW_CONTACT_FIRST_NAME", "REVIEW_CONTACT_LAST_NAME")}
     missing = [n for n in ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID") if not env[n]]
     if missing:
         fail(f"Variables manquantes : {', '.join(missing)}")
@@ -409,6 +515,10 @@ def main(argv):
             status(client, env)
         elif argv[1] == "app-info":
             app_info(client, env)
+            fiche_path = os.environ.get("FICHE_PATH", os.path.join(os.path.dirname(__file__), "..", "store", "fiche.json"))
+            if os.path.exists(fiche_path):
+                with open(fiche_path, encoding="utf-8") as handle:
+                    store_listing(client, env, json.load(handle))
         else:
             invite(client, env)
     except ApiError as error:
