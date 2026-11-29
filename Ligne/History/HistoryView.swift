@@ -24,6 +24,29 @@ struct HistoryView: View {
             Section {
                 monthPicker
                 summaryCard(summary)
+                if !trips.isEmpty {
+                    NavigationLink {
+                        StatsView(trips: trips, pass: pass, reduced: reduced)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "chart.bar.xaxis")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Theme.background)
+                                .frame(width: 34, height: 34)
+                                .background(Theme.live, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Vos statistiques")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(Theme.text)
+                                Text("Collection de lignes, records, rythme…")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.muted)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .listRowBackground(Theme.surface)
+                }
             }
             .listRowBackground(Theme.background)
             .listRowSeparator(.hidden)
