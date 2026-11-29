@@ -122,6 +122,9 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var boardingHeldSince: [String: Date] = [:]
     @ObservationIgnored private var holdSyncedAt = Date.distantPast
     @ObservationIgnored private var wrongWayWarned: Set<String> = []
+    /// Depuis quand chaque mesure dit « mauvais sens » (l'alerte attend 20 s d'affilée).
+    @ObservationIgnored private var wrongWaySince: [String: Date] = [:]
+    @ObservationIgnored private var wrongWayNotice: String?
     /// Messages masqués d'un geste : ils ne reviennent pas tant qu'ils ne changent pas.
     @ObservationIgnored private var dismissedNotices: Set<String> = []
     @ObservationIgnored private var boardingRealtimeAt = Date.distantPast
@@ -588,8 +591,23 @@ final class GuidanceSession: Identifiable {
             return
         }
         let leg = journey.legs[index]
+        let onRails: Bool
+        switch leg.line?.mode {
+        case .bus, .tram, .none: onRails = false
+        default: onRails = true
+        }
+        if onRails {
+            // Métro, RER, train : le sens se juge le long de la vraie voie ; la montée, par OnBoard.detect.
+            switch OnBoard.headingAgainst(leg: leg, position: here, course: location.course, speed: location.speed) {
+            case .some(true): await suspectWrongWay(leg)
+            case .some(false): clearWrongWay(leg)
+            case .none: break
+            }
+            return
+        }
         guard let state = OnBoard.roadState(leg: leg, position: here, speed: location.speed, course: location.course,
                                             walking: motion.isWalking()) else { return }
+        if case .wrongWay = state {} else { clearWrongWay(leg) }
         switch state {
         case .aboard(let near):
             guard !boardedLegs.contains(leg.id), now >= leg.departure.addingTimeInterval(-60) else { return }
@@ -609,16 +627,34 @@ final class GuidanceSession: Identifiable {
                 showBriefly("Vous êtes dans le \(line.displayName) : le trajet suit votre \(line.mode == .bus ? "bus" : "rame").")
             }
         case .wrongWay:
-            guard !wrongWayWarned.contains(leg.id), let line = leg.line else { return }
-            wrongWayWarned.insert(leg.id)
-            let text = "Vous semblez aller dans le mauvais sens, ou dans une autre ligne : le \(line.displayName) à prendre va vers \(LigneFormat.shortName(line.shortDirection)). Descendez au prochain arrêt."
-            notice = text
-            voice?.say("Attention. Vous semblez aller dans le mauvais sens. Descendez au prochain arrêt.", interrupt: true)
-            await NotificationService.shared.notifyNow(id: "ligne.wrongway", title: "Mauvais sens ?", body: text, minimumInterval: 60)
-            await replan(reason: "Mauvais sens : nouvel itinéraire depuis votre position", fromHere: true)
+            await suspectWrongWay(leg)
         case .atStop, .elsewhere:
             break
         }
+    }
+
+    /// Une mesure dit « mauvais sens » : on prévient seulement si ça dure 20 s d'affilée.
+    private func suspectWrongWay(_ leg: Leg) async {
+        let since = wrongWaySince[leg.id] ?? Date()
+        wrongWaySince[leg.id] = since
+        guard Date().timeIntervalSince(since) >= 20, !wrongWayWarned.contains(leg.id), let line = leg.line else { return }
+        wrongWayWarned.insert(leg.id)
+        let text = "Vous semblez aller dans le mauvais sens, ou dans une autre ligne : le \(line.displayName) à prendre va vers \(LigneFormat.shortName(line.shortDirection)). Descendez au prochain arrêt."
+        notice = text
+        wrongWayNotice = text
+        voice?.say("Attention. Vous semblez aller dans le mauvais sens. Descendez au prochain arrêt.", interrupt: true)
+        await NotificationService.shared.notifyNow(id: "ligne.wrongway", title: "Mauvais sens ?", body: text, minimumInterval: 60)
+        await replan(reason: "Mauvais sens : nouvel itinéraire depuis votre position", fromHere: true)
+    }
+
+    /// Une mesure dit « bon sens » : on oublie le doute, et on retire une alerte donnée à tort.
+    private func clearWrongWay(_ leg: Leg) {
+        wrongWaySince[leg.id] = nil
+        guard wrongWayWarned.contains(leg.id) else { return }
+        wrongWayWarned.remove(leg.id)
+        if let text = wrongWayNotice, notice == text { notice = nil }
+        if suggestion?.reason.hasPrefix("Mauvais sens") == true { suggestion = nil }
+        wrongWayNotice = nil
     }
 
     /// GPS immobile à une station : la rame y est. On recale l'horaire si elle est en avance

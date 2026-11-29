@@ -530,11 +530,29 @@ final class RoadStateTests: XCTestCase {
         let ahead = Coordinate(latitude: 48.9581, longitude: 2.5079)
         XCTAssertEqual(OnBoard.roadState(leg: leg, position: ahead, speed: 0, course: nil, walking: false), .aboard(nearStop: 2))
         // Dans l'autre sens : vers le sud-ouest, de plus en plus loin.
-        let behind = Coordinate(latitude: 48.938, longitude: 2.488)
+        let behind = Coordinate(latitude: 48.935, longitude: 2.485)
         XCTAssertEqual(OnBoard.roadState(leg: leg, position: behind, speed: 9, course: 225, walking: false), .wrongWay)
+        XCTAssertNotEqual(OnBoard.roadState(leg: leg, position: behind, speed: 9, course: nil, walking: false), .wrongWay, "sans cap, pas d'alerte")
         XCTAssertNil(OnBoard.roadState(leg: leg, position: behind, speed: 1.3, course: 225, walking: true), "à pied, on ne conclut rien")
         XCTAssertEqual(OnBoard.roadState(leg: leg, position: behind, speed: 0, course: nil, walking: false), .elsewhere)
         // En bus, un tracé imprécis ne fait plus croire au bus raté.
         XCTAssertFalse(Missed.departure(of: leg, now: base + 200, position: ahead, speed: 0))
+    }
+}
+
+final class RailDirectionTests: XCTestCase {
+    /// En RER, le sens se juge le long de la voie, même quand elle s'éloigne d'abord de la gare suivante.
+    func testDirectionAlongTheTrack() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let rer = journey.legs[4]
+        let cum = PolylineMath.cumulative(rer.path)
+        let along = (cum.last ?? 0) * 0.4
+        let here = try XCTUnwrap(PolylineMath.point(on: rer.path, cumulative: cum, at: along))
+        let a = try XCTUnwrap(PolylineMath.point(on: rer.path, cumulative: cum, at: along - 40))
+        let b = try XCTUnwrap(PolylineMath.point(on: rer.path, cumulative: cum, at: along + 40))
+        let forward = a.bearing(to: b)
+        XCTAssertEqual(OnBoard.headingAgainst(leg: rer, position: here, course: forward, speed: 20), false)
+        XCTAssertEqual(OnBoard.headingAgainst(leg: rer, position: here, course: (forward + 180).truncatingRemainder(dividingBy: 360), speed: 20), true)
+        XCTAssertNil(OnBoard.headingAgainst(leg: rer, position: here, course: forward, speed: 2), "trop lent pour juger")
     }
 }

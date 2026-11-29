@@ -520,13 +520,33 @@ extension OnBoard {
             return .aboard(nearStop: nearest.distance <= mode.atStopTolerance + 40 ? nearest.index : nil)
         }
         let moving = (speed ?? 0) >= 4
-        if moving, fromStart >= 250, toNext > span + 150 {
-            guard let course, course >= 0 else { return .wrongWay }
+        // Marges larges : la route peut tourner avant de rejoindre l'arrêt suivant.
+        if moving, fromStart >= 400, toNext > span + 300, let course, course >= 0 {
             let toward = position.bearing(to: next)
             let gap = abs((course - toward + 540).truncatingRemainder(dividingBy: 360) - 180)
-            return gap >= 100 ? .wrongWay : nil
+            return gap >= 120 ? .wrongWay : nil
         }
         return fromStart >= 400 ? .elsewhere : nil
+    }
+
+    /// Sur une voie ferrée, le sens se juge le long de la vraie voie (elle fait de grandes courbes entre
+    /// deux gares) : vrai si l'on roule sur la voie de la section à contresens, faux si dans le bon sens,
+    /// nil si on ne peut pas savoir (loin de la voie, trop lent, pas de cap).
+    public static func headingAgainst(leg: Leg, position: Coordinate, course: Double?, speed: Double?, maxDistance: Double = 80) -> Bool? {
+        guard let course, course >= 0, (speed ?? 0) >= 5 else { return nil }
+        let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
+        guard track.count >= 2 else { return nil }
+        let cum = PolylineMath.cumulative(track)
+        guard let total = cum.last, total > 100 else { return nil }
+        let along = PolylineMath.project(position, onto: track, cumulative: cum)
+        guard let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
+              position.distance(to: nearest) <= maxDistance,
+              let behind = PolylineMath.point(on: track, cumulative: cum, at: along - 40),
+              let ahead = PolylineMath.point(on: track, cumulative: cum, at: along + 40) else { return nil }
+        let gap = abs((course - behind.bearing(to: ahead) + 540).truncatingRemainder(dividingBy: 360) - 180)
+        if gap >= 130 { return true }
+        if gap <= 50 { return false }
+        return nil
     }
 }
 
