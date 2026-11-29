@@ -24,8 +24,10 @@ jobs:
       - name: Tests du serveur des comptes
         run: npm test
         working-directory: server
-      - name: Tests du script App Store Connect
-        run: python3 scripts/test_asc.py
+      - name: Tests des scripts (App Store Connect, clé SSH)
+        run: |
+          python3 scripts/test_asc.py
+          python3 scripts/test_ssh_key.py
 
   app:
     name: Tests LigneCore et compilation de l'app

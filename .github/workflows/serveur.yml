@@ -75,19 +75,30 @@ jobs:
         if: steps.check.outputs.skip != '1'
         run: |
           mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploiement
-          chmod 600 ~/.ssh/deploiement
+          # Répare un collage abîmé (clé sur une ligne, fins de ligne Windows…) et explique les erreurs courantes.
+          python3 scripts/ssh_key.py ~/.ssh/deploiement
+          if ! ssh-keygen -y -P "" -f ~/.ssh/deploiement > ~/.ssh/deploiement.pub 2>/dev/null; then
+            echo "::error::La clé privée HETZNER_SSH_KEY ne s'ouvre pas : elle a sans doute un mot de passe. Recréez-la sans mot de passe (ssh-keygen … -N \"\"), donnez la nouvelle clé publique à Hetzner et la nouvelle clé privée à GitHub."
+            exit 1
+          fi
+          echo "Clé publique correspondante (elle doit être dans Hetzner › Security › SSH keys, et choisie à la création du serveur) :"
+          cat ~/.ssh/deploiement.pub
+          ssh-keygen -l -E md5 -f ~/.ssh/deploiement.pub
           for i in 1 2 3 4 5 6; do
             ssh-keyscan -T 10 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null && break
             echo "Le serveur ne répond pas encore en SSH, nouvel essai…"
             sleep 10
           done
-          echo "SSH=ssh -i $HOME/.ssh/deploiement -o StrictHostKeyChecking=yes -o ConnectTimeout=20 $SSH_USER@$HOST" >> "$GITHUB_ENV"
-          echo "SSH_RSYNC=ssh -i $HOME/.ssh/deploiement -o StrictHostKeyChecking=yes -o ConnectTimeout=20" >> "$GITHUB_ENV"
+          echo "SSH=ssh -i $HOME/.ssh/deploiement -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 $SSH_USER@$HOST" >> "$GITHUB_ENV"
+          echo "SSH_RSYNC=ssh -i $HOME/.ssh/deploiement -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20" >> "$GITHUB_ENV"
 
       - name: Préparer le serveur (Docker, la première fois)
         if: steps.check.outputs.skip != '1'
         run: |
+          if ! $SSH true; then
+            echo "::error::Le serveur refuse la clé. Vérifiez que la clé publique affichée à l'étape « Connexion SSH » est bien celle choisie à la création du serveur (sinon : Hetzner › le serveur › Rescue › Reset root password, puis ajoutez-la dans /root/.ssh/authorized_keys, ou recréez le serveur avec la bonne clé)."
+            exit 1
+          fi
           $SSH 'set -e
             if ! command -v docker >/dev/null; then
               echo "Installation de Docker…"

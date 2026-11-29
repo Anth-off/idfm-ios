@@ -7,6 +7,11 @@ name: TestFlight
 # et le titulaire du compte est ajouté comme testeur interne.
 on:
   workflow_dispatch:
+    inputs:
+      app:
+        description: "Construire et envoyer l'app (décoché : seulement le relais et le serveur des comptes)"
+        type: boolean
+        default: true
   push:
     tags: ["v*"]
 
@@ -26,7 +31,7 @@ jobs:
     needs: [relais, serveur]
     # Le build continue même si le relais ou le serveur n'ont pas pu être déployés (PRIM en direct ou démo,
     # comptes indisponibles).
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.app) }}
     runs-on: macos-26
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
