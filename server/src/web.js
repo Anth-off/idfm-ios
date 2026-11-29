@@ -57,6 +57,9 @@ export function navitiaDate(ms) {
   return `${parts.year}${parts.month}${parts.day}T${parts.hour}${parts.minute}${parts.second}`;
 }
 
+// Les adresses des écrans de l'app web (le reste est un fichier, l'API, ou introuvable).
+const APP_PAGES = /^\/(itineraires|itineraire\/\d{1,2}|guidage|arret\/[A-Za-z0-9:_.%-]{1,120}|trafic|reglages)\/?$/;
+
 const STOP_POINT = /^stop_point:[A-Za-z0-9:_.\-]{1,80}$/;
 const STOP_AREA = /^stop_area:[A-Za-z0-9:_.\-]{1,80}$/;
 const LINE = /^line:[A-Za-z0-9:_.\-]{1,80}$/;
@@ -342,8 +345,8 @@ export function createWeb({ relay = null, appToken = null, config = {}, now = ()
     });
     const file = load(relative);
     if (file) return reply(relative, file);
-    // Adresse de l'app sans extension : l'app web s'ouvre et affiche le bon écran.
-    if (!extname(relative) && !relative.startsWith('api/') && !relative.startsWith('v1/')) {
+    // Adresse d'un écran de l'app : l'app web s'ouvre et affiche le bon écran.
+    if (APP_PAGES.test(url.pathname)) {
       const index = load('index.html');
       if (index) return reply('index.html', index);
     }

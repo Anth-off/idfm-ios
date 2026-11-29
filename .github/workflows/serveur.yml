@@ -54,6 +54,8 @@ jobs:
       APPLE_KEY_P8: ${{ secrets.APPLE_SIGNIN_KEY_P8 }}
       PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
       LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+      # Requêtes PRIM par jour pour le site web (le reste du quota reste à l'app iPhone) ; 500 si vide.
+      WEB_PRIM_BUDGET: ${{ vars.WEB_PRIM_BUDGET }}
       DIR: /opt/mon-reseau-idf
     steps:
       - uses: actions/checkout@v4
@@ -146,6 +148,7 @@ jobs:
             echo "CONTACT_EMAIL=$CONTACT_EMAIL"
             echo "SESSION_DAYS=180"
             echo "PRIM_API_KEY=$PRIM_API_KEY"
+            if [ -n "$WEB_PRIM_BUDGET" ]; then echo "WEB_PRIM_BUDGET=$WEB_PRIM_BUDGET"; fi
             # Même jeton que celui donné à l'app par le workflow TestFlight.
             if [ -n "$PRIM_API_KEY" ]; then
               echo "APP_TOKEN=${LIGNE_PROXY_TOKEN:-$(printf 'ligne-app:%s' "$PRIM_API_KEY" | sha256sum | cut -c1-40)}"

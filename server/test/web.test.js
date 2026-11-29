@@ -264,7 +264,10 @@ test('site : app web servie à la même adresse, en-têtes de sécurité, adress
   assert.equal(json.json.name, 'Mon Réseau IDF', 'l\'app et les outils gardent la réponse JSON');
   assert.equal(json.json.site, true);
 
-  assert.match((await s.get('/trajet/oberkampf')).text, /<div id="app">/, 'adresse de l\'app : la page de l\'app web');
+  for (const path of ['/itineraires', '/itineraire/2', '/guidage', '/arret/stop_area:IDFM:71803?nom=Oberkampf', '/trafic', '/reglages']) {
+    assert.match((await s.get(path)).text, /<div id="app">/, `${path} : la page de l'app web`);
+  }
+  assert.equal((await s.get('/inconnu')).status, 404, 'adresse inconnue : introuvable, même avec le site');
   const asset = await s.get('/assets/app-abc123.js');
   assert.equal(asset.headers.get('cache-control'), 'public, max-age=31536000, immutable');
   assert.match(asset.headers.get('content-type'), /javascript/);

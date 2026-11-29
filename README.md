@@ -47,7 +47,7 @@ Le navigateur n'a ni clé PRIM ni jeton : l'API du site (`/api/…`, dans `serve
 serveur (même cache, même quota que l'app iPhone) et renvoie des données déjà nettoyées avec les mêmes règles
 que LigneCore (`server/src/navitia.js`, testé avec les mêmes réponses PRIM enregistrées). Le guidage est porté en
 TypeScript dans `web/src/lib` (mêmes cas de test que LigneCore). Un budget de requêtes PRIM par jour
-(`WEB_PRIM_BUDGET`, 500 par défaut) garde le reste du quota pour l'app iPhone.
+(variable GitHub `WEB_PRIM_BUDGET`, 500 par défaut) garde le reste du quota pour l'app iPhone.
 
 ```sh
 cd web && npm ci
