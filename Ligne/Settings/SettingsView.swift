@@ -102,10 +102,11 @@ struct SettingsView: View {
                     Text("Aucun trajet enregistré pour l'instant.")
                         .foregroundStyle(Theme.muted)
                 }
+                LabeledContent("Dernière validation Navigo reçue", value: NavigoValidations.last.map { LigneFormat.time($0) } ?? "aucune")
             } header: {
                 Text("Suivi sous terre")
             } footer: {
-                Text("Pendant le guidage, Ligne note sur votre iPhone les positions données par iOS (GPS, Wi-Fi, antennes), les capteurs et ses décisions. Rien n'est envoyé : si un trajet se passe mal, partagez ce journal pour qu'on corrige la détection sur un vrai trajet.")
+                Text("Pendant le guidage, Ligne note sur votre iPhone les positions données par iOS (GPS, Wi-Fi, antennes), les capteurs et ses décisions. Rien n'est envoyé : si un trajet se passe mal, partagez ce journal pour qu'on corrige la détection sur un vrai trajet.\n\nPasse Navigo dans le Wallet de l'iPhone : Ligne peut savoir quand vous validez au portique. Dans l'app Raccourcis › Automatisation › + › Transaction, choisissez votre carte Navigo, « Exécuter immédiatement », puis l'action « Validation au portique Navigo » de Ligne. iOS ne la déclenche pas toujours en mode Express : la ligne ci-dessus montre si elle arrive.")
             }
 
             Section("À propos") {

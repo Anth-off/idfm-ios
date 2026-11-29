@@ -104,6 +104,9 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var observer = RideObserver()
     /// Stations repérées par le Wi-Fi et les antennes (positions iOS sous terre).
     @ObservationIgnored private var stationFixes = StationFixTracker()
+    /// Validation du passe Navigo déjà prise en compte, et heure de validation à l'entrée de chaque section.
+    @ObservationIgnored private var handledValidation: Date?
+    @ObservationIgnored private var validatedAt: [String: Date] = [:]
     /// Départ prévu de chaque section au début du suivi : on n'avance jamais une rame de plus de 2 min 30.
     @ObservationIgnored private var plannedDepartures: [String: Date] = [:]
     /// Journal : dernière position notée, dernier état noté.
@@ -492,6 +495,25 @@ final class GuidanceSession: Identifiable {
             if Alighting.byWalking(leg: leg, dockedStop: docked, motion: motion.phase, walkingFor: motion.walkingDuration(), now: now) {
                 alight(legIndex: i, at: docked == leg.stops.count - 1 ? (observer.dockedSince ?? now) : now)
             }
+        }
+    }
+
+    /// Le passe Navigo vient d'être validé (automatisation Raccourcis « Transaction ») : on entre dans la
+    /// station de la prochaine ligne (le quai est à une minute), ou, en fin de section, on sort de la gare.
+    private func processValidation() {
+        guard let at = NavigoValidations.last, now.timeIntervalSince(at) < 300, at <= now.addingTimeInterval(5),
+              handledValidation.map({ at > $0 }) ?? true else { return }
+        handledValidation = at
+        TripJournal.shared.log("validation du passe Navigo à \(TripJournal.time(at))")
+        if progress.phase == .riding, let index = progress.legIndex {
+            // En fin de section : validation de sortie (RER hors de Paris) ou de correspondance.
+            guard isNearEndOfRide else { return }
+            alight(legIndex: index, at: at.addingTimeInterval(-30))
+            showBriefly("Passe validé : vous êtes descendu.")
+        } else if progress.phase != .arrived, let leg = upcomingTransit {
+            validatedAt[leg.id] = at
+            departuresKey = nil   // la rame qu'on prendra se recalcule tout de suite
+            if let line = leg.line { showBriefly("Passe validé : direction le quai du \(line.displayName).") }
         }
     }
 
@@ -962,6 +984,7 @@ final class GuidanceSession: Identifiable {
             save()
         }
         if !isDemo {
+            processValidation()
             detectAlightingByGPS()
             await checkRoadState()
             holdBoardingIfNotAboard()
@@ -1170,6 +1193,10 @@ final class GuidanceSession: Identifiable {
     private func readyToBoard(legIndex index: Int) -> Date {
         var ready = journey.readyTime(forLeg: index, now: now)
         let leg = journey.legs[index]
+        // Passe validé au portique de cette station : sur le quai une petite minute plus tard.
+        if let validated = validatedAt[leg.id] {
+            return max(now, validated.addingTimeInterval(45))
+        }
         if progress.phase == .walking || progress.phase == .transfer || progress.phase == .notStarted,
            let here = gpsCoordinate, location.hasGPSSpeed,
            let quay = leg.boardingStop?.coordinate, let mode = leg.line?.mode {
