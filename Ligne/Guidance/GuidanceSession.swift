@@ -539,8 +539,20 @@ final class GuidanceSession: Identifiable {
     /// Le bouton « Je suis dans … » a du sens : à bord d'une autre rame, ou bientôt l'heure de monter.
     var canConfirmBoarding: Bool {
         guard !isDemo, let leg = upcomingTransit else { return false }
-        if progress.phase == .riding { return true }
+        // À bord : « Déjà dans le … » seulement vers la fin de la section en cours, pas à 15 arrêts.
+        if progress.phase == .riding { return isNearEndOfRide }
         return leg.departure.timeIntervalSince(now) < 15 * 60
+    }
+
+    /// « Je suis descendu » : à l'approche de l'arrêt de descente seulement.
+    var canConfirmAlighting: Bool {
+        !isDemo && progress.phase == .riding && isNearEndOfRide
+    }
+
+    /// Les deux derniers arrêts, ou moins de 5 min avant l'arrivée prévue.
+    private var isNearEndOfRide: Bool {
+        guard progress.phase == .riding, let leg = progress.leg else { return false }
+        return (progress.stopsRemaining ?? 99) <= 2 || leg.arrival.timeIntervalSince(now) < 300
     }
 
     // MARK: Montée et arrêts d'après le GPS

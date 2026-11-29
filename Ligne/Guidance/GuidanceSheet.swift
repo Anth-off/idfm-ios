@@ -202,9 +202,9 @@ struct GuidanceSheet: View {
     @ViewBuilder
     private func confirmationRow(_ p: TripProgress) -> some View {
         let boardingLine = session.canConfirmBoarding ? session.upcomingTransit?.line : nil
-        if p.phase == .riding || boardingLine != nil {
+        if session.canConfirmAlighting || boardingLine != nil {
             HStack(spacing: 8) {
-                if p.phase == .riding {
+                if session.canConfirmAlighting {
                     Button {
                         session.confirmAlighted()
                     } label: {
