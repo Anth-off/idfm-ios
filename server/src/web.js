@@ -283,24 +283,31 @@ export function createWeb({ relay = null, appToken = null, config = {}, now = ()
 
   // --- Fichiers de l'app web ---------------------------------------------------------------------
 
+  // Fichiers gardés en mémoire, relus s'ils changent sur le disque (nouvelle construction du site).
   const files = new Map();
 
   function load(relative) {
-    if (files.has(relative)) return files.get(relative);
     const full = join(publicDir, relative);
-    let entry = null;
-    if (full.startsWith(publicDir + sep) || full === publicDir) {
-      try {
-        if (statSync(full).isFile()) {
-          const type = TYPES[extname(full).toLowerCase()] ?? 'application/octet-stream';
-          const body = readFileSync(full);
-          entry = { body, type, etag: `"${createHash('sha1').update(body).digest('base64url').slice(0, 20)}"` };
-        }
-      } catch {
-        entry = null;
-      }
+    if (!full.startsWith(publicDir + sep)) return null;
+    let stat;
+    try {
+      stat = statSync(full);
+    } catch {
+      return null;
     }
-    if (files.size < 2000) files.set(relative, entry);
+    if (!stat.isFile()) return null;
+    const cached = files.get(relative);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached;
+    const body = readFileSync(full);
+    const entry = {
+      body,
+      type: TYPES[extname(full).toLowerCase()] ?? 'application/octet-stream',
+      etag: `"${createHash('sha1').update(body).digest('base64url').slice(0, 20)}"`,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+    };
+    if (files.size > 2000) files.clear();
+    files.set(relative, entry);
     return entry;
   }
 
