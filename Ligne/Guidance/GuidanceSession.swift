@@ -14,6 +14,8 @@ final class GuidanceSession: Identifiable {
     struct Suggestion: Equatable {
         let journey: Journey
         let reason: String
+        /// Une information (le trajet actuel reste le meilleur), pas une alerte.
+        var isInfo = false
     }
 
     /// Un proche prévenu par SMS à chaque moment clé du trajet.
@@ -58,6 +60,8 @@ final class GuidanceSession: Identifiable {
     private(set) var suggestion: Suggestion?
     private(set) var isReplanning = false
     private(set) var notice: String?
+    /// Le bandeau confirme (c'est noté, itinéraire recalculé) au lieu d'alerter.
+    private(set) var noticeIsInfo = false
     private(set) var share: TripShareClient.Created?
     private(set) var isStartingShare = false
     private(set) var shareError: String?
@@ -896,6 +900,7 @@ final class GuidanceSession: Identifiable {
         wrongWayWarned.insert(leg.id)
         let text = "Vous semblez aller dans le mauvais sens, ou dans une autre ligne : le \(line.displayName) à prendre va vers \(LigneFormat.shortName(line.shortDirection)). Descendez au prochain arrêt."
         notice = text
+        noticeIsInfo = false
         wrongWayNotice = text
         voice?.say("Attention. Vous semblez aller dans le mauvais sens. Descendez au prochain arrêt.", interrupt: true)
         await NotificationService.shared.notifyNow(id: "ligne.wrongway", title: "Mauvais sens ?", body: text, minimumInterval: 60)
@@ -1280,7 +1285,10 @@ final class GuidanceSession: Identifiable {
         }
         if let text, !dismissedNotices.contains(text) {
             // Ne pas recouvrir une alerte plus urgente (mauvais sens, recalcul).
-            if notice == nil || notice == statusNotice { notice = text }
+            if notice == nil || notice == statusNotice {
+                notice = text
+                noticeIsInfo = false
+            }
             statusNotice = text
         } else if text == nil, let previous = statusNotice {
             // Plus de perturbation : on retire seulement le message posé ici.
@@ -1323,7 +1331,9 @@ final class GuidanceSession: Identifiable {
         if !fromHere, progress.phase == .riding, let index = progress.legIndex, let next = progress.nextStop,
            let stopIndex = journey.legs[index].stops.firstIndex(where: { $0.id == next.id }) {
             from = Journey.replanStart(for: next)
-            date = next.arrival
+            // 5 min de marge : notre rame doit faire partie des réponses, même si l'horaire recalé la fait
+            // arriver un peu après l'heure de départ que connaît IDFM.
+            date = next.arrival.addingTimeInterval(-300)
             ride = (journey.legs[index], stopIndex)
         } else if let here = location.coordinate {
             from = .currentLocation(here)
@@ -1337,20 +1347,31 @@ final class GuidanceSession: Identifiable {
 
         do {
             let options = try await service.journeys(JourneyRequest(from: from, to: destination, date: date))
-            guard let best = options.min(by: { $0.arrival < $1.arrival }) else { return }
+            let chosen = ride.flatMap { Journey.bestContinuation(options, ride: $0.leg, nextStop: $0.stop) }
+                ?? options.min(by: { $0.arrival < $1.arrival })
+            guard let best = chosen else { return }
             let proposal = ride.map { journey.splicing(ride: $0.leg, upToStop: $0.stop, then: best) } ?? best
             // Même itinéraire, à peine décalé : on ne dérange personne.
             if !force, proposal.isSameRoute(as: journey) {
                 if abs(proposal.arrival.timeIntervalSince(journey.arrival)) >= 60 { await apply(proposal) }
                 return
             }
+            // « Recalculer » qui trouve pire qu'un trajet encore valable : on le propose sans rien changer.
+            let worse = proposal.arrival > journey.arrival.addingTimeInterval(120)
+                && journey.firstBrokenConnection(after: now) == nil
             // Jamais de changement d'itinéraire sans accord : on propose, le guidage continue sur le
             // trajet en cours tant qu'on n'a pas touché « Suivre ». Seul « Recalculer » change tout de suite.
-            if force {
+            if force && worse {
+                suggestion = Suggestion(journey: proposal, reason: "Votre trajet actuel reste le plus rapide (arrivée à \(LigneFormat.time(journey.arrival)))", isInfo: true)
+            } else if force {
+                let same = proposal.isSameRoute(as: journey)
                 suggestion = nil
                 ignoredReason = nil
                 await apply(proposal, routeChanged: true)
-                notice = "\(reason). Nouvel itinéraire : arrivée à \(LigneFormat.time(proposal.arrival))."
+                notice = same
+                    ? "Itinéraire à jour : arrivée à \(LigneFormat.time(proposal.arrival))."
+                    : "Nouvel itinéraire depuis votre position : arrivée à \(LigneFormat.time(proposal.arrival))."
+                noticeIsInfo = true
                 await pushShare(status: .active)
                 await proposeFollowerMessage(.rerouted)
                 await NotificationService.shared.notifyNow(
@@ -1363,11 +1384,12 @@ final class GuidanceSession: Identifiable {
                 await NotificationService.shared.notifyNow(
                     id: "ligne.replan",
                     title: automatic ? "Votre trajet est compromis" : "Nouvel itinéraire proposé",
-                    body: "\(reason). Autre itinéraire : arrivée à \(LigneFormat.time(proposal.arrival)). Ouvrez Ligne pour choisir."
+                    body: "\(reason). Autre itinéraire : arrivée à \(LigneFormat.time(proposal.arrival)). Ouvrez Mon Réseau IDF pour choisir."
                 )
             }
         } catch {
             notice = "Recalcul impossible : \(error.localizedDescription)"
+            noticeIsInfo = false
         }
     }
 
@@ -1440,6 +1462,7 @@ final class GuidanceSession: Identifiable {
     /// Un message de confirmation, affiché quelques secondes puis retiré.
     private func showBriefly(_ text: String) {
         notice = text
+        noticeIsInfo = true
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard let self, self.notice == text else { return }

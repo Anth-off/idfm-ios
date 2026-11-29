@@ -164,7 +164,7 @@ struct HistoryView: View {
             Text("Vos trajets guidés s'ajoutent ici tout seuls, avec leur coût.")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.text)
-            Text("Pour vos trajets sans guidage : passe Navigo dans le Wallet de l'iPhone, puis dans Raccourcis › Automatisation › + › Transaction, votre carte Navigo, « Exécuter immédiatement », et l'action « Validation au portique Navigo » de Ligne. À faire une seule fois : ensuite, chaque passage au portique devient un trajet, tout seul.")
+            Text("Pour vos trajets sans guidage : passe Navigo dans le Wallet de l'iPhone, puis dans Raccourcis › Automatisation › + › Transaction, votre carte Navigo, « Exécuter immédiatement », et l'action « Validation au portique Navigo » de Mon Réseau IDF. À faire une seule fois : ensuite, chaque passage au portique devient un trajet, tout seul.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.muted)
             if let url = URL(string: "shortcuts://") {

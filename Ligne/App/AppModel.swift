@@ -161,7 +161,7 @@ final class AppModel {
             return "Départ trop proche pour un rappel."
         }
         guard await NotificationService.shared.requestAuthorization() else {
-            return "Autorisez les notifications de Ligne dans Réglages iOS."
+            return "Autorisez les notifications de Mon Réseau IDF dans Réglages iOS."
         }
         await NotificationService.shared.schedule([alert], prefix: TripAlerts.leavePrefix)
         return "Rappel à \(LigneFormat.time(alert.date))"

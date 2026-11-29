@@ -71,6 +71,21 @@ public enum PolylineMath {
         )
     }
 
+    /// Sens du tracé là où se trouve `position` : deux points du tracé encadrant la position, distants
+    /// de `span` mètres (pour orienter la rame à l'écran). Nil sur un tracé trop court.
+    public static func direction(at position: Coordinate, on path: [Coordinate], span: Double = 40) -> (from: Coordinate, to: Coordinate)? {
+        guard path.count >= 2 else { return nil }
+        let cum = cumulative(path)
+        guard let total = cum.last, total >= 2 else { return nil }
+        let along = project(position, onto: path, cumulative: cum)
+        let start = max(0, min(total - span, along - span / 2))
+        let end = min(total, start + span)
+        guard end - start >= 1,
+              let a = point(on: path, cumulative: cum, at: start),
+              let b = point(on: path, cumulative: cum, at: end) else { return nil }
+        return (a, b)
+    }
+
     /// Distance (en mètres) entre un point et le tracé.
     public static func distance(from point: Coordinate, to path: [Coordinate]) -> Double {
         guard path.count >= 2 else { return path.first.map { point.distance(to: $0) } ?? .infinity }

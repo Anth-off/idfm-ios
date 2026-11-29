@@ -1,4 +1,6 @@
-# Ligne
+# Mon Réseau IDF
+
+Application iOS indépendante de guidage dans les transports d'Île-de-France, développée par **N0thyTV**. (Le code garde son nom de travail, « Ligne » : cible Xcode, schéma, identifiant de bundle.)
 
 Suivi de trajet en Île-de-France, façon GPS, avec les données temps réel d'Île-de-France Mobilités (API PRIM).
 
@@ -14,7 +16,7 @@ Suivi de trajet en Île-de-France, façon GPS, avec les données temps réel d'�
 - **Alertes** : « Prochain arrêt : … » avant la descente, même écran verrouillé.
 - **Partage** : SMS avec un lien vers une page web qui suit le trajet en direct, sur n'importe quel téléphone.
 - **Écran verrouillé et Dynamic Island** : Live Activity qui avance toute seule.
-- **Arrière-plan** : le guidage continue écran verrouillé ou dans une autre app (GPS, capteurs, temps réel, annonces vocales, alertes, Live Activity), au ralenti pour la batterie ; tout est remis à jour au retour dans l'app. Avec la localisation « Toujours » (Réglages), iOS relance Ligne et le trajet reprend s'il a dû la fermer en route.
+- **Arrière-plan** : le guidage continue écran verrouillé ou dans une autre app (GPS, capteurs, temps réel, annonces vocales, alertes, Live Activity), au ralenti pour la batterie ; tout est remis à jour au retour dans l'app. Avec la localisation « Toujours » (Réglages), iOS relance l'app et le trajet reprend s'il a dû la fermer en route.
 - **Trafic** : état des lignes de métro et de RER.
 - **Mode démo** : sans accès PRIM configuré, l'app rejoue un vrai trajet enregistré (Oberkampf → La Défense), en accéléré ×8.
 
@@ -84,7 +86,7 @@ Le relais ne laisse passer que les routes utilisées par l'app et met en cache l
 
 ### Position et quais
 
-Pendant le guidage, l'app utilise le GPS à la meilleure précision et la boussole. Si « Position exacte » est désactivée pour Ligne (Réglages iOS › Confidentialité › Service de localisation › Ligne), l'app la demande le temps du trajet ; sinon la position reste estimée. Sous terre, la position vient des horaires en temps réel.
+Pendant le guidage, l'app utilise le GPS à la meilleure précision et la boussole. Si « Position exacte » est désactivée pour l'app (Réglages iOS › Confidentialité › Service de localisation › Mon Réseau IDF), l'app la demande le temps du trajet ; sinon la position reste estimée. Sous terre, la position vient des horaires en temps réel.
 
 Sous terre, sans GPS, l'app suit la rame avec les capteurs de l'iPhone, comme l'app Transit (« GO Underground ») et la méthode de recherche SubwayPS : une rame qui roule vibre en permanence, à quai ces vibrations retombent presque à zéro. Chaque arrêt est rapproché des horaires (un arrêt trop tôt est un arrêt en pleine voie), la rame est retenue à quai tant qu'elle ne repart pas, et on est « descendu » quand on se met à marcher, rame à quai au bon arrêt. Seuls, les capteurs reconnaissent environ 85 à 90 % des arrêts ; ils sont donc complétés par le temps réel PRIM (notre rame, retrouvée par son identifiant, et plus annoncée une fois arrivée) et par le GPS dès qu'il revient. Toucher la pastille de position affiche le détail (GPS, niveau de vibration, seuil). Le podomètre demande l'accès « Mouvements et forme ».
 

@@ -7,6 +7,8 @@ import SwiftUI
 struct VehicleMarker: View {
     let line: LineInfo
     let state: StopState
+    /// Sens de marche à l'écran (0 = vers la droite) : les traits de vitesse restent derrière la rame.
+    var travelAngle: Angle? = nil
     @State private var wave = false
     @State private var bob = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,6 +38,7 @@ struct VehicleMarker: View {
             if !isDocked && !reduceMotion {
                 SpeedLines(color: color, intense: isDeparting)
                     .offset(x: -30)
+                    .rotationEffect(travelAngle ?? .zero)
                     .transition(.opacity)
             }
 

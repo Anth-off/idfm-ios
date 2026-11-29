@@ -219,7 +219,7 @@ export function renderPage({ id, snapshot, updatedAt }) {
 </head>
 <body>
 <main class="wrap">
-  <div class="top"><span class="eyebrow">Ligne · trajet partagé</span><span id="pill" class="pill"><span class="dot"></span>En direct</span></div>
+  <div class="top"><span class="eyebrow">Mon Réseau IDF · trajet partagé</span><span id="pill" class="pill"><span class="dot"></span>En direct</span></div>
   <div><h1 id="title">${escapeHTML(title)}</h1><div id="who" class="eta sub" style="display:block;margin-top:6px"></div></div>
   <section class="eta" aria-label="Arrivée">
     <div><div id="time" class="time">${escapeHTML(snapshot.arrivalText ?? "")}</div><div class="sub">Arrivée prévue</div></div>
@@ -257,7 +257,7 @@ export function renderMissingPage(message) {
 </head>
 <body>
 <main class="wrap">
-  <span class="eyebrow">Ligne · trajet partagé</span>
+  <span class="eyebrow">Mon Réseau IDF · trajet partagé</span>
   <h1>Trajet indisponible</h1>
   <p style="color:var(--soft)">${escapeHTML(message)}</p>
 </main>

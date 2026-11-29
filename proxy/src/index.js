@@ -1,4 +1,4 @@
-// Relais PRIM pour l'app Ligne.
+// Relais PRIM pour l'app Mon Réseau IDF.
 //
 // L'app n'embarque jamais la clé PRIM : elle appelle ce Worker, qui ajoute
 // la clé côté serveur et ne laisse passer que les routes Navitia utilisées

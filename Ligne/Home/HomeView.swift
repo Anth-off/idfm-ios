@@ -67,7 +67,7 @@ struct HomeView: View {
     private var header: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Île-de-France · Temps réel").eyebrowStyle()
+                Text("\(AppInfo.name) · Temps réel").eyebrowStyle()
                 Text("Où va-t-on ?")
                     .font(Theme.display(46))
                     .foregroundStyle(Theme.text)

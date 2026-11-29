@@ -476,6 +476,31 @@ extension Journey {
         )
     }
 
+    /// Recalcul depuis la rame : parmi les itinéraires trouvés depuis la prochaine gare, celui qui continue
+    /// dans notre rame (même ligne, départ de cette gare à l'heure de notre rame à 5 min près), sauf si un
+    /// autre arrive au moins 3 min plus tôt ; sinon le plus rapide de ceux qui partent après notre arrivée
+    /// à cette gare. Sans quoi, d'un horaire recalé un peu tard, notre propre RER passe pour raté et on
+    /// propose le suivant, une heure plus tard le dimanche (Sermaise → Dourdan, 29/11).
+    public static func bestContinuation(_ options: [Journey], ride: Leg, nextStop index: Int) -> Journey? {
+        guard ride.stops.indices.contains(index), let ours = ride.line else { return options.min { $0.arrival < $1.arrival } }
+        let stop = ride.stops[index]
+        func continuesOurTrain(_ journey: Journey) -> TimeInterval? {
+            guard let first = journey.transitLegs.first, let line = first.line,
+                  (line.id != nil && line.id == ours.id) || (line.mode == ours.mode && line.code == ours.code),
+                  let boarding = first.boardingStop,
+                  boarding.id == stop.id || LigneFormat.shortName(boarding.name) == LigneFormat.shortName(stop.name) else { return nil }
+            let gap = abs(first.departure.timeIntervalSince(stop.departure))
+            return gap <= 300 ? gap : nil
+        }
+        let catchable = options.filter { ($0.transitLegs.first?.departure ?? $0.departure) >= stop.arrival.addingTimeInterval(-60) }
+        let fastest = (catchable.isEmpty ? options : catchable).min { $0.arrival < $1.arrival }
+        guard let continuing = options.compactMap({ j in continuesOurTrain(j).map { (j, $0) } }).min(by: { $0.1 < $1.1 })?.0 else {
+            return fastest
+        }
+        if let fastest, fastest.arrival < continuing.arrival.addingTimeInterval(-180) { return fastest }
+        return continuing
+    }
+
     /// Le point de départ d'un recalcul : l'arrêt où la rame arrive ensuite.
     public static func replanStart(for stop: StopTime) -> Place {
         Place(id: stop.id, name: stop.name, kind: .stopPoint, coordinate: stop.coordinate)

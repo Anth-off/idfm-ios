@@ -28,7 +28,7 @@ final class TripJournal {
             self.handle = try? FileHandle(forWritingTo: url)
             _ = try? self.handle?.seekToEnd()
             self.startedAt = Date()
-            var lines = ["# Ligne · journal du trajet · \(Self.stamp(Date()))\(resumed ? " (repris)" : "")"]
+            var lines = ["# Mon Réseau IDF · journal du trajet · \(Self.stamp(Date()))\(resumed ? " (repris)" : "")"]
             for (i, leg) in journey.legs.enumerated() {
                 let line = leg.line.map { "\($0.displayName) dir. \($0.shortDirection)" } ?? leg.kind.rawValue
                 lines.append("# section \(i) \(line) \(Self.time(leg.departure))→\(Self.time(leg.arrival))")

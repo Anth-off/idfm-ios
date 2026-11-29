@@ -22,6 +22,8 @@ struct GuidanceMap: View {
     var clock: TripClock = .live
     /// À bord : la rame, aux couleurs de la ligne, à la place du point.
     var vehicle: (line: LineInfo, state: StopState)? = nil
+    /// Tracé de la section en cours, pour orienter la rame dans son sens de marche.
+    var vehiclePath: [Coordinate] = []
     /// À quai, la rame est dessinée dans le quai : on masque alors la pastille.
     var vehicleAtPlatform = false
     @Binding var camera: MapCameraPosition
@@ -110,7 +112,8 @@ struct GuidanceMap: View {
             if let vehicle, let livePosition {
                 if !vehicleAtPlatform {
                     Annotation(vehicle.line.displayName, coordinate: livePosition.cl, anchor: .center) {
-                        VehicleMarker(line: vehicle.line, state: vehicle.state)
+                        OrientedVehicleMarker(line: vehicle.line, state: vehicle.state, position: livePosition,
+                                              path: vehiclePath, proxy: proxy, tick: cameraTick)
                     }
                     .annotationTitles(.hidden)
                 }
@@ -133,6 +136,30 @@ struct GuidanceMap: View {
         .onMapCameraChange(frequency: .continuous) { _ in
             cameraTick.version &+= 1
         }
+    }
+}
+
+/// La rame, ses traits de vitesse tournés dans son sens de marche à l'écran (la carte peut tourner).
+private struct OrientedVehicleMarker: View {
+    let line: LineInfo
+    let state: StopState
+    let position: Coordinate
+    let path: [Coordinate]
+    let proxy: MapProxy
+    let tick: MapCameraTick
+
+    var body: some View {
+        let _ = tick.version
+        VehicleMarker(line: line, state: state, travelAngle: angle)
+    }
+
+    private var angle: Angle? {
+        guard let direction = PolylineMath.direction(at: position, on: path),
+              let a = proxy.convert(direction.from.cl, to: .local),
+              let b = proxy.convert(direction.to.cl, to: .local) else { return nil }
+        let dx = b.x - a.x, dy = b.y - a.y
+        guard dx * dx + dy * dy >= 1 else { return nil }
+        return .radians(atan2(dy, dx))
     }
 }
 

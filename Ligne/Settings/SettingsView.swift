@@ -89,8 +89,8 @@ struct SettingsView: View {
                 Text("Localisation et arrière-plan")
             } footer: {
                 Text(model.location.isAlwaysAuthorized
-                     ? "Le guidage continue écran verrouillé ou dans une autre app : GPS, capteurs, temps réel, annonces et écran verrouillé. Si iOS ferme Ligne en route, le trajet reprend dès que vous rouvrez l'app. Fermée en la balayant, Ligne s'arrête vraiment : plus de GPS ni de flèche bleue."
-                     : "Le guidage continue écran verrouillé ou dans une autre app (flèche bleue en haut de l'écran). Si iOS ferme Ligne en route, le trajet reprend dès que vous rouvrez l'app. Fermée en la balayant, Ligne s'arrête vraiment : plus de GPS ni de flèche bleue.")
+                     ? "Le guidage continue écran verrouillé ou dans une autre app : GPS, capteurs, temps réel, annonces et écran verrouillé. Si iOS ferme l'app en route, le trajet reprend dès que vous la rouvrez. Fermée en la balayant, elle s'arrête vraiment : plus de GPS ni de flèche bleue."
+                     : "Le guidage continue écran verrouillé ou dans une autre app (flèche bleue en haut de l'écran). Si iOS ferme l'app en route, le trajet reprend dès que vous la rouvrez. Fermée en la balayant, elle s'arrête vraiment : plus de GPS ni de flèche bleue.")
             }
 
             Section {
@@ -106,15 +106,35 @@ struct SettingsView: View {
             } header: {
                 Text("Suivi sous terre")
             } footer: {
-                Text("Pendant le guidage, Ligne note sur votre iPhone les positions données par iOS (GPS, Wi-Fi, antennes), les capteurs et ses décisions. Rien n'est envoyé : si un trajet se passe mal, partagez ce journal pour qu'on corrige la détection sur un vrai trajet.\n\nPasse Navigo dans le Wallet de l'iPhone : Ligne peut savoir quand vous validez au portique. Dans l'app Raccourcis › Automatisation › + › Transaction, choisissez votre carte Navigo, « Exécuter immédiatement », puis l'action « Validation au portique Navigo » de Ligne. iOS ne la déclenche pas toujours en mode Express : la ligne ci-dessus montre si elle arrive.")
+                Text("Pendant le guidage, Mon Réseau IDF note sur votre iPhone les positions données par iOS (GPS, Wi-Fi, antennes), les capteurs et ses décisions. Rien n'est envoyé : si un trajet se passe mal, partagez ce journal pour qu'on corrige la détection sur un vrai trajet.\n\nPasse Navigo dans le Wallet de l'iPhone : Mon Réseau IDF peut savoir quand vous validez au portique. Dans l'app Raccourcis › Automatisation › + › Transaction, choisissez votre carte Navigo, « Exécuter immédiatement », puis l'action « Validation au portique Navigo » de Mon Réseau IDF. iOS ne la déclenche pas toujours en mode Express : la ligne ci-dessus montre si elle arrive.")
             }
 
-            Section("À propos") {
-                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+            Section {
+                HStack(spacing: 14) {
+                    AppMark(size: 52)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(AppInfo.name)
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                        Text("Développée par \(AppInfo.developer)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.muted)
+                        Text("Version \(AppInfo.version)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.faint)
+                            .monospacedDigit()
+                    }
+                }
+                .padding(.vertical, 4)
+                LabeledContent("Position utilisée", value: model.location.isGuiding ? "oui, trajet guidé en cours" : "non")
                 Text("Données : Île-de-France Mobilités, via la plateforme PRIM (API Navitia).")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
                 Link("prim.iledefrance-mobilites.fr", destination: URL(string: "https://prim.iledefrance-mobilites.fr")!)
+            } header: {
+                Text("À propos")
+            } footer: {
+                Text("\(AppInfo.name) est une application indépendante : elle n'est ni éditée ni approuvée par Île-de-France Mobilités, la RATP ou la SNCF.\n\nHors trajet guidé, l'app lit votre position une seule fois à l'ouverture. Une flèche en haut de l'écran qui reste après l'avoir fermée vient d'une autre app ou d'un service d'iOS : Réglages › Confidentialité et sécurité › Service de localisation montre, d'une flèche violette, qui l'a utilisée récemment.")
             }
         }
         .scrollContentBackground(.hidden)

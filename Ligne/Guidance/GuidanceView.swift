@@ -47,6 +47,7 @@ struct GuidanceView: View {
                     platform: session.platformScene,
                     clock: session.clock,
                     vehicle: p.phase == .riding ? p.leg?.line.map { ($0, session.stopState) } : nil,
+                    vehiclePath: p.phase == .riding ? (p.leg?.path ?? []) : [],
                     vehicleAtPlatform: false,
                     camera: $camera,
                     onCameraDistance: { cameraDistance = min(8000, max(300, $0)) }
@@ -79,9 +80,10 @@ struct GuidanceView: View {
                         .padding(.horizontal, 12)
                         .transition(.move(edge: .top).combined(with: .opacity))
                     } else if let notice = session.notice {
-                        NoticeBanner(message: notice, onDismiss: { withAnimation { session.dismissNotice() } })
+                        NoticeBanner(message: notice, isInfo: session.noticeIsInfo,
+                                     onDismiss: { withAnimation { session.dismissNotice() } })
                             .padding(.horizontal, 12)
-                            .transition(.opacity)
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     }
                     .background(frameReader { frame in topInset = frame.maxY + 8 })
@@ -283,7 +285,7 @@ struct GuidanceView: View {
     private func positionStatus(usesGPS: Bool) -> PositionStatus? {
         let p = session.progress
         if !session.hasPreciseLocation {
-            return PositionStatus(text: "Position approximative : activez « Position exacte » pour Ligne dans Réglages", icon: "location.slash", color: Theme.warning)
+            return PositionStatus(text: "Position approximative : activez « Position exacte » pour Mon Réseau IDF dans Réglages", icon: "location.slash", color: Theme.warning)
         }
         if session.isDemo {
             return PositionStatus(text: "Démo · position simulée", icon: "play.circle", color: Theme.warning)
@@ -577,13 +579,18 @@ struct InstructionCard: View {
             if stopState == .moving {
                 HStack(spacing: 10) {
                     ProgressBar(fraction: stopFraction, color: Color(hex: progress.leg?.line?.colorHex ?? "F2F4F7"))
+                        .frame(minWidth: 48)
                     if let next = progress.nextStop {
                         (Text("Prochain : ").foregroundStyle(Theme.muted) + Text(LigneFormat.shortName(next.name)).bold())
                             .font(.system(size: 13))
                             .lineLimit(1)
-                            .fixedSize()
+                            .truncationMode(.tail)
+                            .layoutPriority(1)
+                            .id(next.id)
+                            .transition(.push(from: .trailing))
                     }
                 }
+                .animation(.snappy, value: progress.nextStop?.id)
                 .transition(.push(from: .bottom))
             } else {
                 StationStatusRow(state: stopState, line: progress.leg?.line, now: now)
@@ -692,9 +699,9 @@ struct SuggestionBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(systemName: suggestion.isInfo ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.warning)
+                    .foregroundStyle(suggestion.isInfo ? Theme.live : Theme.warning)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(suggestion.reason)
                         .font(.system(size: 14, weight: .semibold))
@@ -755,7 +762,8 @@ struct SuggestionBanner: View {
             }
         }
         .padding(14)
-        .background(Theme.warningBackground.opacity(0.97), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background((suggestion.isInfo ? Theme.surfaceRaised : Theme.warningBackground).opacity(0.97),
+                    in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
     }
 
@@ -770,6 +778,8 @@ struct SuggestionBanner: View {
 /// « Quai à 120 m » avec une flèche qui pointe vers le quai (boussole).
 struct QuayFinderRow: View {
     let finder: QuayFinder
+    /// Angle affiché, sans saut : de 359° à 1°, la flèche tourne de 2°, pas d'un tour complet.
+    @State private var shownBearing: Double?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -784,8 +794,14 @@ struct QuayFinderRow: View {
                     Image(systemName: "location.north.fill")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.background)
-                        .rotationEffect(.degrees(bearing))
-                        .animation(.spring(response: 0.5, dampingFraction: 0.75), value: bearing)
+                        .rotationEffect(.degrees(shownBearing ?? bearing))
+                        .onAppear { shownBearing = bearing }
+                        .onChange(of: bearing) { _, new in
+                            let current = shownBearing ?? new
+                            var delta = (new - current).truncatingRemainder(dividingBy: 360)
+                            if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
+                            withAnimation(.spring(response: 0.5, dampingFraction: 0.75)) { shownBearing = current + delta }
+                        }
                 } else {
                     Image(systemName: "figure.walk")
                         .font(.system(size: 13, weight: .bold))

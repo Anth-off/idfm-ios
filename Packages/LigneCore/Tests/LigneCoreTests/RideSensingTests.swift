@@ -418,6 +418,18 @@ final class SensingHelpersTests: XCTestCase {
         XCTAssertFalse(Alighting.byGPS(leg: metro, next: journey.legs[2], position: first, speed: 0, now: arrival))
     }
 
+    func testDirectionFollowsThePath() throws {
+        let path = [Coordinate(latitude: 48.85, longitude: 2.30), Coordinate(latitude: 48.85, longitude: 2.31),
+                    Coordinate(latitude: 48.86, longitude: 2.31)]
+        let east = try XCTUnwrap(PolylineMath.direction(at: Coordinate(latitude: 48.8501, longitude: 2.305), on: path))
+        XCTAssertEqual(east.from.bearing(to: east.to), 90, accuracy: 2, "vers l'est sur le premier tronçon")
+        let north = try XCTUnwrap(PolylineMath.direction(at: Coordinate(latitude: 48.859, longitude: 2.3101), on: path))
+        XCTAssertEqual(north.from.bearing(to: north.to), 0, accuracy: 2, "vers le nord sur le second")
+        let end = try XCTUnwrap(PolylineMath.direction(at: Coordinate(latitude: 48.87, longitude: 2.31), on: path))
+        XCTAssertEqual(end.from.distance(to: end.to), 40, accuracy: 1, "en bout de tracé, le sens vient d'avant")
+        XCTAssertNil(PolylineMath.direction(at: path[0], on: [path[0]]))
+    }
+
     func testImpreciseGPSIsSnappedOnTheLine() throws {
         let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
         let rer = journey.legs[4]
@@ -425,7 +437,8 @@ final class SensingHelpersTests: XCTestCase {
         let onTrack = try XCTUnwrap(PolylineMath.point(on: rer.path, fraction: 0.3))
         let off = Coordinate(latitude: onTrack.latitude + 0.0008, longitude: onTrack.longitude)  // ~90 m à côté
         let precise = TripTracker.progress(for: journey, at: now, userLocation: off, userAccuracy: 15)
-        XCTAssertEqual(precise.position, off)
+        XCTAssertLessThan(PolylineMath.distance(from: try XCTUnwrap(precise.position), to: rer.path), 2,
+                          "la rame est dessinée sur la voie, même avec un GPS précis")
         XCTAssertFalse(precise.positionIsEstimated)
         let coarse = TripTracker.progress(for: journey, at: now, userLocation: off, userAccuracy: 120)
         XCTAssertFalse(coarse.positionIsEstimated)
@@ -986,5 +999,40 @@ extension JournalFixTests {
         XCTAssertNil(Alighting.earliestArrival(leg: metro, position: stop, accuracy: 14, speed: 4, now: now), "à quai")
         XCTAssertNil(Alighting.earliestArrival(leg: metro, position: before, accuracy: 14, speed: 1, now: now), "à pied")
         XCTAssertNil(Alighting.earliestArrival(leg: metro, position: before, accuracy: 300, speed: 11, now: now), "GPS imprécis")
+    }
+}
+
+/// « Recalculer » dans le RER C avant Dourdan : la rame continue, on garde la sienne (pas celle d'1 h plus tard).
+final class ReplanContinuationTests: XCTestCase {
+    private let rerC = LineInfo(id: "line:IDFM:C01727", code: "C", mode: .rer, modeName: "RER", colorHex: "F3D311", textColorHex: "000000", direction: "Dourdan")
+    private let bus = LineInfo(id: "bus:1", code: "91-07", mode: .bus, modeName: "Bus", colorHex: "0064B0", textColorHex: "FFFFFF", direction: "Dourdan")
+    private let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    private func stop(_ id: String, _ name: String, _ arrival: TimeInterval, _ departure: TimeInterval) -> StopTime {
+        StopTime(id: id, name: name, coordinate: nil, arrival: t0 + arrival, departure: t0 + departure)
+    }
+
+    private func journey(_ id: String, line: LineInfo, from: String, departure: TimeInterval, arrival: TimeInterval) -> Journey {
+        let stops = [stop("sp:\(from)", from, departure, departure), stop("sp:dourdan", "Dourdan", arrival, arrival)]
+        let leg = Leg(id: "\(id)-leg", kind: .transit, departure: t0 + departure, arrival: t0 + arrival, from: nil, to: nil, line: line, stops: stops)
+        return Journey(id: id, departure: t0 + departure, arrival: t0 + arrival, transfers: 0, walkingDuration: 0, fareCents: nil, status: nil, legs: [leg])
+    }
+
+    func testKeepsOurTrainEvenIfTheScheduleRanLate() throws {
+        // Notre RER : à Sermaise à 0 s (horaire recalé), départ à 40 s ; IDFM le fait partir à 10 s.
+        let ride = Leg(id: "ride", kind: .transit, departure: t0 - 600, arrival: t0 + 400, from: nil, to: nil, line: rerC,
+                       stops: [stop("sp:bfm", "Saint-Chéron", -600, -600), stop("sp:sermaise", "Sermaise", 0, 40), stop("sp:dourdan", "Dourdan", 400, 400)])
+        let ours = journey("ours", line: rerC, from: "Sermaise", departure: 10, arrival: 380)
+        let nextHour = journey("next", line: rerC, from: "Sermaise", departure: 3600, arrival: 3980)
+        let viaBus = journey("bus", line: bus, from: "Sermaise", departure: 120, arrival: 1500)
+        let picked = try XCTUnwrap(Journey.bestContinuation([nextHour, viaBus, ours], ride: ride, nextStop: 1))
+        XCTAssertEqual(picked.id, "ours")
+
+        // Un autre itinéraire nettement plus rapide (plus de 3 min) l'emporte quand même.
+        let faster = journey("faster", line: bus, from: "Sermaise", departure: 60, arrival: 100)
+        XCTAssertEqual(Journey.bestContinuation([ours, faster], ride: ride, nextStop: 1)?.id, "faster")
+
+        // Notre rame absente des résultats : le plus rapide de ceux qu'on peut encore prendre.
+        XCTAssertEqual(Journey.bestContinuation([nextHour, viaBus], ride: ride, nextStop: 1)?.id, "bus")
     }
 }

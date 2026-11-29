@@ -174,7 +174,7 @@ final class TripTrackerTests: XCTestCase {
 
         let onTrack = try XCTUnwrap(metro.path.dropFirst(metro.path.count / 2).first)
         let p1 = TripTracker.progress(for: journey, at: now, userLocation: onTrack)
-        XCTAssertEqual(p1.position, onTrack)
+        XCTAssertLessThan(try XCTUnwrap(p1.position).distance(to: onTrack), 1)
         XCTAssertFalse(p1.positionIsEstimated)
         XCTAssertEqual(p1.stopsRemaining, 5, "les arrêts restants viennent toujours des horaires")
 

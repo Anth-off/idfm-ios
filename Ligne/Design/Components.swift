@@ -145,39 +145,55 @@ struct TrafficAlert: View {
     }
 }
 
-/// Bandeau d'information compact : une ligne, touchée pour la lire en entier, croix pour la masquer.
+/// Bandeau d'information : trois lignes au plus, touché pour le lire en entier, croix pour le masquer.
+/// Orange pour une alerte (perturbation, mauvais sens), vert pour une confirmation (c'est noté, recalculé).
 struct NoticeBanner: View {
     let message: String
+    var isInfo = false
     let onDismiss: () -> Void
     @State private var expanded = false
 
+    private var accent: Color { isInfo ? Theme.live : Theme.warning }
+
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.warning)
-                .padding(.top, 1)
+            Image(systemName: isInfo ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(accent)
+                .padding(.top, 7)
+                .contentTransition(.symbolEffect(.replace))
             Text(message)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.warningText)
-                .lineLimit(expanded ? nil : 1)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(isInfo ? Theme.text : Theme.warningText)
+                .lineLimit(expanded ? nil : 3)
+                .lineSpacing(1.5)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 6)
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.snappy) { expanded.toggle() } }
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Theme.warningText.opacity(0.8))
-                    .frame(width: 28, height: 28)
+                    .foregroundStyle((isInfo ? Theme.muted : Theme.warningText).opacity(0.8))
+                    .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Masquer l'information")
         }
         .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .background(Theme.warningBackground.opacity(0.96), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.trailing, 4)
+        .padding(.vertical, 2)
+        .background(
+            (isInfo ? Theme.surfaceRaised : Theme.warningBackground).opacity(0.97),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 3).padding(.vertical, 10)
+        }
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+        .onChange(of: message) { _, _ in expanded = false }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Touchez pour lire le message en entier")
     }

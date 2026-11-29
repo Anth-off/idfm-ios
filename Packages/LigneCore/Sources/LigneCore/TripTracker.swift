@@ -125,8 +125,9 @@ public enum TripTracker {
                     let along = PolylineMath.project(userLocation, onto: track, cumulative: cum)
                     if let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
                        userLocation.distance(to: nearest) <= tolerance {
-                        // GPS précis : tel quel. Imprécis : ramené sur la voie.
-                        progress.position = accuracy > 50 ? nearest : userLocation
+                        // La rame est sur la voie : on la dessine sur le tracé de la ligne (le point bleu
+                        // du GPS, affiché à part, montre la position brute).
+                        progress.position = nearest
                         progress.positionIsEstimated = false
                         // Bon GPS : les arrêts restants se comptent là où est vraiment la rame,
                         // pas là où l'horaire la croit (la carte et le compte disent la même chose).
