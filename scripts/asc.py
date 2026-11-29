@@ -8,9 +8,11 @@
                       et y ajoute TESTER_EMAIL, ou à défaut le titulaire du compte.
   asc.py status       Affiche l'état des derniers builds et des testeurs du groupe.
   asc.py invite       Comme add-tester, puis renvoie l'invitation TestFlight par e-mail.
+  asc.py app-info     Met à jour la fiche de l'app : nom (APP_NAME) et politique de confidentialité
+                      (https://ACCOUNT_HOST/confidentialite), dans chaque langue de la fiche.
 
 Variables : ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID, LIGNE_BUNDLE_ID,
-            LIGNE_TEAM_ID (facultatif), TESTER_EMAIL (facultatif).
+            LIGNE_TEAM_ID (facultatif), TESTER_EMAIL (facultatif), APP_NAME et ACCOUNT_HOST (app-info).
 """
 
 import json
@@ -316,11 +318,76 @@ def invite(client, env):
     summary(["", f"Invitations TestFlight renvoyées : {sent}"])
 
 
+# --- app-info ----------------------------------------------------------------
+
+# Fiches figées (app en ligne, en cours d'examen…) : Apple refuse de les modifier.
+FROZEN_STATES = {"READY_FOR_SALE", "READY_FOR_DISTRIBUTION", "REPLACED_WITH_NEW_INFO", "IN_REVIEW",
+                 "WAITING_FOR_REVIEW", "PENDING_RELEASE", "PENDING_DEVELOPER_RELEASE", "PROCESSING_FOR_APP_STORE",
+                 "ACCEPTED"}
+
+
+def app_info(client, env):
+    """Nom de l'app et adresse de sa politique de confidentialité, dans chaque langue de la fiche."""
+    app_id = find_app(client, env["LIGNE_BUNDLE_ID"])
+    if not app_id:
+        print(f"::warning::Aucune app {env['LIGNE_BUNDLE_ID']} dans App Store Connect : fiche non mise à jour.")
+        return []
+    name = env.get("APP_NAME") or "Mon Réseau IDF"
+    host = env.get("ACCOUNT_HOST")
+    privacy = f"https://{host}/confidentialite" if host else None
+    lines = []
+    infos = client.call("GET", f"/apps/{app_id}/appInfos")["data"]
+    editable = [i for i in infos
+                if (i["attributes"].get("state") or i["attributes"].get("appStoreState")) not in FROZEN_STATES]
+    if not editable:
+        print("::notice::La fiche de l'app n'est pas modifiable en ce moment (app en examen ou en ligne).")
+        return []
+    for info in editable:
+        localizations = client.call("GET", f"/appInfos/{info['id']}/appInfoLocalizations")["data"]
+        for localization in localizations:
+            current = localization["attributes"]
+            locale = current.get("locale", "?")
+            changes = {}
+            if current.get("name") != name:
+                changes["name"] = name
+            if privacy and current.get("privacyPolicyUrl") != privacy:
+                changes["privacyPolicyUrl"] = privacy
+            if not changes:
+                lines.append(f"- {locale} : déjà à jour")
+                continue
+            try:
+                client.call("PATCH", f"/appInfoLocalizations/{localization['id']}", {
+                    "data": {"type": "appInfoLocalizations", "id": localization["id"], "attributes": changes}
+                })
+                lines.append(f"- {locale} : " + ", ".join(
+                    f"nom « {name} »" if key == "name" else f"confidentialité {privacy}" for key in changes))
+            except ApiError as error:
+                if "name" in changes and error.status == 409:
+                    print(f"::warning::Le nom « {name} » est refusé par Apple (sans doute déjà pris par une autre app). "
+                          "Choisissez-en un autre avec la variable GitHub LIGNE_APP_NAME (ex. « Mon Réseau IDF – Trajets »).")
+                    changes.pop("name")
+                    if changes:
+                        client.call("PATCH", f"/appInfoLocalizations/{localization['id']}", {
+                            "data": {"type": "appInfoLocalizations", "id": localization["id"], "attributes": changes}
+                        })
+                        lines.append(f"- {locale} : confidentialité {privacy} (nom refusé)")
+                    else:
+                        lines.append(f"- {locale} : nom refusé")
+                else:
+                    print(f"::warning::Fiche {locale} non mise à jour ({error.status}) : {error.body[:300]}")
+                    lines.append(f"- {locale} : non mise à jour ({error.status})")
+    summary(["### Fiche App Store", *lines])
+    for line in lines:
+        print(line)
+    return lines
+
+
 def main(argv):
-    if len(argv) != 2 or argv[1] not in ("prepare", "add-tester", "status", "invite"):
-        sys.exit("usage : asc.py prepare | add-tester | status | invite")
+    if len(argv) != 2 or argv[1] not in ("prepare", "add-tester", "status", "invite", "app-info"):
+        sys.exit("usage : asc.py prepare | add-tester | status | invite | app-info")
     env = {name: os.environ.get(name, "").strip() for name in
-           ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID", "LIGNE_TEAM_ID", "TESTER_EMAIL")}
+           ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID", "LIGNE_TEAM_ID", "TESTER_EMAIL",
+            "APP_NAME", "ACCOUNT_HOST")}
     missing = [n for n in ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID") if not env[n]]
     if missing:
         fail(f"Variables manquantes : {', '.join(missing)}")
@@ -333,6 +400,8 @@ def main(argv):
             add_testers(client, env)
         elif argv[1] == "status":
             status(client, env)
+        elif argv[1] == "app-info":
+            app_info(client, env)
         else:
             invite(client, env)
     except ApiError as error:

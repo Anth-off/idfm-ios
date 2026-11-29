@@ -170,5 +170,49 @@ class InviteTests(unittest.TestCase):
         self.assertEqual(asc.mask("titulaire@example.com"), "t***@example.com")
 
 
+
+class AppInfoTests(unittest.TestCase):
+    def setUp(self):
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+    def env(self):
+        return {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "APP_NAME": "Mon Réseau IDF", "ACCOUNT_HOST": "1-2-3-4.sslip.io"}
+
+    def test_name_and_privacy_url_are_set_in_each_language(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/appInfos", {"data": [
+                {"id": "live", "attributes": {"state": "READY_FOR_DISTRIBUTION"}},
+                {"id": "info1", "attributes": {"state": "PREPARE_FOR_SUBMISSION"}},
+            ]}),
+            ("GET", "/appInfos/info1/appInfoLocalizations", {"data": [
+                {"id": "fr", "attributes": {"locale": "fr-FR", "name": "Ligne IDF", "privacyPolicyUrl": None}},
+                {"id": "en", "attributes": {"locale": "en-US", "name": "Mon Réseau IDF",
+                                            "privacyPolicyUrl": "https://1-2-3-4.sslip.io/confidentialite"}},
+            ]}),
+            ("PATCH", "/appInfoLocalizations/fr", {"data": {}}),
+        ])
+        lines = asc.app_info(client, self.env())
+        patch = [c for c in client.calls if c[0] == "PATCH"]
+        self.assertEqual(len(patch), 1, "la langue déjà à jour n'est pas touchée")
+        self.assertEqual(patch[0][2]["data"]["attributes"], {
+            "name": "Mon Réseau IDF", "privacyPolicyUrl": "https://1-2-3-4.sslip.io/confidentialite"})
+        self.assertFalse([c for c in client.calls if "/appInfos/live/" in c[1]], "fiche en ligne : figée")
+        self.assertEqual(len(lines), 2)
+
+    def test_name_taken_keeps_privacy_url(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/appInfos", {"data": [{"id": "info1", "attributes": {"state": "PREPARE_FOR_SUBMISSION"}}]}),
+            ("GET", "/appInfos/info1/appInfoLocalizations", {"data": [
+                {"id": "fr", "attributes": {"locale": "fr-FR", "name": "Ligne IDF", "privacyPolicyUrl": None}}]}),
+            ("PATCH", "/appInfoLocalizations/fr", asc.ApiError(409, "ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE")),
+            ("PATCH", "/appInfoLocalizations/fr", {"data": {}}),
+        ])
+        lines = asc.app_info(client, self.env())
+        last = [c for c in client.calls if c[0] == "PATCH"][-1]
+        self.assertEqual(last[2]["data"]["attributes"], {"privacyPolicyUrl": "https://1-2-3-4.sslip.io/confidentialite"})
+        self.assertIn("nom refusé", lines[0])
+
 if __name__ == "__main__":
     unittest.main()

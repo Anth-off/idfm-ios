@@ -43,7 +43,7 @@ jobs:
       DOMAIN_SETTING: ${{ vars.LIGNE_ACCOUNT_HOST }}
       CLIENT_IDS: ${{ vars.LIGNE_BUNDLE_ID || 'com.anthoff.ligne' }}
       CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
-      APPLE_TEAM_ID: ${{ vars.LIGNE_TEAM_ID }}
+      APPLE_TEAM_ID: ${{ vars.LIGNE_TEAM_ID || '9P86WD9PWT' }}
       APPLE_KEY_ID: ${{ vars.APPLE_SIGNIN_KEY_ID }}
       APPLE_KEY_P8: ${{ secrets.APPLE_SIGNIN_KEY_P8 }}
       DIR: /opt/mon-reseau-idf
