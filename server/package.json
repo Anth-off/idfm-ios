@@ -1,0 +1,14 @@
+{
+  "name": "mon-reseau-idf-serveur",
+  "private": true,
+  "description": "Serveur de Mon Réseau IDF : comptes (Se connecter avec Apple), profil, lieux, favoris, trajets et habitudes.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test",
+    "backup": "node --disable-warning=ExperimentalWarning src/backup.js"
+  }
+}

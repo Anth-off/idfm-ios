@@ -26,3 +26,4 @@ proxy/.wrangler/
 .DS_Store
 
 .venv-asc/
+__pycache__/

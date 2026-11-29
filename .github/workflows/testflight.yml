@@ -74,6 +74,7 @@ jobs:
       - name: Écrire Config/Secrets.xcconfig
         env:
           PROXY_HOST: ${{ vars.LIGNE_PROXY_HOST || needs.relais.outputs.host }}
+          ACCOUNT_HOST: ${{ vars.LIGNE_ACCOUNT_HOST }}
           LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
           PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
         run: |
@@ -96,7 +97,13 @@ jobs:
             echo "LIGNE_PROXY_HOST = $PROXY_HOST"
             echo "LIGNE_PROXY_TOKEN = $token"
             echo "LIGNE_PRIM_KEY = $prim_key"
+            echo "LIGNE_ACCOUNT_HOST = $ACCOUNT_HOST"
           } > Config/Secrets.xcconfig
+          if [ -n "$ACCOUNT_HOST" ]; then
+            echo "Comptes : serveur $ACCOUNT_HOST"
+          else
+            echo "Comptes : pas de variable LIGNE_ACCOUNT_HOST, le profil dira « bientôt disponible »"
+          fi
           echo "Données de ce build : $mode"
           echo "DATA_MODE=$mode" >> "$GITHUB_ENV"
 
@@ -116,6 +123,24 @@ jobs:
             -archivePath "$RUNNER_TEMP/Ligne.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }}
+
+      # L'archive n'est pas signée : on y appose une signature locale qui porte les droits de l'app
+      # (« Se connecter avec Apple »), que l'export reprend en signant pour l'App Store.
+      - name: Inclure les droits de l'app
+        run: |
+          app=$(find "$RUNNER_TEMP/Ligne.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -1)
+          if [ -d "$app/Frameworks" ]; then
+            find "$app/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - --timestamp=none {} \;
+          fi
+          for extension in "$app"/PlugIns/*.appex; do
+            if [ -e "$extension" ]; then codesign --force --sign - --timestamp=none "$extension"; fi
+          done
+          codesign --force --sign - --timestamp=none --generate-entitlement-der --entitlements Ligne/Ligne.entitlements "$app"
+          if codesign -d --entitlements - "$app" 2>/dev/null | grep -q applesignin; then
+            echo "Droit « Se connecter avec Apple » inclus."
+          else
+            echo "::warning::Le droit « Se connecter avec Apple » n'a pas pu être inclus."
+          fi
 
       - name: Exporter et envoyer sur TestFlight
         run: |

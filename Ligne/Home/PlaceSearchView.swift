@@ -5,7 +5,7 @@ private struct FavoriteEntry: Identifiable {
     let name: String
     let icon: String
     let place: Place
-    var id: String { name }
+    var id: String { "\(name)|\(place.id)" }
 }
 
 /// Un lieu autour duquel chercher (destination, maison…), et son nom court.
@@ -99,6 +99,7 @@ struct PlaceSearchView: View {
         case .destination: return "Destination"
         case .home: return "Adresse de la maison"
         case .work: return "Adresse du travail"
+        case .favorite: return "Nouveau lieu favori"
         }
     }
 
@@ -254,7 +255,7 @@ struct PlaceSearchView: View {
         let favorites = [
             model.home.map { FavoriteEntry(name: "Maison", icon: "house.fill", place: $0) },
             model.work.map { FavoriteEntry(name: "Travail", icon: "briefcase.fill", place: $0) },
-        ].compactMap { $0 }
+        ].compactMap { $0 } + model.favorites.map { FavoriteEntry(name: $0.name, icon: "star.fill", place: $0.place) }
         if !favorites.isEmpty && (field == .origin || field == .destination) {
             Section("Favoris") {
                 ForEach(favorites) { entry in
@@ -376,6 +377,7 @@ struct PlaceSearchView: View {
         case .destination: model.destination = place
         case .home: model.home = place
         case .work: model.work = place
+        case .favorite: model.addFavorite(place)
         }
         model.remember(place)
         dismiss()

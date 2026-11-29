@@ -19,4 +19,7 @@ LIGNE_PROXY_TOKEN =
 // (une clé dans une app peut en être extraite par quiconque possède l'app).
 LIGNE_PRIM_KEY =
 
+// Serveur des comptes (Se connecter avec Apple, profil), SANS "https://". Vide = comptes pas encore disponibles.
+LIGNE_ACCOUNT_HOST =
+
 #include? "Secrets.xcconfig"

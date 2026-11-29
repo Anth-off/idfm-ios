@@ -76,11 +76,11 @@ def query(params):
 # --- prepare -----------------------------------------------------------------
 
 def ensure_bundle_id(client, identifier, name):
-    """Renvoie le préfixe d'équipe (seedId) de l'identifiant, en le déclarant au besoin."""
+    """Renvoie le préfixe d'équipe (seedId) et la référence de l'identifiant, en le déclarant au besoin."""
     found = client.call("GET", f"/bundleIds?{query({'filter[identifier]': identifier, 'limit': 5})}")["data"]
     for item in found:
         if item["attributes"].get("identifier") == identifier:
-            return item["attributes"].get("seedId")
+            return item["attributes"].get("seedId"), item.get("id")
     try:
         created = client.call("POST", "/bundleIds", {
             "data": {
@@ -96,7 +96,30 @@ def ensure_bundle_id(client, identifier, name):
             )
         raise
     print(f"Identifiant {identifier} déclaré chez Apple.")
-    return created["data"]["attributes"].get("seedId")
+    return created["data"]["attributes"].get("seedId"), created["data"].get("id")
+
+
+def ensure_sign_in_with_apple(client, bundle_resource_id):
+    """Active « Se connecter avec Apple » sur l'identifiant de l'app (exigé par son droit)."""
+    capabilities = client.call("GET", f"/bundleIds/{bundle_resource_id}/bundleIdCapabilities?limit=200")["data"]
+    if any(c["attributes"].get("capabilityType") == "APPLE_ID_AUTH" for c in capabilities):
+        return
+    try:
+        client.call("POST", "/bundleIdCapabilities", {
+            "data": {
+                "type": "bundleIdCapabilities",
+                "attributes": {
+                    "capabilityType": "APPLE_ID_AUTH",
+                    "settings": [{"key": "APPLE_ID_AUTH_APP_CONSENT", "options": [{"key": "PRIMARY_APP_CONSENT"}]}],
+                },
+                "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}}},
+            }
+        })
+        print("« Se connecter avec Apple » activé sur l'identifiant de l'app.")
+    except ApiError as error:
+        if error.status != 409:
+            print(f"::warning::Impossible d'activer « Se connecter avec Apple » ({error.status}) : "
+                  "activez-le sur developer.apple.com › Identifiers › l'app › Capabilities.")
 
 
 def find_app(client, bundle_id):
@@ -106,8 +129,10 @@ def find_app(client, bundle_id):
 
 def prepare(client, env):
     bundle_id = env["LIGNE_BUNDLE_ID"]
-    seed = ensure_bundle_id(client, bundle_id, "Ligne")
-    ensure_bundle_id(client, f"{bundle_id}.widgets", "Ligne Widgets")
+    seed, app_resource = ensure_bundle_id(client, bundle_id, "Mon Réseau IDF")
+    ensure_bundle_id(client, f"{bundle_id}.widgets", "Mon Réseau IDF Widgets")
+    if app_resource:
+        ensure_sign_in_with_apple(client, app_resource)
     team_id = env.get("LIGNE_TEAM_ID") or seed
     if not team_id:
         fail("Team ID introuvable. Ajoutez une variable GitHub LIGNE_TEAM_ID (developer.apple.com › Membership).")

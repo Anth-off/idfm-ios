@@ -12,6 +12,8 @@ final class TripHistory {
 
     private(set) var trips: [TripRecord] = []
     private(set) var validations: [NavigoValidation] = []
+    /// Prévenu à chaque ajout, modification ou suppression (synchronisation du profil).
+    @ObservationIgnored var onChange: ((SyncKind, String) -> Void)?
 
     private struct Stored: Codable {
         var trips: [TripRecord]
@@ -38,12 +40,14 @@ final class TripHistory {
         trips.removeAll { $0.id == trip.id }
         trips.append(trip)
         save()
+        onChange?(.trip, trip.id)
     }
 
     func add(_ validation: NavigoValidation) {
         guard !validations.contains(where: { abs($0.date.timeIntervalSince(validation.date)) < 5 }) else { return }
         validations.append(validation)
         save()
+        onChange?(.validation, SyncCoding.validationID(validation))
     }
 
     /// Le guidage sait où l'on a validé (la station de la ligne qu'on va prendre) : on la note.
@@ -52,6 +56,7 @@ final class TripHistory {
               validations[index].station == nil else { return }
         validations[index].station = station
         save()
+        onChange?(.validation, SyncCoding.validationID(validations[index]))
     }
 
     /// Les validations dont on connaît la position mais pas la station : la station la plus proche (Plans).
@@ -71,17 +76,35 @@ final class TripHistory {
     /// Supprimer un trajet de l'historique (un trajet guidé, ou la validation d'où il vient).
     func remove(_ trip: TripRecord) {
         if trip.source == .navigo {
+            let removed = validations.filter { abs($0.date.timeIntervalSince(trip.start)) < 1 }
             validations.removeAll { abs($0.date.timeIntervalSince(trip.start)) < 1 }
+            save()
+            for validation in removed { onChange?(.validation, SyncCoding.validationID(validation)) }
         } else {
             trips.removeAll { $0.id == trip.id }
+            save()
+            onChange?(.trip, trip.id)
         }
+    }
+
+    /// Supprimé sur un autre appareil.
+    func removeTrip(id: String) {
+        trips.removeAll { $0.id == id }
+        save()
+    }
+
+    /// Supprimée sur un autre appareil.
+    func removeValidation(syncID: String) {
+        validations.removeAll { SyncCoding.validationID($0) == syncID }
         save()
     }
 
     func clear() {
+        let removed = trips.map { (SyncKind.trip, $0.id) } + validations.map { (SyncKind.validation, SyncCoding.validationID($0)) }
         trips = []
         validations = []
         save()
+        for (kind, id) in removed { onChange?(kind, id) }
     }
 
     private func load() {

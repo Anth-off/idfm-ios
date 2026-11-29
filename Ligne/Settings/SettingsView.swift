@@ -7,10 +7,37 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @AppStorage(GuidanceSession.senderKey) private var senderName = ""
+    @AppStorage(WelcomeView.seenKey) private var welcomeSeen = true
+    @State private var showProfile = false
 
     var body: some View {
         @Bindable var model = model
         Form {
+            Section {
+                Button { showProfile = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: model.account.isSignedIn ? "person.crop.circle.fill.badge.checkmark" : "person.crop.circle.fill")
+                            .font(.system(size: 28))
+                            .symbolRenderingMode(.hierarchical)
+                            .foregroundStyle(model.account.isSignedIn ? Theme.live : Theme.text)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(model.account.user?.name ?? (model.account.isSignedIn ? "Mon profil" : "Se connecter avec Apple"))
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                            Text(model.account.isSignedIn ? "Lieux, favoris, trajets et habitudes sauvegardés" : "Retrouvez vos lieux, favoris et trajets partout")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.muted)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.faint)
+                    }
+                }
+            } header: {
+                Text("Compte")
+            }
+
             Section {
                 HStack {
                     Text("Source")
@@ -126,6 +153,7 @@ struct SettingsView: View {
                     }
                 }
                 .padding(.vertical, 4)
+                Button("Revoir la présentation") { welcomeSeen = false }
                 LabeledContent("Position utilisée", value: model.location.isGuiding ? "oui, trajet guidé en cours" : "non")
                 Text("Données : Île-de-France Mobilités, via la plateforme PRIM (API Navitia).")
                     .font(.system(size: 13))
@@ -139,6 +167,10 @@ struct SettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background.ignoresSafeArea())
+        .sheet(isPresented: $showProfile) {
+            ProfileView()
+                .presentationDragIndicator(.visible)
+        }
         .navigationTitle("Réglages")
         .toolbarBackground(Theme.background, for: .navigationBar)
     }

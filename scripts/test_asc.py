@@ -62,6 +62,32 @@ class PrepareTests(unittest.TestCase):
         asc.prepare(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "LIGNE_TEAM_ID": ""})
         self.assertFalse([c for c in client.calls if c[0] == "POST"])
 
+    def test_sign_in_with_apple_is_enabled_once(self):
+        existing = {"data": [{"id": "BID1", "attributes": {"identifier": "com.exemple.ligne", "seedId": "T"}}]}
+        widgets = {"data": [{"id": "BID2", "attributes": {"identifier": "com.exemple.ligne.widgets", "seedId": "T"}}]}
+        client = FakeClient([
+            ("GET", "/bundleIds?", existing),
+            ("GET", "/bundleIds?", widgets),
+            ("GET", "/bundleIds/BID1/bundleIdCapabilities", {"data": [{"attributes": {"capabilityType": "PUSH_NOTIFICATIONS"}}]}),
+            ("POST", "/bundleIdCapabilities", {"data": {}}),
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+        ])
+        asc.prepare(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "LIGNE_TEAM_ID": ""})
+        posted = [c[2] for c in client.calls if c[0] == "POST"]
+        self.assertEqual(len(posted), 1)
+        self.assertEqual(posted[0]["data"]["attributes"]["capabilityType"], "APPLE_ID_AUTH")
+        self.assertEqual(posted[0]["data"]["relationships"]["bundleId"]["data"]["id"], "BID1")
+
+        # Déjà actif : rien n'est envoyé.
+        client = FakeClient([
+            ("GET", "/bundleIds?", existing),
+            ("GET", "/bundleIds?", widgets),
+            ("GET", "/bundleIds/BID1/bundleIdCapabilities", {"data": [{"attributes": {"capabilityType": "APPLE_ID_AUTH"}}]}),
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+        ])
+        asc.prepare(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "LIGNE_TEAM_ID": ""})
+        self.assertFalse([c for c in client.calls if c[0] == "POST"])
+
     def test_missing_app_record_stops_with_instructions(self):
         existing = {"data": [{"attributes": {"identifier": "com.exemple.ligne", "seedId": "T"}}]}
         widgets = {"data": [{"attributes": {"identifier": "com.exemple.ligne.widgets", "seedId": "T"}}]}

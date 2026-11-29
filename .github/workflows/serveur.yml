@@ -1,0 +1,70 @@
+name: Serveur
+
+# Tests du serveur des comptes, puis déploiement sur le serveur Hetzner si les secrets HETZNER_HOST et
+# HETZNER_SSH_KEY sont renseignés (voir server/README.md).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["server/**"]
+
+concurrency:
+  group: serveur
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: Tests du serveur
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+        working-directory: server
+
+  deploy:
+    name: Déployer sur Hetzner
+    needs: tests
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ secrets.HETZNER_HOST }}
+      SSH_USER: ${{ secrets.HETZNER_USER || 'root' }}
+      SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+      DOMAIN: ${{ vars.LIGNE_ACCOUNT_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier la configuration
+        id: check
+        run: |
+          if [ -z "$HOST" ] || [ -z "$SSH_KEY" ]; then
+            echo "::notice::Secrets HETZNER_HOST et HETZNER_SSH_KEY absents : pas de déploiement (voir server/README.md)."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Envoyer et redémarrer
+        if: steps.check.outputs.skip != '1'
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploiement
+          chmod 600 ~/.ssh/deploiement
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh_cmd="ssh -i $HOME/.ssh/deploiement -o StrictHostKeyChecking=yes"
+          rsync -az --delete --exclude .env --exclude secrets --exclude data -e "$ssh_cmd" server/ "$SSH_USER@$HOST:/opt/mon-reseau-idf/"
+          $ssh_cmd "$SSH_USER@$HOST" 'cd /opt/mon-reseau-idf && docker compose up -d --build && docker image prune -f'
+
+      - name: Vérifier que le serveur répond
+        if: steps.check.outputs.skip != '1' && env.DOMAIN != ''
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "https://$DOMAIN/health"; then exit 0; fi
+            sleep 3
+          done
+          echo "::error::https://$DOMAIN/health ne répond pas"
+          exit 1
+
+      - name: Nettoyer la clé
+        if: always()
+        run: rm -f ~/.ssh/deploiement

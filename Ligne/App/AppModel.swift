@@ -64,9 +64,24 @@ final class AppModel {
     private(set) var trafficUpdated: Date?
 
     // Favoris et lieux récents
-    var home: Place? { didSet { Self.save(home, key: Keys.home) } }
-    var work: Place? { didSet { Self.save(work, key: Keys.work) } }
+    var home: Place? {
+        didSet {
+            Self.save(home, key: Keys.home)
+            account.noteChange(.place, "home")
+        }
+    }
+    var work: Place? {
+        didSet {
+            Self.save(work, key: Keys.work)
+            account.noteChange(.place, "work")
+        }
+    }
+    /// Lieux favoris nommés (« Salle de sport », « Chez Maman »).
+    private(set) var favorites: [FavoritePlace] = []
     private(set) var recents: [Place] = []
+
+    /// Le compte et la synchronisation du profil (lieux, favoris, réglages, trajets).
+    let account: AccountService
 
     // Guidage
     var guidance: GuidanceSession? {
@@ -87,9 +102,18 @@ final class AppModel {
         let forceDemo = UserDefaults.standard.bool(forKey: Keys.forceDemo)
         self.forceDemo = forceDemo
         self.service = Self.makeService(config: config, forceDemo: forceDemo)
+        self.account = AccountService(host: config.accountHost)
         self.home = Self.load(Place.self, key: Keys.home)
         self.work = Self.load(Place.self, key: Keys.work)
+        self.favorites = Self.load([FavoritePlace].self, key: Keys.favorites) ?? []
         self.recents = Self.load([Place].self, key: Keys.recents) ?? []
+        account.bridge = SyncBridge(
+            data: { [weak self] kind, id in self?.syncData(kind, id) },
+            apply: { [weak self] item in self?.applySync(item) },
+            allKeys: { [weak self] in self?.syncKeys() ?? [] },
+            settings: { SettingsSync.current() }
+        )
+        TripHistory.shared.onChange = { [weak self] kind, id in self?.account.noteChange(kind, id) }
         // Le trajet en cours ne reprend que quand on ouvre l'app (voir `resumeActiveTripIfNeeded`), jamais
         // quand iOS la lance en arrière-plan (automatisation Navigo, position) : fermée, elle reste fermée.
         NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -294,12 +318,102 @@ final class AppModel {
         Self.save(recents, key: Keys.recents)
     }
 
+    // MARK: Lieux favoris
+
+    func addFavorite(_ place: Place, name: String? = nil) {
+        guard place.kind != .currentLocation else { return }
+        let favorite = FavoritePlace(name: name ?? LigneFormat.shortName(place.name), place: place)
+        favorites.append(favorite)
+        saveFavorites()
+        account.noteChange(.favorite, favorite.id)
+    }
+
+    func renameFavorite(_ favorite: FavoritePlace, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = favorites.firstIndex(where: { $0.id == favorite.id }) else { return }
+        favorites[index].name = trimmed
+        saveFavorites()
+        account.noteChange(.favorite, favorite.id)
+    }
+
+    func removeFavorite(_ favorite: FavoritePlace) {
+        favorites.removeAll { $0.id == favorite.id }
+        saveFavorites()
+        account.noteChange(.favorite, favorite.id)
+    }
+
+    private func saveFavorites() {
+        Self.save(favorites, key: Keys.favorites)
+    }
+
+    // MARK: Synchronisation du profil
+
+    /// Le contenu actuel d'un élément synchronisé (nil : il n'existe plus).
+    private func syncData(_ kind: SyncKind, _ id: String) -> String? {
+        switch kind {
+        case .place:
+            let place = id == "home" ? home : (id == "work" ? work : nil)
+            return place.flatMap { SyncCoding.json($0) }
+        case .favorite:
+            return favorites.first { $0.id == id }.flatMap { SyncCoding.json($0) }
+        case .trip:
+            return TripHistory.shared.trips.first { $0.id == id }.flatMap { SyncCoding.json($0) }
+        case .validation:
+            return TripHistory.shared.validations.first { SyncCoding.validationID($0) == id }.flatMap { SyncCoding.json($0) }
+        case .setting:
+            return SettingsSync.current()[id]
+        }
+    }
+
+    /// Un élément venu du serveur (plus récent que celui de l'iPhone).
+    private func applySync(_ item: SyncItem) {
+        switch item.kind {
+        case .place:
+            let place = item.deleted ? nil : SyncCoding.decode(Place.self, from: item.data)
+            if item.id == "home" { home = place } else if item.id == "work" { work = place }
+        case .favorite:
+            let incoming = item.deleted ? nil : SyncCoding.decode(FavoritePlace.self, from: item.data)
+            if let index = favorites.firstIndex(where: { $0.id == item.id }) {
+                if let incoming { favorites[index] = incoming } else { favorites.remove(at: index) }
+            } else if let incoming {
+                favorites.append(incoming)
+            }
+            saveFavorites()
+        case .trip:
+            if item.deleted {
+                TripHistory.shared.removeTrip(id: item.id)
+            } else if let trip = SyncCoding.decode(TripRecord.self, from: item.data) {
+                TripHistory.shared.add(trip)
+            }
+        case .validation:
+            if item.deleted {
+                TripHistory.shared.removeValidation(syncID: item.id)
+            } else if let validation = SyncCoding.decode(NavigoValidation.self, from: item.data) {
+                TripHistory.shared.add(validation)
+            }
+        case .setting:
+            SettingsSync.apply(id: item.id, json: item.deleted ? nil : item.data)
+        }
+    }
+
+    /// Tout ce que l'iPhone a à envoyer à un nouveau compte.
+    private func syncKeys() -> [(SyncKind, String)] {
+        var keys: [(SyncKind, String)] = []
+        if home != nil { keys.append((.place, "home")) }
+        if work != nil { keys.append((.place, "work")) }
+        keys += favorites.map { (.favorite, $0.id) }
+        keys += TripHistory.shared.trips.map { (.trip, $0.id) }
+        keys += TripHistory.shared.validations.map { (.validation, SyncCoding.validationID($0)) }
+        return keys
+    }
+
     // MARK: Persistance
 
     private enum Keys {
         static let forceDemo = "forceDemo"
         static let home = "favorite.home"
         static let work = "favorite.work"
+        static let favorites = "favorites.places"
         static let recents = "recents"
     }
 

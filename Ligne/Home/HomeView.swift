@@ -2,7 +2,7 @@ import LigneCore
 import SwiftUI
 
 enum PlaceField: String, Identifiable {
-    case origin, destination, home, work
+    case origin, destination, home, work, favorite
     var id: String { rawValue }
 }
 
@@ -13,6 +13,9 @@ struct HomeView: View {
     @State private var showTime = false
     @State private var showResults = false
     @State private var swapTurns = 0.0
+    @State private var showProfile = false
+    @State private var renaming: FavoritePlace?
+    @State private var newName = ""
 
     var body: some View {
         NavigationStack {
@@ -55,8 +58,21 @@ struct HomeView: View {
                     .presentationDetents([.medium])
                     .presentationDragIndicator(.visible)
             }
+            .sheet(isPresented: $showProfile) {
+                ProfileView()
+                    .presentationDragIndicator(.visible)
+            }
+            .alert("Renommer le favori", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("Nom", text: $newName)
+                Button("Renommer") {
+                    if let renaming { model.renameFavorite(renaming, to: newName) }
+                    renaming = nil
+                }
+                Button("Annuler", role: .cancel) { renaming = nil }
+            }
             .task {
-                model.location.requestAccess()
+                // Au premier lancement, la localisation est demandée après la présentation.
+                if UserDefaults.standard.bool(forKey: WelcomeView.seenKey) { model.location.requestAccess() }
                 if model.statuses.isEmpty { await model.refreshTraffic() }
             }
         }
@@ -73,20 +89,52 @@ struct HomeView: View {
                     .foregroundStyle(Theme.text)
             }
             Spacer()
-            if model.isDemo {
-                DemoBadge()
-            } else {
-                HStack(spacing: 8) {
-                    LiveDot()
-                    Text("En direct")
+            VStack(alignment: .trailing, spacing: 12) {
+                profileButton
+                if model.isDemo {
+                    DemoBadge()
+                } else {
+                    HStack(spacing: 8) {
+                        LiveDot()
+                        Text("En direct")
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.live)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(Theme.liveBackground, in: Capsule())
                 }
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.live)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
-                .background(Theme.liveBackground, in: Capsule())
             }
         }
+    }
+
+    /// Le profil : initiales une fois connecté, silhouette sinon.
+    private var profileButton: some View {
+        Button { showProfile = true } label: {
+            ZStack {
+                if let initials = profileInitials {
+                    Circle().fill(LinearGradient(colors: [Theme.position, Color(hex: "B48CFF")], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Text(initials)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                } else {
+                    Circle().fill(Theme.surfaceRaised)
+                    Image(systemName: model.account.isSignedIn ? "person.fill.checkmark" : "person.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                }
+            }
+            .frame(width: 40, height: 40)
+            .overlay(Circle().strokeBorder(Theme.stroke))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(model.account.isSignedIn ? "Mon profil" : "Profil et connexion")
+    }
+
+    private var profileInitials: String? {
+        guard let name = model.account.user?.name, !name.isEmpty else { return nil }
+        let letters = name.split(separator: " ").prefix(2).compactMap(\.first)
+        return letters.isEmpty ? nil : String(letters).uppercased()
     }
 
     private var searchCard: some View {
@@ -190,15 +238,45 @@ struct HomeView: View {
     }
 
     private var favorites: some View {
-        Grid(horizontalSpacing: 10) {
-            GridRow {
-                FavoriteTile(title: "Maison", systemImage: "house.fill", place: model.home) {
-                    open(model.home, or: .home)
-                } onEdit: { picking = .home } onClear: { model.home = nil }
-                FavoriteTile(title: "Travail", systemImage: "briefcase.fill", place: model.work) {
-                    open(model.work, or: .work)
-                } onEdit: { picking = .work } onClear: { model.work = nil }
+        VStack(alignment: .leading, spacing: 10) {
+            Grid(horizontalSpacing: 10) {
+                GridRow {
+                    FavoriteTile(title: "Maison", systemImage: "house.fill", place: model.home) {
+                        open(model.home, or: .home)
+                    } onEdit: { picking = .home } onClear: { model.home = nil }
+                    FavoriteTile(title: "Travail", systemImage: "briefcase.fill", place: model.work) {
+                        open(model.work, or: .work)
+                    } onEdit: { picking = .work } onClear: { model.work = nil }
+                }
             }
+            // Les autres lieux favoris : un toucher pour y aller, appui long pour renommer ou retirer.
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(Array(model.favorites.enumerated()), id: \.element.id) { index, favorite in
+                        Button { open(favorite.place, or: .destination) } label: {
+                            Label(favorite.name, systemImage: "star.fill")
+                        }
+                        .buttonStyle(ChipButtonStyle())
+                        .contextMenu {
+                            Button("Renommer", systemImage: "pencil") {
+                                newName = favorite.name
+                                renaming = favorite
+                            }
+                            Button("Retirer", systemImage: "trash", role: .destructive) {
+                                withAnimation(.snappy) { model.removeFavorite(favorite) }
+                            }
+                        }
+                        .popIn(index)
+                        .transition(.scale.combined(with: .opacity))
+                    }
+                    Button { picking = .favorite } label: {
+                        Label(model.favorites.isEmpty ? "Ajouter un lieu favori" : "Ajouter", systemImage: "plus")
+                    }
+                    .buttonStyle(ChipButtonStyle(isOn: false))
+                }
+                .animation(.snappy, value: model.favorites)
+            }
+            .scrollIndicators(.hidden)
         }
     }
 

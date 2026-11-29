@@ -14,6 +14,8 @@ struct AppConfig {
     let proxyURL: URL?
     let proxyToken: String?
     let primKey: String?
+    /// Serveur des comptes (sans « https:// ») ; nil tant qu'il n'est pas configuré.
+    var accountHost: String? = nil
 
     var source: Source {
         if let proxyURL { return .proxy(proxyURL, token: proxyToken) }
@@ -28,7 +30,8 @@ struct AppConfig {
         let token = clean(bundle.object(forInfoDictionaryKey: "LigneProxyToken") as? String)
         let key = clean(bundle.object(forInfoDictionaryKey: "LignePrimKey") as? String)
         let url = host.flatMap { URL(string: "https://\($0)") }
-        return AppConfig(proxyURL: url, proxyToken: token, primKey: key)
+        let accountHost = clean(bundle.object(forInfoDictionaryKey: "LigneAccountHost") as? String)
+        return AppConfig(proxyURL: url, proxyToken: token, primKey: key, accountHost: accountHost)
     }
 
     private static func clean(_ value: String?) -> String? {

@@ -21,6 +21,7 @@ struct LigneApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(WelcomeView.seenKey) private var welcomeSeen = false
 
     var body: some View {
         TabView {
@@ -70,8 +71,24 @@ struct RootView: View {
             if phase == .active {
                 model.resumeActiveTripIfNeeded()
                 model.guidance?.refreshNow()
+                // Le profil se met à jour à chaque retour dans l'app (changements faits sur un autre appareil).
+                Task { await model.account.sync() }
             }
         }
-        .onAppear { model.resumeActiveTripIfNeeded() }
+        .onAppear {
+            model.resumeActiveTripIfNeeded()
+            model.account.checkAppleCredential()
+        }
+        // Premier lancement : la présentation, puis la demande de localisation.
+        .sheet(isPresented: Binding(
+            get: { !welcomeSeen && model.guidance == nil },
+            set: { presented in if !presented { welcomeSeen = true } }
+        )) {
+            WelcomeView {
+                welcomeSeen = true
+                model.location.requestAccess()
+            }
+            .interactiveDismissDisabled()
+        }
     }
 }

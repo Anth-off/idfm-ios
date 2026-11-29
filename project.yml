@@ -62,6 +62,12 @@ targets:
         LigneProxyHost: $(LIGNE_PROXY_HOST)
         LigneProxyToken: $(LIGNE_PROXY_TOKEN)
         LignePrimKey: $(LIGNE_PRIM_KEY)
+        LigneAccountHost: $(LIGNE_ACCOUNT_HOST)
+    entitlements:
+      path: Ligne/Ligne.entitlements
+      properties:
+        com.apple.developer.applesignin:
+          - Default
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(LIGNE_BUNDLE_ID)
