@@ -1,7 +1,9 @@
 // Service worker de Mon Réseau IDF : l'app s'ouvre même sans réseau (dernière version chargée), et les
 // alertes du guidage s'affichent écran verrouillé. Les données (API) ne sont jamais mises en cache ici.
-const CACHE = 'mon-reseau-idf-v1';
-const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/fonts/barlow-condensed-800.woff2'];
+const CACHE = 'mon-reseau-idf-v2';
+// La page de l'app sous son vrai nom (« / » répond en JSON aux outils qui ne demandent pas de HTML).
+const PAGE = '/index.html';
+const SHELL = [PAGE, '/manifest.webmanifest', '/icons/icon-192.png', '/fonts/barlow-condensed-800.woff2'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -28,10 +30,12 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('/', copy));
+          if (response.ok && (response.headers.get('content-type') ?? '').includes('text/html')) {
+            caches.open(CACHE).then((cache) => cache.put(PAGE, copy));
+          }
           return response;
         })
-        .catch(() => caches.match('/')),
+        .catch(() => caches.match(PAGE)),
     );
     return;
   }

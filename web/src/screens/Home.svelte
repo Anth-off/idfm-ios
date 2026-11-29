@@ -199,6 +199,7 @@
   <PlaceSearch
     title={picking === 'from' ? 'Départ' : picking === 'to' ? 'Où allez-vous ?' : picking === 'stop' ? 'Gare, station ou arrêt' : picking === 'home' ? 'Adresse de la maison' : 'Adresse du travail'}
     allowPosition={picking === 'from'}
+    stopsOnly={picking === 'stop'}
     onpick={pick}
     onclose={() => (picking = null)}
   />

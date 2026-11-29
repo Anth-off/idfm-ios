@@ -11,9 +11,10 @@
   let {
     title,
     allowPosition = false,
+    stopsOnly = false,
     onpick,
     onclose,
-  }: { title: string; allowPosition?: boolean; onpick: (place: Place | null) => void; onclose: () => void } = $props();
+  }: { title: string; allowPosition?: boolean; stopsOnly?: boolean; onpick: (place: Place | null) => void; onclose: () => void } = $props();
 
   let query = $state('');
   let results = $state<Place[]>([]);
@@ -58,7 +59,8 @@
       try {
         const found = await app.service.places(trimmed, app.position?.point ?? null);
         if (mine !== generation) return;
-        results = found.filter((p) => p.lat !== null && p.lon !== null);
+        // Pour les départs : seulement les gares et stations (le tableau des départs est celui d'une zone d'arrêt).
+        results = found.filter((p) => p.lat !== null && p.lon !== null && (!stopsOnly || p.kind === 'stopArea'));
         failure = null;
       } catch (error) {
         if (mine !== generation) return;
@@ -83,10 +85,12 @@
     requestAnimationFrame(() => input?.focus());
   });
 
+  const recents = $derived(stopsOnly ? app.saved.recents.filter((p) => p.kind === 'stopArea') : app.saved.recents);
+
   const quick = $derived(
     [
-      app.saved.home ? { key: 'home', icon: 'home', title: 'Maison', place: app.saved.home } : null,
-      app.saved.work ? { key: 'work', icon: 'work', title: 'Travail', place: app.saved.work } : null,
+      !stopsOnly && app.saved.home ? { key: 'home', icon: 'home', title: 'Maison', place: app.saved.home } : null,
+      !stopsOnly && app.saved.work ? { key: 'work', icon: 'work', title: 'Travail', place: app.saved.work } : null,
     ].filter((x): x is { key: string; icon: string; title: string; place: Place } => Boolean(x)),
   );
 </script>
@@ -129,9 +133,9 @@
             <span class="text"><strong>{item.title}</strong><small>{item.place.label}</small></span>
           </button>
         {/each}
-        {#if app.saved.recents.length}
+        {#if recents.length}
           <p class="eyebrow section">Récents</p>
-          {#each app.saved.recents as place (place.id)}
+          {#each recents as place (place.id)}
             <div class="row-wrap" animate:flip={{ duration: 250 }}>
               <button class="row" onclick={() => pick(place)}>
                 <span class="glyph"><Icon name={icon(place)} size={18} /></span>

@@ -14,6 +14,7 @@
     children,
     onlayout = () => {},
     label = 'Panneau',
+    topInset = 12,
   }: {
     snap?: Snap;
     snaps?: Snap[];
@@ -21,16 +22,17 @@
     children: Snippet;
     onlayout?: (layout: { bottom: number; left: number }) => void;
     label?: string;
+    /** Espace gardé en haut de l'écran quand la feuille est tout en haut (le bandeau du guidage). */
+    topInset?: number;
   } = $props();
 
   let viewport = $state({ width: 390, height: 844 });
   let dragHeight = $state<number | null>(null);
   let body: HTMLDivElement | undefined = $state();
   const desktop = $derived(viewport.width >= 960);
-  const top = 12;
 
   function heightFor(s: Snap): number {
-    const max = viewport.height - top;
+    const max = viewport.height - topInset;
     if (s === 'full') return max;
     if (s === 'half') return Math.min(max, Math.max(320, Math.round(viewport.height * 0.56)));
     return Math.min(max, Math.max(200, Math.round(viewport.height * 0.3)));

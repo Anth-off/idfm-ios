@@ -190,7 +190,7 @@
     {/if}
   </div>
 
-  <div class="map-buttons" style:bottom={`${layout.bottom + 14}px`} style:--left={`${layout.left}px`}>
+  <div class="map-buttons" class:hidden={snap === 'full' && layout.left === 0} style:bottom={`${layout.bottom + 14}px`} style:--left={`${layout.left}px`}>
     <button class="icon-button" onclick={() => guidance.setVoice(!app.voice)} aria-label={app.voice ? 'Couper les annonces vocales' : 'Activer les annonces vocales'} aria-pressed={app.voice}>
       <Icon name={app.voice ? 'speaker' : 'mute'} size={19} />
     </button>
@@ -201,7 +201,7 @@
     {/if}
   </div>
 
-  <Sheet bind:snap onlayout={(l) => (layout = l)} label="Détails du guidage">
+  <Sheet bind:snap onlayout={(l) => (layout = l)} topInset={topHeight + 22} label="Détails du guidage">
     {#snippet header()}
       <div class="status">
         <div class="eta">
@@ -457,7 +457,12 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    transition: bottom 0.5s var(--spring);
+    transition: bottom 0.5s var(--spring), opacity 0.25s;
+  }
+
+  .map-buttons.hidden {
+    opacity: 0;
+    pointer-events: none;
   }
 
   .map-buttons .icon-button {
