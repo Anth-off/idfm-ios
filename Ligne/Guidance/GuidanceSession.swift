@@ -273,6 +273,8 @@ final class GuidanceSession: Identifiable {
         if !isDemo {
             location.startGuidance()
             motion.start()
+            // Les fonds de carte des lignes souterraines, tant que le réseau est bon.
+            MapTilePrefetcher.shared.prefetch(journey)
         }
         update()
         activity.start(
@@ -591,20 +593,19 @@ final class GuidanceSession: Identifiable {
         }
         let since = boardingHeldSince[leg.id] ?? Date()
         boardingHeldSince[leg.id] = since
-        let frequent: Bool
-        switch leg.line?.mode {
-        case .metro, .tram, .cable, .other, .none: frequent = true
-        default: frequent = false
-        }
+        let frequent = leg.line?.mode.isFrequent ?? true
         // Jamais plus de 6 min (métro, navettes) ou 2 min (RER, train, bus) : ensuite, l'horaire reprend
         // la main (et « train raté » si on est vraiment resté sur le quai).
         guard Date().timeIntervalSince(since) < (frequent ? 360 : 120) else { return }
-        // On attend la prochaine rame annoncée sur ce quai (même ligne, même sens), sinon 15 s de plus.
-        let nextTrain = departures
-            .filter { $0.time > now.addingTimeInterval(20) && $0.line.id == leg.line?.id && Realtime.sameDirection(leg.line, $0) }
+        // On attend la prochaine rame annoncée sur ce quai (même ligne, même sens), y compris celle qui
+        // entre en station ou y est encore : c'est elle qu'on prend, pas la suivante (sinon le trajet suit
+        // une rame de retard). On revérifie 15 s plus tard ; sans annonce, 15 s de plus aussi.
+        let announced = departuresKey != nil && departuresKey == Self.quayKey(for: leg) ? departures : []
+        let nextTrain = announced
+            .filter { $0.time >= now.addingTimeInterval(-30) && Realtime.sameDirection(leg.line, $0) }
             .map(\.time).min()
-        let hold = min(nextTrain ?? now.addingTimeInterval(15), now.addingTimeInterval(frequent ? 600 : 300))
-        journey = journey.departed(legIndex: index, stopIndex: 0, at: max(hold, now.addingTimeInterval(15)))
+        let hold = min(max(nextTrain ?? now, now.addingTimeInterval(15)), now.addingTimeInterval(frequent ? 600 : 300))
+        journey = journey.departed(legIndex: index, stopIndex: 0, at: hold)
         update()
         // Alertes et Live Activity recalées de temps en temps, pas à chaque passage.
         if Date().timeIntervalSince(holdSyncedAt) >= 30 {
@@ -826,6 +827,7 @@ final class GuidanceSession: Identifiable {
         if routeChanged {
             shareNeedsLegs = true
             departuresKey = nil
+            if !isDemo { MapTilePrefetcher.shared.prefetch(updated) }
         }
         await rescheduleAlerts()
         save()
@@ -886,27 +888,41 @@ final class GuidanceSession: Identifiable {
     // MARK: Temps réel
 
     /// Dans la rame : l'heure d'arrivée réelle de **notre** rame au point de descente,
-    /// toutes les 30 s (20 s au dernier arrêt). Si elle n'est plus annoncée, elle est arrivée.
+    /// toutes les 30 s (20 s au dernier arrêt). RER, train, bus : si elle n'est plus annoncée, elle est
+    /// arrivée. Métro, tram, navettes : la rame annoncée la plus proche de notre estimation.
     private func refreshRideRealtime() async {
         let interval: TimeInterval = (progress.stopsRemaining ?? 9) <= 1 ? 20 : 30
         guard progress.phase == .riding, let index = progress.legIndex,
               Date().timeIntervalSince(realtimeFetchedAt) >= interval else { return }
         let leg = journey.legs[index]
+        let frequent = leg.line?.mode.isFrequent ?? true
         guard let lineID = leg.line?.id, let alightStop = leg.alightingStop,
-              alightStop.baseArrival != nil || leg.vehicleJourneyID != nil else { return }
+              frequent || alightStop.baseArrival != nil || leg.vehicleJourneyID != nil else { return }
         realtimeFetchedAt = Date()
         guard let arrivals = try? await service.arrivals(stopPointID: alightStop.id, lineID: lineID, count: 8),
               progress.phase == .riding, progress.legIndex == index, journey.legs[index].id == leg.id else { return }
         let current = journey.legs[index]
         let last = current.stops.count - 1
-        if Realtime.passage(of: current, at: last, in: arrivals) != nil {
-            realtimeTracked.insert(current.id)
-        } else if realtimeTracked.contains(current.id), Realtime.hasPassed(current, stopIndex: last, in: arrivals, now: now) {
-            // Notre rame n'est plus annoncée : elle est arrivée (sous terre, sans GPS ni capteurs sûrs).
-            alight(legIndex: index, at: now)
-            return
+        let correction: TimeInterval?
+        if frequent {
+            // Métro, tram, navettes : on est monté dans la rame qui venait, pas forcément celle de
+            // l'itinéraire. On suit l'arrivée annoncée la plus proche de notre estimation, sans sauter
+            // d'une rame à l'autre. Une rame qui disparaît de la liste ne prouve pas qu'on est arrivé :
+            // c'était peut-être celle d'avant.
+            let estimate = current.stops[last].arrival
+            correction = Realtime.nearestPassage(to: estimate, line: current.line, in: arrivals)
+                .map { $0.time.timeIntervalSince(estimate) }
+        } else {
+            if Realtime.passage(of: current, at: last, in: arrivals) != nil {
+                realtimeTracked.insert(current.id)
+            } else if realtimeTracked.contains(current.id), Realtime.hasPassed(current, stopIndex: last, in: arrivals, now: now) {
+                // Notre rame n'est plus annoncée : elle est arrivée (sous terre, sans GPS ni capteurs sûrs).
+                alight(legIndex: index, at: now)
+                return
+            }
+            correction = Realtime.delta(of: current, at: last, in: arrivals)
         }
-        guard let delta = Realtime.delta(of: current, at: last, in: arrivals), abs(delta) >= 30 else { return }
+        guard let delta = correction, abs(delta) >= 30 else { return }
         let nextStop = current.stops.firstIndex { $0.arrival > now } ?? last
         // Avec les capteurs, l'arrêt suivant suit la rame elle-même ; le temps réel recale la suite.
         let from = sensorsActive && !location.hasGPSSpeed ? nextStop + 1 : nextStop
@@ -920,15 +936,12 @@ final class GuidanceSession: Identifiable {
     private func refreshBoardingRealtime() async {
         guard progress.phase == .riding, let index = progress.legIndex else { return }
         let leg = journey.legs[index]
-        let frequent: Bool
-        switch leg.line?.mode {
-        case .metro, .tram, .cable, .other, .none: frequent = true
-        default: frequent = false
-        }
-        // Au métro, on a pu prendre la rame d'avant : une montée sentie par les capteurs fait foi.
+        // Métro, tram, navettes : on monte dans la rame qui vient, pas forcément celle de l'itinéraire.
+        // Recaler sur celle-ci mettrait le trajet une rame en retard sur celle où l'on est ; la retenue
+        // au quai suit déjà les prochains passages tant qu'on y attend.
+        guard !(leg.line?.mode.isFrequent ?? true) else { return }
         // RER, train, bus ne partent pas en avance : le temps réel du quai l'emporte.
         guard leg.stops.count >= 2, now < leg.stops[1].arrival, onBoardLegID != leg.id,
-              !(frequent && boardedLegs.contains(leg.id)),
               now.timeIntervalSince(leg.departure) < 900,
               Date().timeIntervalSince(boardingRealtimeAt) >= 20,
               let line = leg.line, let stop = leg.boardingStop else { return }
@@ -946,6 +959,43 @@ final class GuidanceSession: Identifiable {
         needsSync = true
     }
 
+    /// Clé des prochains passages au quai de montée d'une section (arrêt et ligne).
+    static func quayKey(for leg: Leg) -> String? {
+        leg.boardingStop.map { "\($0.id)|\(leg.line?.id ?? "")" }
+    }
+
+    /// Avant de monter : de combien décaler le départ de la section `index` d'après les prochains passages.
+    /// RER, train, bus : l'heure réelle de la rame de l'itinéraire. Métro, tram, navettes : la première
+    /// rame qui part une fois qu'on est sur le quai, quelle que soit celle de l'itinéraire ; pendant une
+    /// retenue au quai (rame partie sans nous), c'est la retenue qui choisit.
+    private func departureCorrection(legIndex index: Int, passages: [Departure]) -> TimeInterval? {
+        let leg = journey.legs[index]
+        guard leg.line?.mode.isFrequent ?? true else {
+            return Realtime.delta(of: leg, at: 0, arrival: false, in: passages)
+        }
+        guard boardingHeldSince[leg.id] == nil else { return nil }
+        // 20 s de marge : une rame encore à quai, annoncée au départ depuis peu, se prend encore.
+        let ready = readyToBoard(legIndex: index).addingTimeInterval(-20)
+        if let train = Realtime.firstCatchable(after: ready, line: leg.line, in: passages) {
+            return train.time.timeIntervalSince(leg.departure)
+        }
+        // Les passages annoncés ne vont pas jusque-là : l'heure réelle de la rame de l'itinéraire.
+        return Realtime.delta(of: leg, at: 0, arrival: false, in: passages)
+    }
+
+    /// Heure à partir de laquelle on peut monter dans la section `index` : fin de la section d'avant
+    /// d'après l'horaire, ou plus tard si, à pied, le GPS montre qu'on n'y sera pas avant.
+    private func readyToBoard(legIndex index: Int) -> Date {
+        var ready = journey.readyTime(forLeg: index, now: now)
+        let leg = journey.legs[index]
+        if progress.phase == .walking || progress.phase == .transfer || progress.phase == .notStarted,
+           let here = gpsCoordinate, location.hasGPSSpeed,
+           let quay = leg.boardingStop?.coordinate, let mode = leg.line?.mode {
+            ready = max(ready, now.addingTimeInterval(Missed.walkingTime(from: here, to: quay, tolerance: mode.atStopTolerance)))
+        }
+        return ready
+    }
+
     /// Prochains passages et voie au quai de la prochaine ligne, rafraîchis toutes les 30 s.
     func refreshDeparturesIfNeeded(force: Bool = false) async {
         guard let leg = upcomingTransit, let stop = leg.boardingStop else {
@@ -955,7 +1005,7 @@ final class GuidanceSession: Identifiable {
             return
         }
         if boarding == nil { boarding = BoardingInfo.make(leg: leg, realtime: departures) }
-        let key = "\(stop.id)|\(leg.line?.id ?? "")"
+        let key = Self.quayKey(for: leg) ?? stop.id
         if !force, key == departuresKey, Date().timeIntervalSince(departuresFetchedAt) < 30 { return }
         departuresKey = key
         departuresFetchedAt = Date()
@@ -975,13 +1025,13 @@ final class GuidanceSession: Identifiable {
             departuresError = nil
             boarding = BoardingInfo.make(leg: leg, realtime: found)
             if let index = journey.legs.firstIndex(where: { $0.id == leg.id }),
-               let delta = Realtime.delta(of: journey.legs[index], at: 0, arrival: false, in: found),
+               let delta = departureCorrection(legIndex: index, passages: found),
                abs(delta) >= 30 {
                 // Notre rame prévue est déjà partie sans nous (on attend la suivante) : ne pas la
                 // remettre « partie », l'écran basculerait sans cesse entre « à bord » et « en attente ».
                 let departs = journey.legs[index].departure.addingTimeInterval(delta)
                 if departs >= now.addingTimeInterval(-30) || boardedLegs.contains(leg.id) {
-                    await apply(journey.delayed(by: delta, fromLeg: index))
+                    await apply(journey.boardingRetimed(legIndex: index, departingAt: departs))
                 }
             }
         } catch {

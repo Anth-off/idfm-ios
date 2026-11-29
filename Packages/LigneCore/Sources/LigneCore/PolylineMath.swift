@@ -128,3 +128,35 @@ public enum PolylineMath {
         return point(on: path, cumulative: cum, at: (cum.last ?? 0) * min(1, max(0, fraction)))
     }
 }
+
+// MARK: - Préchargement de la carte
+
+/// Sous terre, le réseau mobile est lent ou absent : là où va la rame, la carte resterait grise
+/// (fonds de carte pas encore chargés). Ces points, le long des lignes probablement souterraines
+/// du trajet, sont ceux où faire charger la carte au départ, tant que le réseau est bon.
+public enum MapPrefetch {
+    /// Tous les `spacing` mètres le long du métro, du RER et du train dans Paris, et des navettes
+    /// (CDGVAL, Orlyval, en partie en tunnel) ; au plus `limit` points, répartis sur tout le trajet.
+    public static func points(for journey: Journey, spacing: Double = 400, limit: Int = 40) -> [Coordinate] {
+        var points: [Coordinate] = []
+        for leg in journey.legs where leg.kind == .transit {
+            guard let mode = leg.line?.mode, mode != .bus, mode != .tram, mode != .cable else { continue }
+            let path = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
+            guard path.count >= 2 else { continue }
+            let cum = PolylineMath.cumulative(path)
+            let length = cum.last ?? 0
+            var distance = 0.0
+            while true {
+                if let point = PolylineMath.point(on: path, cumulative: cum, at: distance),
+                   mode == .other || Underground.isLikely(mode: mode, at: point) {
+                    points.append(point)
+                }
+                if distance >= length { break }
+                distance = min(distance + spacing, length)
+            }
+        }
+        guard points.count > limit, limit > 0 else { return points }
+        let step = Double(points.count) / Double(limit)
+        return (0..<limit).map { points[Int(Double($0) * step)] }
+    }
+}

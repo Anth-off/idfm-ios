@@ -11,6 +11,8 @@ struct GuidanceView: View {
     @State private var camera: MapCameraPosition = .automatic
     @State private var following = true
     @State private var cameraDistance: Double = 1600
+    /// Centre donné à la caméra pour suivre une position estimée (sous terre).
+    @State private var followedCenter: Coordinate?
     @State private var showTransfer = false
     @State private var showShare = false
     @State private var celebrate = false
@@ -166,9 +168,13 @@ struct GuidanceView: View {
         // Les panneaux changent de taille : la position reste au milieu de la carte visible.
         .onChange(of: topInset) { _, _ in if following { recenter(animated: true) } }
         .onChange(of: bottomInset) { _, _ in if following { recenter(animated: true) } }
-        // Suivi fluide : la position change 5 fois par seconde, la caméra glisse avec elle.
-        .onChange(of: session.livePosition) { _, _ in
-            if following && !usesGPS { recenter(animated: true) }
+        // Sous terre, la position change 5 fois par seconde. La caméra ne bouge que quand la rame
+        // s'éloigne du centre, puis y revient d'un coup : une carte sans cesse en mouvement ne charge
+        // pas ses fonds (quadrillage gris) et fait chauffer l'iPhone.
+        .onChange(of: session.livePosition) { _, position in
+            guard following, !usesGPS, let position else { return }
+            let moved = followedCenter.map { position.distance(to: $0) } ?? .infinity
+            if moved >= max(10, cameraDistance * 0.04) { recenter(animated: true) }
         }
         .onChange(of: usesGPS) { _, _ in
             if following { recenter(animated: true) }
@@ -376,13 +382,15 @@ struct GuidanceView: View {
         let target: MapCameraPosition
         if !session.liveIsEstimated && !session.isDemo {
             target = .userLocation(followsHeading: false, fallback: .automatic)
+            followedCenter = nil
         } else if let position = session.livePosition {
             target = .camera(MapCamera(centerCoordinate: position.cl, distance: cameraDistance))
+            followedCenter = position
         } else {
             return
         }
         if animated {
-            withAnimation(.linear(duration: 0.25)) { camera = target }
+            withAnimation(.easeInOut(duration: 0.6)) { camera = target }
         } else {
             camera = target
         }

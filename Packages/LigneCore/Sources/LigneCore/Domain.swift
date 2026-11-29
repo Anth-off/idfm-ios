@@ -84,6 +84,16 @@ public enum TransitMode: String, Codable, Sendable {
     /// Le métro s'affiche dans un rond, le RER et le train dans un carré arrondi.
     public var isUnderground: Bool { self == .metro || self == .rer }
 
+    /// Métro, tram, navettes (CDGVAL, Orlyval), téléphérique : une rame toutes les quelques minutes.
+    /// On monte dans celle qui vient, pas forcément celle de l'itinéraire ; RER, train et bus, eux,
+    /// se prennent à l'heure dite.
+    public var isFrequent: Bool {
+        switch self {
+        case .metro, .tram, .cable, .other: return true
+        case .rer, .train, .bus: return false
+        }
+    }
+
     /// Longueur typique d'un quai (en mètres) : PRIM ne donne qu'un point par quai,
     /// souvent au milieu, alors qu'un RER de 225 m s'étend bien au-delà.
     public var platformLength: Double {

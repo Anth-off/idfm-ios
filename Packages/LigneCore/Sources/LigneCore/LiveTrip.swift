@@ -74,6 +74,34 @@ public enum Realtime {
         }
     }
 
+    /// Métro, tram, navettes : on ne sait pas dans quelle rame on est monté (celle qui venait), seulement
+    /// où on en est. Notre rame est le passage annoncé (même ligne, même sens) le plus proche de l'heure
+    /// estimée, à condition d'en être assez près pour ne pas la confondre avec la précédente ou la
+    /// suivante : moins de 40 % de l'écart avec ses voisines, et jamais plus de `window`.
+    /// Une rame déjà arrivée a disparu de la liste : la suivante, une rame plus loin, n'est pas retenue.
+    public static func nearestPassage(to estimate: Date, line: LineInfo?, in passages: [Departure], window: TimeInterval = 150) -> Departure? {
+        let ours = passages.filter { sameDirection(line, $0) }.sorted { $0.time < $1.time }
+        guard let index = ours.indices.min(by: {
+            abs(ours[$0].time.timeIntervalSince(estimate)) < abs(ours[$1].time.timeIntervalSince(estimate))
+        }) else { return nil }
+        let match = ours[index]
+        var limit = window
+        // Deux annonces à moins de 20 s d'écart sont la même rame (deux sources) : pas une voisine.
+        if let before = ours[..<index].last(where: { match.time.timeIntervalSince($0.time) >= 20 }) {
+            limit = min(limit, 0.4 * match.time.timeIntervalSince(before.time))
+        }
+        if let after = ours[(index + 1)...].first(where: { $0.time.timeIntervalSince(match.time) >= 20 }) {
+            limit = min(limit, 0.4 * after.time.timeIntervalSince(match.time))
+        }
+        return abs(match.time.timeIntervalSince(estimate)) <= limit ? match : nil
+    }
+
+    /// Métro, tram, navettes : la première rame annoncée (même ligne, même sens) qui part après `readyAt`,
+    /// l'heure où l'on sera sur le quai. C'est elle qu'on prendra, quelle que soit celle de l'itinéraire.
+    public static func firstCatchable(after readyAt: Date, line: LineInfo?, in passages: [Departure]) -> Departure? {
+        passages.filter { $0.time >= readyAt && sameDirection(line, $0) }.min { $0.time < $1.time }
+    }
+
     /// « vehicle_journey:IDFM:…:RealTime:123 » → « vehicle_journey:IDFM:… » : la rame modifiée en temps réel
     /// garde l'identifiant de la rame prévue avant ce suffixe.
     static func baseVehicleJourney(_ id: String) -> String {
@@ -123,6 +151,17 @@ extension Journey {
         return copy
     }
 
+    /// Avant de monter : la rame à prendre part à `time`, plus tôt ou plus tard que prévu (temps réel, ou
+    /// rame d'avant au métro). Une rame plus tôt écourte la marche ou l'attente d'avant : sinon l'attente
+    /// prévue au quai durerait encore alors que la rame est partie avec nous.
+    public func boardingRetimed(legIndex: Int, departingAt time: Date) -> Journey {
+        guard legs.indices.contains(legIndex) else { return self }
+        var copy = delayed(by: time.timeIntervalSince(legs[legIndex].departure), fromLeg: legIndex)
+        copy.pullEarlierLegs(before: legIndex, notAfter: copy.legs[legIndex].departure)
+        copy.departure = min(copy.departure, copy.legs[legIndex].departure)
+        return copy
+    }
+
     /// Même itinéraire (mêmes lignes, mêmes arrêts de montée, départs à 2 min près) : un recalcul qui
     /// retombe dessus ne doit ni notifier ni prévenir les proches.
     public func isSameRoute(as other: Journey, tolerance: TimeInterval = 120) -> Bool {
@@ -133,6 +172,14 @@ extension Journey {
                 && LigneFormat.shortName(x.boardingStop?.name ?? "") == LigneFormat.shortName(y.boardingStop?.name ?? "")
                 && abs(x.departure.timeIntervalSince(y.departure)) <= tolerance
         }
+    }
+
+    /// Heure à partir de laquelle on peut monter dans la section `index` d'après l'horaire : fin de la marche,
+    /// de la correspondance ou de la ligne d'avant (jamais avant `now`).
+    public func readyTime(forLeg index: Int, now: Date) -> Date {
+        guard legs.indices.contains(index),
+              let previous = legs[..<index].last(where: { $0.kind != .wait && $0.duration > 0 }) else { return now }
+        return max(now, previous.arrival)
     }
 
     /// Index de la première ligne à prendre qu'on ne peut plus attraper.
@@ -683,8 +730,13 @@ public enum Missed {
     /// À pied vers le quai : arrivera-t-on après le départ ? (distance × 1,3 pour les détours, 1,25 m/s)
     public static func walkingRisk(from position: Coordinate, to quay: Coordinate, tolerance: Double,
                                    departure: Date, now: Date, margin: TimeInterval = 60) -> Bool {
-        let distance = max(0, position.distance(to: quay) - tolerance) * 1.3
-        return now.addingTimeInterval(distance / 1.25) > departure.addingTimeInterval(margin)
+        now.addingTimeInterval(walkingTime(from: position, to: quay, tolerance: tolerance)) > departure.addingTimeInterval(margin)
+    }
+
+    /// Temps de marche jusqu'au quai, à vol d'oiseau × 1,3 pour les détours, à 1,25 m/s.
+    /// Sous-estimé pour une gare souterraine (escaliers, couloirs) : à combiner avec l'horaire.
+    public static func walkingTime(from position: Coordinate, to quay: Coordinate, tolerance: Double) -> TimeInterval {
+        max(0, position.distance(to: quay) - tolerance) * 1.3 / 1.25
     }
 }
 

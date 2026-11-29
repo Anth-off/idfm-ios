@@ -601,3 +601,133 @@ final class AuditTests: XCTestCase {
         XCTAssertEqual(spliced.transitLegs[0].arrival, rer.arrival)
     }
 }
+
+/// Métro, tram, navettes : on monte dans la rame qui vient. Le trajet suit cette rame-là, pas celle
+/// de l'itinéraire (le bug de la ligne 4 : l'app avait une rame, 2 minutes, de retard sur la vraie).
+final class FrequentServiceTests: XCTestCase {
+    private let metro = LineInfo(id: "line:IDFM:C01374", code: "4", mode: .metro, modeName: "Métro", colorHex: "BE418D", textColorHex: "FFFFFF",
+                                 direction: "Bagneux - Lucie Aubrac (Bagneux)")
+    private let t0 = Date(timeIntervalSince1970: 80_000)
+
+    private func passage(_ offset: TimeInterval, to direction: String = "Bagneux - Lucie Aubrac (Bagneux)") -> Departure {
+        var line = metro
+        line.direction = direction
+        return Departure(time: t0 + offset, baseTime: nil, direction: line.shortDirection, line: line,
+                         stopPointID: nil, isRealtime: true)
+    }
+
+    func testFrequentModes() {
+        XCTAssertTrue(TransitMode.metro.isFrequent)
+        XCTAssertTrue(TransitMode.tram.isFrequent)
+        XCTAssertTrue(TransitMode.cable.isFrequent)
+        XCTAssertTrue(TransitMode.other.isFrequent, "CDGVAL, Orlyval")
+        XCTAssertFalse(TransitMode.rer.isFrequent)
+        XCTAssertFalse(TransitMode.train.isFrequent)
+        XCTAssertFalse(TransitMode.bus.isFrequent)
+        XCTAssertEqual(RideObserver.earlyBoarding(.metro), 180)
+        XCTAssertEqual(RideObserver.earlyBoarding(.rer), 45)
+    }
+
+    /// En route : l'arrivée annoncée la plus proche de notre estimation, dans notre sens.
+    func testNearestPassageFollowsOurTrain() {
+        let arrivals = [passage(-150), passage(5, to: "Porte de Clignancourt (Paris)"), passage(40), passage(190)]
+        let match = Realtime.nearestPassage(to: t0, line: metro, in: arrivals)
+        XCTAssertEqual(match?.time, t0 + 40, "pas la rame d'en face, même plus proche")
+    }
+
+    /// Notre rame est arrivée (elle n'est plus annoncée) : la suivante, une rame plus loin, n'est pas la nôtre.
+    func testNearestPassageNeverJumpsToTheNextTrain() {
+        let arrivals = [passage(150), passage(300), passage(450)]
+        XCTAssertNil(Realtime.nearestPassage(to: t0, line: metro, in: arrivals))
+        // Même à 90 s, si les rames passent toutes les 2 min 30 : trop près de l'écart entre deux rames.
+        XCTAssertNil(Realtime.nearestPassage(to: t0, line: metro, in: [passage(90), passage(240)]))
+        // Une seule rame annoncée : jamais plus de 2 min 30 d'écart.
+        XCTAssertEqual(Realtime.nearestPassage(to: t0, line: metro, in: [passage(100)])?.time, t0 + 100)
+        XCTAssertNil(Realtime.nearestPassage(to: t0, line: metro, in: [passage(200)]))
+    }
+
+    /// La même rame annoncée deux fois (à quelques secondes) n'est pas une voisine.
+    func testDuplicateAnnouncementIsNotANeighbour() {
+        let arrivals = [passage(30), passage(38), passage(200)]
+        XCTAssertEqual(Realtime.nearestPassage(to: t0, line: metro, in: arrivals)?.time, t0 + 30)
+    }
+
+    /// Sur le quai : la rame qui entre en station (ou y est encore), pas la suivante ; dans notre sens.
+    func testFirstCatchableTrain() {
+        let departures = [passage(-40), passage(5, to: "Porte de Clignancourt (Paris)"), passage(10), passage(160)]
+        XCTAssertEqual(Realtime.firstCatchable(after: t0 - 20, line: metro, in: departures)?.time, t0 + 10)
+        XCTAssertEqual(Realtime.firstCatchable(after: t0 + 40, line: metro, in: departures)?.time, t0 + 160,
+                       "encore en chemin : la rame d'après")
+        XCTAssertNil(Realtime.firstCatchable(after: t0 + 600, line: metro, in: departures))
+    }
+
+    /// On peut monter une fois la marche (ou la ligne d'avant) finie, jamais avant maintenant.
+    func testReadyTimeFollowsThePreviousLeg() {
+        let walk = Leg(id: "walk", kind: .walk, departure: t0, arrival: t0 + 300, from: nil, to: nil)
+        let wait = Leg(id: "wait", kind: .wait, departure: t0 + 300, arrival: t0 + 420, from: nil, to: nil)
+        let ride = Leg(id: "m4", kind: .transit, departure: t0 + 420, arrival: t0 + 1200, from: nil, to: nil, line: metro)
+        let journey = Journey(id: "j", departure: t0, arrival: t0 + 1200, transfers: 0, walkingDuration: 300,
+                              fareCents: nil, status: nil, legs: [walk, wait, ride])
+        XCTAssertEqual(journey.readyTime(forLeg: 2, now: t0), t0 + 300, "fin de la marche, pas de l'attente prévue")
+        XCTAssertEqual(journey.readyTime(forLeg: 2, now: t0 + 360), t0 + 360)
+        XCTAssertEqual(journey.readyTime(forLeg: 0, now: t0), t0)
+    }
+
+    func testWalkingTime() {
+        let quay = Coordinate(latitude: 48.8530, longitude: 2.3470)
+        let here = Coordinate(latitude: 48.8575, longitude: 2.3470)
+        let distance = here.distance(to: quay)
+        XCTAssertEqual(Missed.walkingTime(from: here, to: quay, tolerance: 70), (distance - 70) * 1.3 / 1.25, accuracy: 0.01)
+        XCTAssertEqual(Missed.walkingTime(from: quay, to: quay, tolerance: 70), 0)
+        XCTAssertTrue(Missed.walkingRisk(from: here, to: quay, tolerance: 70, departure: t0 + 300, now: t0))
+        XCTAssertFalse(Missed.walkingRisk(from: here, to: quay, tolerance: 70, departure: t0 + 600, now: t0))
+    }
+}
+
+final class BoardingRetimeTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 90_000)
+
+    private func journey() -> Journey {
+        let line = LineInfo(id: "line:IDFM:C01374", code: "4", mode: .metro, modeName: "Métro", colorHex: "BE418D", textColorHex: "FFFFFF",
+                            direction: "Bagneux - Lucie Aubrac")
+        let stops = [
+            StopTime(id: "a", name: "Châtelet", coordinate: Coordinate(latitude: 48.8590, longitude: 2.3470), arrival: t0 + 420, departure: t0 + 420),
+            StopTime(id: "b", name: "Cité", coordinate: Coordinate(latitude: 48.8553, longitude: 2.3470), arrival: t0 + 500, departure: t0 + 520),
+            StopTime(id: "c", name: "Odéon", coordinate: Coordinate(latitude: 48.8520, longitude: 2.3389), arrival: t0 + 640, departure: t0 + 660),
+        ]
+        let walk = Leg(id: "walk", kind: .walk, departure: t0, arrival: t0 + 300, from: nil, to: nil)
+        let wait = Leg(id: "wait", kind: .wait, departure: t0 + 300, arrival: t0 + 420, from: nil, to: nil)
+        let ride = Leg(id: "m4", kind: .transit, departure: t0 + 420, arrival: t0 + 640, from: nil, to: nil, line: line, stops: stops)
+        return Journey(id: "j", departure: t0, arrival: t0 + 640, transfers: 0, walkingDuration: 300, fareCents: nil, status: nil,
+                       legs: [walk, wait, ride])
+    }
+
+    /// Au métro, la rame d'avant entre en station : on la prend, l'attente prévue au quai s'arrête là.
+    func testEarlierTrainShortensTheWait() {
+        let earlier = journey().boardingRetimed(legIndex: 2, departingAt: t0 + 330)
+        XCTAssertEqual(earlier.legs[2].departure, t0 + 330)
+        XCTAssertEqual(earlier.legs[2].stops[2].arrival, t0 + 550)
+        XCTAssertLessThanOrEqual(earlier.legs[1].arrival, t0 + 330, "l'attente ne dure pas après le départ")
+        XCTAssertEqual(earlier.arrival, t0 + 550)
+        let progress = TripTracker.progress(for: earlier, at: t0 + 340)
+        XCTAssertEqual(progress.phase, .riding, "la rame est partie avec nous")
+    }
+
+    func testLaterTrainKeepsTheWaitAndDelaysTheArrival() {
+        let later = journey().boardingRetimed(legIndex: 2, departingAt: t0 + 570)
+        XCTAssertEqual(later.legs[2].departure, t0 + 570)
+        XCTAssertEqual(later.arrival, t0 + 790)
+        XCTAssertEqual(later.legs[1].arrival, t0 + 420)
+        XCTAssertEqual(TripTracker.progress(for: later, at: t0 + 500).phase, .waiting)
+    }
+
+    /// Préchargement de la carte : le long du métro (souterrain), pas de la marche.
+    func testMapPrefetchFollowsUndergroundLines() {
+        let points = MapPrefetch.points(for: journey(), spacing: 200)
+        XCTAssertGreaterThanOrEqual(points.count, 3)
+        XCTAssertEqual(MapPrefetch.points(for: journey(), spacing: 50, limit: 5).count, 5)
+        var bus = journey()
+        bus.legs[2].line?.mode = .bus
+        XCTAssertTrue(MapPrefetch.points(for: bus).isEmpty, "en surface, le réseau suffit")
+    }
+}

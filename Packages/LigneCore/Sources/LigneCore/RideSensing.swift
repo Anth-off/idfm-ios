@@ -347,10 +347,7 @@ public struct RideObserver: Equatable, Sendable {
 
     /// Avance maximale d'un départ détecté au quai de montée sur l'heure prévue.
     public static func earlyBoarding(_ mode: TransitMode?) -> TimeInterval {
-        switch mode {
-        case .metro, .tram, .cable, .other: return 180
-        default: return 45
-        }
+        (mode?.isFrequent ?? false) ? 180 : 45
     }
 
     public init() {}
