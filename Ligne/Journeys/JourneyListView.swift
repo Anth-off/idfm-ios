@@ -291,6 +291,7 @@ struct SkeletonCard: View {
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .opacity(dim ? 0.5 : 1)
         .onAppear {
+            guard !Effects.shared.reduced else { return }
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
         }
         .accessibilityLabel("Chargement des itinéraires")

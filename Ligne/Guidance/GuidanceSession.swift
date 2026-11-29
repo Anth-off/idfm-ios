@@ -339,8 +339,9 @@ final class GuidanceSession: Identifiable {
             while !Task.isCancelled {
                 // 5 fois par seconde à l'écran ; une fois par seconde en arrière-plan (capteurs, annonces),
                 // assez pour suivre la rame sans vider la batterie.
+                // Effets réduits (économie d'énergie) : 2,5 fois par seconde à l'écran.
                 let background = UIApplication.shared.applicationState == .background
-                try? await Task.sleep(nanoseconds: background ? 1_000_000_000 : 200_000_000)
+                try? await Task.sleep(nanoseconds: background ? 1_000_000_000 : (Effects.shared.reduced ? 400_000_000 : 200_000_000))
                 guard let self, !Task.isCancelled else { return }
                 self.updateMotion()
             }
@@ -1022,7 +1023,10 @@ final class GuidanceSession: Identifiable {
         isStepping = true
         defer { isStepping = false }
         update()
-        if !isDemo { checkTipPrompt() }
+        if !isDemo {
+            checkTipPrompt()
+            managePower()
+        }
         if needsSync {
             needsSync = false
             lastMilestone = ""
@@ -1331,6 +1335,36 @@ final class GuidanceSession: Identifiable {
         }
         if let blocked = affected.first(where: { $0.1.level == .blocked }) {
             await replan(reason: "\(blocked.0.displayName) : trafic interrompu")
+        }
+    }
+
+    // MARK: Batterie
+
+    @ObservationIgnored private var powerSavingSince: Date?
+
+    /// Sans rien retirer : la boussole seulement à pied, et le GPS en veille dans les tunnels (il y cherche
+    /// sans rien capter), avec un essai de 20 s toutes les 2 min pour voir revenir le ciel (métro aérien,
+    /// sortie du tunnel). À l'approche de la descente, GPS plein pot.
+    private func managePower() {
+        let riding = progress.phase == .riding
+        location.setHeadingNeeded(!riding)
+        let nearEnd = (progress.stopsRemaining ?? 99) <= 1
+        guard riding, !nearEnd, location.hasLostSignal(for: 90) else {
+            powerSavingSince = nil
+            location.setPowerSaving(false)
+            return
+        }
+        guard let since = powerSavingSince else {
+            powerSavingSince = Date()
+            location.setPowerSaving(true)
+            return
+        }
+        let elapsed = Date().timeIntervalSince(since)
+        if elapsed >= 120 {
+            powerSavingSince = Date()
+            location.setPowerSaving(false)
+        } else if elapsed >= 20 {
+            location.setPowerSaving(true)
         }
     }
 

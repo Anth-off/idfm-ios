@@ -515,7 +515,7 @@ struct InstructionCard: View {
             if isLastStop {
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .strokeBorder(Color(hex: progress.leg?.line?.colorHex ?? "F2F4F7"), lineWidth: 2)
-                    .phaseAnimator([1.0, 0.35]) { content, opacity in content.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.8) }
+                    .phaseAnimator(Effects.shared.reduced ? [1.0] : [1.0, 0.35]) { content, opacity in content.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.8) }
             }
         }
         .shadow(color: .black.opacity(0.45), radius: 20, y: 12)
@@ -649,7 +649,8 @@ struct ProgressBar: View {
     var color: Color = Theme.text
     var height: CGFloat = 4
     @State private var shimmer = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     var body: some View {
         GeometryReader { proxy in

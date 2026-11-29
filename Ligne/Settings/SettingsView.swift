@@ -148,6 +148,21 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Effets et animations", selection: Binding(get: { Effects.shared.mode }, set: { Effects.shared.mode = $0 })) {
+                    ForEach(Effects.Mode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                if Effects.shared.mode == .automatic {
+                    LabeledContent("En ce moment", value: Effects.shared.reduced ? "réduits (Économie d'énergie)" : "complets")
+                }
+            } header: {
+                Text("Économie d'énergie")
+            } footer: {
+                Text("Réduits, l'app garde toutes ses fonctions, sans les animations décoratives (reflets, pulsations, confettis, traits de vitesse), et la carte du guidage se redessine un peu moins souvent. « Automatique » les réduit quand le mode Économie d'énergie de l'iPhone est activé. Dans tous les cas, le GPS se met en veille dans les tunnels du métro et la boussole ne sert qu'à pied.")
+            }
+
+            Section {
                 if TripJournal.exists {
                     ShareLink(item: TripJournal.url) {
                         Label("Envoyer le journal du dernier trajet", systemImage: "doc.text.magnifyingglass")

@@ -5,7 +5,8 @@ import SwiftUI
 struct WelcomeView: View {
     var onContinue: () -> Void
     @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     /// Vrai une fois la présentation vue.
     static let seenKey = "welcome.seen"

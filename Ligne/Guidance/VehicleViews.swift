@@ -11,7 +11,8 @@ struct VehicleMarker: View {
     var travelAngle: Angle? = nil
     @State private var wave = false
     @State private var bob = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     private var color: Color { Color(hex: line.colorHex) }
 

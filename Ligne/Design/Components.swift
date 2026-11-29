@@ -28,7 +28,8 @@ struct LiveDot: View {
     var color: Color = Theme.live
     var size: CGFloat = 8
     @State private var animate = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     var body: some View {
         ZStack {

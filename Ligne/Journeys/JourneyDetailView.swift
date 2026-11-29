@@ -268,7 +268,7 @@ private struct StepRow: View {
                     Circle()
                         .stroke(color, lineWidth: 2)
                         .frame(width: 26, height: 26)
-                        .phaseAnimator([1.0, 1.35]) { content, scale in
+                        .phaseAnimator(Effects.shared.reduced ? [1.0] : [1.0, 1.35]) { content, scale in
                             content.scaleEffect(scale).opacity(2 - scale)
                         } animation: { _ in .easeInOut(duration: 1.0) }
                 }

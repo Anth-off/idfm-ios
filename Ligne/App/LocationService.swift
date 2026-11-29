@@ -164,11 +164,37 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         if CLLocationManager.headingAvailable() {
             manager.headingFilter = 3
             manager.startUpdatingHeading()
+            headingActive = true
+        }
+    }
+
+    /// GPS en veille (sous terre, où il cherche sans rien capter) : précision « centaine de mètres »,
+    /// assurée par le Wi-Fi et les antennes, qui situent encore les stations.
+    private(set) var isSavingPower = false
+    private var headingActive = false
+
+    func setPowerSaving(_ on: Bool) {
+        guard isGuiding, on != isSavingPower else { return }
+        isSavingPower = on
+        manager.desiredAccuracy = on ? kCLLocationAccuracyHundredMeters : kCLLocationAccuracyBestForNavigation
+    }
+
+    /// La boussole ne sert qu'à pied (flèche vers le quai) : coupée dans la rame.
+    func setHeadingNeeded(_ needed: Bool) {
+        guard isGuiding, CLLocationManager.headingAvailable(), needed != headingActive else { return }
+        headingActive = needed
+        if needed {
+            manager.startUpdatingHeading()
+        } else {
+            manager.stopUpdatingHeading()
+            heading = nil
         }
     }
 
     func stopGuidance() {
         isGuiding = false
+        isSavingPower = false
+        headingActive = false
         manager.stopUpdatingLocation()
         manager.stopMonitoringSignificantLocationChanges()
         backgroundSession?.invalidate()

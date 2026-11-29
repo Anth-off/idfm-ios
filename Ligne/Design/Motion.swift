@@ -17,7 +17,8 @@ struct StaggeredAppear: ViewModifier {
     let index: Int
     var step: Double = 0.05
     @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     func body(content: Content) -> some View {
         content
@@ -37,7 +38,8 @@ struct StaggeredAppear: ViewModifier {
 struct PopIn: ViewModifier {
     let index: Int
     @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     func body(content: Content) -> some View {
         content
@@ -66,7 +68,8 @@ extension View {
 struct ArrivalCelebration: View {
     let colors: [Color]
     @State private var start = Date()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     private struct Piece {
         let x: Double

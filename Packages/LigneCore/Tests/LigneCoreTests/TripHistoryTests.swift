@@ -79,3 +79,38 @@ final class TripHistoryTests: XCTestCase {
         XCTAssertTrue(extra[1].fareKind.bus && !extra[1].fareKind.rail)
     }
 }
+
+final class CarbonAndAdviceTests: XCTestCase {
+    func testGuidedTripsRecordTheirDistanceByMode() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let trip = try XCTUnwrap(TripRecord.make(from: journey, endedAt: journey.arrival))
+        let distance = try XCTUnwrap(trip.distance)
+        XCTAssertGreaterThan(distance, 1000)
+        XCTAssertEqual(trip.distanceByMode?.values.reduce(0, +) ?? 0, distance, accuracy: 0.5)
+
+        // Un trajet sans distance (ancien, ou validation Navigo) n'est pas compté.
+        let summary = CarbonFootprint.summary(of: [trip, TripRecord(id: "v", start: Date(), end: Date(), origin: "A", destination: "",
+                                                                   lines: [], source: .navigo)])
+        XCTAssertEqual(summary.trips, 1)
+        XCTAssertEqual(summary.kilometers, distance / 1000, accuracy: 0.01)
+        XCTAssertGreaterThan(summary.avoided, summary.emitted, "le métro et le RER émettent bien moins que la voiture")
+    }
+
+    func testCarbonFactors() {
+        let metro = TripRecord(id: "m", start: Date(), end: Date(), origin: "A", destination: "B", lines: [], source: .guidance,
+                               distance: 10_000, distanceByMode: ["metro": 10_000])
+        let summary = CarbonFootprint.summary(of: [metro])
+        XCTAssertEqual(summary.emitted, 0.044, accuracy: 0.0001, "10 km de métro : 44 g")
+        XCTAssertEqual(summary.avoided, 2.18 - 0.044, accuracy: 0.0001)
+    }
+
+    func testPassAdvice() {
+        var summary = MonthlyExpenses(trips: 40, railTrips: 40, busTrips: 0, spent: 81.6,
+                                      byPass: [.libertePlus: 81.6, .navigoMonth: 90.8, .tickets: 102, .navigoWeek: 129.6, .navigoYear: 83.23])
+        XCTAssertNil(PassAdvice.saving(in: summary, current: .libertePlus), "Liberté+ déjà presque le moins cher (écart < 3 €)")
+        summary.byPass[.libertePlus] = 110
+        let advice = PassAdvice.saving(in: summary, current: .libertePlus)
+        XCTAssertEqual(advice?.pass, .navigoYear)
+        XCTAssertEqual(advice?.amount ?? 0, 110 - 83.23, accuracy: 0.01)
+    }
+}

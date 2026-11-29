@@ -252,7 +252,8 @@ private struct OrientedVehicleMarker: View {
 /// Repère du quai à rejoindre, aux couleurs de la ligne, qui rebondit doucement.
 struct QuayMarker: View {
     let line: LineInfo?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -297,7 +298,8 @@ struct Triangle: Shape {
 struct PositionPuck: View {
     let estimated: Bool
     @State private var pulse = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     var body: some View {
         ZStack {

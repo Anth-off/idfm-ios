@@ -18,12 +18,13 @@ struct PlatformAnimationView: View {
     let proxy: MapProxy
     let tick: MapCameraTick
     let clock: TripClock
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     var body: some View {
         let _ = tick.version
         if let layout = layout() {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: false)) { context in
+            TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 / 8 : 1.0 / 30, paused: false)) { context in
                 Canvas { ctx, size in
                     draw(&ctx, size: size, length: layout.length, now: clock.now(context.date))
                 }

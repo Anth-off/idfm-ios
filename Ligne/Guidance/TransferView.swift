@@ -296,7 +296,7 @@ struct DepartureRow: View {
             }
         }
         .monospacedDigit()
-        .phaseAnimator(isYours ? [1.0, 0.55] : [1.0]) { content, opacity in
+        .phaseAnimator(isYours && !Effects.shared.reduced ? [1.0, 0.55] : [1.0]) { content, opacity in
             content.opacity(opacity)
         } animation: { _ in .easeInOut(duration: 0.7) }
     }
@@ -305,7 +305,8 @@ struct DepartureRow: View {
 /// Petit point blanc qui marche le long d'un pointillé.
 struct WalkingDots: View {
     @State private var forward = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     var body: some View {
         ZStack(alignment: .leading) {

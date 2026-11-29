@@ -77,8 +77,13 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
     public var source: Source
     /// Validation sans trajet guidé : en bus ou tram plutôt qu'en métro (d'après le lieu ou le commerçant).
     public var isBusOnly: Bool
+    /// Distance parcourue en transport, en mètres (trajets guidés), pour le bilan carbone.
+    public var distance: Double?
+    /// La part de cette distance par mode (métro, RER, bus…), en mètres.
+    public var distanceByMode: [String: Double]?
 
-    public init(id: String, start: Date, end: Date, origin: String, destination: String, lines: [LineInfo], source: Source, isBusOnly: Bool = false) {
+    public init(id: String, start: Date, end: Date, origin: String, destination: String, lines: [LineInfo], source: Source,
+                isBusOnly: Bool = false, distance: Double? = nil, distanceByMode: [String: Double]? = nil) {
         self.id = id
         self.start = start
         self.end = end
@@ -87,6 +92,8 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
         self.lines = lines
         self.source = source
         self.isBusOnly = isBusOnly
+        self.distance = distance
+        self.distanceByMode = distanceByMode
     }
 
     /// Le trajet guidé, tel qu'il s'est passé (horaires recalés en route) jusqu'à `end`.
@@ -95,6 +102,11 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
         let ridden = journey.legs.filter { $0.kind == .transit && $0.departure <= end }
         guard let first = ridden.first, let last = ridden.last else { return nil }
         let finished = last.arrival <= end
+        var byMode: [String: Double] = [:]
+        for leg in ridden {
+            byMode[(leg.line?.mode ?? .other).rawValue, default: 0] += leg.rideDistance
+        }
+        let total = byMode.values.reduce(0, +)
         return TripRecord(
             id: "\(journey.id)-\(Int(first.departure.timeIntervalSince1970))",
             start: first.departure,
@@ -103,7 +115,9 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
             destination: finished ? (journey.destination?.name ?? last.alightingStop?.name ?? "Arrivée")
                                   : (last.alightingStop?.name ?? journey.destination?.name ?? "Arrivée"),
             lines: ridden.compactMap(\.line),
-            source: .guidance
+            source: .guidance,
+            distance: total > 0 ? total : nil,
+            distanceByMode: total > 0 ? byMode : nil
         )
     }
 
@@ -252,5 +266,72 @@ public enum Expenses {
         calendar.locale = Locale(identifier: "fr_FR")
         calendar.firstWeekday = 2
         return calendar
+    }
+}
+
+// MARK: Bilan carbone
+
+extension Leg {
+    /// Distance parcourue sur cette section : celle donnée par IDFM, sinon d'arrêt en arrêt.
+    var rideDistance: Double {
+        if distance > 0 { return distance }
+        let points = stops.compactMap(\.coordinate)
+        return zip(points, points.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
+    }
+}
+
+/// Le CO₂ évité en prenant les transports plutôt que la voiture, d'après les distances des trajets guidés.
+/// Ordres de grandeur ADEME (impactco2.fr), en grammes d'équivalent CO₂ par km et par voyageur ; la voiture
+/// est comptée thermique, seule à bord. Une estimation, pas une mesure.
+public enum CarbonFootprint {
+    public static let car = 218.0
+
+    public static func factor(for mode: TransitMode) -> Double {
+        switch mode {
+        case .metro: return 4.4
+        case .rer, .train: return 5.0
+        case .tram: return 4.3
+        case .bus: return 113
+        case .cable, .other: return 10
+        }
+    }
+
+    public struct Summary: Equatable, Sendable {
+        /// Kilomètres en transport (trajets dont la distance est connue).
+        public var kilometers: Double
+        /// Kilogrammes de CO₂ émis en transport.
+        public var emitted: Double
+        /// Kilogrammes de CO₂ qu'aurait émis la voiture, moins ceux émis : évités.
+        public var avoided: Double
+        /// Trajets comptés (avec une distance connue).
+        public var trips: Int
+    }
+
+    public static func summary(of trips: [TripRecord]) -> Summary {
+        var kilometers = 0.0
+        var emitted = 0.0
+        var counted = 0
+        for trip in trips {
+            guard let byMode = trip.distanceByMode ?? trip.distance.map({ ["other": $0] }) else { continue }
+            counted += 1
+            for (mode, meters) in byMode {
+                let km = meters / 1000
+                kilometers += km
+                emitted += km * factor(for: TransitMode(rawValue: mode) ?? .other) / 1000
+            }
+        }
+        let avoided = max(0, kilometers * car / 1000 - emitted)
+        return Summary(kilometers: kilometers, emitted: emitted, avoided: avoided, trips: counted)
+    }
+}
+
+// MARK: Conseil de titre
+
+public enum PassAdvice {
+    /// « Avec vos trajets de ce mois, le Navigo Mois vous aurait coûté 14 € de moins. » (au moins 3 € d'écart)
+    public static func saving(in summary: MonthlyExpenses, current: TransportPass) -> (pass: TransportPass, amount: Double)? {
+        guard summary.trips > 0, let cheapest = summary.cheapest, cheapest != current,
+              let mine = summary.byPass[current], let best = summary.byPass[cheapest], mine - best >= 3 else { return nil }
+        return (cheapest, mine - best)
     }
 }

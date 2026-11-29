@@ -52,7 +52,7 @@ struct StatusBadge: View {
                         .frame(width: 11, height: 11)
                         .overlay(Circle().stroke(Theme.background, lineWidth: 2))
                         .offset(x: 3, y: -3)
-                        .phaseAnimator([1.0, 1.25]) { dot, scale in dot.scaleEffect(scale) } animation: { _ in .easeInOut(duration: 0.9) }
+                        .phaseAnimator(Effects.shared.reduced ? [1.0] : [1.0, 1.25]) { dot, scale in dot.scaleEffect(scale) } animation: { _ in .easeInOut(duration: 0.9) }
                 }
             }
             .accessibilityLabel("\(status.line.displayName) : \(TrafficText.label(status.level))")

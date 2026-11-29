@@ -9,6 +9,8 @@ struct HistoryView: View {
     @AppStorage("history.pass") private var passRaw = TransportPass.libertePlus.rawValue
     @AppStorage("history.reduced") private var reduced = false
     @State private var month = Date()
+    @State private var statement: SharedFile?
+    @Environment(AppModel.self) private var model
 
     private var pass: TransportPass { TransportPass(rawValue: passRaw) ?? .libertePlus }
     private let calendar = Expenses.calendar
@@ -32,6 +34,7 @@ struct HistoryView: View {
                 } header: {
                     Text("Avec un autre titre")
                 }
+                carbon(monthTrips)
             }
 
             ForEach(days.keys.sorted(by: >), id: \.self) { day in
@@ -65,9 +68,65 @@ struct HistoryView: View {
         .navigationTitle("Mes trajets")
         .toolbarBackground(Theme.background, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    let holder = model.account.user?.name ?? UserDefaults.standard.string(forKey: GuidanceSession.senderKey)
+                    if let url = MonthlyStatement.pdf(month: month, trips: trips, pass: pass, reduced: reduced, holder: holder) {
+                        statement = SharedFile(url: url)
+                    }
+                } label: {
+                    Label("Relevé PDF", systemImage: "doc.text")
+                        .labelStyle(.titleAndIcon)
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .disabled(monthTrips.isEmpty)
+                .accessibilityHint("Le relevé du mois, à transmettre à votre employeur")
+            }
             ToolbarItem(placement: .topBarTrailing) { passMenu }
         }
-        .task { await history.resolveStations() }
+        .sheet(item: $statement) { file in
+            ActivityView(items: [file.url])
+                .presentationDetents([.medium, .large])
+        }
+        .task {
+            await history.resolveStations()
+            await PassAdviceReminder.reschedule()
+        }
+    }
+
+    // MARK: Bilan carbone
+
+    @ViewBuilder
+    private func carbon(_ trips: [TripRecord]) -> some View {
+        let footprint = CarbonFootprint.summary(of: trips)
+        if footprint.trips > 0 {
+            Section {
+                HStack(alignment: .center, spacing: 14) {
+                    Image(systemName: "leaf.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(Theme.live)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.liveBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("≈ \(Self.kilograms(footprint.avoided)) de CO₂ évités")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                        Text("\(Int(footprint.kilometers.rounded())) km en transport · \(footprint.trips) trajet\(footprint.trips > 1 ? "s" : "") guidé\(footprint.trips > 1 ? "s" : "")")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("Bilan carbone")
+            } footer: {
+                Text("Par rapport au même trajet seul en voiture thermique. Estimation d'après les ordres de grandeur de l'ADEME (impactco2.fr), sur les trajets guidés dont la distance est connue.")
+            }
+        }
+    }
+
+    private static func kilograms(_ value: Double) -> String {
+        value >= 10 ? "\(Int(value.rounded())) kg" : String(format: "%.1f kg", value).replacingOccurrences(of: ".", with: ",")
     }
 
     // MARK: Mois et bilan
