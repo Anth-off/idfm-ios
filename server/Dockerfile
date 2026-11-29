@@ -6,6 +6,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY package.json ./
 COPY src ./src
+# Le site web, construit depuis web/ juste avant l'envoi (workflow Serveur) ; vide en développement.
+COPY public ./public
 RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 8080
