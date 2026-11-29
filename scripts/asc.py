@@ -377,8 +377,6 @@ def app_info(client, env):
                     print(f"::warning::Fiche {locale} non mise à jour ({error.status}) : {error.body[:300]}")
                     lines.append(f"- {locale} : non mise à jour ({error.status})")
     summary(["### Fiche App Store", *lines])
-    for line in lines:
-        print(line)
     return lines
 
 
