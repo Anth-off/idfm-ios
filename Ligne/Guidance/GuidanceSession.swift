@@ -122,6 +122,8 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var boardingHeldSince: [String: Date] = [:]
     @ObservationIgnored private var holdSyncedAt = Date.distantPast
     @ObservationIgnored private var wrongWayWarned: Set<String> = []
+    /// Messages masqués d'un geste : ils ne reviennent pas tant qu'ils ne changent pas.
+    @ObservationIgnored private var dismissedNotices: Set<String> = []
     @ObservationIgnored private var platformCache: [String: (points: [Coordinate], center: Coordinate)] = [:]
 
     /// En démo, le temps passe 8 fois plus vite pour voir le trajet avancer.
@@ -462,7 +464,7 @@ final class GuidanceSession: Identifiable {
         let updated = journey.applying(observation)
         guard updated != journey else { return }
         if boarding, case .departed(let legIndex, 0, _) = observation, let line = updated.legs[legIndex].line {
-            notice = "Départ détecté : vous êtes dans le \(line.displayName), le trajet suit votre rame."
+            showBriefly("Départ détecté : vous êtes dans le \(line.displayName), le trajet suit votre rame.")
         }
         if case .departed(let legIndex, 0, _) = observation {
             boardedLegs.insert(updated.legs[legIndex].id)
@@ -498,7 +500,7 @@ final class GuidanceSession: Identifiable {
         onBoardLegID = leg.id
         boardedLegs.insert(leg.id)
         refreshSuggestionAfterBoarding(leg)
-        notice = leg.line.map { "C'est noté : le trajet suit votre \($0.displayName)." }
+        if let line = leg.line { showBriefly("C'est noté : le trajet suit votre \(line.displayName).") }
         needsSync = true
         voice?.say(VoiceScript.step(progress: progress, journey: journey, boarding: nil, now: now) ?? "")
     }
@@ -603,7 +605,7 @@ final class GuidanceSession: Identifiable {
             update()
             needsSync = true
             if let line = leg.line {
-                notice = "Vous êtes dans le \(line.displayName) : le trajet suit votre \(line.mode == .bus ? "bus" : "rame")."
+                showBriefly("Vous êtes dans le \(line.displayName) : le trajet suit votre \(line.mode == .bus ? "bus" : "rame").")
             }
         case .wrongWay:
             guard !wrongWayWarned.contains(leg.id), let line = leg.line else { return }
@@ -771,7 +773,7 @@ final class GuidanceSession: Identifiable {
         // Déjà recalé sur ce train : seulement un écart d'au moins 30 s (le GPS voit la rame rouler).
         guard abs(match.delta) >= 30 || (!alreadyThere && onBoardLegID != legID) else { return }
         if !alreadyThere, onBoardLegID != legID, let line = journey.legs[match.legIndex].line {
-            notice = "Vous êtes dans le \(line.displayName) : le trajet suit votre train."
+            showBriefly("Vous êtes dans le \(line.displayName) : le trajet suit votre train.")
         }
         onBoardLegID = legID
         realtimeFetchedAt = Date()
@@ -884,7 +886,8 @@ final class GuidanceSession: Identifiable {
             notice = "\(blocked.0.displayName) : \(blocked.1.messages.first ?? "trafic interrompu")"
             await replan(reason: "\(blocked.0.displayName) : trafic interrompu")
         } else if let disrupted = affected.first {
-            notice = "\(disrupted.0.displayName) perturbé\(disrupted.1.messages.first.map { " : \($0)" } ?? "")"
+            let text = "\(disrupted.0.displayName) perturbé\(disrupted.1.messages.first.map { " : \($0)" } ?? "")"
+            if !dismissedNotices.contains(text) { notice = text }
         } else {
             notice = nil
         }
@@ -1030,6 +1033,22 @@ final class GuidanceSession: Identifiable {
         await apply(suggestion.journey, routeChanged: true)
         await pushShare(status: .active)
         await proposeFollowerMessage(.rerouted)
+    }
+
+    /// Un message de confirmation, affiché quelques secondes puis retiré.
+    private func showBriefly(_ text: String) {
+        notice = text
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard let self, self.notice == text else { return }
+            self.notice = nil
+        }
+    }
+
+    /// Masquer le bandeau d'information (il revient seulement si le message change).
+    func dismissNotice() {
+        if let notice { dismissedNotices.insert(notice) }
+        notice = nil
     }
 
     func dismissSuggestion() {

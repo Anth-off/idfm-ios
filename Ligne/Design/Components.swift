@@ -145,6 +145,44 @@ struct TrafficAlert: View {
     }
 }
 
+/// Bandeau d'information compact : une ligne, touchée pour la lire en entier, croix pour la masquer.
+struct NoticeBanner: View {
+    let message: String
+    let onDismiss: () -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.warning)
+                .padding(.top, 1)
+            Text(message)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.warningText)
+                .lineLimit(expanded ? nil : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.snappy) { expanded.toggle() } }
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.warningText.opacity(0.8))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Masquer l'information")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .background(Theme.warningBackground.opacity(0.96), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Touchez pour lire le message en entier")
+    }
+}
+
 /// Petit badge « DÉMO » pour ne jamais confondre données d'exemple et réelles.
 struct DemoBadge: View {
     var body: some View {

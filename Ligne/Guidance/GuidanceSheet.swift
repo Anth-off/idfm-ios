@@ -4,6 +4,8 @@ import SwiftUI
 /// Panneau du bas : heure d'arrivée, progression du trajet, prochains arrêts et étape suivante.
 struct GuidanceSheet: View {
     let session: GuidanceSession
+    /// Replié : seulement l'heure d'arrivée et le lien vers le détail, pour laisser voir la carte.
+    @Binding var isExpanded: Bool
     let onShowTransfer: () -> Void
     let onShare: () -> Void
     var onShowDetail: () -> Void = {}
@@ -12,9 +14,17 @@ struct GuidanceSheet: View {
         let p = session.progress
         VStack(alignment: .leading, spacing: 16) {
             ZStack {
-                Capsule()
-                    .fill(Color(hex: "3A4150"))
-                    .frame(width: 38, height: 5)
+                Button {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { isExpanded.toggle() }
+                } label: {
+                    Capsule()
+                        .fill(Color(hex: "3A4150"))
+                        .frame(width: 38, height: 5)
+                        .frame(width: 70, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isExpanded ? "Réduire le panneau" : "Afficher les prochains arrêts")
                 HStack {
                     if !session.isDemo && session.progress.phase != .arrived {
                         Button {
@@ -51,17 +61,32 @@ struct GuidanceSheet: View {
 
             header(p)
 
-            JourneyProgressBar(journey: session.journey, now: session.now)
-
-            content(p)
-
-            confirmationRow(p)
-
-            if let next = nextRow(p) {
-                Button(action: onShowTransfer) { next }
-                    .buttonStyle(.plain)
+            if isExpanded {
+                Group {
+                    JourneyProgressBar(journey: session.journey, now: session.now)
+                    content(p)
+                    confirmationRow(p)
+                    if let next = nextRow(p) {
+                        Button(action: onShowTransfer) { next }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            } else if p.phase != .riding && session.canConfirmBoarding {
+                // Replié, on garde le bouton utile quand on attend la prochaine ligne.
+                confirmationRow(p)
             }
         }
+        .contentShape(Rectangle())
+        // Glisser vers le haut pour déplier, vers le bas pour replier.
+        .gesture(
+            DragGesture(minimumDistance: 14)
+                .onEnded { value in
+                    let dy = value.translation.height
+                    guard abs(dy) > 30 else { return }
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { isExpanded = dy < 0 }
+                }
+        )
         .padding(.horizontal, 20)
         .padding(.top, 10)
         .padding(.bottom, 8)
@@ -79,7 +104,7 @@ struct GuidanceSheet: View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(LigneFormat.time(p.arrival))
-                    .font(Theme.display(44))
+                    .font(Theme.display(isExpanded ? 44 : 34))
                     .monospacedDigit()
                     .foregroundStyle(session.delay >= 90 ? Theme.warning : Theme.text)
                     .contentTransition(.numericText())

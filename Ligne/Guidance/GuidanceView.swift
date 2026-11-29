@@ -17,12 +17,25 @@ struct GuidanceView: View {
     @State private var showSensorDetails = false
     @State private var showDetail = false
     @State private var suggestionDetail: Journey?
+    /// Place prise par les panneaux, pour centrer la carte dans ce qui reste visible.
+    @State private var topInset: CGFloat = 150
+    @State private var bottomInset: CGFloat = 330
+    @State private var screenHeight: CGFloat = 0
+    /// Panneau du bas déplié (mémorisé) : replié par défaut pour laisser voir la carte.
+    @AppStorage("guidance.sheetExpanded") private var sheetExpanded = false
 
     var body: some View {
         let p = session.progress
         let usesGPS = !session.liveIsEstimated && !session.isDemo
         NavigationStack {
             ZStack(alignment: .top) {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { screenHeight = proxy.size.height }
+                        .onChange(of: proxy.size.height) { _, height in screenHeight = height }
+                }
+                .ignoresSafeArea()
+
                 GuidanceMap(
                     journey: session.journey,
                     livePosition: session.livePosition,
@@ -36,11 +49,12 @@ struct GuidanceView: View {
                     camera: $camera,
                     onCameraDistance: { cameraDistance = min(8000, max(300, $0)) }
                 )
-                .safeAreaPadding(.top, 150)
-                .safeAreaPadding(.bottom, 330)
+                .safeAreaPadding(.top, topInset)
+                .safeAreaPadding(.bottom, bottomInset)
                 .ignoresSafeArea()
 
                 VStack(spacing: 12) {
+                    VStack(spacing: 10) {
                     InstructionCard(
                         progress: p,
                         now: session.now,
@@ -63,10 +77,12 @@ struct GuidanceView: View {
                         .padding(.horizontal, 12)
                         .transition(.move(edge: .top).combined(with: .opacity))
                     } else if let notice = session.notice {
-                        TrafficAlert(title: "Info trafic", message: notice)
+                        NoticeBanner(message: notice, onDismiss: { withAnimation { session.dismissNotice() } })
                             .padding(.horizontal, 12)
                             .transition(.opacity)
                     }
+                    }
+                    .background(frameReader { frame in topInset = frame.maxY + 8 })
 
                     Spacer(minLength: 0)
 
@@ -93,8 +109,12 @@ struct GuidanceView: View {
                     .padding(.horizontal, 16)
                     .animation(.spring(response: 0.35, dampingFraction: 0.8), value: following)
                     .animation(.easeInOut(duration: 0.3), value: session.liveIsEstimated)
+                    .background(frameReader { frame in
+                        if screenHeight > 0 { bottomInset = max(120, screenHeight - frame.minY + 8) }
+                    })
 
-                    GuidanceSheet(session: session, onShowTransfer: { showTransfer = true }, onShare: { showShare = true },
+                    GuidanceSheet(session: session, isExpanded: $sheetExpanded,
+                                  onShowTransfer: { showTransfer = true }, onShare: { showShare = true },
                                   onShowDetail: { showDetail = true })
                 }
 
@@ -143,6 +163,9 @@ struct GuidanceView: View {
                 .presentationDragIndicator(.visible)
         }
         .onAppear { recenter(animated: false) }
+        // Les panneaux changent de taille : la position reste au milieu de la carte visible.
+        .onChange(of: topInset) { _, _ in if following { recenter(animated: true) } }
+        .onChange(of: bottomInset) { _, _ in if following { recenter(animated: true) } }
         // Suivi fluide : la position change 5 fois par seconde, la caméra glisse avec elle.
         .onChange(of: session.livePosition) { _, _ in
             if following && !usesGPS { recenter(animated: true) }
@@ -172,6 +195,15 @@ struct GuidanceView: View {
         // Vibration plus forte quand il ne reste qu'un arrêt.
         .sensoryFeedback(trigger: p.stopsRemaining) { _, new in
             new == 1 ? .warning : .selection
+        }
+    }
+
+    /// Lit la position d'une vue à l'écran (pour savoir quelle part de la carte reste visible).
+    private func frameReader(_ action: @escaping (CGRect) -> Void) -> some View {
+        GeometryReader { proxy in
+            Color.clear
+                .onAppear { action(proxy.frame(in: .global)) }
+                .onChange(of: proxy.frame(in: .global)) { _, frame in action(frame) }
         }
     }
 
