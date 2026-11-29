@@ -129,6 +129,10 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var dismissedNotices: Set<String> = []
     @ObservationIgnored private var boardingRealtimeAt = Date.distantPast
     @ObservationIgnored private var platformCache: [String: (points: [Coordinate], center: Coordinate)] = [:]
+    /// Guidage arrêté : un passage encore en cours (réseau) ne doit plus rien sauvegarder, envoyer ni dire.
+    @ObservationIgnored private var isStopped = false
+    /// Message posé par l'état des lignes (le seul que cet état a le droit d'effacer).
+    @ObservationIgnored private var statusNotice: String?
 
     /// En démo, le temps passe 8 fois plus vite pour voir le trajet avancer.
     nonisolated static let demoSpeed = 8.0
@@ -264,7 +268,8 @@ final class GuidanceSession: Identifiable {
 
     // MARK: Cycle de vie
 
-    func start() {
+    /// `resumed` : trajet repris au lancement de l'app (pas de « C'est parti » une seconde fois).
+    func start(resumed: Bool = false) {
         if !isDemo {
             location.startGuidance()
             motion.start()
@@ -278,7 +283,7 @@ final class GuidanceSession: Identifiable {
         lastMilestone = progress.milestone
         save()
         spokenArrival = journey.arrival
-        if progress.phase != .arrived { voice?.say(VoiceScript.start(journey: journey, now: now)) }
+        if progress.phase != .arrived && !resumed { voice?.say(VoiceScript.start(journey: journey, now: now)) }
         updateMotion()
         motionLoop = Task { [weak self] in
             while !Task.isCancelled {
@@ -305,6 +310,7 @@ final class GuidanceSession: Identifiable {
     }
 
     func stop() {
+        isStopped = true
         loop?.cancel()
         loop = nil
         motionLoop?.cancel()
@@ -430,6 +436,12 @@ final class GuidanceSession: Identifiable {
     private func processSensors() {
         guard !isDemo, motion.isRunning else { return }
         let events = motion.drainEvents()
+        // Un vrai GPS est là : c'est lui qui recale la rame. Les capteurs ne servent que sans lui
+        // (sous terre), et repartent alors de zéro, sur un horaire que le GPS a gardé juste.
+        if gpsCoordinate != nil, location.hasGPSSpeed {
+            if observer.legID != nil { observer = RideObserver() }
+            return
+        }
         let riding = progress.phase == .riding
         let followed: Int?
         if riding {
@@ -497,12 +509,16 @@ final class GuidanceSession: Identifiable {
     /// « Je suis dans le RER B » : quand la détection se trompe, un geste suffit pour recaler le trajet.
     func confirmBoarded() {
         guard let leg = upcomingTransit, let index = journey.legs.firstIndex(where: { $0.id == leg.id }) else { return }
-        let updated = journey.boardedManually(legIndex: index, at: now)
-        guard updated != journey else { return }
-        journey = updated
-        update()
+        // Toujours noter la montée, même si l'horaire n'a pas à bouger (départ à l'heure) :
+        // sinon la retenue au quai pourrait reprendre la main.
         onBoardLegID = leg.id
         boardedLegs.insert(leg.id)
+        boardingHeldSince[leg.id] = nil
+        let updated = journey.boardedManually(legIndex: index, at: now)
+        if updated != journey {
+            journey = updated
+            update()
+        }
         refreshSuggestionAfterBoarding(leg)
         if let line = leg.line { showBriefly("C'est noté : le trajet suit votre \(line.displayName).") }
         needsSync = true
@@ -541,18 +557,22 @@ final class GuidanceSession: Identifiable {
         // Déjà au deuxième arrêt d'après l'horaire : trop tard pour en douter.
         guard now < leg.stops[1].arrival else { return }
 
-        var notAboard = false
-        if sensorsActive, motion.phase == .moving, !motion.isWalking() {
+        // Trois réponses : à bord (on lâche la retenue), pas à bord (on retient), on ne sait pas
+        // (on ne retient pas, mais on ne remet pas non plus le compteur à zéro).
+        var notAboard: Bool?
+        let sensorsReliable = sensorsActive && !motion.isUserActive
+        if sensorsReliable, motion.phase == .moving, !motion.isWalking() {
             // Les capteurs sentent une rame qui roule : on ne retient rien, quoi que dise une position figée.
             notAboard = false
         } else if let here = gpsCoordinate, location.hasGPSSpeed, let speed = location.speed {
             let mode = leg.line?.mode ?? .other
             let nearQuay = first.coordinate.map { here.distance(to: $0) <= mode.atStopTolerance + 60 } ?? false
             // Seulement « encore à l'arrêt de montée » : loin de la ligne, le tracé peut mentir (bus au feu rouge).
-            notAboard = speed < 2.5 && nearQuay
-        } else if sensorsActive {
-            notAboard = motion.phase != .moving || motion.isWalking()
+            if speed >= 2.5 { notAboard = false } else if nearQuay { notAboard = true }
+        } else if sensorsReliable {
+            notAboard = motion.phase == .stopped || motion.isWalking()
         }
+        guard let notAboard else { return }
         guard notAboard else {
             boardingHeldSince[leg.id] = nil
             return
@@ -567,7 +587,12 @@ final class GuidanceSession: Identifiable {
         // Jamais plus de 6 min (métro, navettes) ou 2 min (RER, train, bus) : ensuite, l'horaire reprend
         // la main (et « train raté » si on est vraiment resté sur le quai).
         guard Date().timeIntervalSince(since) < (frequent ? 360 : 120) else { return }
-        journey = journey.departed(legIndex: index, stopIndex: 0, at: now.addingTimeInterval(15))
+        // On attend la prochaine rame annoncée sur ce quai (même ligne, même sens), sinon 15 s de plus.
+        let nextTrain = departures
+            .filter { $0.time > now.addingTimeInterval(20) && $0.line.id == leg.line?.id && Realtime.sameDirection(leg.line, $0) }
+            .map(\.time).min()
+        let hold = min(nextTrain ?? now.addingTimeInterval(15), now.addingTimeInterval(frequent ? 600 : 300))
+        journey = journey.departed(legIndex: index, stopIndex: 0, at: max(hold, now.addingTimeInterval(15)))
         update()
         // Alertes et Live Activity recalées de temps en temps, pas à chaque passage.
         if Date().timeIntervalSince(holdSyncedAt) >= 30 {
@@ -591,6 +616,12 @@ final class GuidanceSession: Identifiable {
             return
         }
         let leg = journey.legs[index]
+        // La ligne suivante, avant d'y être monté : si la précédente n'est pas finie (retard), on est
+        // peut-être encore dedans, et elle part dans un autre sens : pas d'alerte de mauvais sens.
+        let previousDone = journey.legs[..<index].last(where: { $0.kind == .transit }).map {
+            alightedLegs.contains($0.id) || $0.arrival < now.addingTimeInterval(-60)
+        } ?? true
+        let mayWarn = progress.phase == .riding || previousDone
         let onRails: Bool
         switch leg.line?.mode {
         case .bus, .tram, .none: onRails = false
@@ -599,7 +630,7 @@ final class GuidanceSession: Identifiable {
         if onRails {
             // Métro, RER, train : le sens se juge le long de la vraie voie ; la montée, par OnBoard.detect.
             switch OnBoard.headingAgainst(leg: leg, position: here, course: location.course, speed: location.speed) {
-            case .some(true): await suspectWrongWay(leg)
+            case .some(true): if mayWarn { await suspectWrongWay(leg) }
             case .some(false): clearWrongWay(leg)
             case .none: break
             }
@@ -627,7 +658,7 @@ final class GuidanceSession: Identifiable {
                 showBriefly("Vous êtes dans le \(line.displayName) : le trajet suit votre \(line.mode == .bus ? "bus" : "rame").")
             }
         case .wrongWay:
-            await suspectWrongWay(leg)
+            if mayWarn { await suspectWrongWay(leg) }
         case .atStop, .elsewhere:
             break
         }
@@ -721,13 +752,13 @@ final class GuidanceSession: Identifiable {
 
     /// Retour au premier plan : tout est remis à jour sans attendre le prochain passage.
     func refreshNow() {
-        guard !finished else { return }
+        guard !finished, !isStopped else { return }
         updateMotion()
         Task { await step() }
     }
 
     private func step() async {
-        guard !isStepping else { return }
+        guard !isStepping, !isStopped else { return }
         isStepping = true
         defer { isStepping = false }
         update()
@@ -751,6 +782,8 @@ final class GuidanceSession: Identifiable {
         }
         await refreshDeparturesIfNeeded()
         await checkConnections()
+        // Arrêté pendant un appel réseau : on n'envoie ni ne dit plus rien.
+        guard !isStopped else { return }
         if progress.milestone != lastMilestone {
             lastMilestone = progress.milestone
             await activity.update(state: activityState, staleDate: clock.real(progress.legEnd.addingTimeInterval(120)))
@@ -788,7 +821,7 @@ final class GuidanceSession: Identifiable {
 
     /// Sauvegarde le trajet suivi pour le reprendre après une mise à jour ou un redémarrage.
     private func save() {
-        guard !isDemo, !finished else { return }
+        guard !isDemo, !finished, !isStopped else { return }
         ActiveTripStore.save(ActiveTripStore.Trip(
             journey: journey, plannedArrival: plannedArrival, share: share,
             followers: followers, lastSentArrival: lastSentArrival
@@ -864,7 +897,7 @@ final class GuidanceSession: Identifiable {
         guard let delta = Realtime.delta(of: current, at: last, in: arrivals), abs(delta) >= 30 else { return }
         let nextStop = current.stops.firstIndex { $0.arrival > now } ?? last
         // Avec les capteurs, l'arrêt suivant suit la rame elle-même ; le temps réel recale la suite.
-        let from = sensorsActive ? nextStop + 1 : nextStop
+        let from = sensorsActive && !location.hasGPSSpeed ? nextStop + 1 : nextStop
         guard from <= last else { return }
         await apply(journey.delayed(by: delta, fromLeg: index, stop: from))
     }
@@ -875,7 +908,15 @@ final class GuidanceSession: Identifiable {
     private func refreshBoardingRealtime() async {
         guard progress.phase == .riding, let index = progress.legIndex else { return }
         let leg = journey.legs[index]
+        let frequent: Bool
+        switch leg.line?.mode {
+        case .metro, .tram, .cable, .other, .none: frequent = true
+        default: frequent = false
+        }
+        // Au métro, on a pu prendre la rame d'avant : une montée sentie par les capteurs fait foi.
+        // RER, train, bus ne partent pas en avance : le temps réel du quai l'emporte.
         guard leg.stops.count >= 2, now < leg.stops[1].arrival, onBoardLegID != leg.id,
+              !(frequent && boardedLegs.contains(leg.id)),
               now.timeIntervalSince(leg.departure) < 900,
               Date().timeIntervalSince(boardingRealtimeAt) >= 20,
               let line = leg.line, let stop = leg.boardingStop else { return }
@@ -888,6 +929,7 @@ final class GuidanceSession: Identifiable {
         journey = journey.departed(legIndex: index, stopIndex: 0, at: ours.time)
         // Un départ « senti » par les capteurs était faux : on repart de zéro pour cette rame.
         observer = RideObserver()
+        boardedLegs.remove(leg.id)
         update()
         needsSync = true
     }
@@ -923,7 +965,12 @@ final class GuidanceSession: Identifiable {
             if let index = journey.legs.firstIndex(where: { $0.id == leg.id }),
                let delta = Realtime.delta(of: journey.legs[index], at: 0, arrival: false, in: found),
                abs(delta) >= 30 {
-                await apply(journey.delayed(by: delta, fromLeg: index))
+                // Notre rame prévue est déjà partie sans nous (on attend la suivante) : ne pas la
+                // remettre « partie », l'écran basculerait sans cesse entre « à bord » et « en attente ».
+                let departs = journey.legs[index].departure.addingTimeInterval(delta)
+                if departs >= now.addingTimeInterval(-30) || boardedLegs.contains(leg.id) {
+                    await apply(journey.delayed(by: delta, fromLeg: index))
+                }
             }
         } catch {
             departuresError = error.localizedDescription
@@ -943,14 +990,23 @@ final class GuidanceSession: Identifiable {
             guard let status, status.level != .normal else { return nil }
             return (line, status)
         }
+        var text: String?
         if let blocked = affected.first(where: { $0.1.level == .blocked }) {
-            notice = "\(blocked.0.displayName) : \(blocked.1.messages.first ?? "trafic interrompu")"
-            await replan(reason: "\(blocked.0.displayName) : trafic interrompu")
+            text = "\(blocked.0.displayName) : \(blocked.1.messages.first ?? "trafic interrompu")"
         } else if let disrupted = affected.first {
-            let text = "\(disrupted.0.displayName) perturbé\(disrupted.1.messages.first.map { " : \($0)" } ?? "")"
-            if !dismissedNotices.contains(text) { notice = text }
-        } else {
-            notice = nil
+            text = "\(disrupted.0.displayName) perturbé\(disrupted.1.messages.first.map { " : \($0)" } ?? "")"
+        }
+        if let text, !dismissedNotices.contains(text) {
+            // Ne pas recouvrir une alerte plus urgente (mauvais sens, recalcul).
+            if notice == nil || notice == statusNotice { notice = text }
+            statusNotice = text
+        } else if text == nil, let previous = statusNotice {
+            // Plus de perturbation : on retire seulement le message posé ici.
+            if notice == previous { notice = nil }
+            statusNotice = nil
+        }
+        if let blocked = affected.first(where: { $0.1.level == .blocked }) {
+            await replan(reason: "\(blocked.0.displayName) : trafic interrompu")
         }
     }
 
@@ -1040,7 +1096,9 @@ final class GuidanceSession: Identifiable {
         guard progress.phase == .riding, let index = progress.legIndex,
               Date().timeIntervalSince(missedCheckedAt) >= 15 else { return }
         let leg = journey.legs[index]
-        var missed = Missed.departure(of: leg, now: now, position: gpsCoordinate, speed: location.speed)
+        // Seulement un vrai GPS : sous terre, une position Wi-Fi figée à la gare de départ ferait croire
+        // qu'on y est resté alors que la rame roule.
+        var missed = Missed.departure(of: leg, now: now, position: location.hasGPSSpeed ? gpsCoordinate : nil, speed: location.speed)
         var certain = true
         // Sous terre, sans GPS : les capteurs n'ont senti aucun départ, la rame aurait dû partir il y a 1 min 30.
         let elapsed = now.timeIntervalSince(leg.departure)
@@ -1155,7 +1213,7 @@ final class GuidanceSession: Identifiable {
     }
 
     private func pushShareIfNeeded() async {
-        guard share != nil, progress.phase != .arrived, Date() >= shareRetryAt else { return }
+        guard share != nil, !isStopped, progress.phase != .arrived, Date() >= shareRetryAt else { return }
         let due = Date().timeIntervalSince(sharePushedAt) >= 30 || progress.milestone != sharedMilestone || shareNeedsLegs
         if due { await pushShare(status: .active) }
     }

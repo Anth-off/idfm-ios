@@ -83,7 +83,7 @@ public enum Realtime {
         return id
     }
 
-    static func sameDirection(_ line: LineInfo?, _ passage: Departure) -> Bool {
+    public static func sameDirection(_ line: LineInfo?, _ passage: Departure) -> Bool {
         guard let line else { return true }
         if let id = line.id, let other = passage.line.id, id != other { return false }
         let ours = [line.shortDirection, line.headsign ?? ""].map(fold).filter { !$0.isEmpty }
@@ -109,6 +109,10 @@ extension Journey {
         guard abs(delta) >= 1, legs.indices.contains(legIndex) else { return self }
         var copy = self
         copy.legs[legIndex] = legs[legIndex].retimed(by: delta, fromStop: stop)
+        // En avance : les arrêts d'avant ne peuvent pas être plus tardifs que celui-ci (horaires dans l'ordre).
+        if delta < 0, stop > 0, copy.legs[legIndex].stops.indices.contains(stop) {
+            copy.legs[legIndex].clampStops(before: stop, notAfter: copy.legs[legIndex].stops[stop].arrival)
+        }
         var index = legIndex + 1
         while index < legs.count, legs[index].kind != .transit {
             copy.legs[index] = legs[index].retimed(by: delta)
@@ -375,6 +379,33 @@ extension Journey {
             let cum = PolylineMath.cumulative(leg.path)
             let cut = PolylineMath.project(target, onto: leg.path, cumulative: cum)
             ride.path = zip(leg.path, cum).filter { $0.1 <= cut }.map { $0.0 } + [target]
+        }
+        // Le nouvel itinéraire continue dans la même rame : une seule section, pas « RER B puis RER B ».
+        var rest = next.legs
+        while let first = rest.first, first.kind != .transit, first.duration < 1 { rest.removeFirst() }
+        if let first = rest.first, first.kind == .transit, let line = first.line, let ours = leg.line,
+           (line.id != nil && line.id == ours.id) || (line.mode == ours.mode && line.code == ours.code),
+           let boarding = first.boardingStop,
+           boarding.id == end.id || LigneFormat.shortName(boarding.name) == LigneFormat.shortName(end.name),
+           first.departure.timeIntervalSince(end.arrival) <= 180 {
+            var merged = ride
+            merged.stops[merged.stops.count - 1].departure = boarding.departure
+            merged.stops += first.stops.dropFirst()
+            merged.arrival = first.arrival
+            merged.to = first.to
+            merged.path = ride.path + first.path
+            merged.isRealtime = ride.isRealtime || first.isRealtime
+            rest[0] = merged
+            return Journey(
+                id: next.id,
+                departure: min(leg.departure, next.departure),
+                arrival: next.arrival,
+                transfers: next.transfers,
+                walkingDuration: next.walkingDuration,
+                fareCents: next.fareCents,
+                status: next.status,
+                legs: rest
+            )
         }
         return Journey(
             id: next.id,

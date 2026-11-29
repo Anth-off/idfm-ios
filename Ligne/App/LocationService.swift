@@ -182,7 +182,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         // Garde la plus précise des positions reçues d'un coup.
         if let best = locations.filter({ $0.horizontalAccuracy >= 0 }).min(by: { $0.horizontalAccuracy < $1.horizontalAccuracy }) {
             location = best
-            if best.horizontalAccuracy <= 150 { lastGoodFixAt = best.timestamp }
+            // Un vrai GPS (avec une vitesse) : les positions Wi-Fi ou antennes, sous terre, ne comptent pas.
+            if best.horizontalAccuracy <= 150 && best.speed >= 0 { lastGoodFixAt = best.timestamp }
         }
     }
 

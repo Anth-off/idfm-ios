@@ -133,7 +133,7 @@ final class AppModel {
             lastSentArrival: trip.lastSentArrival
         )
         guidance = session
-        session.start()
+        session.start(resumed: true)
     }
 
     var isDemo: Bool { service.isDemo }

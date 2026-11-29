@@ -128,6 +128,9 @@ public enum TripTracker {
                         // GPS précis : tel quel. Imprécis : ramené sur la voie.
                         progress.position = accuracy > 50 ? nearest : userLocation
                         progress.positionIsEstimated = false
+                        // Bon GPS : les arrêts restants se comptent là où est vraiment la rame,
+                        // pas là où l'horaire la croit (la carte et le compte disent la même chose).
+                        if accuracy <= 65 { alignStops(&progress, leg: leg, along: along, track: track, cumulative: cum) }
                     }
                 } else if let point = track.first, userLocation.distance(to: point) <= tolerance {
                     progress.position = userLocation
@@ -160,6 +163,22 @@ public enum TripTracker {
             }
         }
         return progress
+    }
+
+    /// Recompte les arrêts d'après la position sur la voie (`along`, en mètres depuis le début du tracé).
+    static func alignStops(_ progress: inout TripProgress, leg: Leg, along: Double, track: [Coordinate], cumulative cum: [Double]) {
+        let stops = leg.stops
+        guard stops.count >= 2 else { return }
+        let marks = stops.map { $0.coordinate.map { PolylineMath.project($0, onto: track, cumulative: cum) } }
+        guard marks.allSatisfy({ $0 != nil }) else { return }
+        let positions = marks.compactMap { $0 }
+        // Tracé en désordre (boucle) : on ne s'y fie pas.
+        guard zip(positions, positions.dropFirst()).allSatisfy({ $0 <= $1 + 1 }) else { return }
+        let passed = positions.lastIndex { $0 <= along + 30 } ?? 0
+        let k = min(passed, stops.count - 2)
+        progress.nextStop = stops[k + 1]
+        progress.stopsRemaining = stops.count - 1 - k
+        progress.upcomingStops = Array(stops[(k + 1)...])
     }
 
     private static func fillRiding(_ progress: inout TripProgress, leg: Leg, now: Date) {

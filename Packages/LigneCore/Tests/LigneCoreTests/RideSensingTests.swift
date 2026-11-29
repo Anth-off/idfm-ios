@@ -556,3 +556,48 @@ final class RailDirectionTests: XCTestCase {
         XCTAssertNil(OnBoard.headingAgainst(leg: rer, position: here, course: forward, speed: 2), "trop lent pour juger")
     }
 }
+
+final class AuditTests: XCTestCase {
+    /// Bon GPS sur la voie : « N arrêts » suit la rame réelle, pas l'horaire en retard sur elle.
+    func testStopsRemainingFollowAccurateGPS() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let metro = journey.legs[1]
+        let now = metro.stops[1].departure.addingTimeInterval(10)    // l'horaire : entre 1 et 2
+        let atThird = try XCTUnwrap(metro.stops[3].coordinate)
+        let byTime = TripTracker.progress(for: journey, at: now)
+        XCTAssertEqual(byTime.stopsRemaining, metro.stops.count - 2)
+        let byGPS = TripTracker.progress(for: journey, at: now, userLocation: atThird, userAccuracy: 10)
+        XCTAssertEqual(byGPS.stopsRemaining, metro.stops.count - 1 - 3)
+        XCTAssertEqual(byGPS.nextStop?.id, metro.stops[4].id)
+        let coarse = TripTracker.progress(for: journey, at: now, userLocation: atThird, userAccuracy: 120)
+        XCTAssertEqual(coarse.stopsRemaining, byTime.stopsRemaining, "GPS imprécis : on garde l'horaire")
+    }
+
+    /// Le temps réel avance la rame à partir d'un arrêt : les horaires restent dans l'ordre.
+    func testEarlierRealtimeKeepsStopsInOrder() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let earlier = journey.delayed(by: -300, fromLeg: 1, stop: 3)
+        let stops = earlier.legs[1].stops
+        for (a, b) in zip(stops, stops.dropFirst()) {
+            XCTAssertLessThanOrEqual(a.departure, b.arrival)
+        }
+    }
+
+    /// Recalcul depuis la rame : si le nouvel itinéraire continue dans la même rame, une seule section.
+    func testSplicingTheSameTrainGivesOneLeg() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let rer = journey.legs[4]
+        let next = rer.stops[2]
+        var continued = rer
+        continued.stops = Array(rer.stops[2...])
+        continued.departure = next.departure
+        continued.id = "suite"
+        let tail = Array(journey.legs[5...])
+        let proposal = Journey(id: "p", departure: next.departure, arrival: journey.arrival, transfers: 0, walkingDuration: 0,
+                               fareCents: nil, status: nil, legs: [continued] + tail)
+        let spliced = journey.splicing(ride: rer, upToStop: 2, then: proposal)
+        XCTAssertEqual(spliced.transitLegs.count, 1, "pas « RER A puis RER A »")
+        XCTAssertEqual(spliced.transitLegs[0].stops.map(\.id), rer.stops.map(\.id))
+        XCTAssertEqual(spliced.transitLegs[0].arrival, rer.arrival)
+    }
+}
