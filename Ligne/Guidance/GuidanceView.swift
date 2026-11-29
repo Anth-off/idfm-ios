@@ -320,7 +320,7 @@ struct GuidanceView: View {
                                   color: Theme.live)
         }
         if session.motion.isRunning && session.motion.isUserActive {
-            return PositionStatus(text: "\(place) · iPhone en main : Wi-Fi des stations, portes et horaires temps réel",
+            return PositionStatus(text: "\(place) · iPhone en main · position estimée",
                                   icon: underground ? "tram.fill.tunnel" : "location.slash", color: Theme.textSecondary)
         }
         guard session.sensorsActive else {

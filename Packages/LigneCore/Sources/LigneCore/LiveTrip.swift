@@ -102,6 +102,16 @@ public enum Realtime {
         passages.filter { $0.time >= readyAt && sameDirection(line, $0) }.min { $0.time < $1.time }
     }
 
+    /// La rame qu'on prendra : la première qui part une fois sur le quai (`readyAt`, à 20 s près), mais
+    /// jamais plus de 2 min 30 avant celle de l'itinéraire (`planned`). Guidage lancé 20 min en avance
+    /// pour un métro calé sur un RER : on ne suppose pas qu'on saute dans la première rame venue (le bug
+    /// de Place d'Italie) ; si on la prend quand même, capteurs, Wi-Fi ou bouton le diront.
+    public static func catchableTrain(planned: Date, readyAt: Date, line: LineInfo?, in passages: [Departure],
+                                      margin: TimeInterval = 20, maxAdvance: TimeInterval = 150) -> Departure? {
+        let earliest = max(readyAt.addingTimeInterval(-margin), planned.addingTimeInterval(-maxAdvance))
+        return firstCatchable(after: earliest, line: line, in: passages)
+    }
+
     /// « vehicle_journey:IDFM:…:RealTime:123 » → « vehicle_journey:IDFM:… » : la rame modifiée en temps réel
     /// garde l'identifiant de la rame prévue avant ce suffixe.
     static func baseVehicleJourney(_ id: String) -> String {

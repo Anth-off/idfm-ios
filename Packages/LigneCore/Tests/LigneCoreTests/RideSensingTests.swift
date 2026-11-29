@@ -870,3 +870,39 @@ final class StationFixTests: XCTestCase {
         XCTAssertNil(StationFixTracker.station(near: between, accuracy: 50, in: metro), "entre deux stations")
     }
 }
+
+/// Le bug de Place d'Italie : guidage lancé à 14:38 pour un métro 5 prévu à 15:02:50 (calé sur le RER C) ;
+/// l'app avait pris la rame de 14:38:55 et vous croyait en route alors que vous marchiez dans les couloirs.
+final class EarlyStartTests: XCTestCase {
+    private let line = LineInfo(id: "line:IDFM:C01375", code: "5", mode: .metro, modeName: "Métro", colorHex: "FF7E2E", textColorHex: "000000",
+                                direction: "Bobigny - Pablo Picasso")
+
+    private func at(_ h: Int, _ m: Int, _ s: Int = 0) -> Date {
+        var c = DateComponents()
+        c.year = 2026; c.month = 11; c.day = 29; c.hour = h; c.minute = m; c.second = s
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = NavitiaDate.timeZone
+        return cal.date(from: c)!
+    }
+
+    private func passage(_ date: Date) -> Departure {
+        Departure(time: date, baseTime: nil, direction: line.shortDirection, line: line, stopPointID: nil, isRealtime: true)
+    }
+
+    func testEarlyStartKeepsThePlannedTrain() {
+        let planned = at(15, 2, 50)
+        let now = at(14, 38, 40)
+        let soon = [at(14, 38, 55), at(14, 42), at(14, 46), at(14, 50)].map(passage)
+        XCTAssertNil(Realtime.catchableTrain(planned: planned, readyAt: now, line: line, in: soon), "pas la rame de 14:38:55")
+        let later = (soon + [at(15, 1), at(15, 4)].map(passage))
+        XCTAssertEqual(Realtime.catchableTrain(planned: planned, readyAt: now, line: line, in: later)?.time, at(15, 1),
+                       "une vraie rame proche de l'heure prévue")
+    }
+
+    func testLateOrOnTimeTakesTheNextTrain() {
+        let planned = at(15, 2, 50)
+        let passages = [at(15, 1), at(15, 4), at(15, 7)].map(passage)
+        XCTAssertEqual(Realtime.catchableTrain(planned: planned, readyAt: at(15, 2, 30), line: line, in: passages)?.time, at(15, 4))
+        XCTAssertEqual(Realtime.catchableTrain(planned: planned, readyAt: at(15, 5), line: line, in: passages)?.time, at(15, 7), "en retard : la suivante")
+    }
+}

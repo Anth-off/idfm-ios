@@ -104,6 +104,8 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var observer = RideObserver()
     /// Stations repérées par le Wi-Fi et les antennes (positions iOS sous terre).
     @ObservationIgnored private var stationFixes = StationFixTracker()
+    /// Départ prévu de chaque section au début du suivi : on n'avance jamais une rame de plus de 2 min 30.
+    @ObservationIgnored private var plannedDepartures: [String: Date] = [:]
     /// Journal : dernière position notée, dernier état noté.
     @ObservationIgnored private var journalFixAt: Date?
     @ObservationIgnored private var journalStateAt = Date.distantPast
@@ -680,6 +682,8 @@ final class GuidanceSession: Identifiable {
         guard !isDemo, let leg = upcomingTransit else { return false }
         // À bord : « Déjà dans le … » seulement vers la fin de la section en cours, pas à 15 arrêts.
         if progress.phase == .riding { return isNearEndOfRide }
+        // Sous terre, au métro : on peut prendre une rame bien plus tôt que prévu ; le bouton le dit.
+        if (leg.line?.mode.isFrequent ?? false) && !location.hasGPSSpeed { return true }
         return leg.departure.timeIntervalSince(now) < 15 * 60
     }
 
@@ -712,7 +716,10 @@ final class GuidanceSession: Identifiable {
         // (on ne retient pas, mais on ne remet pas non plus le compteur à zéro).
         var notAboard: Bool?
         let sensorsReliable = sensorsActive && !motion.isUserActive
-        if sensorsReliable, motion.phase == .moving, !motion.isWalking() {
+        if motion.walkingDuration() >= 6 {
+            // On marche (podomètre, fiable même iPhone en main) : encore dans les couloirs ou sur le quai.
+            notAboard = true
+        } else if sensorsReliable, motion.phase == .moving, !motion.isWalking() {
             // Les capteurs sentent une rame qui roule : on ne retient rien, quoi que dise une position figée.
             notAboard = false
         } else if let here = gpsCoordinate, location.hasGPSSpeed, let speed = location.speed {
@@ -1113,9 +1120,10 @@ final class GuidanceSession: Identifiable {
             return Realtime.delta(of: leg, at: 0, arrival: false, in: passages)
         }
         guard boardingHeldSince[leg.id] == nil else { return nil }
-        // 20 s de marge : une rame encore à quai, annoncée au départ depuis peu, se prend encore.
-        let ready = readyToBoard(legIndex: index).addingTimeInterval(-20)
-        if let train = Realtime.firstCatchable(after: ready, line: leg.line, in: passages) {
+        let planned = plannedDepartures[leg.id] ?? leg.departure
+        plannedDepartures[leg.id] = planned
+        // La première rame une fois sur le quai, mais pas plus de 2 min 30 avant celle de l'itinéraire.
+        if let train = Realtime.catchableTrain(planned: planned, readyAt: readyToBoard(legIndex: index), line: leg.line, in: passages) {
             return train.time.timeIntervalSince(leg.departure)
         }
         // Les passages annoncés ne vont pas jusque-là : l'heure réelle de la rame de l'itinéraire.
