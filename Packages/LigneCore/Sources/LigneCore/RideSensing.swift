@@ -102,10 +102,14 @@ public struct TrainMotionEvent: Equatable, Sendable {
     public var kind: Kind
     /// Début réel de l'arrêt ou du départ : la détection arrive quelques secondes après.
     public var at: Date
+    /// Les mesures étaient interrompues depuis cette heure (iPhone en main, marche) : la rame a pu
+    /// partir ou s'arrêter entre-temps sans qu'on le voie ; `at` est alors la reprise des mesures.
+    public var gapStart: Date?
 
-    public init(kind: Kind, at: Date) {
+    public init(kind: Kind, at: Date, gapStart: Date? = nil) {
         self.kind = kind
         self.at = at
+        self.gapStart = gapStart
     }
 }
 
@@ -139,6 +143,8 @@ public final class TrainMotionDetector {
         /// demi-seconde), les secousses viennent de la main, pas de la rame.
         public var handlingTilt = 1.5
         public var walkingLevel = 1.4
+        /// Manipulé (ou en marche) plus longtemps que ça, on ne sait plus si la rame roule ou est à quai.
+        public var gapDuration: TimeInterval = 6
 
         public init() {}
     }
@@ -165,6 +171,9 @@ public final class TrainMotionDetector {
     /// Pour chaque demi-seconde récente (vibrations au-dessus du seuil ?), et leur heure.
     private var highFlags: [(above: Bool, time: Date)] = []
     private var userActiveUntil: Date?
+    /// Début de la manipulation en cours, et de l'interruption des mesures qu'elle a causée.
+    private var activeSince: Date?
+    private var gapStart: Date?
     /// Niveaux récents (logarithme), pour placer le seuil entre le calme et les vibrations.
     private var history: [Double] = []
     private var blocksSinceLearning = 0
@@ -243,8 +252,17 @@ public final class TrainMotionDetector {
             // Rien de fiable pendant qu'on bouge : on recommence à compter après.
             lowSince = nil
             highSince = nil
+            if activeSince == nil { activeSince = time }
+            // Plusieurs secondes sans mesure : la rame a pu partir ou s'arrêter. L'état d'avant n'est plus
+            // sûr (« à quai » resterait affiché pendant que la rame roule) ; la prochaine décision le dira.
+            if let since = activeSince, time.timeIntervalSince(since) >= settings.gapDuration, phase != .unknown {
+                phase = .unknown
+                phaseStart = nil
+                gapStart = since
+            }
             return
         }
+        activeSince = nil
 
         // Le lissage sur 2 s retarde la détection d'environ 1 s.
         let lag = settings.blockDuration * Double(settings.smoothingBlocks) / 2
@@ -268,7 +286,8 @@ public final class TrainMotionDetector {
         if phase != .stopped, let since = lowSince, time.timeIntervalSince(since) >= settings.stopDuration {
             phase = .stopped
             phaseStart = since
-            events.append(TrainMotionEvent(kind: .stopped, at: since))
+            events.append(TrainMotionEvent(kind: .stopped, at: since, gapStart: gapStart))
+            gapStart = nil
         } else if phase != .moving, let since = highSince, time.timeIntervalSince(since) >= settings.moveDuration,
                   highFlags.count >= Int(settings.moveDuration / settings.blockDuration),
                   Double(highFlags.filter(\.above).count) >= Double(highFlags.count) * settings.movingShare {
@@ -276,7 +295,8 @@ public final class TrainMotionDetector {
             let begin = max(since, (highFlags.first?.time ?? since).addingTimeInterval(-lag))
             phase = .moving
             phaseStart = begin
-            events.append(TrainMotionEvent(kind: .moving, at: begin))
+            events.append(TrainMotionEvent(kind: .moving, at: begin, gapStart: gapStart))
+            gapStart = nil
         }
         learn(smoothed)
     }
@@ -352,6 +372,21 @@ public struct RideObserver: Equatable, Sendable {
 
     public init() {}
 
+    /// Une autre source (baromètre, Wi-Fi des stations, recalage à la main) sait où est la rame :
+    /// partie de `stopIndex` à `time`, ou à quai à `stopIndex` depuis `time`.
+    public mutating func sync(legID: String, stopIndex: Int, departedAt time: Date?, dockedAt docked: Date? = nil) {
+        if self.legID != legID {
+            self = RideObserver()
+            self.legID = legID
+        }
+        station = stopIndex
+        departedAt = time
+        dockedSince = docked
+        pendingBoarding = nil
+        holdStarted = nil
+        holdLimit = nil
+    }
+
     /// À quai, d'après les capteurs, à cet arrêt de la section en cours.
     public func dockedStop(in leg: Leg) -> StopTime? {
         guard leg.id == legID, dockedSince != nil, let station, leg.stops.indices.contains(station) else { return nil }
@@ -372,6 +407,14 @@ public struct RideObserver: Equatable, Sendable {
         follow(leg)
         let last = leg.stops.count - 1
         let t = event.at
+        if event.gapStart != nil {
+            // Mesures interrompues (iPhone en main, marche) : ce qu'on savait de la rame est périmé.
+            // On repart de l'horaire, qui a continué d'avancer entre-temps.
+            station = nil
+            dockedSince = nil
+            departedAt = nil
+            pendingBoarding = nil
+        }
 
         switch event.kind {
         case .moving:
@@ -383,10 +426,17 @@ public struct RideObserver: Equatable, Sendable {
                 // Sur le quai : la rame part-elle avec nous ? À confirmer dans `tick`.
                 // Un RER, un train ou un bus ne part pas en avance (temps réel compris) ; au métro, on a pu
                 // prendre la rame d'avant.
-                let gap = t.timeIntervalSince(leg.departure)
-                if gap >= -Self.earlyBoarding(leg.line?.mode) && gap <= 600 { pendingBoarding = t }
+                var boarding = t
+                // Partie pendant l'interruption, à l'heure prévue ou presque : on garde l'heure prévue.
+                if let gap = event.gapStart, leg.departure >= gap.addingTimeInterval(-30), leg.departure <= t {
+                    boarding = leg.departure
+                }
+                let gap = boarding.timeIntervalSince(leg.departure)
+                if gap >= -Self.earlyBoarding(leg.line?.mode) && gap <= 600 { pendingBoarding = boarding }
                 return nil
             }
+            // Repartie pendant l'interruption : on ne sait pas quand. L'horaire reste tel quel.
+            guard event.gapStart == nil else { return nil }
             if let s = station, dockedSince != nil {
                 dockedSince = nil
                 departedAt = t
@@ -436,7 +486,12 @@ public struct RideObserver: Equatable, Sendable {
             station = j
             dockedSince = t
             departedAt = nil
-            return .docked(legIndex: legIndex, stopIndex: j, at: t)
+            // Arrêtée pendant l'interruption : l'heure prévue d'arrivée, si elle y tombe ; sinon la reprise.
+            var arrival = t
+            if let gap = event.gapStart, leg.stops[j].arrival >= gap, leg.stops[j].arrival <= t {
+                arrival = leg.stops[j].arrival
+            }
+            return .docked(legIndex: legIndex, stopIndex: j, at: arrival)
         }
     }
 
@@ -608,5 +663,94 @@ public enum Alighting {
         }
         let window: TimeInterval = dockedStop == last - 1 ? 60 : 150
         return now >= arrival.addingTimeInterval(-window)
+    }
+}
+
+// MARK: - Station repérée par le Wi-Fi ou les antennes
+
+/// Sous terre, iOS place souvent l'iPhone grâce au Wi-Fi et aux antennes 4G des stations (tout le
+/// métro parisien est couvert) : quand la rame entre dans une station, la position saute dessus.
+/// C'est indépendant des capteurs, donc ça marche aussi iPhone en main.
+///
+/// Piège connu : une position peut rester collée à une gare pendant que la rame roule. On ne réagit
+/// donc qu'à un saut de position vers une nouvelle station, plus loin sur la ligne ; un grand écart
+/// avec l'horaire doit être confirmé par une deuxième position.
+public struct StationFixTracker: Equatable, Sendable {
+    public private(set) var legID: String?
+    /// Dernière station reconnue, et quand.
+    public private(set) var station: Int?
+    public private(set) var seenAt: Date?
+    private var lastFix: Coordinate?
+    private var lastFixAt: Date?
+    /// Station vue une fois, en attente de confirmation (grand recalage).
+    private var pending: (station: Int, at: Date)?
+
+    public init() {}
+
+    public static func == (a: StationFixTracker, b: StationFixTracker) -> Bool {
+        a.legID == b.legID && a.station == b.station && a.seenAt == b.seenAt
+            && a.lastFix == b.lastFix && a.lastFixAt == b.lastFixAt
+            && a.pending?.station == b.pending?.station && a.pending?.at == b.pending?.at
+    }
+
+    /// La station de la section où se trouve une position Wi-Fi ou antennes, s'il n'y a pas de doute.
+    public static func station(near fix: Coordinate, accuracy: Double, in leg: Leg) -> Int? {
+        guard accuracy >= 0, accuracy <= 150 else { return nil }
+        let distances = leg.stops.enumerated().compactMap { k, stop in stop.coordinate.map { (k, fix.distance(to: $0)) } }
+        guard let best = distances.min(by: { $0.1 < $1.1 }), best.1 <= max(150, accuracy + 50) else { return nil }
+        // Une autre station presque aussi proche : on ne sait pas laquelle.
+        if let second = distances.filter({ $0.0 != best.0 }).map(\.1).min(), second < max(best.1 * 2, best.1 + 250) {
+            return nil
+        }
+        return best.0
+    }
+
+    /// La station repérée est désormais `k` (recalage à la main, par exemple).
+    public mutating func set(station k: Int, legID id: String, at time: Date) {
+        if legID != id { self = StationFixTracker() }
+        legID = id
+        station = k
+        seenAt = time
+        pending = nil
+    }
+
+    /// Une position iOS (Wi-Fi ou antennes, `accuracy` en mètres, datée `time`) pendant la section
+    /// `legIndex`, à bord ou sur le quai : à une nouvelle station, la rame y est.
+    public mutating func observe(fix: Coordinate, accuracy: Double, at time: Date, journey: Journey, legIndex: Int, now: Date) -> RideObserver.Update? {
+        guard journey.legs.indices.contains(legIndex) else { return nil }
+        let leg = journey.legs[legIndex]
+        guard leg.kind == .transit, leg.stops.count >= 2 else { return nil }
+        if legID != leg.id {
+            self = StationFixTracker()
+            legID = leg.id
+        }
+        // Une position déjà vue, ou trop vieille (iOS redonne parfois la dernière connue).
+        guard now.timeIntervalSince(time) <= 15, lastFixAt.map({ time > $0 }) ?? true else { return nil }
+        let previous = lastFix
+        lastFix = fix
+        lastFixAt = time
+        // La station de montée ne dit rien (la position y reste souvent collée après le départ).
+        guard let k = Self.station(near: fix, accuracy: accuracy, in: leg), k > 0 else { return nil }
+        // Jamais en arrière, ni deux fois la même station.
+        if let station, k <= station { return nil }
+        // Il faut un saut de position vers cette station (une position immobile est peut-être collée
+        // à une gare), ou la confirmation, quelques secondes plus tard, d'un saut déjà vu.
+        let jumped = previous.map { $0.distance(to: fix) >= 80 } ?? false
+        let confirming = pending.map { $0.station == k && time.timeIntervalSince($0.at) >= 5 && time.timeIntervalSince($0.at) <= 45 } ?? false
+        guard jumped || confirming else { return nil }
+        let gap = time.timeIntervalSince(leg.stops[k].arrival)
+        // Plus de 6 min d'écart avec l'horaire : une position fausse plutôt qu'une rame si décalée.
+        guard abs(gap) <= 360 else { return nil }
+        // Gros recalage (plus de 2 min 30) : confirmé par une deuxième position sur la même station.
+        if abs(gap) > 150 && !confirming {
+            pending = (k, time)
+            return nil
+        }
+        pending = nil
+        station = k
+        seenAt = time
+        // Déjà à l'heure à cette station : rien à recaler.
+        guard abs(gap) > 30 else { return nil }
+        return .docked(legIndex: legIndex, stopIndex: k, at: time)
     }
 }

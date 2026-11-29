@@ -69,6 +69,8 @@ final class GuidanceSession: Identifiable {
     private(set) var liveSpeed: Double?
     /// À quai, départ, arrivée : recalculé 5 fois par seconde pour animer la rame.
     private(set) var stopState: StopState = .moving
+    /// Dernier repère sous terre (« Wi-Fi de la station République », « portes à Bonne Nouvelle »…).
+    private(set) var undergroundFix: (text: String, at: Date)?
     private(set) var followers: [Follower] = []
     /// Message préparé à un moment clé ; la vue l'ouvre dans l'écran d'envoi de SMS.
     var pendingMessage: PendingMessage?
@@ -100,6 +102,11 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var sentArrived = false
     /// Arrêts et départs de la rame d'après les capteurs, rapprochés des horaires.
     @ObservationIgnored private var observer = RideObserver()
+    /// Stations repérées par le Wi-Fi et les antennes (positions iOS sous terre).
+    @ObservationIgnored private var stationFixes = StationFixTracker()
+    /// Journal : dernière position notée, dernier état noté.
+    @ObservationIgnored private var journalFixAt: Date?
+    @ObservationIgnored private var journalStateAt = Date.distantPast
     @ObservationIgnored private var needsSync = false
     @ObservationIgnored private var alightedLegs: Set<String> = []
     /// Sections dont la rame a déjà été retrouvée dans le temps réel (preuve que la correspondance marche).
@@ -275,6 +282,7 @@ final class GuidanceSession: Identifiable {
             motion.start()
             // Les fonds de carte des lignes souterraines, tant que le réseau est bon.
             MapTilePrefetcher.shared.prefetch(journey)
+            TripJournal.shared.start(journey, resumed: resumed)
         }
         update()
         activity.start(
@@ -313,6 +321,8 @@ final class GuidanceSession: Identifiable {
 
     func stop() {
         isStopped = true
+        TripJournal.shared.log("fin du guidage")
+        TripJournal.shared.stop()
         loop?.cancel()
         loop = nil
         motionLoop?.cancel()
@@ -347,6 +357,9 @@ final class GuidanceSession: Identifiable {
     /// Calcul léger, 5 fois par seconde : capteurs, position et état de la rame affichés.
     private func updateMotion() {
         processSensors()
+        processStationFix()
+        processDoors()
+        if !isDemo { journal() }
         let gps = gpsCoordinate
         if let gps, progress.phase != .riding {
             livePosition = gps
@@ -457,6 +470,7 @@ final class GuidanceSession: Identifiable {
         }
         guard let index = followed else { return }
         for event in events {
+            TripJournal.shared.log("capteurs \(event.kind.rawValue) depuis \(TripJournal.time(event.at))\(event.gapStart.map { " (après coupure depuis \(TripJournal.time($0)))" } ?? "")")
             if let observation = observer.handle(event, journey: journey, legIndex: index, riding: riding) {
                 observe(observation, boarding: !riding)
             }
@@ -478,9 +492,90 @@ final class GuidanceSession: Identifiable {
         }
     }
 
+    /// Le journal du trajet : chaque position iOS, et l'état du guidage toutes les 2 s.
+    private func journal() {
+        if let fix = location.lastFix, fix.at != journalFixAt {
+            journalFixAt = fix.at
+            TripJournal.shared.log(String(format: "position %.5f,%.5f ±%.0f m vitesse %.1f %@", fix.coordinate.latitude, fix.coordinate.longitude,
+                                          fix.accuracy, location.speed ?? -1, location.hasGPSSpeed ? "GPS" : "Wi-Fi/antennes"))
+        }
+        guard Date().timeIntervalSince(journalStateAt) >= 2 else { return }
+        journalStateAt = Date()
+        let p = progress
+        let next = p.nextStop.map { "\($0.name) \(TripJournal.time($0.arrival))" } ?? "-"
+        let pos = livePosition.map { String(format: "%.5f,%.5f", $0.latitude, $0.longitude) } ?? "-"
+        TripJournal.shared.log("état \(p.phase) section \(p.legIndex.map(String.init) ?? "-") reste \(p.stopsRemaining.map(String.init) ?? "-") prochain \(next) pos \(pos)\(liveIsEstimated ? " estimée" : "") · capteurs \(motion.phase.rawValue) niveau \(String(format: "%.3f", motion.level)) seuil \(String(format: "%.3f", motion.threshold))\(motion.isUserActive ? " en-main" : "")\(motion.isWalking() ? " marche" : "") · pression \(motion.pressure.map { String(format: "%.2f", $0) } ?? "-") hPa · arrivée \(TripJournal.time(journey.arrival))")
+    }
+
+    /// Sous terre, iOS situe encore l'iPhone grâce au Wi-Fi et aux antennes des stations : quand la position
+    /// saute sur une nouvelle station de la ligne, la rame y est (à bord, ou partie avec nous du quai).
+    private func processStationFix() {
+        guard !isDemo, !location.hasGPSSpeed, let fix = location.lastFix else { return }
+        let index: Int
+        if progress.phase == .riding, let i = progress.legIndex {
+            index = i
+        } else if progress.phase == .waiting || progress.phase == .transfer, !motion.isWalking(), let leg = upcomingTransit,
+                  let i = journey.legs.firstIndex(where: { $0.id == leg.id }) {
+            // Sur le quai, immobile : une position sur une station plus loin veut dire qu'on est parti avec
+            // la rame. En marchant, on est peut-être dans un long couloir de correspondance (Châtelet).
+            index = i
+        } else {
+            return
+        }
+        let leg = journey.legs[index]
+        let known = stationFixes.station
+        let anchor = stationFixes.observe(fix: fix.coordinate, accuracy: fix.accuracy, at: fix.at,
+                                          journey: journey, legIndex: index, now: now)
+        guard let k = stationFixes.station, k != known, leg.stops.indices.contains(k) else { return }
+        undergroundFix = ("Wi-Fi de la station \(LigneFormat.shortName(leg.stops[k].name))", Date())
+        TripJournal.shared.log("station repérée (Wi-Fi/antennes) \(k) \(leg.stops[k].name)\(anchor == nil ? " · à l'heure" : " · recalage")")
+        // Une station plus loin sur la ligne : on est dans la rame.
+        boardedLegs.insert(leg.id)
+        onBoardLegID = leg.id
+        boardingHeldSince[leg.id] = nil
+        guard let anchor else { return }
+        observer.sync(legID: leg.id, stopIndex: k, departedAt: nil, dockedAt: fix.at)
+        let updated = journey.applying(anchor)
+        guard updated != journey else { return }
+        journey = updated
+        update()
+        needsSync = true
+        realtimeFetchedAt = .distantPast
+    }
+
+    /// Portes ouvertes puis refermées (baromètre) : la rame était à quai. La station se déduit de l'horaire.
+    private func processDoors() {
+        let events = motion.drainDoorEvents()
+        guard !isDemo, !events.isEmpty, !location.hasGPSSpeed,
+              progress.phase == .riding, let index = progress.legIndex else { return }
+        let leg = journey.legs[index]
+        for event in events {
+            switch event {
+            case .opened(let at): TripJournal.shared.log("portes ouvertes ? (baromètre) \(TripJournal.time(at))")
+            case .cycle(let open, let close): TripJournal.shared.log("portes \(TripJournal.time(open))→\(TripJournal.time(close)) (baromètre)")
+            }
+            guard case .cycle(let open, let close) = event,
+                  let k = journey.stopIndex(dockedAt: open, legIndex: index), k < leg.stops.count - 1 else { continue }
+            let stop = journey.legs[index].stops[k]
+            undergroundFix = ("portes ouvertes à \(LigneFormat.shortName(stop.name))", Date())
+            boardedLegs.insert(leg.id)
+            // Déjà à l'heure (capteurs, Wi-Fi) : rien à recaler.
+            let arrivalGap = abs(stop.arrival.timeIntervalSince(open.addingTimeInterval(-3)))
+            let departureGap = abs(stop.departure.timeIntervalSince(close.addingTimeInterval(3)))
+            guard (k > 0 && arrivalGap > 20) || departureGap > 20 else { continue }
+            let updated = journey.doorCycle(legIndex: index, stopIndex: k, open: open, close: close)
+            guard updated != journey else { continue }
+            observer.sync(legID: leg.id, stopIndex: k, departedAt: close.addingTimeInterval(3))
+            journey = updated
+            update()
+            needsSync = true
+        }
+    }
+
     private func observe(_ observation: RideObserver.Update, boarding: Bool) {
         let updated = journey.applying(observation)
         guard updated != journey else { return }
+        TripJournal.shared.log("capteurs → \(observation)")
         if boarding, case .departed(let legIndex, 0, _) = observation, let line = updated.legs[legIndex].line {
             showBriefly("Départ détecté : vous êtes dans le \(line.displayName), le trajet suit votre rame.")
         }
@@ -501,6 +596,7 @@ final class GuidanceSession: Identifiable {
         let leg = journey.legs[legIndex]
         guard leg.kind == .transit, leg.stops.count >= 2, !alightedLegs.contains(leg.id) else { return }
         alightedLegs.insert(leg.id)
+        TripJournal.shared.log("descente détectée section \(legIndex) à \(TripJournal.time(time))")
         journey = journey.arrived(legIndex: legIndex, stopIndex: leg.stops.count - 1, at: min(time, now))
         update()
         needsSync = true
@@ -511,6 +607,7 @@ final class GuidanceSession: Identifiable {
     /// « Je suis dans le RER B » : quand la détection se trompe, un geste suffit pour recaler le trajet.
     func confirmBoarded() {
         guard let leg = upcomingTransit, let index = journey.legs.firstIndex(where: { $0.id == leg.id }) else { return }
+        TripJournal.shared.log("bouton « Je suis dans » section \(index)")
         // Toujours noter la montée, même si l'horaire n'a pas à bouger (départ à l'heure) :
         // sinon la retenue au quai pourrait reprendre la main.
         onBoardLegID = leg.id
@@ -530,12 +627,52 @@ final class GuidanceSession: Identifiable {
     /// « Je suis descendu » : fin de la section en cours, place à la suite.
     func confirmAlighted() {
         guard progress.phase == .riding, let index = progress.legIndex else { return }
+        TripJournal.shared.log("bouton « Je suis descendu » section \(index)")
         let updated = journey.alightedManually(legIndex: index, at: now)
         guard updated != journey else { return }
         alightedLegs.insert(journey.legs[index].id)
         journey = updated
         update()
         needsSync = true
+    }
+
+    /// « Je suis à Odéon » : sous terre, quand l'estimation se trompe, un geste recale la rame sur la station
+    /// où l'on est (à quai maintenant). Le temps réel suit ensuite la bonne rame.
+    func confirmStation(stopIndex k: Int) {
+        guard progress.phase == .riding, let index = progress.legIndex else { return }
+        let leg = journey.legs[index]
+        guard leg.stops.indices.contains(k) else { return }
+        onBoardLegID = leg.id
+        boardedLegs.insert(leg.id)
+        boardingHeldSince[leg.id] = nil
+        observer.sync(legID: leg.id, stopIndex: k, departedAt: nil, dockedAt: now)
+        stationFixes.set(station: k, legID: leg.id, at: now)
+        let stop = leg.stops[k]
+        TripJournal.shared.log("bouton « Je suis à » \(k) \(stop.name)")
+        let updated = k == 0
+            ? journey.departed(legIndex: index, stopIndex: 0, at: max(now, leg.departure))
+            : journey.arrived(legIndex: index, stopIndex: k, at: now)
+        if updated != journey {
+            journey = updated
+            update()
+        }
+        undergroundFix = ("recalé à \(LigneFormat.shortName(stop.name))", Date())
+        showBriefly("C'est noté : vous êtes à \(LigneFormat.shortName(stop.name)).")
+        needsSync = true
+        realtimeFetchedAt = .distantPast
+    }
+
+    /// Le menu « Je suis à… » : à bord, sans GPS (sous terre), sur une ligne à plusieurs arrêts.
+    var canCorrectStation: Bool {
+        !isDemo && progress.phase == .riding && liveIsEstimated && (progress.leg?.stops.count ?? 0) >= 3
+    }
+
+    /// Les stations proposées : deux avant celle que l'horaire croit la prochaine, et toutes les suivantes.
+    var stationChoices: [(index: Int, stop: StopTime)] {
+        guard let leg = progress.leg else { return [] }
+        let next = leg.stops.firstIndex { $0.arrival > now } ?? leg.stops.count - 1
+        let from = max(0, next - 2)
+        return (from..<leg.stops.count).map { (index: $0, stop: leg.stops[$0]) }
     }
 
     /// Le bouton « Je suis dans … » a du sens : à bord d'une autre rame, ou bientôt l'heure de monter.
@@ -605,6 +742,7 @@ final class GuidanceSession: Identifiable {
             .filter { $0.time >= now.addingTimeInterval(-30) && Realtime.sameDirection(leg.line, $0) }
             .map(\.time).min()
         let hold = min(max(nextTrain ?? now, now.addingTimeInterval(15)), now.addingTimeInterval(frequent ? 600 : 300))
+        TripJournal.shared.log("retenue au quai : départ au plus tôt \(TripJournal.time(hold))")
         journey = journey.departed(legIndex: index, stopIndex: 0, at: hold)
         update()
         // Alertes et Live Activity recalées de temps en temps, pas à chaque passage.
@@ -923,6 +1061,7 @@ final class GuidanceSession: Identifiable {
             correction = Realtime.delta(of: current, at: last, in: arrivals)
         }
         guard let delta = correction, abs(delta) >= 30 else { return }
+        TripJournal.shared.log("temps réel à la descente : \(Int(delta)) s\(frequent ? " (rame la plus proche)" : "")")
         let nextStop = current.stops.firstIndex { $0.arrival > now } ?? last
         // Avec les capteurs, l'arrêt suivant suit la rame elle-même ; le temps réel recale la suite.
         let from = sensorsActive && !location.hasGPSSpeed ? nextStop + 1 : nextStop
@@ -1031,6 +1170,7 @@ final class GuidanceSession: Identifiable {
                 // remettre « partie », l'écran basculerait sans cesse entre « à bord » et « en attente ».
                 let departs = journey.legs[index].departure.addingTimeInterval(delta)
                 if departs >= now.addingTimeInterval(-30) || boardedLegs.contains(leg.id) {
+                    TripJournal.shared.log("départ recalé (temps réel) : \(TripJournal.time(departs))")
                     await apply(journey.boardingRetimed(legIndex: index, departingAt: departs))
                 }
             }
@@ -1089,6 +1229,7 @@ final class GuidanceSession: Identifiable {
     /// `automatic` : l'ancien plan est impossible (train raté), on bascule tout de suite, comme un GPS.
     /// `force` : demandé par l'utilisateur (bouton « Recalculer »).
     func replan(reason: String, automatic: Bool = false, force: Bool = false, fromHere: Bool = false) async {
+        TripJournal.shared.log("recalcul : \(reason)\(force ? " (demandé)" : "")")
         guard !isDemo, !isReplanning, force || reason != ignoredReason,
               force || Date().timeIntervalSince(lastReplanAt) > 120,
               let destination = journey.destination else { return }

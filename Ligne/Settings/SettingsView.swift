@@ -93,6 +93,21 @@ struct SettingsView: View {
                      : "Le guidage continue écran verrouillé ou dans une autre app (flèche bleue en haut de l'écran). Avec « Toujours », le trajet reprend aussi tout seul si iOS ferme Ligne en route. Évitez de fermer Ligne en la balayant pendant un trajet : iOS arrête alors le suivi.")
             }
 
+            Section {
+                if TripJournal.exists {
+                    ShareLink(item: TripJournal.url) {
+                        Label("Envoyer le journal du dernier trajet", systemImage: "doc.text.magnifyingglass")
+                    }
+                } else {
+                    Text("Aucun trajet enregistré pour l'instant.")
+                        .foregroundStyle(Theme.muted)
+                }
+            } header: {
+                Text("Suivi sous terre")
+            } footer: {
+                Text("Pendant le guidage, Ligne note sur votre iPhone les positions données par iOS (GPS, Wi-Fi, antennes), les capteurs et ses décisions. Rien n'est envoyé : si un trajet se passe mal, partagez ce journal pour qu'on corrige la détection sur un vrai trajet.")
+            }
+
             Section("À propos") {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
                 Text("Données : Île-de-France Mobilités, via la plateforme PRIM (API Navitia).")

@@ -314,6 +314,15 @@ struct GuidanceView: View {
                                   icon: "location.slash", color: Theme.textSecondary)
         }
         let place = underground ? "Sous terre" : (lost ? "Sans GPS" : "GPS imprécis")
+        // Un repère récent (Wi-Fi de la station, portes vues au baromètre, recalage à la main) : on le dit.
+        if let fix = session.undergroundFix, Date().timeIntervalSince(fix.at) < 120 {
+            return PositionStatus(text: "\(place) · \(fix.text)", icon: underground ? "tram.fill.tunnel" : "dot.radiowaves.left.and.right",
+                                  color: Theme.live)
+        }
+        if session.motion.isRunning && session.motion.isUserActive {
+            return PositionStatus(text: "\(place) · iPhone en main : Wi-Fi des stations, portes et horaires temps réel",
+                                  icon: underground ? "tram.fill.tunnel" : "location.slash", color: Theme.textSecondary)
+        }
         guard session.sensorsActive else {
             return PositionStatus(text: "\(place) · position d'après les horaires temps réel",
                                   icon: underground ? "tram.fill.tunnel" : "location.slash", color: Theme.textSecondary)

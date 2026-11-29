@@ -65,7 +65,12 @@ final class TrainMotionDetectorTests: XCTestCase {
         }
         accel.feed(detector, seconds: 2, level: 0.05, spread: 0.02)
         XCTAssertTrue(detector.drainEvents().isEmpty)
-        XCTAssertEqual(detector.phase, .stopped)
+        // 8 s de manipulation : on ne sait plus si la rame est partie ; le calme qui revient le redit.
+        XCTAssertEqual(detector.phase, .unknown)
+        accel.feed(detector, seconds: 8, level: 0.05, spread: 0.02)
+        let resumed = detector.drainEvents()
+        XCTAssertEqual(resumed.map(\.kind), [.stopped])
+        XCTAssertNotNil(resumed.first?.gapStart)
 
         // Le podomètre compte des pas : rien n'est déduit pendant ce temps.
         detector.userIsWalking(at: accel.time, for: 10)
@@ -729,5 +734,139 @@ final class BoardingRetimeTests: XCTestCase {
         var bus = journey()
         bus.legs[2].line?.mode = .bus
         XCTAssertTrue(MapPrefetch.points(for: bus).isEmpty, "en surface, le réseau suffit")
+    }
+}
+
+/// iPhone en main (lecture, photo) : les capteurs s'interrompent. Après, ni « à quai » figé,
+/// ni rame ramenée en arrière (le bug « sous terre, rien ne marche »).
+final class SensorGapTests: XCTestCase {
+    var journey: Journey!
+    var metro: Leg { journey.legs[1] }
+
+    override func setUpWithError() throws {
+        journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+    }
+
+    func testLongHandlingForgetsTheTrainState() {
+        let detector = TrainMotionDetector()
+        var accel = Accelerometer(time: Date(timeIntervalSince1970: 0))
+        accel.feed(detector, seconds: 15, level: 0.04, spread: 0.02)          // à quai
+        XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped])
+        let handlingStart = accel.time
+        accel.feed(detector, seconds: 30, level: 0.7, spread: 0.3, tiltPerSecond: 6)   // 30 s en main
+        XCTAssertEqual(detector.phase, .unknown, "la rame a pu partir entre-temps")
+        accel.feed(detector, seconds: 15, level: 0.6, spread: 0.3)           // reposé : la rame roule
+        let events = detector.drainEvents()
+        XCTAssertEqual(events.map(\.kind), [.moving])
+        XCTAssertEqual(try XCTUnwrap(events.first?.gapStart).timeIntervalSince(handlingStart), 0, accuracy: 1)
+
+        // Un coup d'œil (1,5 s) ne fait rien oublier.
+        accel.feed(detector, seconds: 1.5, level: 0.7, spread: 0.3, tiltPerSecond: 6)
+        accel.feed(detector, seconds: 6, level: 0.6, spread: 0.3)
+        XCTAssertEqual(detector.phase, .moving)
+        XCTAssertTrue(detector.drainEvents().isEmpty)
+    }
+
+    func testAfterHandlingTheTrainIsNotPulledBack() throws {
+        var observer = RideObserver()
+        let stops = metro.stops
+        XCTAssertGreaterThanOrEqual(stops.count, 5)
+        var update = observer.handle(TrainMotionEvent(kind: .moving, at: stops[0].departure), journey: journey, legIndex: 1, riding: true)
+        journey = journey.applying(try XCTUnwrap(update))
+        update = observer.handle(TrainMotionEvent(kind: .stopped, at: stops[1].arrival), journey: journey, legIndex: 1, riding: true)
+        journey = journey.applying(try XCTUnwrap(update))
+        XCTAssertEqual(observer.dockedStop(in: journey.legs[1])?.id, stops[1].id)
+
+        // En main de la station 1 à la station 3 ; reposé en marche : pas « reparti de la station 1 » maintenant.
+        let gapStart = journey.legs[1].stops[1].arrival.addingTimeInterval(5)
+        let resumed = journey.legs[1].stops[3].departure.addingTimeInterval(20)
+        XCTAssertNil(observer.handle(TrainMotionEvent(kind: .moving, at: resumed, gapStart: gapStart), journey: journey, legIndex: 1, riding: true))
+        XCTAssertNil(observer.dockedStop(in: journey.legs[1]), "plus « à quai » à la station 1")
+
+        // L'arrêt suivant se compte d'après l'horaire : la station 4.
+        let docked = journey.legs[1].stops[4].arrival.addingTimeInterval(10)
+        update = observer.handle(TrainMotionEvent(kind: .stopped, at: docked), journey: journey, legIndex: 1, riding: true)
+        XCTAssertEqual(update, .docked(legIndex: 1, stopIndex: 4, at: docked))
+    }
+
+    /// Arrêtée pendant l'interruption, à l'heure prévue : l'horaire n'est pas décalé d'un cran.
+    func testStopSeenAfterHandlingKeepsTheScheduledArrival() {
+        var observer = RideObserver()
+        let stops = metro.stops
+        let gapStart = stops[1].departure.addingTimeInterval(10)
+        let resumed = stops[2].arrival.addingTimeInterval(3)
+        let update = observer.handle(TrainMotionEvent(kind: .stopped, at: resumed, gapStart: gapStart), journey: journey, legIndex: 1, riding: true)
+        XCTAssertEqual(update, .docked(legIndex: 1, stopIndex: 2, at: stops[2].arrival))
+    }
+
+    /// Sur le quai, iPhone en main ; la rame part à l'heure pendant ce temps : départ à l'heure prévue.
+    func testBoardingDuringHandlingKeepsTheScheduledDeparture() {
+        var observer = RideObserver()
+        let departure = metro.departure
+        let resumed = departure.addingTimeInterval(50)
+        XCTAssertNil(observer.handle(TrainMotionEvent(kind: .moving, at: resumed, gapStart: departure.addingTimeInterval(-40)),
+                                     journey: journey, legIndex: 1, riding: false))
+        let update = observer.tick(now: resumed.addingTimeInterval(26), journey: journey, legIndex: 1, riding: false, phase: .moving)
+        XCTAssertEqual(update, .departed(legIndex: 1, stopIndex: 0, at: departure))
+    }
+}
+
+/// Sous terre, les positions Wi-Fi ou antennes des stations : la rame est là, même iPhone en main.
+final class StationFixTests: XCTestCase {
+    var journey: Journey!
+    var metro: Leg { journey.legs[1] }
+
+    override func setUpWithError() throws {
+        journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+    }
+
+    private func near(_ k: Int, east meters: Double = 30) throws -> Coordinate {
+        let c = try XCTUnwrap(metro.stops[k].coordinate)
+        return Coordinate(latitude: c.latitude, longitude: c.longitude + meters / 73_000)
+    }
+
+    func testANewStationReanchorsTheTrain() throws {
+        var tracker = StationFixTracker()
+        let stops = metro.stops
+        // Sur le quai de départ : position collée à la gare, ignorée.
+        let t0 = stops[0].departure
+        XCTAssertNil(tracker.observe(fix: try near(0), accuracy: 40, at: t0, journey: journey, legIndex: 1, now: t0))
+        XCTAssertNil(tracker.observe(fix: try near(0, east: 35), accuracy: 40, at: t0 + 30, journey: journey, legIndex: 1, now: t0 + 30))
+
+        // La rame a 70 s de retard : la position saute sur la station 1.
+        let t1 = stops[1].arrival.addingTimeInterval(70)
+        let update = tracker.observe(fix: try near(1), accuracy: 45, at: t1, journey: journey, legIndex: 1, now: t1 + 1)
+        XCTAssertEqual(update, .docked(legIndex: 1, stopIndex: 1, at: t1))
+        XCTAssertEqual(tracker.station, 1)
+
+        // La position reste collée à la station 1 pendant que la rame roule : rien.
+        XCTAssertNil(tracker.observe(fix: try near(1, east: 40), accuracy: 45, at: t1 + 60, journey: journey, legIndex: 1, now: t1 + 60))
+        // Retour en arrière : jamais.
+        XCTAssertNil(tracker.observe(fix: try near(0), accuracy: 40, at: t1 + 70, journey: journey, legIndex: 1, now: t1 + 70))
+    }
+
+    func testOnTimeStationChangesNothingAndBigJumpsNeedConfirmation() throws {
+        var tracker = StationFixTracker()
+        let stops = metro.stops
+        _ = tracker.observe(fix: try near(0), accuracy: 40, at: stops[0].departure, journey: journey, legIndex: 1, now: stops[0].departure)
+        // À l'heure à la station 1 : reconnue, mais rien à recaler.
+        let t1 = stops[1].arrival.addingTimeInterval(10)
+        XCTAssertNil(tracker.observe(fix: try near(1), accuracy: 40, at: t1, journey: journey, legIndex: 1, now: t1))
+        XCTAssertEqual(tracker.station, 1)
+
+        // Station 4 vue près de 4 min plus tôt que prévu : on attend une deuxième position.
+        let t4 = t1.addingTimeInterval(15)
+        XCTAssertGreaterThan(stops[4].arrival.timeIntervalSince(t4), 150)
+        XCTAssertNil(tracker.observe(fix: try near(4), accuracy: 40, at: t4, journey: journey, legIndex: 1, now: t4))
+        let update = tracker.observe(fix: try near(4, east: 10), accuracy: 40, at: t4 + 8, journey: journey, legIndex: 1, now: t4 + 8)
+        XCTAssertEqual(update, .docked(legIndex: 1, stopIndex: 4, at: t4 + 8))
+    }
+
+    func testImpreciseOrAmbiguousFixesAreIgnored() throws {
+        XCTAssertNil(StationFixTracker.station(near: try near(2), accuracy: 900, in: metro), "antenne à ± 900 m")
+        XCTAssertEqual(StationFixTracker.station(near: try near(2), accuracy: 50, in: metro), 2)
+        let a = try XCTUnwrap(metro.stops[1].coordinate), b = try XCTUnwrap(metro.stops[2].coordinate)
+        let between = Coordinate(latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
+        XCTAssertNil(StationFixTracker.station(near: between, accuracy: 50, in: metro), "entre deux stations")
     }
 }

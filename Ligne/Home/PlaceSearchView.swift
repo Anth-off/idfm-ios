@@ -112,7 +112,9 @@ struct PlaceSearchView: View {
 
     /// Le point d'où se comptent les distances : le lieu choisi, sinon vous.
     private var reference: Coordinate? {
-        pickingArea ? model.location.coordinate : (area?.coordinate ?? model.location.coordinate)
+        // Sous terre, pas de GPS : la position approximative (Wi-Fi, antennes) suffit pour classer.
+        let here = model.location.coordinate ?? model.location.approximateCoordinate
+        return pickingArea ? here : (area?.coordinate ?? here)
     }
 
     // MARK: Champ et « Autour de »
@@ -318,7 +320,7 @@ struct PlaceSearchView: View {
                 }
             }
         }
-        if !pickingArea, area == nil, model.location.coordinate == nil, !results.places.isEmpty {
+        if !pickingArea, area == nil, !model.location.isAuthorized, !results.places.isEmpty {
             Text("Activez la localisation pour voir d'abord les lieux les plus proches de vous.")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.faint)

@@ -75,6 +75,9 @@ struct GuidanceSheet: View {
             } else if p.phase != .riding && session.canConfirmBoarding {
                 // Replié, on garde le bouton utile quand on attend la prochaine ligne.
                 confirmationRow(p)
+            } else if p.phase == .riding && session.canCorrectStation {
+                // Sous terre, replié aussi : recaler la rame doit rester à portée de doigt.
+                stationMenu
             }
         }
         .contentShape(Rectangle())
@@ -171,7 +174,10 @@ struct GuidanceSheet: View {
     private func content(_ p: TripProgress) -> some View {
         switch p.phase {
         case .riding:
-            StopTimeline(stops: Array(p.upcomingStops.prefix(3)), alighting: p.leg?.alightingStop, now: session.now, color: Color(hex: p.leg?.line?.colorHex ?? "F2F4F7"))
+            VStack(alignment: .leading, spacing: 10) {
+                StopTimeline(stops: Array(p.upcomingStops.prefix(3)), alighting: p.leg?.alightingStop, now: session.now, color: Color(hex: p.leg?.line?.colorHex ?? "F2F4F7"))
+                stationMenu
+            }
         case .walking, .transfer, .waiting, .notStarted:
             if let leg = p.nextTransitLeg, let line = leg.line {
                 HStack(spacing: 12) {
@@ -195,6 +201,38 @@ struct GuidanceSheet: View {
             Text("Bonne journée ! Le suivi s'arrête tout seul dans quelques minutes.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    /// Sous terre, quand l'estimation se trompe : « Je suis à… » et la liste des stations ; un toucher
+    /// recale la rame sur celle où l'on est.
+    @ViewBuilder
+    private var stationMenu: some View {
+        if session.canCorrectStation {
+            Menu {
+                Section("La rame est à…") {
+                    ForEach(session.stationChoices, id: \.index) { choice in
+                        Button(LigneFormat.shortName(choice.stop.name)) {
+                            session.confirmStation(stopIndex: choice.index)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "hand.tap.fill")
+                    Text("Pas à la bonne station ? Je suis à…")
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 38)
+                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .accessibilityHint("Recale le trajet sur la station où vous êtes")
         }
     }
 

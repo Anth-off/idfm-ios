@@ -9,6 +9,8 @@ import Observation
 ///   Aucune autorisation n'est demandée pour ces mesures.
 /// - Podomètre → on marche (on descend de la rame, on change de quai). Demande l'accès
 ///   « Mouvements et forme » ; sans lui, les grands mouvements de l'accéléromètre en tiennent lieu.
+/// - Baromètre → les portes de la rame s'ouvrent et se ferment (saut de pression) : la rame est à quai,
+///   même iPhone en main.
 ///
 /// Les mesures sont traitées sur une file à part ; l'app ne reçoit que les arrêts et départs détectés.
 /// Le suivi continue écran verrouillé, car l'app reste active pour le GPS du guidage.
@@ -26,9 +28,12 @@ final class MotionService {
     /// Début de la marche en cours.
     private(set) var walkingSince: Date?
     private(set) var isUserActive = false
+    /// Pression (hPa), pour le diagnostic.
+    private(set) var pressure: Double?
 
     private let manager = CMMotionManager()
     private let pedometer = CMPedometer()
+    private let altimeter = CMAltimeter()
     private let queue: OperationQueue = {
         let queue = OperationQueue()
         queue.name = "ligne.motion"
@@ -38,10 +43,12 @@ final class MotionService {
     }()
     // Utilisés seulement sur `queue`.
     @ObservationIgnored private var detector = TrainMotionDetector()
+    @ObservationIgnored private var doors = DoorPressureDetector()
     @ObservationIgnored private var lastPublished = Date.distantPast
     @ObservationIgnored private var lastStepCount = 0
     // Lus et écrits sur le fil principal.
     @ObservationIgnored private var pending: [TrainMotionEvent] = []
+    @ObservationIgnored private var pendingDoors: [DoorPressureDetector.Event] = []
 
     var isAvailable: Bool { manager.isDeviceMotionAvailable }
 
@@ -68,6 +75,7 @@ final class MotionService {
         isRunning = true
         queue.addOperation { [weak self] in
             self?.detector = TrainMotionDetector()
+            self?.doors = DoorPressureDetector()
             self?.lastStepCount = 0
         }
         manager.deviceMotionUpdateInterval = 1.0 / 50
@@ -79,6 +87,20 @@ final class MotionService {
             let rotation = (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot()
             let g = motion.gravity
             self.process(acceleration: acceleration, rotation: rotation, gravity: (g.x, g.y, g.z))
+        }
+        if CMAltimeter.isRelativeAltitudeAvailable() {
+            altimeter.startRelativeAltitudeUpdates(to: queue) { [weak self] data, _ in
+                guard let self, let data else { return }
+                let hPa = data.pressure.doubleValue * 10
+                let now = Date()
+                self.doors.add(pressure: hPa, at: now)
+                let events = self.doors.drainEvents()
+                DispatchQueue.main.async {
+                    guard self.isRunning else { return }
+                    self.pressure = hPa
+                    self.pendingDoors.append(contentsOf: events)
+                }
+            }
         }
         if CMPedometer.isStepCountingAvailable() {
             pedometer.startUpdates(from: Date()) { [weak self] data, _ in
@@ -100,6 +122,9 @@ final class MotionService {
         isRunning = false
         manager.stopDeviceMotionUpdates()
         pedometer.stopUpdates()
+        altimeter.stopRelativeAltitudeUpdates()
+        pressure = nil
+        pendingDoors.removeAll()
         phase = .unknown
         phaseSince = nil
         lastStepAt = nil
@@ -111,6 +136,12 @@ final class MotionService {
     func drainEvents() -> [TrainMotionEvent] {
         defer { pending.removeAll() }
         return pending
+    }
+
+    /// Portes ouvertes et refermées (baromètre) depuis le dernier appel (fil principal).
+    func drainDoorEvents() -> [DoorPressureDetector.Event] {
+        defer { pendingDoors.removeAll() }
+        return pendingDoors
     }
 
     private func process(acceleration: Double, rotation: Double, gravity: (x: Double, y: Double, z: Double)) {

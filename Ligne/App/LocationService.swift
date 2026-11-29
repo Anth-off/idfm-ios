@@ -102,6 +102,14 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         return Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
     }
 
+    /// La dernière position donnée par iOS, quelle qu'en soit la source (GPS, Wi-Fi, antennes), avec sa
+    /// précision et son heure : sous terre, le Wi-Fi et les antennes des stations situent encore la rame.
+    var lastFix: (coordinate: Coordinate, accuracy: Double, at: Date)? {
+        guard isPrecise, let location, location.horizontalAccuracy >= 0 else { return nil }
+        return (Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude),
+                location.horizontalAccuracy, location.timestamp)
+    }
+
     /// Le GPS est-il perdu (sous terre, dans un tunnel) depuis au moins `seconds` secondes ?
     func hasLostSignal(for seconds: TimeInterval = 20) -> Bool {
         guard isAuthorized else { return false }
