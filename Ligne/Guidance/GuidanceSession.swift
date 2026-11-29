@@ -124,6 +124,7 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var wrongWayWarned: Set<String> = []
     /// Messages masqués d'un geste : ils ne reviennent pas tant qu'ils ne changent pas.
     @ObservationIgnored private var dismissedNotices: Set<String> = []
+    @ObservationIgnored private var boardingRealtimeAt = Date.distantPast
     @ObservationIgnored private var platformCache: [String: (points: [Coordinate], center: Coordinate)] = [:]
 
     /// En démo, le temps passe 8 fois plus vite pour voir le trajet avancer.
@@ -708,6 +709,7 @@ final class GuidanceSession: Identifiable {
             await detectOnBoard()
             await detectMissedDeparture()
             await checkWalkingRisk()
+            await refreshBoardingRealtime()
             await refreshRideRealtime()
             await refreshLineStatuses()
         }
@@ -829,6 +831,29 @@ final class GuidanceSession: Identifiable {
         let from = sensorsActive ? nextStop + 1 : nextStop
         guard from <= last else { return }
         await apply(journey.delayed(by: delta, fromLeg: index, stop: from))
+    }
+
+    /// Premier tronçon, départ pas encore confirmé par le GPS : le temps réel du quai de départ dit si
+    /// notre rame y est encore (au terminus, un RER attend parfois plusieurs minutes de plus que prévu).
+    /// Toujours annoncée au départ, plus tard : elle est à quai, on recale l'horaire sur son vrai départ.
+    private func refreshBoardingRealtime() async {
+        guard progress.phase == .riding, let index = progress.legIndex else { return }
+        let leg = journey.legs[index]
+        guard leg.stops.count >= 2, now < leg.stops[1].arrival, onBoardLegID != leg.id,
+              now.timeIntervalSince(leg.departure) < 900,
+              Date().timeIntervalSince(boardingRealtimeAt) >= 20,
+              let line = leg.line, let stop = leg.boardingStop else { return }
+        boardingRealtimeAt = Date()
+        guard let passages = try? await service.departures(stopPointID: stop.id, lineID: line.id, count: 6),
+              journey.legs.indices.contains(index), journey.legs[index].id == leg.id else { return }
+        let current = journey.legs[index]
+        guard let ours = Realtime.passage(of: current, at: 0, arrival: false, in: passages),
+              ours.time > now.addingTimeInterval(10) else { return }
+        journey = journey.departed(legIndex: index, stopIndex: 0, at: ours.time)
+        // Un départ « senti » par les capteurs était faux : on repart de zéro pour cette rame.
+        observer = RideObserver()
+        update()
+        needsSync = true
     }
 
     /// Prochains passages et voie au quai de la prochaine ligne, rafraîchis toutes les 30 s.

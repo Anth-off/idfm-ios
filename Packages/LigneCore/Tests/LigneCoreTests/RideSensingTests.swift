@@ -15,14 +15,18 @@ private struct Accelerometer {
     var noise = Noise()
     var time: Date
 
-    mutating func feed(_ detector: TrainMotionDetector, seconds: Double, level: Double, spread: Double) {
+    mutating func feed(_ detector: TrainMotionDetector, seconds: Double, level: Double, spread: Double, tiltPerSecond: Double = 0) {
         let samples = Int(seconds * 50)
         for _ in 0..<samples {
             let value = max(0, level + (noise.next() - 0.5) * 2 * spread)
-            detector.add(acceleration: value, at: time)
+            // iPhone en main : il bascule doucement d'avant en arrière.
+            tilt += tiltPerSecond * 0.02 * (Int(time.timeIntervalSince1970) % 4 < 2 ? 1 : -1)
+            let radians = tilt * .pi / 180
+            detector.add(acceleration: value, gravity: (0, -cos(radians), -sin(radians)), at: time)
             time += 0.02
         }
     }
+    var tilt = 0.0
 }
 
 final class TrainMotionDetectorTests: XCTestCase {
@@ -81,6 +85,18 @@ final class TrainMotionDetectorTests: XCTestCase {
         XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped], "à l'arrêt, pas de départ")
         accel.feed(detector, seconds: 15, level: 0.5, spread: 0.3)
         XCTAssertEqual(detector.drainEvents().map(\.kind), [.moving], "le vrai départ, lui, est vu")
+    }
+
+    /// À quai, l'iPhone en main (photo, lecture) : ses mouvements ne sont pas une rame qui roule.
+    func testHandheldPhoneIsNotAMovingTrain() {
+        let detector = TrainMotionDetector()
+        var accel = Accelerometer(time: Date(timeIntervalSince1970: 0))
+        accel.feed(detector, seconds: 15, level: 0.04, spread: 0.02)
+        accel.feed(detector, seconds: 40, level: 0.7, spread: 0.3, tiltPerSecond: 6)
+        XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped])
+        XCTAssertTrue(detector.isUserActive)
+        accel.feed(detector, seconds: 15, level: 0.6, spread: 0.3)
+        XCTAssertEqual(detector.drainEvents().map(\.kind), [.moving], "reposé : les vibrations de la rame comptent")
     }
 
     func testThresholdAdaptsToASmoothRubberTyredMetro() {

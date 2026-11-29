@@ -77,7 +77,8 @@ final class MotionService {
             let r = motion.rotationRate
             let acceleration = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot() * 9.81
             let rotation = (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot()
-            self.process(acceleration: acceleration, rotation: rotation)
+            let g = motion.gravity
+            self.process(acceleration: acceleration, rotation: rotation, gravity: (g.x, g.y, g.z))
         }
         if CMPedometer.isStepCountingAvailable() {
             pedometer.startUpdates(from: Date()) { [weak self] data, _ in
@@ -112,9 +113,9 @@ final class MotionService {
         return pending
     }
 
-    private func process(acceleration: Double, rotation: Double) {
+    private func process(acceleration: Double, rotation: Double, gravity: (x: Double, y: Double, z: Double)) {
         let now = Date()
-        detector.add(acceleration: acceleration, rotation: rotation, at: now)
+        detector.add(acceleration: acceleration, rotation: rotation, gravity: gravity, at: now)
         let events = detector.drainEvents()
         // Publie l'état 2 fois par seconde au plus, et tout de suite à chaque arrêt ou départ.
         guard !events.isEmpty || now.timeIntervalSince(lastPublished) >= 0.5 else { return }

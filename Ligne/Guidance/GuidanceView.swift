@@ -313,7 +313,9 @@ struct GuidanceView: View {
                                   icon: underground ? "tram.fill.tunnel" : "location.slash", color: Theme.textSecondary)
         }
         let state: String
-        if case .docked(let stop) = session.stopState {
+        if session.motion.isUserActive {
+            state = "iPhone en main, capteurs en pause"
+        } else if case .docked(let stop) = session.stopState {
             state = "\((mode ?? .other).dockedLabel.lowercased()) à \(LigneFormat.shortName(stop.name))"
         } else if session.motion.phase == .stopped {
             state = "à l'arrêt"
@@ -342,7 +344,11 @@ struct GuidanceView: View {
             case .unknown: phase = "en analyse"
             }
             parts.append("vibrations \(Self.decimal(motion.level)) / seuil \(Self.decimal(motion.threshold)) m/s² · \(phase)")
-            if motion.isWalking() { parts.append("vous marchez") }
+            if motion.isWalking() {
+                parts.append("vous marchez")
+            } else if motion.isUserActive {
+                parts.append("iPhone en main : capteurs en pause")
+            }
         } else {
             parts.append("capteurs inactifs")
         }

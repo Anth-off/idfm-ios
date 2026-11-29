@@ -134,6 +134,10 @@ public final class TrainMotionDetector {
         /// Au-delà, c'est la main ou un pas, pas la rame.
         public var handlingPeak = 3.5
         public var handlingRotation = 1.5
+        /// L'iPhone tenu en main s'incline sans cesse de quelques degrés ; posé ou en poche, même dans
+        /// une rame qui roule, il ne bouge presque pas. Au-delà de cette inclinaison (degrés par
+        /// demi-seconde), les secousses viennent de la main, pas de la rame.
+        public var handlingTilt = 1.5
         public var walkingLevel = 1.4
 
         public init() {}
@@ -153,6 +157,8 @@ public final class TrainMotionDetector {
     private var blockCount = 0
     private var blockPeak = 0.0
     private var blockRotation = 0.0
+    private var blockGravityStart: (x: Double, y: Double, z: Double)?
+    private var blockTilt = 0.0
     private var recent: [Double] = []
     private var lowSince: Date?
     private var highSince: Date?
@@ -170,8 +176,15 @@ public final class TrainMotionDetector {
     }
 
     /// Une mesure : norme de l'accélération sans la gravité (m/s²) et vitesse de rotation (rad/s).
-    public func add(acceleration: Double, rotation: Double = 0, at time: Date) {
+    /// `gravity` : direction de la gravité vue par l'iPhone (sert à voir s'il est tenu en main).
+    public func add(acceleration: Double, rotation: Double = 0, gravity: (x: Double, y: Double, z: Double)? = nil, at time: Date) {
         if blockStart == nil { blockStart = time }
+        if let gravity {
+            if blockGravityStart == nil { blockGravityStart = gravity }
+            if let start = blockGravityStart {
+                blockTilt = max(blockTilt, Self.angle(start, gravity))
+            }
+        }
         blockSum += acceleration
         blockCount += 1
         blockPeak = max(blockPeak, acceleration)
@@ -187,6 +200,15 @@ public final class TrainMotionDetector {
         userActiveUntil = max(userActiveUntil ?? until, until)
     }
 
+    /// Angle (degrés) entre deux directions de la gravité.
+    static func angle(_ a: (x: Double, y: Double, z: Double), _ b: (x: Double, y: Double, z: Double)) -> Double {
+        let na = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
+        let nb = (b.x * b.x + b.y * b.y + b.z * b.z).squareRoot()
+        guard na > 0, nb > 0 else { return 0 }
+        let cosine = max(-1, min(1, (a.x * b.x + a.y * b.y + a.z * b.z) / (na * nb)))
+        return acos(cosine) * 180 / .pi
+    }
+
     /// Arrêts et départs détectés depuis le dernier appel.
     public func drainEvents() -> [TrainMotionEvent] {
         defer { events.removeAll() }
@@ -195,7 +217,9 @@ public final class TrainMotionDetector {
 
     private func closeBlock(at time: Date) {
         let mean = blockCount > 0 ? blockSum / Double(blockCount) : 0
-        let peak = blockPeak, rotation = blockRotation
+        let peak = blockPeak, rotation = blockRotation, tilt = blockTilt
+        blockGravityStart = nil
+        blockTilt = 0
         blockStart = time
         blockSum = 0
         blockCount = 0
@@ -209,6 +233,10 @@ public final class TrainMotionDetector {
 
         if peak > settings.handlingPeak || rotation > settings.handlingRotation || smoothed > settings.walkingLevel {
             userIsWalking(at: time, for: 2)
+        }
+        if tilt > settings.handlingTilt {
+            // iPhone en main : on attend qu'il soit reposé (3 s) avant de croire aux vibrations.
+            userIsWalking(at: time, for: 3)
         }
         isUserActive = (userActiveUntil ?? .distantPast) > time
         if isUserActive {
@@ -372,6 +400,7 @@ public struct RideObserver: Equatable, Sendable {
             let candidates = leg.stops.indices.filter { k in
                 k < last && t >= leg.stops[k].arrival.addingTimeInterval(-90)
                     && t <= TripTracker.dwellEnd(leg.stops[k]).addingTimeInterval(120)
+                    && (k > 0 || t >= leg.stops[0].departure.addingTimeInterval(-Self.earlyBoarding(leg.line?.mode)))
             }
             guard let k = candidates.min(by: { abs(t.timeIntervalSince(leg.stops[$0].departure)) < abs(t.timeIntervalSince(leg.stops[$1].departure)) }) else { return nil }
             station = k
