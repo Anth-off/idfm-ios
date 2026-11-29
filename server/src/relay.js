@@ -63,9 +63,21 @@ export class SqliteKV {
 export function createRelay({ store, primKey, appToken = null, fetch = globalThis.fetch, now = () => Date.now() }) {
   const cache = new MemoryCache({ now });
   const env = { PRIM_API_KEY: primKey, APP_TOKEN: appToken || undefined, SHARES: new SqliteKV(store, now) };
+  // Compteur des requêtes réellement envoyées à PRIM (le quota se compte par jour).
+  const usage = { day: '', upstream: 0, served: 0 };
+  const counted = async (url, init) => {
+    usage.upstream += 1;
+    return fetch(url, init);
+  };
   return {
     cache,
-    handle: (request) => relayHandle(request, env, null, { fetch, cache }),
+    usage,
+    handle: async (request) => {
+      const day = new Date(now()).toISOString().slice(0, 10);
+      if (usage.day !== day) Object.assign(usage, { day, upstream: 0, served: 0 });
+      usage.served += 1;
+      return relayHandle(request, env, null, { fetch: counted, cache });
+    },
   };
 }
 

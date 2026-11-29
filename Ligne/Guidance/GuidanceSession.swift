@@ -346,9 +346,12 @@ final class GuidanceSession: Identifiable {
                 self.updateMotion()
             }
         }
-        Task {
-            if await NotificationService.shared.requestAuthorization() {
-                await rescheduleAlerts()
+        // En démo (et pour les captures d'écran), pas de demande d'autorisation des notifications.
+        if !isDemo {
+            Task {
+                if await NotificationService.shared.requestAuthorization() {
+                    await rescheduleAlerts()
+                }
             }
         }
         loop = Task { [weak self] in
@@ -1147,7 +1150,10 @@ final class GuidanceSession: Identifiable {
     /// toutes les 30 s (20 s au dernier arrêt). RER, train, bus : si elle n'est plus annoncée, elle est
     /// arrivée. Métro, tram, navettes : la rame annoncée la plus proche de notre estimation.
     private func refreshRideRealtime() async {
-        let interval: TimeInterval = (progress.stopsRemaining ?? 9) <= 1 ? 20 : 30
+        // Au dernier arrêt toutes les 20 s, à l'approche toutes les 30 s, sinon chaque minute (le quota PRIM
+        // est partagé par tous les voyageurs).
+        let remaining = progress.stopsRemaining ?? 9
+        let interval: TimeInterval = remaining <= 1 ? 20 : (remaining <= 3 ? 30 : 60)
         guard progress.phase == .riding, let index = progress.legIndex,
               Date().timeIntervalSince(realtimeFetchedAt) >= interval else { return }
         let leg = journey.legs[index]
@@ -1200,7 +1206,7 @@ final class GuidanceSession: Identifiable {
         // RER, train, bus ne partent pas en avance : le temps réel du quai l'emporte.
         guard leg.stops.count >= 2, now < leg.stops[1].arrival, onBoardLegID != leg.id,
               now.timeIntervalSince(leg.departure) < 900,
-              Date().timeIntervalSince(boardingRealtimeAt) >= 20,
+              Date().timeIntervalSince(boardingRealtimeAt) >= 30,
               let line = leg.line, let stop = leg.boardingStop else { return }
         boardingRealtimeAt = Date()
         guard let passages = try? await service.departures(stopPointID: stop.id, lineID: line.id, count: 6),
@@ -1304,7 +1310,7 @@ final class GuidanceSession: Identifiable {
 
     /// État des lignes du trajet, toutes les 5 minutes.
     private func refreshLineStatuses() async {
-        guard progress.phase != .arrived, Date().timeIntervalSince(statusesFetchedAt) >= 300 else { return }
+        guard progress.phase != .arrived, Date().timeIntervalSince(statusesFetchedAt) >= 600 else { return }
         statusesFetchedAt = Date()
         guard let statuses = try? await service.lineStatuses() else { return }
         let remaining = journey.legs.filter { $0.kind == .transit && $0.arrival > now }.compactMap(\.line)

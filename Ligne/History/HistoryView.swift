@@ -10,6 +10,7 @@ struct HistoryView: View {
     @AppStorage("history.reduced") private var reduced = false
     @State private var month = Date()
     @State private var statement: SharedFile?
+    @State private var showStats = ScreenshotMode.scene == .stats
     @Environment(AppModel.self) private var model
 
     private var pass: TransportPass { TransportPass(rawValue: passRaw) ?? .libertePlus }
@@ -106,6 +107,9 @@ struct HistoryView: View {
                 .accessibilityHint("Le relevé du mois, à transmettre à votre employeur")
             }
             ToolbarItem(placement: .topBarTrailing) { passMenu }
+        }
+        .navigationDestination(isPresented: $showStats) {
+            StatsView(trips: trips, pass: pass, reduced: reduced)
         }
         .sheet(item: $statement) { file in
             ActivityView(items: [file.url])

@@ -112,3 +112,13 @@ test('le moteur envoie chaque alerte une fois, et oublie les iPhone disparus', a
   const later = new AlertEngine({ store, prim, push, now: () => at('07:40') + 31 * 86_400_000 });
   assert.equal((await later.run()).length, 0);
 });
+
+test('info trafic demandée à PRIM seulement quand quelqu\'un est à prévenir', async () => {
+  const { needsStatuses } = await import('../src/alerts.js');
+  const profiles = [{ habits, settings: { alerts: true } }];
+  assert.equal(needsStatuses(profiles, at('03:00')), false, 'la nuit : rien');
+  assert.equal(needsStatuses(profiles, at('06:30')), false, 'plus d\'une heure avant le départ');
+  assert.equal(needsStatuses(profiles, at('07:30')), true, 'dans l\'heure avant 8 h 10');
+  assert.equal(needsStatuses([{ habits, settings: { alerts: false } }], at('07:30')), false, 'alertes coupées');
+  assert.equal(needsStatuses([], at('19:30', '2026-12-03')), true, 'point travaux et grèves du soir');
+});

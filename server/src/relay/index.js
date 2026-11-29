@@ -21,7 +21,7 @@ export const ROUTES = [
   { pattern: new RegExp(`^/v2/navitia/stop_areas/${SEGMENT}/departures$`), ttl: 20 },
   {
     pattern: new RegExp(`^/v2/navitia/physical_modes/physical_mode:[A-Za-z]+/lines$`),
-    ttl: 120,
+    ttl: 300,
   },
   // Prochains passages SIRI (voie et mission des trains).
   { pattern: new RegExp("^/stop-monitoring$"), ttl: 20 },

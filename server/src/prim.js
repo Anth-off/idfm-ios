@@ -109,11 +109,13 @@ export function overlaps(disruption, from, to) {
 }
 
 export class Prim {
-  constructor({ apiKey, fetch = globalThis.fetch, now = () => Date.now(), baseURL = BASE_URL }) {
+  constructor({ apiKey, fetch = globalThis.fetch, now = () => Date.now(), baseURL = BASE_URL, headers = {}, cacheMs = 540_000 }) {
     this.apiKey = apiKey;
     this.fetch = fetch;
     this.now = now;
     this.baseURL = baseURL;
+    this.extraHeaders = headers;
+    this.cacheMs = cacheMs;
     this.cache = null;
   }
 
@@ -123,7 +125,7 @@ export class Prim {
 
   async get(path) {
     const response = await this.fetch(new URL(path, this.baseURL), {
-      headers: { apikey: this.apiKey, accept: 'application/json' },
+      headers: { apikey: this.apiKey, accept: 'application/json', ...this.extraHeaders },
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw new Error(`PRIM ${response.status} sur ${path}`);
@@ -139,11 +141,12 @@ export class Prim {
     if (!this.configured) return new Map();
     const time = this.now();
     const wanted = [...new Set(extraLineIds)].filter((id) => /^line:[A-Za-z0-9:_-]+$/.test(id));
-    if (this.cache && time - this.cache.at < 120_000 && wanted.every((id) => this.cache.map.has(id))) return this.cache.map;
+    if (this.cache && time - this.cache.at < this.cacheMs && wanted.every((id) => this.cache.map.has(id))) return this.cache.map;
     const map = new Map();
     const fallbacks = { Metro: 'metro', RapidTransit: 'rer', Tramway: 'tram', LocalTrain: 'train' };
+    // Même adresse que l'app (depth puis count=50) : la réponse est partagée par le cache du relais.
     const results = await Promise.allSettled(
-      MODES.map((m) => this.get(`v2/navitia/physical_modes/physical_mode:${m}/lines?depth=0&count=100`).then((body) => parseLines(body, fallbacks[m]))),
+      MODES.map((m) => this.get(`v2/navitia/physical_modes/physical_mode:${m}/lines?depth=0&count=50`).then((body) => parseLines(body, fallbacks[m]))),
     );
     for (const result of results) {
       if (result.status === 'fulfilled') for (const entry of result.value) map.set(entry.key, entry);

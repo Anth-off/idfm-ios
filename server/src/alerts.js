@@ -149,6 +149,25 @@ export function computeAlerts({ now, habits, statuses, groups = [], settings = {
   return alerts;
 }
 
+/**
+ * Faut-il l'info trafic maintenant ? Seulement si un voyageur part dans l'heure, ou pour le point des
+ * travaux du jeudi soir et des grèves de la veille : le quota PRIM est précieux.
+ */
+export function needsStatuses(profiles, now) {
+  const here = parisNow(now);
+  if (here.weekday === 4 && here.minutes >= 18 * 60 && here.minutes < 21 * 60) return true;
+  if (here.minutes >= 19 * 60 && here.minutes < 21 * 60 + 30) return true;
+  const isWeekend = here.weekday === 0 || here.weekday === 6;
+  return profiles.some((profile) => profile.settings.alerts !== false || profile.settings.departureReminder
+    ? (profile.habits.routes ?? []).some((route) => {
+      if (!route.usualDeparture || route.onWeekdays === isWeekend) return false;
+      const [hours, minutes] = route.usualDeparture.split(':').map(Number);
+      const until = hours * 60 + minutes - here.minutes;
+      return until <= 65 && until >= -5;
+    })
+    : false);
+}
+
 /** Calcule et envoie les alertes de tous les voyageurs, régulièrement. */
 export class AlertEngine {
   constructor({ store, prim = null, push = null, now = () => Date.now(), log = () => {} }) {
@@ -211,7 +230,7 @@ export class AlertEngine {
         ...p.habits.lines.map((entry) => entry.line),
       ]).map((line) => line?.id).filter(Boolean);
       let statuses = new Map();
-      if (this.prim?.configured) {
+      if (this.prim?.configured && needsStatuses(profiles, time)) {
         try {
           statuses = await this.prim.statuses(lineIds);
         } catch (error) {

@@ -123,6 +123,7 @@ final class AppModel {
         AppDelegate.onBackgroundRefresh = { [weak self] in
             await self?.account.relayAlerts()
         }
+        ScreenshotMode.prepare(self)
         // Le trajet en cours ne reprend que quand on ouvre l'app (voir `resumeActiveTripIfNeeded`), jamais
         // quand iOS la lance en arrière-plan (automatisation Navigo, position) : fermée, elle reste fermée.
         NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in

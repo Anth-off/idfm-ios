@@ -23,24 +23,28 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(WelcomeView.seenKey) private var welcomeSeen = false
+    @State private var tab = ScreenshotMode.initialTab
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             HomeView()
                 .guidanceMiniBar()
                 .tabItem { Label("Trajet", systemImage: "map.fill") }
+                .tag(0)
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
 
             NavigationStack { HistoryView() }
                 .guidanceMiniBar()
                 .tabItem { Label("Mes trajets", systemImage: "list.bullet.rectangle.portrait") }
+                .tag(1)
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
 
             NavigationStack { TrafficView() }
                 .guidanceMiniBar()
                 .tabItem { Label("Trafic", systemImage: "exclamationmark.triangle") }
+                .tag(2)
                 .badge(model.worstStatuses.count)
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
@@ -48,6 +52,7 @@ struct RootView: View {
             NavigationStack { SettingsView() }
                 .guidanceMiniBar()
                 .tabItem { Label("Réglages", systemImage: "gearshape") }
+                .tag(3)
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
         }

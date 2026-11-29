@@ -103,7 +103,31 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(LIGNE_BUNDLE_ID).widgets
         TARGETED_DEVICE_FAMILY: "1"
 
+  # Captures d'écran de l'App Store (test d'interface en démo, lancé par le workflow TestFlight).
+  LigneUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: LigneUITests
+    dependencies:
+      - target: Ligne
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LIGNE_BUNDLE_ID).captures
+        TEST_TARGET_NAME: Ligne
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+
 schemes:
+  Captures:
+    build:
+      targets:
+        Ligne: all
+        LigneUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - LigneUITests
   Ligne:
     build:
       targets:

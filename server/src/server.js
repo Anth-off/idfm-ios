@@ -22,8 +22,19 @@ const store = openStore(env('DATABASE_PATH', './data/mon-reseau-idf.db'));
 const apple = new AppleAuth({ clientIds, teamId: env('APPLE_TEAM_ID'), keyId: env('APPLE_KEY_ID'), privateKey });
 const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
 
-// Alertes : info trafic de PRIM, notifications Apple (la même clé .p8, si elle a aussi le service APNs).
-const prim = new Prim({ apiKey: env('PRIM_API_KEY') });
+// Relais PRIM : l'app passe par ici pour les données d'Île-de-France Mobilités (clé PRIM côté serveur).
+const relay = env('PRIM_API_KEY') ? createRelay({ store, primKey: env('PRIM_API_KEY'), appToken: env('APP_TOKEN') }) : null;
+
+// Alertes : info trafic lue à travers le relais (même cache que l'app), notifications Apple (la même clé
+// .p8, si elle a aussi le service APNs).
+const prim = new Prim({
+  apiKey: env('PRIM_API_KEY'),
+  ...(relay ? {
+    baseURL: 'http://relais.local/',
+    headers: { 'x-ligne-token': env('APP_TOKEN') ?? '' },
+    fetch: (url, init) => relay.handle(new Request(url, { headers: init?.headers })),
+  } : {}),
+});
 const push = new APNs({
   teamId: env('APPLE_TEAM_ID'),
   keyId: env('APPLE_PUSH_KEY_ID') ?? env('APPLE_KEY_ID'),
@@ -31,10 +42,7 @@ const push = new APNs({
   topic: clientIds[0],
 });
 const engine = new AlertEngine({ store, prim, push, log });
-engine.start(Number(env('ALERTS_INTERVAL_SECONDS', '180')) * 1000);
-
-// Relais PRIM : l'app passe par ici pour les données d'Île-de-France Mobilités (clé PRIM côté serveur).
-const relay = env('PRIM_API_KEY') ? createRelay({ store, primKey: env('PRIM_API_KEY'), appToken: env('APP_TOKEN') }) : null;
+engine.start(Number(env('ALERTS_INTERVAL_SECONDS', '300')) * 1000);
 
 const handle = createApp({
   store,
@@ -66,6 +74,7 @@ server.listen(port, () => {
 // Les sessions expirées sont effacées toutes les heures.
 const cleanup = setInterval(() => {
   store.kvCleanup(Date.now());
+  if (relay) log(`PRIM aujourd'hui (${relay.usage.day}) : ${relay.usage.upstream} requêtes envoyées pour ${relay.usage.served} servies (le reste vient du cache)`);
   const removed = store.deleteExpiredSessions(Date.now());
   if (removed) log(`${removed} session(s) expirée(s) effacée(s)`);
   store.optimize();
