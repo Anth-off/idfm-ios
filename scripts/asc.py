@@ -101,8 +101,13 @@ def ensure_bundle_id(client, identifier, name):
 
 def ensure_sign_in_with_apple(client, bundle_resource_id):
     """Active « Se connecter avec Apple » sur l'identifiant de l'app (exigé par son droit)."""
-    capabilities = client.call("GET", f"/bundleIds/{bundle_resource_id}/bundleIdCapabilities?limit=200")["data"]
+    try:
+        capabilities = client.call("GET", f"/bundleIds/{bundle_resource_id}/bundleIdCapabilities")["data"]
+    except ApiError as error:
+        print(f"::warning::Capacités de l'identifiant illisibles ({error.status}) : « Se connecter avec Apple » non vérifié.")
+        return
     if any(c["attributes"].get("capabilityType") == "APPLE_ID_AUTH" for c in capabilities):
+        print("« Se connecter avec Apple » déjà actif sur l'identifiant de l'app.")
         return
     try:
         client.call("POST", "/bundleIdCapabilities", {

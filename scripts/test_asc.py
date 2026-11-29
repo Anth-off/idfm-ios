@@ -87,6 +87,17 @@ class PrepareTests(unittest.TestCase):
         ])
         asc.prepare(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "LIGNE_TEAM_ID": ""})
         self.assertFalse([c for c in client.calls if c[0] == "POST"])
+        self.assertFalse([c for c in client.calls if "limit" in c[1] and "Capabilities" in c[1]],
+                         "Apple refuse « limit » sur cette liste")
+
+        # Liste illisible : un avertissement, pas un échec du build.
+        client = FakeClient([
+            ("GET", "/bundleIds?", existing),
+            ("GET", "/bundleIds?", widgets),
+            ("GET", "/bundleIds/BID1/bundleIdCapabilities", asc.ApiError(400, "PARAMETER_ERROR")),
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+        ])
+        asc.prepare(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "LIGNE_TEAM_ID": ""})
 
     def test_missing_app_record_stops_with_instructions(self):
         existing = {"data": [{"attributes": {"identifier": "com.exemple.ligne", "seedId": "T"}}]}
