@@ -121,6 +121,7 @@ final class GuidanceSession: Identifiable {
     /// Depuis quand on retient le départ faute de preuve qu'on est à bord.
     @ObservationIgnored private var boardingHeldSince: [String: Date] = [:]
     @ObservationIgnored private var holdSyncedAt = Date.distantPast
+    @ObservationIgnored private var wrongWayWarned: Set<String> = []
     @ObservationIgnored private var platformCache: [String: (points: [Coordinate], center: Coordinate)] = [:]
 
     /// En démo, le temps passe 8 fois plus vite pour voir le trajet avancer.
@@ -541,9 +542,8 @@ final class GuidanceSession: Identifiable {
         } else if let here = gpsCoordinate, location.hasGPSSpeed, let speed = location.speed {
             let mode = leg.line?.mode ?? .other
             let nearQuay = first.coordinate.map { here.distance(to: $0) <= mode.atStopTolerance + 60 } ?? false
-            let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
-            let offTrack = PolylineMath.distance(from: here, to: track) > 150
-            notAboard = speed < 2.5 && (nearQuay || offTrack)
+            // Seulement « encore à l'arrêt de montée » : loin de la ligne, le tracé peut mentir (bus au feu rouge).
+            notAboard = speed < 2.5 && nearQuay
         } else if sensorsActive {
             notAboard = motion.phase != .moving || motion.isWalking()
         }
@@ -567,6 +567,54 @@ final class GuidanceSession: Identifiable {
         if Date().timeIntervalSince(holdSyncedAt) >= 30 {
             holdSyncedAt = Date()
             needsSync = true
+        }
+    }
+
+    /// D'après les arrêts de la ligne (le tracé d'un bus ne colle pas toujours aux rues) :
+    /// dans le bon bus et le bon sens, même arrêté au feu ; ou dans le mauvais sens, et on prévient.
+    private func checkRoadState() async {
+        guard let here = gpsCoordinate, location.hasGPSSpeed else { return }
+        let index: Int
+        if progress.phase == .riding, let i = progress.legIndex {
+            index = i
+        } else if progress.phase != .arrived, let leg = upcomingTransit,
+                  let i = journey.legs.firstIndex(where: { $0.id == leg.id }),
+                  leg.departure.timeIntervalSince(now) < 180 {
+            index = i
+        } else {
+            return
+        }
+        let leg = journey.legs[index]
+        guard let state = OnBoard.roadState(leg: leg, position: here, speed: location.speed, course: location.course,
+                                            walking: motion.isWalking()) else { return }
+        switch state {
+        case .aboard(let near):
+            guard !boardedLegs.contains(leg.id), now >= leg.departure.addingTimeInterval(-60) else { return }
+            boardedLegs.insert(leg.id)
+            onBoardLegID = leg.id
+            boardingHeldSince[leg.id] = nil
+            refreshSuggestionAfterBoarding(leg)
+            guard progress.phase != .riding, let start = leg.stops.first?.coordinate else { return }
+            if let k = near, k > 0 {
+                journey = journey.arrived(legIndex: index, stopIndex: k, at: now)
+            } else {
+                journey = journey.departed(legIndex: index, stopIndex: 0, at: now.addingTimeInterval(-here.distance(to: start) / 7))
+            }
+            update()
+            needsSync = true
+            if let line = leg.line {
+                notice = "Vous êtes dans le \(line.displayName) : le trajet suit votre \(line.mode == .bus ? "bus" : "rame")."
+            }
+        case .wrongWay:
+            guard !wrongWayWarned.contains(leg.id), let line = leg.line else { return }
+            wrongWayWarned.insert(leg.id)
+            let text = "Vous semblez aller dans le mauvais sens, ou dans une autre ligne : le \(line.displayName) à prendre va vers \(LigneFormat.shortName(line.shortDirection)). Descendez au prochain arrêt."
+            notice = text
+            voice?.say("Attention. Vous semblez aller dans le mauvais sens. Descendez au prochain arrêt.", interrupt: true)
+            await NotificationService.shared.notifyNow(id: "ligne.wrongway", title: "Mauvais sens ?", body: text, minimumInterval: 60)
+            await replan(reason: "Mauvais sens : nouvel itinéraire depuis votre position", fromHere: true)
+        case .atStop, .elsewhere:
+            break
         }
     }
 
@@ -652,6 +700,7 @@ final class GuidanceSession: Identifiable {
         }
         if !isDemo {
             detectAlightingByGPS()
+            await checkRoadState()
             holdBoardingIfNotAboard()
             alignOnGPSDocking()
             await detectOnBoard()
@@ -857,7 +906,7 @@ final class GuidanceSession: Identifiable {
     /// Cherche un nouvel itinéraire depuis le prochain arrêt (dans la rame) ou depuis la position actuelle.
     /// `automatic` : l'ancien plan est impossible (train raté), on bascule tout de suite, comme un GPS.
     /// `force` : demandé par l'utilisateur (bouton « Recalculer »).
-    func replan(reason: String, automatic: Bool = false, force: Bool = false) async {
+    func replan(reason: String, automatic: Bool = false, force: Bool = false, fromHere: Bool = false) async {
         guard !isDemo, !isReplanning, force || reason != ignoredReason,
               force || Date().timeIntervalSince(lastReplanAt) > 120,
               let destination = journey.destination else { return }
@@ -868,7 +917,7 @@ final class GuidanceSession: Identifiable {
         var ride: (leg: Leg, stop: Int)?
         let from: Place
         let date: Date
-        if progress.phase == .riding, let index = progress.legIndex, let next = progress.nextStop,
+        if !fromHere, progress.phase == .riding, let index = progress.legIndex, let next = progress.nextStop,
            let stopIndex = journey.legs[index].stops.firstIndex(where: { $0.id == next.id }) {
             from = Journey.replanStart(for: next)
             date = next.arrival

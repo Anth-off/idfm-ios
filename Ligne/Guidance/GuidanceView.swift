@@ -330,7 +330,8 @@ struct GuidanceView: View {
         let relative = session.heading.map { here.bearing(to: quay.coordinate) - $0 }
         let mode = quay.line?.mode ?? .other
         return QuayFinder(label: quay.label, distance: distance, relativeBearing: relative,
-                          tolerance: mode.atStopTolerance, halfLength: mode.platformLength / 2, mode: mode)
+                          tolerance: mode.atStopTolerance, halfLength: mode.platformLength / 2, mode: mode,
+                          direction: quay.line.map { LigneFormat.shortName($0.shortDirection) })
     }
 
     private func recenter(animated: Bool) {
@@ -360,6 +361,8 @@ struct QuayFinder: Equatable {
     var tolerance: Double = 25
     var halfLength: Double = 0
     var mode: TransitMode = .other
+    /// Direction de la ligne à prendre : à un arrêt de bus, le GPS ne distingue pas les deux côtés de la rue.
+    var direction: String?
 
     var isThere: Bool { distance <= tolerance }
 
@@ -367,7 +370,12 @@ struct QuayFinder: Equatable {
     var toEdge: Double { max(0, distance - halfLength) }
 
     var text: String {
-        if isThere { return mode.arrivedLabel }
+        if isThere {
+            if (mode == .bus || mode == .tram), let direction {
+                return "\(mode.arrivedLabel) · vérifiez la direction \(direction)"
+            }
+            return mode.arrivedLabel
+        }
         let d = toEdge
         let rounded = d < 100 ? Int((d / 5).rounded() * 5) : Int((d / 10).rounded() * 10)
         return "\(label) à \(max(5, rounded)) m"

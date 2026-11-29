@@ -475,3 +475,28 @@ final class LineNameTests: XCTestCase {
         XCTAssertEqual(TransitMode.bus.arrivedLabel, "Vous êtes à l'arrêt")
     }
 }
+
+final class RoadStateTests: XCTestCase {
+    /// Bus 350 vers Roissypôle (nord-est) ; le voyageur part vers le sud-ouest dans le bus d'en face.
+    func testRightBusWrongWayAndAtStop() {
+        let base = Date(timeIntervalSince1970: 100_000)
+        let stops = (0..<6).map { k in
+            StopTime(id: "s\(k)", name: "Arrêt \(k)", coordinate: Coordinate(latitude: 48.95 + 0.004 * Double(k), longitude: 2.50 + 0.004 * Double(k)),
+                     arrival: base + Double(k) * 90, departure: base + Double(k) * 90 + 20)
+        }
+        let line = LineInfo(id: nil, code: "350", mode: .bus, modeName: "Bus", colorHex: "662483", textColorHex: "FFFFFF", direction: "Roissypôle")
+        let leg = Leg(id: "bus", kind: .transit, departure: base + 20, arrival: base + 470, from: nil, to: nil, line: line, stops: stops)
+
+        XCTAssertEqual(OnBoard.roadState(leg: leg, position: stops[0].coordinate!, speed: 0, course: nil, walking: false), .atStop)
+        // Au feu rouge, 1,2 km plus loin sur la ligne, près de l'arrêt 2.
+        let ahead = Coordinate(latitude: 48.9581, longitude: 2.5079)
+        XCTAssertEqual(OnBoard.roadState(leg: leg, position: ahead, speed: 0, course: nil, walking: false), .aboard(nearStop: 2))
+        // Dans l'autre sens : vers le sud-ouest, de plus en plus loin.
+        let behind = Coordinate(latitude: 48.938, longitude: 2.488)
+        XCTAssertEqual(OnBoard.roadState(leg: leg, position: behind, speed: 9, course: 225, walking: false), .wrongWay)
+        XCTAssertNil(OnBoard.roadState(leg: leg, position: behind, speed: 1.3, course: 225, walking: true), "à pied, on ne conclut rien")
+        XCTAssertEqual(OnBoard.roadState(leg: leg, position: behind, speed: 0, course: nil, walking: false), .elsewhere)
+        // En bus, un tracé imprécis ne fait plus croire au bus raté.
+        XCTAssertFalse(Missed.departure(of: leg, now: base + 200, position: ahead, speed: 0))
+    }
+}

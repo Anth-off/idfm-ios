@@ -92,9 +92,16 @@ enum NavitiaMapper {
             return Coordinate(latitude: pair[1], longitude: pair[0])
         }
         let stops = (s.stopDateTimes ?? []).compactMap(stop)
-        let path = kind == .transit
-            ? PathCleaner.clean(path: rawPath, stops: stops.compactMap(\.coordinate))
-            : rawPath
+        let mode = s.displayInformations.map { TransitMode(commercialMode: $0.commercialMode, physicalMode: $0.physicalMode) }
+        let path: [Coordinate]
+        if kind == .transit && mode == .bus {
+            // Bus : le tracé PRIM suit déjà les rues ; le nettoyage pensé pour les voies ferrées l'abîmerait.
+            path = rawPath.count >= 2 ? rawPath : stops.compactMap(\.coordinate)
+        } else if kind == .transit {
+            path = PathCleaner.clean(path: rawPath, stops: stops.compactMap(\.coordinate))
+        } else {
+            path = rawPath
+        }
         return Leg(
             id: s.id ?? "section-\(index)",
             kind: kind,

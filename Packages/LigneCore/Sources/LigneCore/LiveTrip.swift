@@ -487,6 +487,49 @@ public enum OnBoard {
     }
 }
 
+extension OnBoard {
+    /// Où est-on par rapport à une section, d'après ses arrêts (le tracé d'un bus ne colle pas toujours à la route) :
+    public enum RoadState: Equatable, Sendable {
+        /// À l'arrêt de montée (ou juste à côté).
+        case atStop
+        /// On avance vers les arrêts suivants : on est dans la rame ou le bus, dans le bon sens.
+        /// `nearStop` : arrêt de la ligne tout proche, s'il y en a un.
+        case aboard(nearStop: Int?)
+        /// En véhicule, on s'éloigne à la fois de l'arrêt de montée et des suivants : mauvais sens ou mauvaise ligne.
+        case wrongWay
+        /// Loin de la ligne, sans avancer dessus.
+        case elsewhere
+    }
+
+    public static func roadState(leg: Leg, position: Coordinate, speed: Double?, course: Double?, walking: Bool) -> RoadState? {
+        guard leg.kind == .transit, leg.stops.count >= 2, let start = leg.stops[0].coordinate,
+              let next = leg.stops.dropFirst().compactMap(\.coordinate).first else { return nil }
+        let mode = leg.line?.mode ?? .bus
+        let fromStart = position.distance(to: start)
+        if fromStart <= mode.atStopTolerance + 60 { return .atStop }
+        // À pied, on ne conclut rien (on peut longer la ligne pour rejoindre l'arrêt).
+        guard !walking else { return nil }
+        let span = start.distance(to: next)
+        let toNext = position.distance(to: next)
+        let later = leg.stops.indices.dropFirst().compactMap { k -> (index: Int, distance: Double)? in
+            leg.stops[k].coordinate.map { (k, position.distance(to: $0)) }
+        }
+        let nearest = later.min { $0.distance < $1.distance }
+        let onTheWay = toNext + fromStart <= span * 1.35 + 150
+        if let nearest, nearest.distance <= 400 || onTheWay {
+            return .aboard(nearStop: nearest.distance <= mode.atStopTolerance + 40 ? nearest.index : nil)
+        }
+        let moving = (speed ?? 0) >= 4
+        if moving, fromStart >= 250, toNext > span + 150 {
+            guard let course, course >= 0 else { return .wrongWay }
+            let toward = position.bearing(to: next)
+            let gap = abs((course - toward + 540).truncatingRemainder(dividingBy: 360) - 180)
+            return gap >= 100 ? .wrongWay : nil
+        }
+        return fromStart >= 400 ? .elsewhere : nil
+    }
+}
+
 extension Journey {
     /// Le voyageur est à bord de la section `legIndex` avec `delta` secondes d'écart sur l'horaire prévu :
     /// cette section et tout ce qui la précède sont décalés (donc passés), ainsi que la marche qui suit,
@@ -580,6 +623,8 @@ public enum Missed {
         // Dans un train qui roule, on va plus vite qu'à pied.
         guard (speed ?? 0) < 3 else { return false }
         if position.distance(to: boarding) <= mode.atStopTolerance + 20 { return true }
+        // Sur route, le tracé ne colle pas toujours aux rues : seul « resté à l'arrêt » compte.
+        guard mode != .bus && mode != .tram else { return false }
         let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
         return PolylineMath.distance(from: position, to: track) > 250
     }
