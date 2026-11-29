@@ -19,6 +19,7 @@ struct GuidanceView: View {
     @State private var showSensorDetails = false
     @State private var showDetail = false
     @State private var suggestionDetail: Journey?
+    @State private var reporting: ReportTarget?
     /// Place prise par les panneaux, pour centrer la carte dans ce qui reste visible.
     @State private var topInset: CGFloat = 150
     @State private var bottomInset: CGFloat = 330
@@ -93,6 +94,24 @@ struct GuidanceView: View {
                             .padding(.horizontal, 12)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
+                    if session.suggestion == nil, let report = session.communityReports.first {
+                        CommunityBanner(
+                            report: report,
+                            onVote: { confirm in Task { await session.voteCommunity(report, confirm: confirm) } },
+                            onDismiss: { withAnimation { session.dismissCommunityReport(report) } }
+                        )
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    if let prompt = session.tipPrompt {
+                        TipPromptCard(
+                            prompt: prompt,
+                            onAnswer: { position in withAnimation { session.answerTip(position) } },
+                            onDismiss: { withAnimation { session.dismissTipPrompt() } }
+                        )
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                     }
                     .background(frameReader { frame in topInset = frame.maxY + 8 })
 
@@ -129,7 +148,8 @@ struct GuidanceView: View {
 
                     GuidanceSheet(session: session, isExpanded: $sheetExpanded,
                                   onShowTransfer: { showTransfer = true }, onShare: { showShare = true },
-                                  onShowDetail: { showDetail = true })
+                                  onShowDetail: { showDetail = true },
+                                  onReport: { reporting = session.reportTarget })
                 }
 
                 if celebrate {
@@ -148,6 +168,13 @@ struct GuidanceView: View {
             }
             .animation(.spring(response: 0.45, dampingFraction: 0.85), value: session.suggestion)
             .animation(.easeInOut(duration: 0.4), value: session.notice)
+            .animation(.easeInOut(duration: 0.4), value: session.communityReports.first?.key)
+            .animation(.easeInOut(duration: 0.4), value: session.tipPrompt)
+            .sheet(item: $reporting) { target in
+                ReportSheet(target: target) { report in session.reportSent(report) }
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
             // SMS préparé à un moment clé (départ, retard, arrivée) : il ne reste qu'à toucher Envoyer.
             .sheet(item: Binding(get: { session.pendingMessage }, set: { session.pendingMessage = $0 })) { message in
                 if MFMessageComposeViewController.canSendText() {

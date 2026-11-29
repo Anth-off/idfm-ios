@@ -82,6 +82,8 @@ final class AppModel {
 
     /// Le compte et la synchronisation du profil (lieux, favoris, réglages, trajets).
     let account: AccountService
+    /// Le prochain rendez-vous du Calendrier (si le voyageur l'a relié).
+    let calendar = CalendarAssistant()
 
     // Guidage
     var guidance: GuidanceSession? {
@@ -114,6 +116,13 @@ final class AppModel {
             settings: { SettingsSync.current() }
         )
         TripHistory.shared.onChange = { [weak self] kind, id in self?.account.noteChange(kind, id) }
+        // Notifications : jeton de l'iPhone pour le serveur, et relève des alertes en arrière-plan.
+        AppDelegate.onDeviceToken = { [weak self] token in
+            Task { await self?.account.registerDevice(token) }
+        }
+        AppDelegate.onBackgroundRefresh = { [weak self] in
+            await self?.account.relayAlerts()
+        }
         // Le trajet en cours ne reprend que quand on ouvre l'app (voir `resumeActiveTripIfNeeded`), jamais
         // quand iOS la lance en arrière-plan (automatisation Navigo, position) : fermée, elle reste fermée.
         NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -167,6 +176,7 @@ final class AppModel {
             followers: trip.followers ?? [],
             lastSentArrival: trip.lastSentArrival
         )
+        session.community = communityHooks()
         guidance = session
         session.start(resumed: true)
     }
@@ -290,6 +300,7 @@ final class AppModel {
     func startGuidance(_ journey: Journey) {
         guidance?.stop()
         let session = GuidanceSession(journey: journey, service: service, location: location, motion: motion, voice: voice, shareClient: shareClient)
+        session.community = communityHooks()
         guidance = session
         session.start()
     }
@@ -316,6 +327,26 @@ final class AppModel {
         recents.insert(place, at: 0)
         recents = Array(recents.prefix(8))
         Self.save(recents, key: Keys.recents)
+    }
+
+    // MARK: Voyageurs
+
+    /// Le guidage passe par le compte pour les signalements et les conseils de placement.
+    private func communityHooks() -> GuidanceSession.CommunityHooks {
+        GuidanceSession.CommunityHooks(
+            reports: { [weak self] lines in await self?.account.reports(for: lines) ?? [] },
+            vote: { [weak self] report, confirm in
+                guard let self else { return nil }
+                return (try? await self.account.vote(report, confirm: confirm)) ?? nil
+            },
+            tip: { [weak self] line, stop, direction, purpose in
+                await self?.account.tip(line: line, stop: stop, direction: direction, purpose: purpose)
+            },
+            sendTip: { [weak self] line, stop, direction, purpose, position in
+                await self?.account.sendTip(line: line, stop: stop, direction: direction, purpose: purpose, position: position)
+            },
+            canContribute: { [weak self] in self?.account.isSignedIn ?? false }
+        )
     }
 
     // MARK: Lieux favoris

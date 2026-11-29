@@ -74,7 +74,7 @@ class PrepareTests(unittest.TestCase):
         ])
         asc.prepare(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "LIGNE_TEAM_ID": ""})
         posted = [c[2] for c in client.calls if c[0] == "POST"]
-        self.assertEqual(len(posted), 1)
+        self.assertEqual(len(posted), 1, "les notifications étaient déjà actives")
         self.assertEqual(posted[0]["data"]["attributes"]["capabilityType"], "APPLE_ID_AUTH")
         self.assertEqual(posted[0]["data"]["relationships"]["bundleId"]["data"]["id"], "BID1")
 
@@ -82,7 +82,8 @@ class PrepareTests(unittest.TestCase):
         client = FakeClient([
             ("GET", "/bundleIds?", existing),
             ("GET", "/bundleIds?", widgets),
-            ("GET", "/bundleIds/BID1/bundleIdCapabilities", {"data": [{"attributes": {"capabilityType": "APPLE_ID_AUTH"}}]}),
+            ("GET", "/bundleIds/BID1/bundleIdCapabilities", {"data": [{"attributes": {"capabilityType": "APPLE_ID_AUTH"}},
+                                                                       {"attributes": {"capabilityType": "PUSH_NOTIFICATIONS"}}]}),
             ("GET", "/apps?", {"data": [{"id": "app1"}]}),
         ])
         asc.prepare(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "LIGNE_TEAM_ID": ""})

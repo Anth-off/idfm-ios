@@ -46,6 +46,7 @@ jobs:
       APPLE_TEAM_ID: ${{ vars.LIGNE_TEAM_ID || '9P86WD9PWT' }}
       APPLE_KEY_ID: ${{ vars.APPLE_SIGNIN_KEY_ID }}
       APPLE_KEY_P8: ${{ secrets.APPLE_SIGNIN_KEY_P8 }}
+      PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
       DIR: /opt/mon-reseau-idf
     steps:
       - uses: actions/checkout@v4
@@ -122,6 +123,7 @@ jobs:
             echo "APPLE_CLIENT_IDS=$CLIENT_IDS"
             echo "CONTACT_EMAIL=$CONTACT_EMAIL"
             echo "SESSION_DAYS=180"
+            echo "PRIM_API_KEY=$PRIM_API_KEY"
             if [ -n "$APPLE_KEY_P8" ] && [ -n "$APPLE_KEY_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then
               echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
               echo "APPLE_KEY_ID=$APPLE_KEY_ID"

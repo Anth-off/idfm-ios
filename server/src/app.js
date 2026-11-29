@@ -374,8 +374,8 @@ export function createApp({ store, apple, engine = null, config = {}, now = () =
       const line = url.searchParams.get('line') ?? '';
       const stop = url.searchParams.get('stop') ?? '';
       const direction = url.searchParams.get('direction') ?? '';
-      if (!line || !stop) throw new HTTPError(400, 'invalid_tip', 'Ligne et station nécessaires');
-      const counts = store.tips(lineKey({ id: line, code: line }), normalized(stop), normalized(direction));
+      if (!line || line.length > 120 || !stop) throw new HTTPError(400, 'invalid_tip', 'Ligne et station nécessaires');
+      const counts = store.tips(line, normalized(stop), normalized(direction));
       const byPurpose = new Map();
       for (const { purpose, position, count } of counts) {
         const entry = byPurpose.get(purpose) ?? { purpose, positions: {}, total: 0 };

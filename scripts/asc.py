@@ -101,32 +101,41 @@ def ensure_bundle_id(client, identifier, name):
     return created["data"]["attributes"].get("seedId"), created["data"].get("id")
 
 
+CAPABILITIES = [
+    ("APPLE_ID_AUTH", "« Se connecter avec Apple »",
+     [{"key": "APPLE_ID_AUTH_APP_CONSENT", "options": [{"key": "PRIMARY_APP_CONSENT"}]}]),
+    ("PUSH_NOTIFICATIONS", "les notifications", None),
+]
+
+
 def ensure_sign_in_with_apple(client, bundle_resource_id):
-    """Active « Se connecter avec Apple » sur l'identifiant de l'app (exigé par son droit)."""
+    """Active sur l'identifiant de l'app les capacités qu'exigent ses droits (Apple, notifications)."""
     try:
         capabilities = client.call("GET", f"/bundleIds/{bundle_resource_id}/bundleIdCapabilities")["data"]
     except ApiError as error:
-        print(f"::warning::Capacités de l'identifiant illisibles ({error.status}) : « Se connecter avec Apple » non vérifié.")
+        print(f"::warning::Capacités de l'identifiant illisibles ({error.status}) : non vérifiées.")
         return
-    if any(c["attributes"].get("capabilityType") == "APPLE_ID_AUTH" for c in capabilities):
-        print("« Se connecter avec Apple » déjà actif sur l'identifiant de l'app.")
-        return
-    try:
-        client.call("POST", "/bundleIdCapabilities", {
-            "data": {
-                "type": "bundleIdCapabilities",
-                "attributes": {
-                    "capabilityType": "APPLE_ID_AUTH",
-                    "settings": [{"key": "APPLE_ID_AUTH_APP_CONSENT", "options": [{"key": "PRIMARY_APP_CONSENT"}]}],
-                },
-                "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}}},
-            }
-        })
-        print("« Se connecter avec Apple » activé sur l'identifiant de l'app.")
-    except ApiError as error:
-        if error.status != 409:
-            print(f"::warning::Impossible d'activer « Se connecter avec Apple » ({error.status}) : "
-                  "activez-le sur developer.apple.com › Identifiers › l'app › Capabilities.")
+    present = {c["attributes"].get("capabilityType") for c in capabilities}
+    for capability, label, settings in CAPABILITIES:
+        if capability in present:
+            print(f"{label.capitalize()} : déjà actif sur l'identifiant de l'app.")
+            continue
+        attributes = {"capabilityType": capability}
+        if settings:
+            attributes["settings"] = settings
+        try:
+            client.call("POST", "/bundleIdCapabilities", {
+                "data": {
+                    "type": "bundleIdCapabilities",
+                    "attributes": attributes,
+                    "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}}},
+                }
+            })
+            print(f"{label.capitalize()} : activé sur l'identifiant de l'app.")
+        except ApiError as error:
+            if error.status != 409:
+                print(f"::warning::Impossible d'activer {label} ({error.status}) : "
+                      "activez-le sur developer.apple.com › Identifiers › l'app › Capabilities.")
 
 
 def find_app(client, bundle_id):

@@ -9,6 +9,7 @@ struct GuidanceSheet: View {
     let onShowTransfer: () -> Void
     let onShare: () -> Void
     var onShowDetail: () -> Void = {}
+    var onReport: () -> Void = {}
 
     var body: some View {
         let p = session.progress
@@ -41,6 +42,18 @@ struct GuidanceSheet: View {
                         .buttonStyle(PressableStyle())
                         .disabled(session.isReplanning)
                         .accessibilityHint("Cherche un nouvel itinéraire depuis votre position, par exemple si vous avez raté votre train")
+                        if session.reportTarget != nil {
+                            Button(action: onReport) {
+                                Label("Signaler", systemImage: "exclamationmark.bubble")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.text)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 32)
+                                    .background(Theme.surfaceRaised, in: Capsule())
+                            }
+                            .buttonStyle(PressableStyle())
+                            .accessibilityHint("Prévenir les autres voyageurs d'un retard, d'un train supprimé ou d'un trafic interrompu")
+                        }
                     }
                     Spacer()
                     Button(action: onShare) {
@@ -192,6 +205,10 @@ struct GuidanceSheet: View {
                             .foregroundStyle(Theme.muted)
                         if let boarding = session.boarding {
                             BoardingLabel(info: boarding, compact: true)
+                                .padding(.top, 2)
+                        }
+                        if let tip = session.boardingTip {
+                            BoardingTipLabel(tip: tip)
                                 .padding(.top, 2)
                         }
                     }

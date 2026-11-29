@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct LigneApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
 
     init() {
@@ -71,13 +72,20 @@ struct RootView: View {
             if phase == .active {
                 model.resumeActiveTripIfNeeded()
                 model.guidance?.refreshNow()
-                // Le profil se met à jour à chaque retour dans l'app (changements faits sur un autre appareil).
-                Task { await model.account.sync() }
+                // Le profil se met à jour à chaque retour dans l'app (changements faits sur un autre appareil),
+                // et les alertes du serveur sont relevées.
+                Task {
+                    await model.account.sync()
+                    await model.account.relayAlerts()
+                }
+            } else if phase == .background, model.account.isSignedIn {
+                AppDelegate.scheduleRefresh()
             }
         }
         .onAppear {
             model.resumeActiveTripIfNeeded()
             model.account.checkAppleCredential()
+            if model.account.isSignedIn { Task { await model.account.enableNotifications() } }
         }
         // Premier lancement : la présentation, puis la demande de localisation.
         .sheet(isPresented: Binding(

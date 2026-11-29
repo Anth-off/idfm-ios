@@ -48,11 +48,16 @@ targets:
         UIBackgroundModes:
           - location
           - audio
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - $(PRODUCT_BUNDLE_IDENTIFIER).alertes
         CFBundleURLTypes:
           - CFBundleURLName: com.anthoff.ligne
             CFBundleURLSchemes:
               - ligne
         NSMotionUsageDescription: Sous terre, sans GPS, Mon Réseau IDF compte vos pas pour savoir quand vous descendez de la rame.
+        NSCalendarsFullAccessUsageDescription: Mon Réseau IDF lit l'heure et le lieu de vos prochains rendez-vous pour vous dire quand partir. Rien n'est envoyé.
+        NSCalendarsUsageDescription: Mon Réseau IDF lit l'heure et le lieu de vos prochains rendez-vous pour vous dire quand partir. Rien n'est envoyé.
         NSSupportsLiveActivities: true
         NSLocationWhenInUseUsageDescription: Mon Réseau IDF utilise votre position pour partir d'où vous êtes et vous guider pendant le trajet.
         NSLocationAlwaysAndWhenInUseUsageDescription: Mon Réseau IDF continue de suivre votre trajet écran verrouillé pour mettre à jour l'écran de verrouillage.
@@ -68,6 +73,7 @@ targets:
       properties:
         com.apple.developer.applesignin:
           - Default
+        aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(LIGNE_BUNDLE_ID)

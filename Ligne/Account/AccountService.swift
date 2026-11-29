@@ -60,6 +60,7 @@ final class AccountService {
         static let appleUser = "account.appleUser"
         static let habits = "account.habits"
         static let lastSync = "account.lastSync"
+        static let deviceToken = "account.deviceToken"
     }
 
     private static var ledgerURL: URL {
@@ -148,13 +149,17 @@ final class AccountService {
             setUser(response.user)
             message = response.created ? "Compte créé : vos lieux, favoris et trajets sont maintenant sauvegardés." : nil
             await sync()
+            await enableNotifications()
         } catch {
             message = Self.describe(error)
         }
     }
 
     func signOut() async {
-        if isSignedIn { _ = try? await sendRaw("POST", "v1/auth/logout") }
+        if isSignedIn {
+            await unregisterDevice()
+            _ = try? await sendRaw("POST", "v1/auth/logout")
+        }
         signOutLocally(message: "Vous êtes déconnecté. Vos lieux et vos trajets restent sur cet iPhone.")
     }
 
@@ -301,6 +306,129 @@ final class AccountService {
         try? data.write(to: Self.ledgerURL, options: .atomic)
     }
 
+    // MARK: Notifications et alertes
+
+    /// Les dernières alertes du serveur (perturbations, signalements, travaux, grèves).
+    private(set) var alerts: [ServerAlert] = []
+
+    /// Après la connexion : autorisation des notifications, puis jeton de l'iPhone pour le serveur.
+    func enableNotifications() async {
+        guard isSignedIn, await NotificationService.shared.requestAuthorization() else { return }
+        UIApplication.shared.registerForRemoteNotifications()
+        if let saved = UserDefaults.standard.string(forKey: Keys.deviceToken) { await sendDevice(saved) }
+    }
+
+    /// iOS a donné le jeton de notification de l'iPhone.
+    func registerDevice(_ token: Data) async {
+        let hex = token.map { String(format: "%02x", $0) }.joined()
+        UserDefaults.standard.set(hex, forKey: Keys.deviceToken)
+        await sendDevice(hex)
+    }
+
+    private struct DeviceRequest: Encodable {
+        let token: String
+        let environment: String
+        let enabled: Bool
+    }
+
+    private func sendDevice(_ hex: String) async {
+        guard isSignedIn else { return }
+        #if DEBUG
+        let environment = "sandbox"
+        #else
+        let environment = "production"
+        #endif
+        _ = try? await sendRaw("POST", "v1/devices", body: DeviceRequest(token: hex, environment: environment, enabled: true))
+    }
+
+    private func unregisterDevice() async {
+        guard let saved = UserDefaults.standard.string(forKey: Keys.deviceToken) else { return }
+        _ = try? await sendRaw("POST", "v1/devices", body: DeviceRequest(token: saved, environment: "production", enabled: false))
+    }
+
+    /// Relève les alertes du serveur ; celles qu'aucune notification n'a encore montrées le sont ici
+    /// (secours quand les notifications Apple ne sont pas configurées sur le serveur).
+    func relayAlerts() async {
+        guard isSignedIn, let data = try? await sendRaw("GET", "v1/alerts") else { return }
+        struct Body: Decodable { let alerts: [ServerAlert] }
+        guard let list = try? ServerCoding.decoder().decode(Body.self, from: data).alerts else { return }
+        alerts = list
+        let fresh = list.filter { !$0.delivered && Date().timeIntervalSince($0.createdAt) < 3 * 3600 }
+        guard !fresh.isEmpty else { return }
+        for alert in fresh {
+            await NotificationService.shared.notifyNow(id: "alerte-\(alert.id)", title: alert.title, body: alert.body, minimumInterval: 0)
+        }
+        _ = try? await sendRaw("POST", "v1/alerts/seen", body: ["ids": fresh.map(\.id)])
+    }
+
+    // MARK: Signalements des voyageurs
+
+    /// Les signalements en cours sur ces lignes (toutes si la liste est vide), lisibles sans compte.
+    func reports(for lines: [LineInfo] = []) async -> [CommunityReport] {
+        guard isAvailable else { return [] }
+        let keys = Set(lines.map(CommunityReport.lineKey)).sorted().joined(separator: ",")
+        var path = "v1/reports"
+        if !keys.isEmpty, let encoded = keys.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) { path += "?lines=\(encoded)" }
+        guard let data = try? await sendRaw("GET", path, authenticated: false, optionalAuth: true) else { return [] }
+        struct Body: Decodable { let reports: [CommunityReport] }
+        return (try? ServerCoding.decoder().decode(Body.self, from: data).reports) ?? []
+    }
+
+    private struct ReportRequest: Encodable {
+        let line: LineInfo
+        let direction: String?
+        let stop: String?
+        let kind: String
+        let minutes: Int?
+    }
+
+    private struct ReportBody: Decodable {
+        let report: CommunityReport?
+    }
+
+    /// Signale un retard, un train supprimé ou un trafic interrompu (compte nécessaire).
+    func report(line: LineInfo, direction: String?, stop: String?, kind: CommunityReport.Kind, minutes: Int?) async throws -> CommunityReport? {
+        let request = ReportRequest(line: line, direction: direction, stop: stop, kind: kind.rawValue, minutes: kind == .delay ? minutes : nil)
+        let data = try await sendRaw("POST", "v1/reports", body: request)
+        return try ServerCoding.decoder().decode(ReportBody.self, from: data).report
+    }
+
+    /// « Moi aussi » ou « C'est reparti ».
+    func vote(_ report: CommunityReport, confirm: Bool) async throws -> CommunityReport? {
+        let data = try await sendRaw("POST", "v1/reports/vote", body: ["key": report.key, "vote": confirm ? "confirm" : "deny"])
+        return try ServerCoding.decoder().decode(ReportBody.self, from: data).report
+    }
+
+    // MARK: Où monter dans la rame
+
+    func tip(line: LineInfo, stop: String, direction: String, purpose: String) async -> BoardingTip? {
+        guard isAvailable else { return nil }
+        var components = URLComponents()
+        components.queryItems = [
+            URLQueryItem(name: "line", value: CommunityReport.lineKey(line)),
+            URLQueryItem(name: "stop", value: stop),
+            URLQueryItem(name: "direction", value: direction),
+        ]
+        guard let query = components.percentEncodedQuery,
+              let data = try? await sendRaw("GET", "v1/tips?\(query)", authenticated: false) else { return nil }
+        struct Body: Decodable { let tips: [BoardingTip] }
+        let tips = (try? JSONDecoder().decode(Body.self, from: data).tips) ?? []
+        return tips.first { $0.purpose == purpose }
+    }
+
+    private struct TipRequest: Encodable {
+        let line: LineInfo
+        let stop: String
+        let direction: String
+        let purpose: String
+        let position: String
+    }
+
+    func sendTip(line: LineInfo, stop: String, direction: String, purpose: String, position: BoardingPosition) async {
+        guard isSignedIn else { return }
+        _ = try? await sendRaw("POST", "v1/tips", body: TipRequest(line: line, stop: stop, direction: direction, purpose: purpose, position: position.rawValue))
+    }
+
     // MARK: Réseau
 
     private struct ErrorResponse: Decodable {
@@ -310,13 +438,17 @@ final class AccountService {
         let error: Detail
     }
 
-    private func sendRaw(_ method: String, _ path: String, body: (any Encodable)? = nil, authenticated: Bool = true) async throws -> Data {
+    /// `optionalAuth` : la connexion est jointe si on l'a (lecture publique personnalisée).
+    func sendRaw(_ method: String, _ path: String, body: (any Encodable)? = nil, authenticated: Bool = true,
+                 optionalAuth: Bool = false) async throws -> Data {
         guard let baseURL, let url = URL(string: "\(baseURL.absoluteString)/\(path)") else { throw AccountError.unavailable }
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if authenticated {
             guard let token = Keychain.read(account: Keys.token) else { throw AccountError.unauthorized }
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } else if optionalAuth, isSignedIn, let token = Keychain.read(account: Keys.token) {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         if let body {
@@ -333,7 +465,7 @@ final class AccountService {
         return data
     }
 
-    private func send<T: Decodable>(_ method: String, _ path: String, body: (any Encodable)? = nil, authenticated: Bool = true) async throws -> T {
+    func send<T: Decodable>(_ method: String, _ path: String, body: (any Encodable)? = nil, authenticated: Bool = true) async throws -> T {
         let data = try await sendRaw(method, path, body: body, authenticated: authenticated)
         return try JSONDecoder().decode(T.self, from: data)
     }
@@ -377,6 +509,10 @@ enum SettingsSync {
         "pass": "history.pass",
         "reduced": "history.reduced",
         "senderName": GuidanceSession.senderKey,
+        "alerts": AlertSettings.enabledKey,
+        "departureReminder": AlertSettings.departureKey,
+        "weekendWorks": AlertSettings.weekendKey,
+        "strikes": AlertSettings.strikesKey,
     ]
 
     static func current() -> [String: String] {
@@ -404,4 +540,12 @@ enum SettingsSync {
             UserDefaults.standard.set(text, forKey: key)
         }
     }
+}
+
+/// Les alertes que le voyageur veut recevoir (réglages synchronisés avec le serveur).
+enum AlertSettings {
+    static let enabledKey = "alerts.enabled"
+    static let departureKey = "alerts.departure"
+    static let weekendKey = "alerts.weekend"
+    static let strikesKey = "alerts.strikes"
 }

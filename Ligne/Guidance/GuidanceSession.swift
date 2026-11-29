@@ -62,6 +62,37 @@ final class GuidanceSession: Identifiable {
     private(set) var notice: String?
     /// Le bandeau confirme (c'est noté, itinéraire recalculé) au lieu d'alerter.
     private(set) var noticeIsInfo = false
+
+    /// Accès au serveur des comptes pour les signalements des voyageurs et les conseils de placement.
+    struct CommunityHooks {
+        var reports: @MainActor ([LineInfo]) async -> [CommunityReport]
+        var vote: @MainActor (CommunityReport, Bool) async -> CommunityReport?
+        var tip: @MainActor (LineInfo, String, String, String) async -> BoardingTip?
+        var sendTip: @MainActor (LineInfo, String, String, String, BoardingPosition) async -> Void
+        var canContribute: @MainActor () -> Bool
+    }
+
+    /// Après une descente : où valait-il mieux être dans la rame (pour la sortie ou la correspondance) ?
+    struct TipPrompt: Equatable {
+        let line: LineInfo
+        let stop: String
+        let direction: String
+        let purpose: String
+        /// « la sortie », « la correspondance Métro 10 »
+        let label: String
+    }
+
+    @ObservationIgnored var community: CommunityHooks?
+    /// Signalements des voyageurs sur les lignes qui restent à prendre.
+    private(set) var communityReports: [CommunityReport] = []
+    /// Conseil de placement pour la prochaine ligne à prendre.
+    private(set) var boardingTip: BoardingTip?
+    private(set) var tipPrompt: TipPrompt?
+    @ObservationIgnored private var communityFetchedAt = Date.distantPast
+    @ObservationIgnored private var dismissedReports: Set<String> = []
+    @ObservationIgnored private var tipLegID: String?
+    @ObservationIgnored private var lastRideLegIndex: Int?
+    @ObservationIgnored private var askedTips: Set<String> = []
     private(set) var share: TripShareClient.Created?
     private(set) var isStartingShare = false
     private(set) var shareError: String?
@@ -991,6 +1022,7 @@ final class GuidanceSession: Identifiable {
         isStepping = true
         defer { isStepping = false }
         update()
+        if !isDemo { checkTipPrompt() }
         if needsSync {
             needsSync = false
             lastMilestone = ""
@@ -1009,6 +1041,8 @@ final class GuidanceSession: Identifiable {
             await refreshBoardingRealtime()
             await refreshRideRealtime()
             await refreshLineStatuses()
+            await refreshCommunity()
+            await refreshBoardingTip()
         }
         await refreshDeparturesIfNeeded()
         await checkConnections()
@@ -1298,6 +1332,100 @@ final class GuidanceSession: Identifiable {
         if let blocked = affected.first(where: { $0.1.level == .blocked }) {
             await replan(reason: "\(blocked.0.displayName) : trafic interrompu")
         }
+    }
+
+    // MARK: Voyageurs (signalements, où monter)
+
+    /// La ligne à signaler depuis le guidage : celle où l'on est, sinon la prochaine à prendre.
+    var reportTarget: ReportTarget? {
+        if progress.phase == .riding, let line = progress.leg?.line {
+            return ReportTarget(line: line, direction: line.direction, stop: progress.nextStop?.name)
+        }
+        if let leg = progress.nextTransitLeg, let line = leg.line {
+            return ReportTarget(line: line, direction: line.direction, stop: leg.boardingStop?.name)
+        }
+        return nil
+    }
+
+    /// Signalements des voyageurs sur les lignes du trajet qui restent à prendre (toutes les 2 minutes).
+    private func refreshCommunity(force: Bool = false) async {
+        guard let community, force || Date().timeIntervalSince(communityFetchedAt) >= 120 else { return }
+        communityFetchedAt = Date()
+        let legs = journey.legs.filter { $0.kind == .transit && $0.arrival > now }
+        let lines = legs.compactMap(\.line)
+        guard !lines.isEmpty else {
+            communityReports = []
+            return
+        }
+        let found = await community.reports(lines)
+        communityReports = found.filter { report in
+            !dismissedReports.contains(report.key) && lines.contains { report.concerns($0, direction: $0.direction) }
+        }
+    }
+
+    func dismissCommunityReport(_ report: CommunityReport) {
+        dismissedReports.insert(report.key)
+        communityReports.removeAll { $0.key == report.key }
+    }
+
+    /// « Moi aussi » (confirme) ou « C'est reparti » (conteste, et le bandeau disparaît).
+    func voteCommunity(_ report: CommunityReport, confirm: Bool) async {
+        guard let community else { return }
+        let updated = await community.vote(report, confirm)
+        if confirm, let updated, let index = communityReports.firstIndex(where: { $0.key == report.key }) {
+            communityReports[index] = updated
+        } else if !confirm {
+            dismissCommunityReport(report)
+        }
+    }
+
+    /// Un signalement fait depuis le guidage apparaît tout de suite.
+    func reportSent(_ report: CommunityReport?) {
+        guard let report else { return }
+        communityReports.removeAll { $0.key == report.key }
+        communityReports.insert(report, at: 0)
+    }
+
+    /// Où monter pour la prochaine ligne : l'avis des voyageurs pour la station où l'on descendra.
+    private func refreshBoardingTip() async {
+        guard let community, progress.phase != .riding, let leg = progress.nextTransitLeg,
+              let line = leg.line, let stop = leg.alightingStop?.name else {
+            if progress.phase == .riding { boardingTip = nil }
+            return
+        }
+        guard tipLegID != leg.id else { return }
+        tipLegID = leg.id
+        boardingTip = await community.tip(line, stop, line.direction, BoardingTip.purpose(next: nextTransitLine(after: leg)))
+    }
+
+    private func nextTransitLine(after leg: Leg) -> LineInfo? {
+        guard let index = journey.legs.firstIndex(where: { $0.id == leg.id }) else { return nil }
+        return journey.legs[(index + 1)...].first { $0.kind == .transit }?.line
+    }
+
+    /// Juste après une descente (voyageur connecté) : demander où valait-il mieux être dans la rame.
+    private func checkTipPrompt() {
+        let riding = progress.phase == .riding ? progress.legIndex : nil
+        defer { lastRideLegIndex = riding }
+        guard let previous = lastRideLegIndex, previous != riding, previous < journey.legs.count,
+              let community, community.canContribute() else { return }
+        let leg = journey.legs[previous]
+        guard let line = leg.line, let stop = leg.alightingStop?.name, leg.stops.count >= 3, !askedTips.contains(leg.id) else { return }
+        askedTips.insert(leg.id)
+        let next = nextTransitLine(after: leg)
+        tipPrompt = TipPrompt(line: line, stop: stop, direction: line.direction,
+                              purpose: BoardingTip.purpose(next: next),
+                              label: next.map { "la correspondance \($0.displayName)" } ?? "la sortie")
+    }
+
+    func answerTip(_ position: BoardingPosition) {
+        guard let prompt = tipPrompt, let community else { return }
+        tipPrompt = nil
+        Task { await community.sendTip(prompt.line, prompt.stop, prompt.direction, prompt.purpose, position) }
+    }
+
+    func dismissTipPrompt() {
+        tipPrompt = nil
     }
 
     // MARK: Recalcul

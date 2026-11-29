@@ -37,6 +37,17 @@ struct HomeView: View {
                     .animation(.easeInOut(duration: 0.25), value: model.destination == nil)
                     .staggeredAppear(3)
 
+                    HomeCards { place, arriveBy in
+                        model.destination = place
+                        if let arriveBy {
+                            model.date = arriveBy
+                            model.timeMode = .arrival
+                        }
+                        showResults = true
+                        Task { await model.searchJourneys() }
+                    }
+                    .staggeredAppear(4)
+
                     favorites.staggeredAppear(4)
                     if !model.recents.isEmpty { recents.staggeredAppear(5) }
                     TrafficSummary().staggeredAppear(6)

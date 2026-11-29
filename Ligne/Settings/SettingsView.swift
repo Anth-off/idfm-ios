@@ -9,6 +9,10 @@ struct SettingsView: View {
     @AppStorage(GuidanceSession.senderKey) private var senderName = ""
     @AppStorage(WelcomeView.seenKey) private var welcomeSeen = true
     @State private var showProfile = false
+    @AppStorage(AlertSettings.enabledKey) private var alertsEnabled = true
+    @AppStorage(AlertSettings.departureKey) private var departureReminder = false
+    @AppStorage(AlertSettings.weekendKey) private var weekendWorks = true
+    @AppStorage(AlertSettings.strikesKey) private var strikes = true
 
     var body: some View {
         @Bindable var model = model
@@ -63,6 +67,29 @@ struct SettingsView: View {
             } footer: {
                 Text("En mode démo, le guidage avance \(Int(GuidanceSession.demoSpeed)) fois plus vite que la réalité.")
             }
+
+            Section {
+                Toggle("Perturbations sur mes trajets habituels", isOn: $alertsEnabled)
+                Toggle("Rappel avant mon départ habituel", isOn: $departureReminder)
+                Toggle("Travaux du week-end (le jeudi soir)", isOn: $weekendWorks)
+                Toggle("Grèves (la veille au soir)", isOn: $strikes)
+                Toggle("Rendez-vous du Calendrier", isOn: Binding(
+                    get: { model.calendar.isEnabled },
+                    set: { on in
+                        if on { Task { await model.calendar.enable() } } else { model.calendar.disable() }
+                    }
+                ))
+            } header: {
+                Text("Alertes")
+            } footer: {
+                Text(model.account.isSignedIn
+                     ? "D'après vos trajets habituels (au moins deux fois le même trajet) : l'app vous prévient dans l'heure avant votre départ en cas de perturbation ou de signalement des voyageurs. Le Calendrier reste sur l'iPhone : il sert à vous dire quand partir."
+                     : "Les alertes sur vos trajets habituels demandent un compte (Profil › Se connecter avec Apple). Le Calendrier, lui, marche sans compte.")
+            }
+            .onChange(of: alertsEnabled) { _, _ in Task { await model.account.sync() } }
+            .onChange(of: departureReminder) { _, _ in Task { await model.account.sync() } }
+            .onChange(of: weekendWorks) { _, _ in Task { await model.account.sync() } }
+            .onChange(of: strikes) { _, _ in Task { await model.account.sync() } }
 
             Section {
                 TextField("Ton prénom", text: $senderName)

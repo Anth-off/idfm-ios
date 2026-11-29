@@ -37,6 +37,12 @@ struct JourneyDetailView: View {
                             )
                         }
                     }
+                    // Finir à vélo : la station Vélib' la plus proche de la dernière gare, si la marche est longue.
+                    if !isFinished, let station = lastStation, finalWalk >= 8 * 60 {
+                        VelibRow(point: station)
+                            .padding(14)
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
@@ -55,6 +61,17 @@ struct JourneyDetailView: View {
             }
         }
         .environment(\.colorScheme, .dark)
+    }
+
+    /// Où l'on descend de la dernière ligne.
+    private var lastStation: Coordinate? {
+        journey.legs.last { $0.kind == .transit }?.alightingStop?.coordinate
+    }
+
+    /// La marche après la dernière ligne.
+    private var finalWalk: TimeInterval {
+        guard let last = journey.legs.lastIndex(where: { $0.kind == .transit }) else { return 0 }
+        return journey.legs[(last + 1)...].filter { $0.kind == .walk }.reduce(0) { $0 + $1.duration }
     }
 
     // MARK: En-tête

@@ -191,12 +191,13 @@ jobs:
           for extension in "$app"/PlugIns/*.appex; do
             if [ -e "$extension" ]; then codesign --force --sign - --timestamp=none "$extension"; fi
           done
-          codesign --force --sign - --timestamp=none --generate-entitlement-der --entitlements Ligne/Ligne.entitlements "$app"
-          if codesign -d --entitlements - "$app" 2>/dev/null | grep -q applesignin; then
-            echo "Droit « Se connecter avec Apple » inclus."
-          else
-            echo "::warning::Le droit « Se connecter avec Apple » n'a pas pu être inclus."
-          fi
+          # Droits de l'App Store : notifications en production (le fichier du projet dit « development »).
+          cp Ligne/Ligne.entitlements "$RUNNER_TEMP/app.entitlements"
+          plutil -replace aps-environment -string production "$RUNNER_TEMP/app.entitlements"
+          codesign --force --sign - --timestamp=none --generate-entitlement-der --entitlements "$RUNNER_TEMP/app.entitlements" "$app"
+          entitlements=$(codesign -d --entitlements - "$app" 2>/dev/null)
+          if echo "$entitlements" | grep -q applesignin; then echo "Droit « Se connecter avec Apple » inclus."; else echo "::warning::Droit « Se connecter avec Apple » absent."; fi
+          if echo "$entitlements" | grep -q aps-environment; then echo "Droit des notifications inclus."; else echo "::warning::Droit des notifications absent."; fi
 
       - name: Exporter et envoyer sur TestFlight
         run: |

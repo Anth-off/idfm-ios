@@ -69,12 +69,29 @@ enum TrafficText {
     }
 }
 
-/// Onglet Trafic : chaque ligne et ses messages.
+/// Onglet Trafic : les signalements des voyageurs, puis chaque ligne et ses messages officiels.
 struct TrafficView: View {
     @Environment(AppModel.self) private var model
+    @State private var reports: [CommunityReport] = []
+    @State private var reporting: ReportTarget?
+    @State private var needsAccount = false
+    @State private var showProfile = false
 
     var body: some View {
         List {
+            if !reports.isEmpty {
+                Section {
+                    ForEach(reports) { report in
+                        CommunityReportRow(report: report) { confirm in vote(report, confirm: confirm) }
+                            .padding(.vertical, 4)
+                            .listRowBackground(Theme.warningBackground)
+                    }
+                } header: {
+                    Text("Signalé par les voyageurs")
+                } footer: {
+                    Text("Avant l'annonce officielle. Touchez « Moi aussi » si vous le constatez, « C'est reparti » sinon.")
+                }
+            }
             if model.isDemo {
                 Section {
                     Text("Mode démo : ces états de ligne sont des exemples.")
@@ -92,8 +109,38 @@ struct TrafficView: View {
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Trafic")
         .toolbarBackground(Theme.background, for: .navigationBar)
-        .refreshable { await model.refreshTraffic() }
-        .task { if model.statuses.isEmpty { await model.refreshTraffic() } }
+        .refreshable {
+            await model.refreshTraffic()
+            reports = await model.account.reports()
+        }
+        .task {
+            if model.statuses.isEmpty { await model.refreshTraffic() }
+            // Les signalements changent vite : relus toutes les minutes tant que l'onglet est ouvert.
+            while !Task.isCancelled {
+                let fresh = await model.account.reports()
+                withAnimation(.snappy) { reports = fresh }
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+        }
+        .sheet(item: $reporting) { target in
+            ReportSheet(target: target) { report in
+                if let report {
+                    reports.removeAll { $0.key == report.key }
+                    reports.insert(report, at: 0)
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .alert("Compte nécessaire", isPresented: $needsAccount) {
+            Button("Se connecter") { showProfile = true }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("Pour confirmer ou contester un signalement, connectez-vous avec Apple : cela évite les faux avis.")
+        }
+        .sheet(isPresented: $showProfile) {
+            ProfileView().presentationDragIndicator(.visible)
+        }
         .overlay {
             if let message = model.trafficLoad.errorMessage, model.statuses.isEmpty {
                 ContentUnavailableView("Trafic indisponible", systemImage: "wifi.exclamationmark", description: Text(message))
@@ -122,6 +169,34 @@ struct TrafficView: View {
                     }
                     .padding(.vertical, 4)
                     .listRowBackground(Theme.surface)
+                    .swipeActions(edge: .trailing) {
+                        Button { reporting = ReportTarget(line: status.line) } label: {
+                            Label("Signaler", systemImage: "exclamationmark.bubble")
+                        }
+                        .tint(Theme.warning)
+                    }
+                    .contextMenu {
+                        Button("Signaler un retard ou une suppression", systemImage: "exclamationmark.bubble") {
+                            reporting = ReportTarget(line: status.line)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func vote(_ report: CommunityReport, confirm: Bool) {
+        guard model.account.isSignedIn else {
+            needsAccount = true
+            return
+        }
+        Task {
+            let updated: CommunityReport? = (try? await model.account.vote(report, confirm: confirm)) ?? nil
+            withAnimation(.snappy) {
+                if let updated, let index = reports.firstIndex(where: { $0.key == report.key }) {
+                    reports[index] = updated
+                } else if !confirm {
+                    reports.removeAll { $0.key == report.key }
                 }
             }
         }
