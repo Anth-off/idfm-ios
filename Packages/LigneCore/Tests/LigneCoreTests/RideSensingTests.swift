@@ -69,6 +69,20 @@ final class TrainMotionDetectorTests: XCTestCase {
         XCTAssertTrue(detector.drainEvents().isEmpty)
     }
 
+    /// Voyageurs qui montent, valises, ventilation : des secousses par à-coups, rame à l'arrêt.
+    func testJoltsAtAStandingTrainAreNotADeparture() {
+        let detector = TrainMotionDetector()
+        var accel = Accelerometer(time: Date(timeIntervalSince1970: 0))
+        accel.feed(detector, seconds: 15, level: 0.04, spread: 0.02)
+        for _ in 0..<15 {
+            accel.feed(detector, seconds: 1, level: 0.6, spread: 0.3)
+            accel.feed(detector, seconds: 1, level: 0.04, spread: 0.02)
+        }
+        XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped], "à l'arrêt, pas de départ")
+        accel.feed(detector, seconds: 15, level: 0.5, spread: 0.3)
+        XCTAssertEqual(detector.drainEvents().map(\.kind), [.moving], "le vrai départ, lui, est vu")
+    }
+
     func testThresholdAdaptsToASmoothRubberTyredMetro() {
         let detector = TrainMotionDetector()
         var accel = Accelerometer(time: Date(timeIntervalSince1970: 0))
@@ -163,10 +177,18 @@ final class RideObserverTests: XCTestCase {
         let leave = metro.departure.addingTimeInterval(-50)   // rame plus tôt que prévu
         XCTAssertNil(observer.handle(event(.moving, leave), journey: journey, legIndex: 1, riding: false))
         XCTAssertNil(observer.tick(now: leave.addingTimeInterval(10), journey: journey, legIndex: 1, riding: false, phase: .moving))
-        XCTAssertEqual(observer.tick(now: leave.addingTimeInterval(21), journey: journey, legIndex: 1, riding: false, phase: .moving),
+        XCTAssertNil(observer.tick(now: leave.addingTimeInterval(21), journey: journey, legIndex: 1, riding: false, phase: .moving))
+        XCTAssertEqual(observer.tick(now: leave.addingTimeInterval(26), journey: journey, legIndex: 1, riding: false, phase: .moving),
                        .departed(legIndex: 1, stopIndex: 0, at: leave))
         let boarded = journey.departed(legIndex: 1, stopIndex: 0, at: leave)
-        XCTAssertEqual(TripTracker.progress(for: boarded, at: leave.addingTimeInterval(21)).phase, .riding)
+        XCTAssertEqual(TripTracker.progress(for: boarded, at: leave.addingTimeInterval(26)).phase, .riding)
+
+        // Au terminus, le RER attend : des secousses 2 min avant l'heure ne sont pas un départ.
+        var terminus = RideObserver()
+        let rer = journey.legs[4]
+        let jolts = rer.departure.addingTimeInterval(-120)
+        XCTAssertNil(terminus.handle(event(.moving, jolts), journey: journey, legIndex: 4, riding: false))
+        XCTAssertNil(terminus.tick(now: jolts.addingTimeInterval(40), journey: journey, legIndex: 4, riding: false, phase: .moving))
 
         // Un escalator : quelques secondes de vibrations puis plus rien.
         var escalator = RideObserver()

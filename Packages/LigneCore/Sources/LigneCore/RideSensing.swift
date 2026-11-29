@@ -127,7 +127,10 @@ public final class TrainMotionDetector {
         public var blockDuration: TimeInterval = 0.5
         public var smoothingBlocks = 4
         public var stopDuration: TimeInterval = 5
-        public var moveDuration: TimeInterval = 6
+        public var moveDuration: TimeInterval = 8
+        /// Part des demi-secondes au-dessus du seuil pour parler de marche : une rame qui roule vibre
+        /// sans arrêt ; des voyageurs qui montent, des valises, la ventilation secouent par à-coups.
+        public var movingShare = 0.8
         /// Au-delà, c'est la main ou un pas, pas la rame.
         public var handlingPeak = 3.5
         public var handlingRotation = 1.5
@@ -153,6 +156,8 @@ public final class TrainMotionDetector {
     private var recent: [Double] = []
     private var lowSince: Date?
     private var highSince: Date?
+    /// Pour chaque demi-seconde récente (vibrations au-dessus du seuil ?), et leur heure.
+    private var highFlags: [(above: Bool, time: Date)] = []
     private var userActiveUntil: Date?
     /// Niveaux récents (logarithme), pour placer le seuil entre le calme et les vibrations.
     private var history: [Double] = []
@@ -220,18 +225,30 @@ public final class TrainMotionDetector {
             lowSince = lowSince ?? start
             highSince = nil
         } else if smoothed > threshold * 1.15 {
-            highSince = highSince ?? start
+            if highSince == nil {
+                highSince = start
+                highFlags.removeAll()
+            }
             lowSince = nil
+        }
+        if highSince != nil {
+            highFlags.append((mean > threshold, time))
+            let window = Int(settings.moveDuration / settings.blockDuration)
+            if highFlags.count > window { highFlags.removeFirst(highFlags.count - window) }
         }
 
         if phase != .stopped, let since = lowSince, time.timeIntervalSince(since) >= settings.stopDuration {
             phase = .stopped
             phaseStart = since
             events.append(TrainMotionEvent(kind: .stopped, at: since))
-        } else if phase != .moving, let since = highSince, time.timeIntervalSince(since) >= settings.moveDuration {
+        } else if phase != .moving, let since = highSince, time.timeIntervalSince(since) >= settings.moveDuration,
+                  highFlags.count >= Int(settings.moveDuration / settings.blockDuration),
+                  Double(highFlags.filter(\.above).count) >= Double(highFlags.count) * settings.movingShare {
+            // Début des vibrations continues (pas celui des premières secousses).
+            let begin = max(since, (highFlags.first?.time ?? since).addingTimeInterval(-lag))
             phase = .moving
-            phaseStart = since
-            events.append(TrainMotionEvent(kind: .moving, at: since))
+            phaseStart = begin
+            events.append(TrainMotionEvent(kind: .moving, at: begin))
         }
         learn(smoothed)
     }
@@ -298,7 +315,15 @@ public struct RideObserver: Equatable, Sendable {
     /// Un arrêt plus tôt que 65 % du temps prévu jusqu'à la station suivante est un arrêt en pleine voie.
     public static let inBetweenRatio = 0.65
     /// Un départ du quai de montée est retenu après 20 s de marche continue.
-    public static let boardingConfirmation: TimeInterval = 20
+    public static let boardingConfirmation: TimeInterval = 25
+
+    /// Avance maximale d'un départ détecté au quai de montée sur l'heure prévue.
+    public static func earlyBoarding(_ mode: TransitMode?) -> TimeInterval {
+        switch mode {
+        case .metro, .tram, .cable, .other: return 180
+        default: return 45
+        }
+    }
 
     public init() {}
 
@@ -331,8 +356,10 @@ public struct RideObserver: Equatable, Sendable {
             holdLimit = nil
             guard riding else {
                 // Sur le quai : la rame part-elle avec nous ? À confirmer dans `tick`.
+                // Un RER, un train ou un bus ne part pas en avance (temps réel compris) ; au métro, on a pu
+                // prendre la rame d'avant.
                 let gap = t.timeIntervalSince(leg.departure)
-                if gap >= -240 && gap <= 600 { pendingBoarding = t }
+                if gap >= -Self.earlyBoarding(leg.line?.mode) && gap <= 600 { pendingBoarding = t }
                 return nil
             }
             if let s = station, dockedSince != nil {
