@@ -75,6 +75,7 @@ jobs:
         env:
           PROXY_HOST: ${{ vars.LIGNE_PROXY_HOST || needs.relais.outputs.host }}
           ACCOUNT_HOST: ${{ vars.LIGNE_ACCOUNT_HOST }}
+          HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
           LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
           PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
         run: |
@@ -90,6 +91,10 @@ jobs:
             prim_key="$PRIM_API_KEY"
           else
             mode="démo (aucune clé PRIM ni relais)"
+          fi
+          # Sans nom de domaine : le serveur Hetzner est joint par <ip-en-tirets>.sslip.io (comme le workflow Serveur).
+          if [ -z "$ACCOUNT_HOST" ] && [[ "$HETZNER_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            ACCOUNT_HOST="${HETZNER_HOST//./-}.sslip.io"
           fi
           {
             echo "LIGNE_BUNDLE_ID = $LIGNE_BUNDLE_ID"

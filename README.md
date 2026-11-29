@@ -26,8 +26,9 @@ Suivi de trajet en Île-de-France, façon GPS, avec les données temps réel d'�
 (maison, travail, favoris), les réglages, l'historique des trajets et des validations Navigo, et en tire les
 **habitudes** : trajets fréquents et heure habituelle de départ, lignes les plus prises, bilan des derniers mois.
 Sans compte, tout reste sur l'iPhone comme avant. Le serveur (Node.js + SQLite, HTTPS par Caddy) est dans
-[`server/`](server/README.md), avec le pas-à-pas d'installation sur Hetzner. Une fois en ligne, créez la variable
-GitHub `LIGNE_ACCOUNT_HOST` (ex. `api.votre-domaine.fr`) et relancez le workflow TestFlight.
+[`server/`](server/README.md), avec le pas-à-pas d'installation sur Hetzner : une clé SSH donnée à Hetzner et à GitHub
+(secrets `HETZNER_HOST` et `HETZNER_SSH_KEY`), puis le workflow **Serveur** installe tout et le workflow TestFlight
+relie l'app au serveur, sans nom de domaine à acheter (`<adresse>.sslip.io`).
 
 ## Organisation
 

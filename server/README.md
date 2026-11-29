@@ -8,69 +8,58 @@ réglages, historique des trajets et des validations Navigo, et les **habitudes*
 - Caddy devant, pour le HTTPS (certificat Let's Encrypt obtenu et renouvelé tout seul).
 - Sans compte, l'app fonctionne comme avant : tout reste sur l'iPhone.
 
-## Installer sur Hetzner (une fois, ~20 minutes)
+## Installer sur Hetzner (une fois, ~15 minutes, rien à taper sur le serveur)
 
-1. **Serveur** — sur [console.hetzner.cloud](https://console.hetzner.cloud) : *Add Server*, emplacement Falkenstein,
-   Nuremberg ou Helsinki (Union européenne), image **Ubuntu 24.04**, type **CX22** (largement suffisant), votre clé SSH.
-   Cochez *Backups* si vous voulez une sauvegarde quotidienne du serveur entier (+20 %).
-2. **Pare-feu** — *Firewalls › Create* : autorisez en entrée TCP 22, 80, 443 et UDP 443 ; appliquez-le au serveur.
-3. **Nom de domaine** — chez votre registraire, un enregistrement **A** `api.votre-domaine.fr` → l'adresse IPv4 du serveur
-   (et **AAAA** → son IPv6). Le nom doit répondre avant le premier démarrage, pour le certificat HTTPS.
-4. **Docker** — connectez-vous (`ssh root@IP`) puis :
-   ```sh
-   curl -fsSL https://get.docker.com | sh
-   mkdir -p /opt/mon-reseau-idf
-   ```
-5. **Les fichiers** — depuis votre Mac, dans le dépôt :
-   ```sh
-   rsync -az --exclude .env --exclude secrets server/ root@IP:/opt/mon-reseau-idf/
-   ```
-   (ou `git clone` du dépôt sur le serveur et `cd idfm-ios/server`).
-6. **La configuration** — sur le serveur :
-   ```sh
-   cd /opt/mon-reseau-idf
-   cp .env.example .env && nano .env      # DOMAIN, CONTACT_EMAIL, et la clé Apple (étape suivante)
-   mkdir -p secrets                       # y déposer AuthKey_XXXXXXXXXX.p8
-   docker compose up -d --build
-   curl https://api.votre-domaine.fr/health   # → {"ok":true}
-   ```
-7. **L'app** — dans GitHub, *Settings › Secrets and variables › Actions › Variables* : créez
-   `LIGNE_ACCOUNT_HOST` = `api.votre-domaine.fr` (sans `https://`), puis relancez le workflow **TestFlight**.
-   Le profil de l'app (bouton en haut à droite de l'accueil) propose alors « Se connecter avec Apple ».
+C'est GitHub qui se connecte au serveur et installe tout (Docker, configuration, HTTPS, sauvegardes).
 
-### La clé « Sign in with Apple » (recommandée)
+1. **Une clé SSH dédiée**, sur votre ordinateur, sans mot de passe (GitHub doit pouvoir l'utiliser seul) :
+   - Mac (Terminal) : `ssh-keygen -t ed25519 -C "mon-reseau-idf" -N "" -f ~/.ssh/mon_reseau_idf`
+   - Windows (PowerShell) : `ssh-keygen -t ed25519 -C "mon-reseau-idf" -f "$env:USERPROFILE\.ssh\mon_reseau_idf"`,
+     puis Entrée deux fois (pas de mot de passe).
+2. **La clé publique à Hetzner** — copiez-la :
+   Mac `pbcopy < ~/.ssh/mon_reseau_idf.pub` · Windows `Get-Content "$env:USERPROFILE\.ssh\mon_reseau_idf.pub" | Set-Clipboard`,
+   puis [console.hetzner.cloud](https://console.hetzner.cloud) › *Security › SSH keys › Add SSH key*, collez, nom « Mon Réseau IDF ».
+3. **Le serveur** — *Add Server* : emplacement Falkenstein, Nuremberg ou Helsinki, image **Ubuntu 24.04**, le plus petit
+   type x86 (largement suffisant), **IPv4 cochée** (GitHub ne joint pas les serveurs IPv6 seuls), la clé de l'étape 2.
+   Notez son adresse IPv4.
+4. **Les secrets GitHub** — *Settings › Secrets and variables › Actions › New repository secret* :
+   - `HETZNER_HOST` : l'adresse IPv4 du serveur ;
+   - `HETZNER_SSH_KEY` : la clé **privée** (Mac `pbcopy < ~/.ssh/mon_reseau_idf` · Windows
+     `Get-Content "$env:USERPROFILE\.ssh\mon_reseau_idf" | Set-Clipboard`). Elle ne va que là : ni dans le dépôt, ni par message.
+5. **Installer** — lancez le workflow **Serveur** (onglet Actions). Il installe Docker, envoie le serveur, le démarre et
+   vérifie qu'il répond en HTTPS sur `https://<adresse-en-tirets>.sslip.io` (un nom qui pointe tout seul vers l'adresse
+   du serveur : pas besoin d'acheter un domaine). Relancez-le pour chaque mise à jour du serveur.
+6. **L'app** — relancez le workflow **TestFlight** : l'app utilise ce serveur, et le profil propose
+   « Se connecter avec Apple ».
 
-Apple exige qu'une app qui crée des comptes permette de les supprimer, et qu'à la suppression elle **révoque**
-l'accès à l'identifiant Apple. Pour cela le serveur a besoin d'une clé :
+### Options
 
-1. [developer.apple.com](https://developer.apple.com/account/resources/authkeys/list) › *Keys* › **+** :
-   nom « Mon Réseau IDF », cochez **Sign in with Apple** › *Configure* › App ID principal `com.anthoff.ligne` › *Save*,
-   *Continue*, *Register*, puis **Download** (le fichier `AuthKey_XXXXXXXXXX.p8` ne se télécharge qu'une fois).
-2. Copiez-le dans `/opt/mon-reseau-idf/secrets/` et renseignez dans `.env` : `APPLE_TEAM_ID` (10 caractères, en haut à
-   droite du site développeur), `APPLE_KEY_ID` (les 10 caractères du nom du fichier) et `APPLE_PRIVATE_KEY_FILE`.
-3. `docker compose up -d` pour prendre en compte.
+- **Votre nom de domaine** : un enregistrement DNS **A** (`api.votre-domaine.fr` → l'adresse IPv4), puis une variable
+  GitHub `LIGNE_ACCOUNT_HOST` = `api.votre-domaine.fr`, et relancez **Serveur** puis **TestFlight**.
+- **Adresse de contact** de la politique de confidentialité : variable GitHub `CONTACT_EMAIL`.
+- **Clé « Sign in with Apple »** (recommandée) : Apple exige qu'une app qui crée des comptes permette de les supprimer
+  et, à la suppression, **révoque** l'accès à l'identifiant Apple. Sur
+  [developer.apple.com](https://developer.apple.com/account/resources/authkeys/list) › *Keys* › **+** : nom
+  « Mon Réseau IDF », cochez **Sign in with Apple** › *Configure* › App ID principal `com.anthoff.ligne` › *Save*,
+  *Continue*, *Register*, **Download** (le fichier `AuthKey_XXXXXXXXXX.p8` ne se télécharge qu'une fois). Puis dans GitHub :
+  secret `APPLE_SIGNIN_KEY_P8` (le contenu du fichier), variables `APPLE_SIGNIN_KEY_ID` (les 10 caractères du nom du
+  fichier) et `LIGNE_TEAM_ID` (votre Team ID, en haut à droite du site développeur). Relancez **Serveur**.
+- La capacité « Sign in with Apple » de l'identifiant de l'app est activée automatiquement par le workflow TestFlight.
 
-La capacité « Sign in with Apple » de l'identifiant de l'app est activée automatiquement par le workflow TestFlight.
+La configuration du serveur (`/opt/mon-reseau-idf/.env`) est réécrite à chaque déploiement d'après ces réglages GitHub.
 
-### Mettre à jour
+### À la main (sans GitHub)
 
-- À la main : `rsync` comme à l'étape 5, puis `docker compose up -d --build`.
-- Automatiquement : renseignez les secrets GitHub `HETZNER_HOST` (IP ou nom du serveur), `HETZNER_SSH_KEY`
-  (une clé privée SSH dédiée, dont la clé publique est dans `~/.ssh/authorized_keys` du serveur) et, si ce n'est pas
-  `root`, `HETZNER_USER`. Le workflow **Serveur** teste puis déploie dans `/opt/mon-reseau-idf` (sans toucher à `.env`
-  ni à `secrets/`).
+Sur le serveur (`ssh root@IP`) : `curl -fsSL https://get.docker.com | sh`, copiez le dossier `server/` dans
+`/opt/mon-reseau-idf` (`rsync -az server/ root@IP:/opt/mon-reseau-idf/`), créez `.env` d'après `.env.example`, déposez
+la clé Apple dans `secrets/`, puis `docker compose up -d --build`.
 
 ### Sauvegardes
 
-La base est un seul fichier dans le volume `donnees`. Une copie cohérente datée (14 gardées), chaque nuit à 3 h :
-
-```sh
-crontab -e
-0 3 * * * cd /opt/mon-reseau-idf && docker compose exec -T api node --disable-warning=ExperimentalWarning src/backup.js
-```
-
-Les copies sont dans le volume (`/data/sauvegardes`). Pour en récupérer une :
-`docker compose cp api:/data/sauvegardes ./sauvegardes`.
+La base est un seul fichier dans le volume `donnees`. Le workflow **Serveur** programme une copie cohérente datée
+chaque nuit à 3 h (les 14 dernières sont gardées, dans `/data/sauvegardes` du conteneur). Pour en récupérer une :
+`docker compose cp api:/data/sauvegardes ./sauvegardes` dans `/opt/mon-reseau-idf`. L'option *Backups* de Hetzner
+sauvegarde en plus le serveur entier (+20 %).
 
 ## L'API
 

@@ -1,7 +1,8 @@
 name: Serveur
 
-# Tests du serveur des comptes, puis déploiement sur le serveur Hetzner si les secrets HETZNER_HOST et
-# HETZNER_SSH_KEY sont renseignés (voir server/README.md).
+# Installe et met à jour le serveur des comptes sur Hetzner, depuis GitHub (rien à taper sur le serveur).
+# Il suffit des secrets HETZNER_HOST (adresse IPv4 du serveur) et HETZNER_SSH_KEY (clé privée SSH dont la clé
+# publique a été donnée à Hetzner à la création du serveur). Voir server/README.md.
 on:
   workflow_dispatch:
   push:
@@ -25,14 +26,20 @@ jobs:
         working-directory: server
 
   deploy:
-    name: Déployer sur Hetzner
+    name: Installer ou mettre à jour sur Hetzner
     needs: tests
     runs-on: ubuntu-latest
     env:
       HOST: ${{ secrets.HETZNER_HOST }}
       SSH_USER: ${{ secrets.HETZNER_USER || 'root' }}
       SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
-      DOMAIN: ${{ vars.LIGNE_ACCOUNT_HOST }}
+      DOMAIN_SETTING: ${{ vars.LIGNE_ACCOUNT_HOST }}
+      CLIENT_IDS: ${{ vars.LIGNE_BUNDLE_ID || 'com.anthoff.ligne' }}
+      CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
+      APPLE_TEAM_ID: ${{ vars.LIGNE_TEAM_ID }}
+      APPLE_KEY_ID: ${{ vars.APPLE_SIGNIN_KEY_ID }}
+      APPLE_KEY_P8: ${{ secrets.APPLE_SIGNIN_KEY_P8 }}
+      DIR: /opt/mon-reseau-idf
     steps:
       - uses: actions/checkout@v4
 
@@ -40,29 +47,101 @@ jobs:
         id: check
         run: |
           if [ -z "$HOST" ] || [ -z "$SSH_KEY" ]; then
-            echo "::notice::Secrets HETZNER_HOST et HETZNER_SSH_KEY absents : pas de déploiement (voir server/README.md)."
+            echo "::notice::Secrets HETZNER_HOST et HETZNER_SSH_KEY absents : rien à déployer (voir server/README.md)."
             echo "skip=1" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          # Sans nom de domaine : <ip-en-tirets>.sslip.io, qui pointe tout seul vers l'adresse du serveur.
+          domain="$DOMAIN_SETTING"
+          if [ -z "$domain" ]; then
+            if [[ "$HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              domain="${HOST//./-}.sslip.io"
+            else
+              domain="$HOST"
+            fi
+          fi
+          echo "DOMAIN=$domain" >> "$GITHUB_ENV"
+          echo "Adresse du serveur des comptes : https://$domain"
 
-      - name: Envoyer et redémarrer
+      - name: Connexion SSH
         if: steps.check.outputs.skip != '1'
         run: |
           mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploiement
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploiement
           chmod 600 ~/.ssh/deploiement
-          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          ssh_cmd="ssh -i $HOME/.ssh/deploiement -o StrictHostKeyChecking=yes"
-          rsync -az --delete --exclude .env --exclude secrets --exclude data -e "$ssh_cmd" server/ "$SSH_USER@$HOST:/opt/mon-reseau-idf/"
-          $ssh_cmd "$SSH_USER@$HOST" 'cd /opt/mon-reseau-idf && docker compose up -d --build && docker image prune -f'
-
-      - name: Vérifier que le serveur répond
-        if: steps.check.outputs.skip != '1' && env.DOMAIN != ''
-        run: |
-          for i in $(seq 1 20); do
-            if curl -fsS "https://$DOMAIN/health"; then exit 0; fi
-            sleep 3
+          for i in 1 2 3 4 5 6; do
+            ssh-keyscan -T 10 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null && break
+            echo "Le serveur ne répond pas encore en SSH, nouvel essai…"
+            sleep 10
           done
-          echo "::error::https://$DOMAIN/health ne répond pas"
+          echo "SSH=ssh -i $HOME/.ssh/deploiement -o StrictHostKeyChecking=yes -o ConnectTimeout=20 $SSH_USER@$HOST" >> "$GITHUB_ENV"
+          echo "SSH_RSYNC=ssh -i $HOME/.ssh/deploiement -o StrictHostKeyChecking=yes -o ConnectTimeout=20" >> "$GITHUB_ENV"
+
+      - name: Préparer le serveur (Docker, la première fois)
+        if: steps.check.outputs.skip != '1'
+        run: |
+          $SSH 'set -e
+            if ! command -v docker >/dev/null; then
+              echo "Installation de Docker…"
+              curl -fsSL https://get.docker.com | sh
+            fi
+            if ! command -v rsync >/dev/null; then
+              apt-get update -qq && apt-get install -y -qq rsync
+            fi
+            mkdir -p '"$DIR"'/secrets
+            docker --version'
+
+      - name: Envoyer les fichiers
+        if: steps.check.outputs.skip != '1'
+        run: rsync -az --delete --exclude .env --exclude secrets --exclude data -e "$SSH_RSYNC" server/ "$SSH_USER@$HOST:$DIR/"
+
+      - name: Configuration
+        if: steps.check.outputs.skip != '1'
+        run: |
+          {
+            echo "DOMAIN=$DOMAIN"
+            echo "APPLE_CLIENT_IDS=$CLIENT_IDS"
+            echo "CONTACT_EMAIL=$CONTACT_EMAIL"
+            echo "SESSION_DAYS=180"
+            if [ -n "$APPLE_KEY_P8" ] && [ -n "$APPLE_KEY_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then
+              echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+              echo "APPLE_KEY_ID=$APPLE_KEY_ID"
+              echo "APPLE_PRIVATE_KEY_FILE=/run/secrets/AuthKey.p8"
+            fi
+          } | $SSH "cat > $DIR/.env && chmod 600 $DIR/.env"
+          if [ -n "$APPLE_KEY_P8" ] && [ -n "$APPLE_KEY_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            printf '%s\n' "$APPLE_KEY_P8" | tr -d '\r' | $SSH "cat > $DIR/secrets/AuthKey.p8 && chown 1000:1000 $DIR/secrets/AuthKey.p8 && chmod 600 $DIR/secrets/AuthKey.p8"
+            echo "Clé « Sign in with Apple » installée : la suppression de compte révoquera l'accès Apple."
+          else
+            echo "::notice::Pas de clé « Sign in with Apple » (secret APPLE_SIGNIN_KEY_P8 + variables APPLE_SIGNIN_KEY_ID et LIGNE_TEAM_ID) : la connexion marche, la révocation à la suppression non."
+          fi
+
+      - name: Démarrer
+        if: steps.check.outputs.skip != '1'
+        run: |
+          $SSH "cd $DIR && docker compose up -d --build --remove-orphans && docker image prune -f >/dev/null"
+          # Sauvegarde de la base chaque nuit à 3 h (14 gardées).
+          $SSH "(crontab -l 2>/dev/null | grep -v mon-reseau-idf-sauvegarde; echo '0 3 * * * cd $DIR && docker compose exec -T api node --disable-warning=ExperimentalWarning src/backup.js >> /var/log/mon-reseau-idf-sauvegarde.log 2>&1 # mon-reseau-idf-sauvegarde') | crontab -"
+
+      - name: Vérifier que le serveur répond en HTTPS
+        if: steps.check.outputs.skip != '1'
+        run: |
+          # Le premier démarrage attend le certificat HTTPS (Let's Encrypt) : jusqu'à 2 minutes.
+          for i in $(seq 1 24); do
+            if curl -fsS --max-time 10 "https://$DOMAIN/health"; then
+              echo
+              echo "Serveur prêt : https://$DOMAIN"
+              {
+                echo "### Serveur des comptes prêt"
+                echo "- Adresse : https://$DOMAIN"
+                echo "- Confidentialité : https://$DOMAIN/confidentialite"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::https://$DOMAIN/health ne répond pas. Journal du serveur :"
+          $SSH "cd $DIR && docker compose ps && docker compose logs --tail 40"
           exit 1
 
       - name: Nettoyer la clé
