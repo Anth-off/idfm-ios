@@ -26,9 +26,11 @@ struct GuidanceMap: View {
     var vehiclePath: [Coordinate] = []
     /// À quai, la rame est dessinée dans le quai : on masque alors la pastille.
     var vehicleAtPlatform = false
+    /// Ce que la caméra suit, et la partie de l'écran que les panneaux laissent voir.
+    var follow = MapFollow()
+    /// Pour placer la boussole hors de la carte (à côté des boutons).
+    var scope: Namespace.ID? = nil
     @Binding var camera: MapCameraPosition
-    /// Niveau de zoom choisi par l'utilisateur, gardé quand la caméra suit la position.
-    var onCameraDistance: (Double) -> Void = { _ in }
 
     private struct StationMark: Identifiable {
         let id: String
@@ -51,15 +53,74 @@ struct GuidanceMap: View {
     }
 
     @State private var cameraTick = MapCameraTick()
+    @State private var tracker = CameraTracker()
 
     var body: some View {
         MapReader { proxy in
             map(proxy)
+                .onAppear { keepCentered(proxy, force: true) }
+                .onChange(of: follow.target) { old, _ in keepCentered(proxy, force: old == nil) }
+                // Panneau déplié ou replié, bandeau apparu : la position revient au milieu de ce qui reste visible.
+                .onChange(of: follow.visible) { _, _ in keepCentered(proxy, force: true) }
+                .onChange(of: follow.token) { _, _ in keepCentered(proxy, force: true) }
+                .onChange(of: follow.isOn) { _, isOn in if isOn { keepCentered(proxy, force: true) } }
+        }
+    }
+
+    /// Garde la position au centre de la partie visible de la carte (entre la consigne et le panneau du bas).
+    /// On mesure où elle est vraiment à l'écran et on déplace la caméra d'autant, en douceur : juste quel que
+    /// soit le zoom, la rotation ou la taille des panneaux. Hors `force`, on attend qu'elle s'éloigne du centre
+    /// (une carte sans cesse en mouvement ne charge pas ses fonds et fait chauffer l'iPhone).
+    private func keepCentered(_ proxy: MapProxy, force: Bool) {
+        guard follow.isOn, let target = follow.target, follow.visible.height > 40 else { return }
+        if let since = tracker.movingSince, Date().timeIntervalSince(since) < 1.2 {
+            // Un déplacement est en cours : on recentre à sa fin.
+            tracker.pending = force || (tracker.pending ?? false)
+            settleLater(proxy)
+            return
+        }
+        tracker.movingSince = nil
+        guard let current = tracker.camera else {
+            // La carte n'a pas encore de caméra : on la pose sur la position, l'ajustement suit à la fin.
+            tracker.pending = true
+            tracker.movingSince = Date()
+            camera = .camera(MapCamera(centerCoordinate: target.cl, distance: 1600))
+            settleLater(proxy)
+            return
+        }
+        let desired = CGPoint(x: follow.visible.midX, y: follow.visible.midY)
+        guard let point = proxy.convert(target.cl, to: .global),
+              let center = proxy.convert(current.centerCoordinate, to: .global) else { return }
+        let dx = point.x - desired.x, dy = point.y - desired.y
+        let offset = (dx * dx + dy * dy).squareRoot()
+        let zone = force ? 4 : max(28, min(follow.visible.width, follow.visible.height) * 0.12)
+        guard offset > zone,
+              let newCenter = proxy.convert(CGPoint(x: center.x + dx, y: center.y + dy), from: .global) else { return }
+        let next = MapCameraPosition.camera(MapCamera(centerCoordinate: newCenter, distance: current.distance,
+                                                      heading: current.heading, pitch: current.pitch))
+        tracker.movingSince = Date()
+        if tracker.settled {
+            withAnimation(.easeInOut(duration: 0.55)) { camera = next }
+        } else {
+            // Premier cadrage, à l'ouverture : sans glissement.
+            tracker.settled = true
+            camera = next
+        }
+    }
+
+    /// Si la carte ne signale pas la fin de son mouvement, le recentrage demandé entre-temps est fait quand même.
+    private func settleLater(_ proxy: MapProxy) {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_300_000_000)
+            guard let force = tracker.pending, tracker.camera != nil else { return }
+            tracker.pending = nil
+            tracker.movingSince = nil
+            keepCentered(proxy, force: force)
         }
     }
 
     private func map(_ proxy: MapProxy) -> some View {
-        Map(position: $camera, interactionModes: [.pan, .zoom, .rotate]) {
+        Map(position: $camera, interactionModes: [.pan, .zoom, .rotate], scope: scope) {
             ForEach(journey.legs.filter { $0.path.count >= 2 }) { leg in
                 if let line = leg.line {
                     MapPolyline(coordinates: leg.path.map(\.cl))
@@ -125,18 +186,43 @@ struct GuidanceMap: View {
             }
         }
         .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: false))
-        .mapControls {
-            MapCompass()
-            MapScaleView()
-        }
+        // La boussole est placée à côté des boutons (portée `scope`) : sous les panneaux, on ne la verrait pas.
+        .mapControlVisibility(.hidden)
         .onMapCameraChange(frequency: .onEnd) { context in
-            onCameraDistance(context.camera.distance)
+            tracker.camera = context.camera
+            tracker.movingSince = nil
+            if let force = tracker.pending {
+                tracker.pending = nil
+                keepCentered(proxy, force: force)
+            }
         }
         // Le quai suit le zoom et la rotation de la carte en direct.
         .onMapCameraChange(frequency: .continuous) { _ in
             cameraTick.version &+= 1
         }
     }
+}
+
+/// Ce que la caméra suit : la position (GPS, rame, estimée) et la partie de l'écran que les panneaux
+/// laissent voir, où la garder au centre.
+struct MapFollow: Equatable {
+    var target: Coordinate?
+    /// En coordonnées de l'écran (`.global`).
+    var visible: CGRect = .zero
+    var isOn = true
+    /// Change à chaque demande de recentrage (bouton « Recentrer »).
+    var token = 0
+}
+
+/// L'état de la caméra, hors de SwiftUI : le mettre à jour ne redessine pas la carte.
+private final class CameraTracker {
+    var camera: MapCamera?
+    /// Un déplacement lancé par l'app, jusqu'à la fin du mouvement de la carte.
+    var movingSince: Date?
+    /// Recentrage demandé pendant un mouvement (forcé ou non), fait à la fin de celui-ci.
+    var pending: Bool?
+    /// Le premier cadrage est fait (les suivants glissent).
+    var settled = false
 }
 
 /// La rame, ses traits de vitesse tournés dans son sens de marche à l'écran (la carte peut tourner).

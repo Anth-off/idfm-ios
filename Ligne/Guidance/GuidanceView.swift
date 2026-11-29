@@ -10,9 +10,9 @@ struct GuidanceView: View {
 
     @State private var camera: MapCameraPosition = .automatic
     @State private var following = true
-    @State private var cameraDistance: Double = 1600
-    /// Centre donné à la caméra pour suivre une position estimée (sous terre).
-    @State private var followedCenter: Coordinate?
+    /// Change à chaque toucher de « Recentrer ».
+    @State private var recenterToken = 0
+    @Namespace private var mapScope
     @State private var showTransfer = false
     @State private var showShare = false
     @State private var celebrate = false
@@ -22,9 +22,18 @@ struct GuidanceView: View {
     /// Place prise par les panneaux, pour centrer la carte dans ce qui reste visible.
     @State private var topInset: CGFloat = 150
     @State private var bottomInset: CGFloat = 330
-    @State private var screenHeight: CGFloat = 0
-    /// Panneau du bas déplié (mémorisé) : replié par défaut pour laisser voir la carte.
-    @AppStorage("guidance.sheetExpanded") private var sheetExpanded = false
+    @State private var screenSize: CGSize = .zero
+    /// Panneau du bas déplié (mémorisé) : replié par défaut pour laisser voir la carte. Un simple état
+    /// (pas @AppStorage, qui ne s'anime pas) : le panneau se déplie et se replie en douceur.
+    @State private var sheetExpanded = UserDefaults.standard.bool(forKey: GuidanceView.sheetExpandedKey)
+    private static let sheetExpandedKey = "guidance.sheetExpanded"
+
+    /// La partie de l'écran que la consigne (en haut) et le panneau (en bas) laissent voir.
+    private var visibleRect: CGRect {
+        guard screenSize.height > 0 else { return .zero }
+        let bottom = max(topInset + 80, screenSize.height - bottomInset)
+        return CGRect(x: 0, y: topInset, width: screenSize.width, height: bottom - topInset)
+    }
 
     var body: some View {
         let p = session.progress
@@ -33,8 +42,8 @@ struct GuidanceView: View {
             ZStack(alignment: .top) {
                 GeometryReader { proxy in
                     Color.clear
-                        .onAppear { screenHeight = proxy.size.height }
-                        .onChange(of: proxy.size.height) { _, height in screenHeight = height }
+                        .onAppear { screenSize = proxy.size }
+                        .onChange(of: proxy.size) { _, size in screenSize = size }
                 }
                 .ignoresSafeArea()
 
@@ -49,11 +58,10 @@ struct GuidanceView: View {
                     vehicle: p.phase == .riding ? p.leg?.line.map { ($0, session.stopState) } : nil,
                     vehiclePath: p.phase == .riding ? (p.leg?.path ?? []) : [],
                     vehicleAtPlatform: false,
-                    camera: $camera,
-                    onCameraDistance: { cameraDistance = min(8000, max(300, $0)) }
+                    follow: MapFollow(target: session.livePosition, visible: visibleRect, isOn: following, token: recenterToken),
+                    scope: mapScope,
+                    camera: $camera
                 )
-                .safeAreaPadding(.top, topInset)
-                .safeAreaPadding(.bottom, bottomInset)
                 .ignoresSafeArea()
 
                 VStack(spacing: 12) {
@@ -93,11 +101,13 @@ struct GuidanceView: View {
                     HStack(alignment: .bottom) {
                         positionChip(usesGPS: usesGPS)
                         Spacer()
+                        // Visible seulement quand la carte est tournée ; un toucher la remet au nord.
+                        MapCompass(scope: mapScope)
                         voiceButton
                         if !following {
                             Button {
                                 following = true
-                                recenter(animated: true)
+                                recenterToken &+= 1
                             } label: {
                                 Image(systemName: "location.north.fill")
                                     .font(.system(size: 17, weight: .semibold))
@@ -114,7 +124,7 @@ struct GuidanceView: View {
                     .animation(.spring(response: 0.35, dampingFraction: 0.8), value: following)
                     .animation(.easeInOut(duration: 0.3), value: session.liveIsEstimated)
                     .background(frameReader { frame in
-                        if screenHeight > 0 { bottomInset = max(120, screenHeight - frame.minY + 8) }
+                        if screenSize.height > 0 { bottomInset = max(120, screenSize.height - frame.minY + 8) }
                     })
 
                     GuidanceSheet(session: session, isExpanded: $sheetExpanded,
@@ -130,6 +140,8 @@ struct GuidanceView: View {
                 }
             }
             .background(Theme.background)
+            // La boussole, hors de la carte, pilote la même carte.
+            .mapScope(mapScope)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showTransfer) {
                 TransferView(session: session)
@@ -166,20 +178,10 @@ struct GuidanceView: View {
             JourneyDetailView(journey: journey, now: session.now)
                 .presentationDragIndicator(.visible)
         }
-        .onAppear { recenter(animated: false) }
-        // Les panneaux changent de taille : la position reste au milieu de la carte visible.
-        .onChange(of: topInset) { _, _ in if following { recenter(animated: true) } }
-        .onChange(of: bottomInset) { _, _ in if following { recenter(animated: true) } }
-        // Sous terre, la position change 5 fois par seconde. La caméra ne bouge que quand la rame
-        // s'éloigne du centre, puis y revient d'un coup : une carte sans cesse en mouvement ne charge
-        // pas ses fonds (quadrillage gris) et fait chauffer l'iPhone.
-        .onChange(of: session.livePosition) { _, position in
-            guard following, !usesGPS, let position else { return }
-            let moved = followedCenter.map { position.distance(to: $0) } ?? .infinity
-            if moved >= max(10, cameraDistance * 0.04) { recenter(animated: true) }
-        }
-        .onChange(of: usesGPS) { _, _ in
-            if following { recenter(animated: true) }
+        // Le suivi de la position (et le recentrage quand les panneaux changent de taille) est fait par
+        // la carte elle-même : voir `GuidanceMap.keepCentered`.
+        .onChange(of: sheetExpanded) { _, expanded in
+            UserDefaults.standard.set(expanded, forKey: Self.sheetExpandedKey)
         }
         .onChange(of: camera) { _, newValue in
             if newValue.positionedByUser { following = false }
@@ -389,23 +391,6 @@ struct GuidanceView: View {
                           direction: quay.line.map { LigneFormat.shortName($0.shortDirection) })
     }
 
-    private func recenter(animated: Bool) {
-        let target: MapCameraPosition
-        if !session.liveIsEstimated && !session.isDemo {
-            target = .userLocation(followsHeading: false, fallback: .automatic)
-            followedCenter = nil
-        } else if let position = session.livePosition {
-            target = .camera(MapCamera(centerCoordinate: position.cl, distance: cameraDistance))
-            followedCenter = position
-        } else {
-            return
-        }
-        if animated {
-            withAnimation(.easeInOut(duration: 0.6)) { camera = target }
-        } else {
-            camera = target
-        }
-    }
 }
 
 /// Où est le quai : « Quai à 120 m » et une flèche orientée avec la boussole.
