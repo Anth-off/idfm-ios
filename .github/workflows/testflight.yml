@@ -16,10 +16,16 @@ jobs:
     uses: ./.github/workflows/relais.yml
     secrets: inherit
 
+  serveur:
+    name: Serveur des comptes
+    uses: ./.github/workflows/serveur.yml
+    secrets: inherit
+
   testflight:
     name: Archiver et envoyer sur TestFlight
-    needs: relais
-    # Le build continue même si le relais n'a pas pu être déployé (PRIM en direct ou démo).
+    needs: [relais, serveur]
+    # Le build continue même si le relais ou le serveur n'ont pas pu être déployés (PRIM en direct ou démo,
+    # comptes indisponibles).
     if: ${{ !cancelled() }}
     runs-on: macos-26
     env:
@@ -74,7 +80,7 @@ jobs:
       - name: Écrire Config/Secrets.xcconfig
         env:
           PROXY_HOST: ${{ vars.LIGNE_PROXY_HOST || needs.relais.outputs.host }}
-          ACCOUNT_HOST: ${{ vars.LIGNE_ACCOUNT_HOST }}
+          ACCOUNT_HOST: ${{ vars.LIGNE_ACCOUNT_HOST || needs.serveur.outputs.host }}
           HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
           LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
           PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}

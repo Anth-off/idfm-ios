@@ -26,11 +26,11 @@ C'est GitHub qui se connecte au serveur et installe tout (Docker, configuration,
    - `HETZNER_HOST` : l'adresse IPv4 du serveur ;
    - `HETZNER_SSH_KEY` : la clé **privée** (Mac `pbcopy < ~/.ssh/mon_reseau_idf` · Windows
      `Get-Content "$env:USERPROFILE\.ssh\mon_reseau_idf" | Set-Clipboard`). Elle ne va que là : ni dans le dépôt, ni par message.
-5. **Installer** — lancez le workflow **Serveur** (onglet Actions). Il installe Docker, envoie le serveur, le démarre et
-   vérifie qu'il répond en HTTPS sur `https://<adresse-en-tirets>.sslip.io` (un nom qui pointe tout seul vers l'adresse
-   du serveur : pas besoin d'acheter un domaine). Relancez-le pour chaque mise à jour du serveur.
-6. **L'app** — relancez le workflow **TestFlight** : l'app utilise ce serveur, et le profil propose
-   « Se connecter avec Apple ».
+5. **Installer** — lancez le workflow **TestFlight** (onglet Actions) : il installe d'abord le serveur (Docker, envoi,
+   démarrage, vérification en HTTPS sur `https://<adresse-en-tirets>.sslip.io`, un nom qui pointe tout seul vers
+   l'adresse du serveur : pas besoin d'acheter un domaine), puis construit l'app reliée à ce serveur. Le profil propose
+   alors « Se connecter avec Apple ». Le workflow **Serveur** seul (mises à jour du serveur sans nouvelle app) est
+   disponible une fois le code fusionné dans `main`.
 
 ### Options
 

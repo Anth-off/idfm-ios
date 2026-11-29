@@ -3,15 +3,17 @@ name: Serveur
 # Installe et met à jour le serveur des comptes sur Hetzner, depuis GitHub (rien à taper sur le serveur).
 # Il suffit des secrets HETZNER_HOST (adresse IPv4 du serveur) et HETZNER_SSH_KEY (clé privée SSH dont la clé
 # publique a été donnée à Hetzner à la création du serveur). Voir server/README.md.
+# Appelé aussi par le workflow TestFlight (avant de construire l'app, qui est reliée à ce serveur).
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths: ["server/**"]
-
-concurrency:
-  group: serveur
-  cancel-in-progress: false
+  workflow_call:
+    outputs:
+      host:
+        description: Adresse du serveur des comptes (vide s'il n'est pas configuré)
+        value: ${{ jobs.deploy.outputs.host }}
 
 jobs:
   tests:
@@ -29,6 +31,11 @@ jobs:
     name: Installer ou mettre à jour sur Hetzner
     needs: tests
     runs-on: ubuntu-latest
+    concurrency:
+      group: serveur-deploiement
+      cancel-in-progress: false
+    outputs:
+      host: ${{ steps.check.outputs.host }}
     env:
       HOST: ${{ secrets.HETZNER_HOST }}
       SSH_USER: ${{ secrets.HETZNER_USER || 'root' }}
@@ -61,6 +68,7 @@ jobs:
             fi
           fi
           echo "DOMAIN=$domain" >> "$GITHUB_ENV"
+          echo "host=$domain" >> "$GITHUB_OUTPUT"
           echo "Adresse du serveur des comptes : https://$domain"
 
       - name: Connexion SSH
