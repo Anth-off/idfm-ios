@@ -30,6 +30,12 @@ struct RootView: View {
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
 
+            NavigationStack { HistoryView() }
+                .guidanceMiniBar()
+                .tabItem { Label("Mes trajets", systemImage: "list.bullet.rectangle.portrait") }
+                .toolbarBackground(Theme.background, for: .tabBar)
+                .toolbarBackground(.visible, for: .tabBar)
+
             NavigationStack { TrafficView() }
                 .guidanceMiniBar()
                 .tabItem { Label("Trafic", systemImage: "exclamationmark.triangle") }

@@ -1,0 +1,302 @@
+import LigneCore
+import SwiftUI
+
+/// Mes trajets et dépenses, comme dans l'app Île-de-France Mobilités : le mois, ce qu'il coûte avec mon
+/// titre (et par trajet avec un forfait), ce qu'il aurait coûté avec les autres, et chaque trajet.
+/// Les trajets viennent du guidage, et des validations Navigo transmises par l'automatisation Raccourcis.
+struct HistoryView: View {
+    private var history: TripHistory { TripHistory.shared }
+    @AppStorage("history.pass") private var passRaw = TransportPass.libertePlus.rawValue
+    @AppStorage("history.reduced") private var reduced = false
+    @State private var month = Date()
+
+    private var pass: TransportPass { TransportPass(rawValue: passRaw) ?? .libertePlus }
+    private let calendar = Expenses.calendar
+
+    var body: some View {
+        let trips = history.allTrips
+        let summary = Expenses.month(month, trips: trips, pass: pass, reduced: reduced, calendar: calendar)
+        let monthTrips = trips.filter { calendar.isDate($0.start, equalTo: month, toGranularity: .month) }
+        let days = Dictionary(grouping: monthTrips) { calendar.startOfDay(for: $0.start) }
+        List {
+            Section {
+                monthPicker
+                summaryCard(summary)
+            }
+            .listRowBackground(Theme.background)
+            .listRowSeparator(.hidden)
+
+            if summary.trips > 0 {
+                Section {
+                    comparison(summary)
+                } header: {
+                    Text("Avec un autre titre")
+                }
+            }
+
+            ForEach(days.keys.sorted(by: >), id: \.self) { day in
+                Section {
+                    ForEach(days[day] ?? []) { trip in
+                        TripHistoryRow(trip: trip, price: price(of: trip))
+                            .swipeActions {
+                                Button(role: .destructive) { history.remove(trip) } label: { Label("Supprimer", systemImage: "trash") }
+                            }
+                    }
+                } header: {
+                    Text(dayTitle(day))
+                }
+            }
+
+            if monthTrips.isEmpty {
+                emptyState
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+
+            Section {
+                EmptyView()
+            } footer: {
+                Text("Tarifs Île-de-France Mobilités 2026, toutes zones\(reduced ? ", tarif réduit (moitié prix)" : ""). Liberté+ : plafonné chaque jour au prix du Navigo Jour (12,30 €). Ce sont des estimations : votre relevé officiel est dans l'app Île-de-France Mobilités.")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Theme.background.ignoresSafeArea())
+        .navigationTitle("Mes trajets")
+        .toolbarBackground(Theme.background, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { passMenu }
+        }
+        .task { await history.resolveStations() }
+    }
+
+    // MARK: Mois et bilan
+
+    private var monthPicker: some View {
+        HStack {
+            Button { shiftMonth(-1) } label: {
+                Image(systemName: "chevron.left").frame(width: 36, height: 36)
+            }
+            .accessibilityLabel("Mois précédent")
+            Spacer()
+            Text(monthTitle)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(Theme.text)
+            Spacer()
+            Button { shiftMonth(1) } label: {
+                Image(systemName: "chevron.right").frame(width: 36, height: 36)
+            }
+            .disabled(calendar.isDate(month, equalTo: Date(), toGranularity: .month))
+            .accessibilityLabel("Mois suivant")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.text)
+    }
+
+    private func summaryCard(_ summary: MonthlyExpenses) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if summary.trips == 0 {
+                Text("Aucun trajet")
+                    .font(Theme.display(34))
+                    .foregroundStyle(Theme.text)
+            } else if pass.isFlatRate, let perTrip = summary.costPerTrip {
+                Text(euros(perTrip))
+                    .font(Theme.display(44))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.text)
+                Text("par trajet · \(pass.title) \(euros(summary.spent)) · \(tripsText(summary.trips))")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.muted)
+            } else {
+                Text(euros(summary.spent))
+                    .font(Theme.display(44))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.text)
+                Text("\(pass.title) · \(tripsText(summary.trips))")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.muted)
+            }
+            if summary.trips > 0 {
+                Text(detailText(summary))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.faint)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func comparison(_ summary: MonthlyExpenses) -> some View {
+        let cheapest = summary.cheapest
+        return VStack(alignment: .leading, spacing: 10) {
+            ForEach(TransportPass.allCases) { candidate in
+                HStack {
+                    Text(candidate.title)
+                        .font(.system(size: 15, weight: candidate == pass ? .bold : .regular))
+                        .foregroundStyle(Theme.text)
+                    if candidate == cheapest {
+                        Text("le moins cher")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Theme.background)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Theme.live, in: Capsule())
+                    }
+                    Spacer()
+                    Text(euros(summary.byPass[candidate] ?? 0))
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(candidate == pass ? Theme.text : Theme.textSecondary)
+                }
+            }
+            if let cheapest, cheapest != pass, let mine = summary.byPass[pass], let best = summary.byPass[cheapest], mine - best >= 1 {
+                Text("Avec vos trajets de \(monthName), \(cheapest.title) vous aurait coûté \(euros(mine - best)) de moins.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.warning)
+                    .padding(.top, 2)
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Vos trajets guidés s'ajoutent ici tout seuls, avec leur coût.")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.text)
+            Text("Pour vos trajets sans guidage : passe Navigo dans le Wallet de l'iPhone, puis dans Raccourcis › Automatisation › + › Transaction, votre carte Navigo, « Exécuter immédiatement », et l'action « Validation au portique Navigo » de Ligne. À faire une seule fois : ensuite, chaque passage au portique devient un trajet, tout seul.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.muted)
+            if let url = URL(string: "shortcuts://") {
+                Link(destination: url) {
+                    Label("Ouvrir Raccourcis", systemImage: "arrow.up.forward.app")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    private var passMenu: some View {
+        Menu {
+            Picker("Mon titre de transport", selection: $passRaw) {
+                ForEach(TransportPass.allCases) { pass in
+                    Text(pass.title).tag(pass.rawValue)
+                }
+            }
+            Toggle("Tarif réduit", isOn: $reduced)
+        } label: {
+            Label(pass.title, systemImage: "creditcard")
+                .labelStyle(.titleAndIcon)
+                .font(.system(size: 14, weight: .semibold))
+        }
+        .accessibilityLabel("Mon titre de transport : \(pass.title)")
+    }
+
+    // MARK: Textes
+
+    private func price(of trip: TripRecord) -> String {
+        guard let value = Expenses.price(of: trip.fareKind, pass: pass, reduced: reduced) else { return "inclus" }
+        return euros(value)
+    }
+
+    private func euros(_ value: Double) -> String {
+        LigneFormat.fare(cents: Int((value * 100).rounded()))
+    }
+
+    private func tripsText(_ n: Int) -> String { n == 1 ? "1 trajet" : "\(n) trajets" }
+
+    private func detailText(_ summary: MonthlyExpenses) -> String {
+        var parts: [String] = []
+        if summary.railTrips > 0 { parts.append("\(summary.railTrips) en métro, RER ou train") }
+        if summary.busTrips > 0 { parts.append("\(summary.busTrips) en bus ou tram seulement") }
+        return parts.joined(separator: " · ")
+    }
+
+    private var monthTitle: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "LLLL yyyy"
+        return formatter.string(from: month).capitalized
+    }
+
+    private var monthName: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "LLLL"
+        return formatter.string(from: month)
+    }
+
+    private func dayTitle(_ day: Date) -> String {
+        if calendar.isDateInToday(day) { return "Aujourd'hui" }
+        if calendar.isDateInYesterday(day) { return "Hier" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "EEEE d MMMM"
+        return formatter.string(from: day).capitalized
+    }
+
+    private func shiftMonth(_ delta: Int) {
+        if let next = calendar.date(byAdding: .month, value: delta, to: month), next <= Date() {
+            month = next
+        }
+    }
+}
+
+/// Un trajet : heure, départ → arrivée, lignes, durée et coût.
+struct TripHistoryRow: View {
+    let trip: TripRecord
+    let price: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(LigneFormat.time(trip.start))
+                    .font(.system(size: 15, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.text)
+                if trip.duration >= 60 {
+                    Text(LigneFormat.duration(trip.duration))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                }
+            }
+            .frame(width: 54, alignment: .leading)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(2)
+                if trip.lines.isEmpty {
+                    Label(trip.isBusOnly ? "Validation en bus ou tram" : "Validation au portique", systemImage: "wave.3.right")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                } else {
+                    HStack(spacing: 4) {
+                        ForEach(Array(trip.lines.enumerated()), id: \.offset) { _, line in
+                            LineBadge(line: line, size: 20)
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            Text(price)
+                .font(.system(size: 14, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(price == "inclus" ? Theme.faint : Theme.text)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var title: String {
+        if trip.source == .navigo && trip.destination.isEmpty {
+            return trip.origin == "Validation Navigo" ? "Validation Navigo" : "Entrée à \(LigneFormat.shortName(trip.origin))"
+        }
+        return "\(LigneFormat.shortName(trip.origin)) → \(LigneFormat.shortName(trip.destination))"
+    }
+}

@@ -328,6 +328,7 @@ final class GuidanceSession: Identifiable {
         isStopped = true
         TripJournal.shared.log("fin du guidage")
         TripJournal.shared.stop()
+        recordTrip()
         loop?.cancel()
         loop = nil
         motionLoop?.cancel()
@@ -498,6 +499,12 @@ final class GuidanceSession: Identifiable {
         }
     }
 
+    /// Le trajet fait (les lignes prises jusqu'ici) va dans l'historique des trajets et des dépenses.
+    private func recordTrip() {
+        guard !isDemo, let record = TripRecord.make(from: journey, endedAt: now) else { return }
+        TripHistory.shared.add(record)
+    }
+
     /// Le passe Navigo vient d'être validé (automatisation Raccourcis « Transaction ») : on entre dans la
     /// station de la prochaine ligne (le quai est à une minute), ou, en fin de section, on sort de la gare.
     private func processValidation() {
@@ -508,10 +515,12 @@ final class GuidanceSession: Identifiable {
         if progress.phase == .riding, let index = progress.legIndex {
             // En fin de section : validation de sortie (RER hors de Paris) ou de correspondance.
             guard isNearEndOfRide else { return }
+            if let stop = journey.legs[index].alightingStop { TripHistory.shared.name(validationAt: at, station: stop.name) }
             alight(legIndex: index, at: at.addingTimeInterval(-30))
             showBriefly("Passe validé : vous êtes descendu.")
         } else if progress.phase != .arrived, let leg = upcomingTransit {
             validatedAt[leg.id] = at
+            if let stop = leg.boardingStop { TripHistory.shared.name(validationAt: at, station: stop.name) }
             departuresKey = nil   // la rame qu'on prendra se recalcule tout de suite
             if let line = leg.line { showBriefly("Passe validé : direction le quai du \(line.displayName).") }
         }
@@ -1009,6 +1018,7 @@ final class GuidanceSession: Identifiable {
         announce()
         if progress.phase == .arrived && !finished {
             finished = true
+            recordTrip()
             loop?.cancel()
             motionLoop?.cancel()
             if !isDemo {
