@@ -906,3 +906,85 @@ final class EarlyStartTests: XCTestCase {
         XCTAssertEqual(Realtime.catchableTrain(planned: planned, readyAt: at(15, 5), line: line, in: passages)?.time, at(15, 7), "en retard : la suivante")
     }
 }
+
+/// Tirés du journal Place d'Italie → Austerlitz → RER C du 29/11.
+final class JournalFixTests: XCTestCase {
+    var journey: Journey!
+
+    override func setUpWithError() throws {
+        journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+    }
+
+    /// Saint-Marcel : départ de Campo-Formio vu 25 s en retard (iPhone en main), arrêt 10 s plus tard
+    /// pile à l'heure prévue de la station suivante : c'est elle, pas un arrêt en pleine voie.
+    func testLateDepartureDoesNotHideTheNextStation() {
+        var observer = RideObserver()
+        let metro = journey.legs[1]
+        let stops = metro.stops
+        let late = stops[2].arrival.addingTimeInterval(-10)
+        observer.sync(legID: metro.id, stopIndex: 1, departedAt: late)
+        let at = stops[2].arrival.addingTimeInterval(-3)
+        XCTAssertEqual(observer.handle(TrainMotionEvent(kind: .stopped, at: at), journey: journey, legIndex: 1, riding: true),
+                       .docked(legIndex: 1, stopIndex: 2, at: at))
+        // Mais 10 s après un départ, loin de l'heure prévue d'une station : un arrêt au signal.
+        var other = RideObserver()
+        let early = stops[1].departure
+        other.sync(legID: metro.id, stopIndex: 1, departedAt: early)
+        XCTAssertNil(other.handle(TrainMotionEvent(kind: .stopped, at: early.addingTimeInterval(10)), journey: journey, legIndex: 1, riding: true))
+    }
+
+    /// RER C Austerlitz → Bibliothèque : 2 min 40 prévues, 1 min 38 en vrai. À 55 % du temps prévu,
+    /// un RER est à la station ; un métro, lui, est encore arrêté en pleine voie.
+    func testPaddedRERScheduleStillCountsTheStation() throws {
+        let index = try XCTUnwrap(journey.legs.firstIndex { $0.line?.mode == .rer })
+        let rer = journey.legs[index]
+        XCTAssertGreaterThanOrEqual(rer.stops.count, 2)
+        let run = rer.stops[1].arrival.timeIntervalSince(rer.stops[0].departure)
+        let at = rer.stops[0].departure.addingTimeInterval(run * 0.55)
+        var observer = RideObserver()
+        observer.sync(legID: rer.id, stopIndex: 0, departedAt: rer.stops[0].departure)
+        XCTAssertEqual(observer.handle(TrainMotionEvent(kind: .stopped, at: at), journey: journey, legIndex: index, riding: true),
+                       .docked(legIndex: index, stopIndex: 1, at: at))
+        XCTAssertEqual(RideObserver.inBetweenRatio(.metro), 0.65)
+        XCTAssertEqual(RideObserver.inBetweenRatio(.rer), 0.5)
+    }
+
+    /// Un coup d'œil (2 s en main) au moment où la rame part : le départ reste daté à son vrai début.
+    func testGlanceDuringDepartureKeepsTheDepartureTime() throws {
+        let detector = TrainMotionDetector()
+        var accel = Accelerometer(time: Date(timeIntervalSince1970: 0))
+        accel.feed(detector, seconds: 15, level: 0.04, spread: 0.02)
+        XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped])
+        let departure = accel.time
+        accel.feed(detector, seconds: 1.5, level: 0.5, spread: 0.3)
+        accel.feed(detector, seconds: 2, level: 0.7, spread: 0.3, tiltPerSecond: 6)
+        accel.feed(detector, seconds: 12, level: 0.5, spread: 0.3)
+        let moving = try XCTUnwrap(detector.drainEvents().first { $0.kind == .moving })
+        XCTAssertNil(moving.gapStart, "coup d'œil : pas une coupure")
+        XCTAssertEqual(moving.at.timeIntervalSince(departure), 0, accuracy: 3, "départ daté avant le coup d'œil")
+    }
+}
+
+extension JournalFixTests {
+    /// Viaduc de la ligne 5 : à 14:59:52, la rame roule à 11 m/s à 200 m d'Austerlitz ; l'horaire la voyait
+    /// arrivée à 14:59:48. Elle ne peut pas y être avant une vingtaine de secondes.
+    func testGPSSeesTheTrainStillRunningBeforeTheStop() throws {
+        let metro = journey.legs[1]
+        let last = metro.stops.count - 1
+        let stop = try XCTUnwrap(metro.stops[last].coordinate)
+        let previous = try XCTUnwrap(metro.stops[last - 1].coordinate)
+        // Un point de la ligne à ~200 m avant l'arrêt de descente (entre les deux dernières stations).
+        let track = metro.path.count >= 2 ? metro.path : metro.stops.compactMap(\.coordinate)
+        let cum = PolylineMath.cumulative(track)
+        let stopAlong = PolylineMath.project(stop, onto: track, cumulative: cum)
+        let before = try XCTUnwrap(PolylineMath.point(on: track, cumulative: cum, at: stopAlong - 200))
+        XCTAssertLessThan(before.distance(to: previous) + before.distance(to: stop), previous.distance(to: stop) + 150)
+        let now = metro.arrival.addingTimeInterval(4)
+        let eta = try XCTUnwrap(Alighting.earliestArrival(leg: metro, position: before, accuracy: 14, speed: 11, now: now))
+        XCTAssertEqual(eta.timeIntervalSince(now), 200.0 / 11 + 11.0 / 2, accuracy: 2)
+
+        XCTAssertNil(Alighting.earliestArrival(leg: metro, position: stop, accuracy: 14, speed: 4, now: now), "à quai")
+        XCTAssertNil(Alighting.earliestArrival(leg: metro, position: before, accuracy: 14, speed: 1, now: now), "à pied")
+        XCTAssertNil(Alighting.earliestArrival(leg: metro, position: before, accuracy: 300, speed: 11, now: now), "GPS imprécis")
+    }
+}

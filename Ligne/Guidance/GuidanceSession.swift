@@ -361,6 +361,7 @@ final class GuidanceSession: Identifiable {
         processSensors()
         processStationFix()
         processDoors()
+        holdArrivalOnGPS()
         if !isDemo { journal() }
         let gps = gpsCoordinate
         if let gps, progress.phase != .riding {
@@ -494,6 +495,31 @@ final class GuidanceSession: Identifiable {
         }
     }
 
+    /// Le GPS voit la rame encore lancée avant l'arrêt de descente (viaduc, surface) : la section ne se
+    /// termine pas avant qu'elle y soit. Sinon l'app passe à la correspondance 30 s trop tôt, comme sur le
+    /// viaduc de la ligne 5 avant Austerlitz (journal du 29/11).
+    private func holdArrivalOnGPS() {
+        guard !isDemo, location.hasGPSSpeed, let fix = gpsFix else { return }
+        let index: Int
+        if progress.phase == .riding, let i = progress.legIndex {
+            index = i
+        } else if let i = journey.legs.lastIndex(where: { $0.kind == .transit && $0.arrival <= now }),
+                  now.timeIntervalSince(journey.legs[i].arrival) < 120, !alightedLegs.contains(journey.legs[i].id) {
+            // Fin de section décrétée par l'horaire il y a moins de 2 min : la rame roule peut-être encore.
+            index = i
+        } else {
+            return
+        }
+        let leg = journey.legs[index]
+        guard leg.stops.count >= 2, leg.arrival <= now.addingTimeInterval(20),
+              let eta = Alighting.earliestArrival(leg: leg, position: fix.coordinate, accuracy: fix.accuracy, speed: location.speed, now: now),
+              eta > leg.arrival.addingTimeInterval(5) else { return }
+        TripJournal.shared.log("GPS : la rame roule encore, arrivée au plus tôt \(TripJournal.time(eta))")
+        journey = journey.arrived(legIndex: index, stopIndex: leg.stops.count - 1, at: eta)
+        update()
+        needsSync = true
+    }
+
     /// Le journal du trajet : chaque position iOS, et l'état du guidage toutes les 2 s.
     private func journal() {
         if let fix = location.lastFix, fix.at != journalFixAt {
@@ -567,6 +593,7 @@ final class GuidanceSession: Identifiable {
             guard (k > 0 && arrivalGap > 20) || departureGap > 20 else { continue }
             let updated = journey.doorCycle(legIndex: index, stopIndex: k, open: open, close: close)
             guard updated != journey else { continue }
+            TripJournal.shared.log("portes → recalage à quai à \(stop.name)")
             observer.sync(legID: leg.id, stopIndex: k, departedAt: close.addingTimeInterval(3))
             journey = updated
             update()
@@ -615,7 +642,13 @@ final class GuidanceSession: Identifiable {
         onBoardLegID = leg.id
         boardedLegs.insert(leg.id)
         boardingHeldSince[leg.id] = nil
-        let updated = journey.boardedManually(legIndex: index, at: now)
+        var updated = journey.boardedManually(legIndex: index, at: now)
+        // Les capteurs sentent la rame rouler depuis peu : elle est partie à ce moment-là, avec nous
+        // (Austerlitz, 29/11 : partie à 15:16:34, l'app attendait encore 15:16:47).
+        if motion.phase == .moving, let since = motion.phaseSince, now.timeIntervalSince(since) < 120,
+           since < updated.legs[index].departure {
+            updated = updated.departed(legIndex: index, stopIndex: 0, at: since)
+        }
         if updated != journey {
             journey = updated
             update()
@@ -680,6 +713,8 @@ final class GuidanceSession: Identifiable {
     /// Le bouton « Je suis dans … » a du sens : à bord d'une autre rame, ou bientôt l'heure de monter.
     var canConfirmBoarding: Bool {
         guard !isDemo, let leg = upcomingTransit else { return false }
+        // Déjà dit (ou vu par le GPS) : le bouton disparaît, plutôt que d'être touché 15 fois sans effet.
+        guard onBoardLegID != leg.id else { return false }
         // À bord : « Déjà dans le … » seulement vers la fin de la section en cours, pas à 15 arrêts.
         if progress.phase == .riding { return isNearEndOfRide }
         // Sous terre, au métro : on peut prendre une rame bien plus tôt que prévu ; le bouton le dit.

@@ -249,16 +249,19 @@ public final class TrainMotionDetector {
         }
         isUserActive = (userActiveUntil ?? .distantPast) > time
         if isUserActive {
-            // Rien de fiable pendant qu'on bouge : on recommence à compter après.
-            lowSince = nil
-            highSince = nil
+            // Rien de fiable pendant qu'on bouge. Un coup d'œil (quelques secondes) met les compteurs en
+            // pause ; au-delà (voir plus bas), on oublie tout et on recommence à compter après.
             if activeSince == nil { activeSince = time }
             // Plusieurs secondes sans mesure : la rame a pu partir ou s'arrêter. L'état d'avant n'est plus
             // sûr (« à quai » resterait affiché pendant que la rame roule) ; la prochaine décision le dira.
-            if let since = activeSince, time.timeIntervalSince(since) >= settings.gapDuration, phase != .unknown {
-                phase = .unknown
-                phaseStart = nil
-                gapStart = since
+            if let since = activeSince, time.timeIntervalSince(since) >= settings.gapDuration {
+                lowSince = nil
+                highSince = nil
+                if phase != .unknown {
+                    phase = .unknown
+                    phaseStart = nil
+                    gapStart = since
+                }
             }
             return
         }
@@ -362,6 +365,12 @@ public struct RideObserver: Equatable, Sendable {
 
     /// Un arrêt plus tôt que 65 % du temps prévu jusqu'à la station suivante est un arrêt en pleine voie.
     public static let inBetweenRatio = 0.65
+
+    /// RER et trains : leurs horaires sont larges (Austerlitz → Bibliothèque : 2 min 40 prévues, 1 min 38
+    /// en vrai, d'après un journal de trajet) ; la limite descend à 50 %.
+    public static func inBetweenRatio(_ mode: TransitMode?) -> Double {
+        mode == .rer || mode == .train ? 0.5 : inBetweenRatio
+    }
     /// Un départ du quai de montée est retenu après 20 s de marche continue.
     public static let boardingConfirmation: TimeInterval = 25
 
@@ -472,13 +481,22 @@ public struct RideObserver: Equatable, Sendable {
             }
             guard from < last else { return nil }
             let elapsed = t.timeIntervalSince(leftAt)
-            guard elapsed >= 20 else { return nil }
+            if elapsed < 20 {
+                // Départ vu en retard (iPhone manipulé au moment où la rame partait) : si l'arrêt tombe à
+                // l'heure prévue de la station suivante, c'est elle (Saint-Marcel, d'après un journal).
+                let j = from + 1
+                guard j <= last, abs(t.timeIntervalSince(leg.stops[j].arrival)) <= 20 else { return nil }
+                station = j
+                dockedSince = t
+                departedAt = nil
+                return .docked(legIndex: legIndex, stopIndex: j, at: t)
+            }
             let plannedStart = leg.stops[from].departure
             var best: (index: Int, score: Double)?
             for j in (from + 1)...last {
                 let expected = max(30, leg.stops[j].arrival.timeIntervalSince(plannedStart))
                 let ratio = elapsed / expected
-                guard ratio >= Self.inBetweenRatio else { continue }
+                guard ratio >= Self.inBetweenRatio(leg.line?.mode) else { continue }
                 let score = abs(log(ratio))
                 if best == nil || score < best!.score { best = (j, score) }
             }
@@ -645,6 +663,24 @@ public enum Alighting {
         let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
         return PolylineMath.distance(from: position, to: next.path) <= 40
             && PolylineMath.distance(from: position, to: track) >= 120
+    }
+
+    /// En surface (viaduc de la ligne 5 avant Austerlitz, RER en banlieue), le GPS voit la rame encore lancée
+    /// avant l'arrêt de descente : elle n'y sera pas avant l'heure renvoyée (vitesse actuelle, puis freinage).
+    /// `nil` si elle est à quai ou presque, trop lente, loin de la ligne, ou si le GPS est imprécis.
+    public static func earliestArrival(leg: Leg, position: Coordinate, accuracy: Double, speed: Double?, now: Date) -> Date? {
+        guard leg.kind == .transit, let speed, speed >= 3, accuracy <= 65,
+              let stop = leg.alightingStop?.coordinate else { return nil }
+        let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
+        guard track.count >= 2 else { return nil }
+        let cum = PolylineMath.cumulative(track)
+        let along = PolylineMath.project(position, onto: track, cumulative: cum)
+        guard let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
+              position.distance(to: nearest) <= max(80, accuracy + 30) else { return nil }
+        let remaining = PolylineMath.project(stop, onto: track, cumulative: cum) - along
+        guard remaining > 40 else { return nil }
+        let a = max(0.5, (leg.line?.mode ?? .other).typicalAcceleration)
+        return now.addingTimeInterval(remaining / speed + speed / (2 * a))
     }
 
     /// On marche alors que la rame est à quai à l'arrêt de descente
