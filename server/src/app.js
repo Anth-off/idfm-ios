@@ -1,6 +1,7 @@
 // L'API HTTP : comptes (Se connecter avec Apple), profil, synchronisation et habitudes.
 import { createHash, randomBytes } from 'node:crypto';
 import { AuthError } from './apple.js';
+import { KINDS as REPORT_KINDS, POSITIONS, activeGroups, cleanLine, groupKey, lineKey, normalized } from './community.js';
 import { KINDS } from './db.js';
 import { computeHabits } from './habits.js';
 import { privacyPage } from './privacy.js';
@@ -58,11 +59,23 @@ function cleanString(value, max) {
  * @param {import('./db.js').Store} deps.store
  * @param {import('./apple.js').AppleAuth} deps.apple
  */
-export function createApp({ store, apple, config = {}, now = () => Date.now(), log = () => {} }) {
+export function createApp({ store, apple, engine = null, config = {}, now = () => Date.now(), log = () => {} }) {
   const sessionDays = config.sessionDays ?? 180;
   const trustProxy = Boolean(config.trustProxy);
   const maxBody = config.maxBodyBytes ?? 4 * 1024 * 1024;
   const authLimiter = new RateLimiter({ max: config.authRateLimit ?? 20, windowMs: 10 * 60_000, now });
+  // Habitudes en cache par compte, recalculées seulement quand ses trajets changent (1 000 comptes au plus).
+  const habitsCache = new Map();
+  function habitsOf(userId) {
+    const version = store.tripsVersion(userId);
+    const cached = habitsCache.get(userId);
+    if (cached && cached.version === version && now() - cached.at < 3_600_000) return cached.habits;
+    const habits = computeHabits(store.items(userId, 'trip'), store.items(userId, 'validation'), { now: now() });
+    habitsCache.delete(userId);
+    habitsCache.set(userId, { version, at: now(), habits });
+    if (habitsCache.size > 1000) habitsCache.delete(habitsCache.keys().next().value);
+    return habits;
+  }
   const globalLimiter = new RateLimiter({ max: config.rateLimit ?? 600, windowMs: 60_000, now });
 
   function clientAddress(req) {
@@ -104,6 +117,21 @@ export function createApp({ store, apple, config = {}, now = () => Date.now(), l
     // Session glissante : prolongée à l'usage, au plus une fois par jour.
     if (time - session.lastUsedAt > DAY) store.touchSession(tokenHash, time, time + sessionDays * DAY);
     return { user, tokenHash };
+  }
+
+  /** Le voyageur connecté s'il y en a un (sans exiger la connexion). */
+  function viewer(req) {
+    try {
+      return authenticate(req).user;
+    } catch {
+      return null;
+    }
+  }
+
+  function reportGroups(viewerId, lineKeys = null) {
+    const since = now() - 2 * 3_600_000;
+    return activeGroups(store.reportsSince(since), store.votesSince(since), { now: now(), viewerId, lineKeys })
+      .map(({ lineKey: _key, ...group }) => group);
   }
 
   function validateItems(items) {
@@ -153,7 +181,10 @@ export function createApp({ store, apple, config = {}, now = () => Date.now(), l
   }
 
   const routes = {
-    'GET /health': () => ({ status: 200, body: { ok: true } }),
+    'GET /health': () => {
+      store.sql('SELECT 1').get();
+      return { status: 200, body: { ok: true } };
+    },
 
     'GET /': () => ({ status: 200, body: { name: 'Mon Réseau IDF', developer: 'N0thyTV', privacy: '/confidentialite' } }),
 
@@ -263,9 +294,121 @@ export function createApp({ store, apple, config = {}, now = () => Date.now(), l
       return { status: 200, body: { applied, ...syncResponse(user.id, since) } };
     },
 
+    // Signalements des voyageurs : lisibles par tous, écrits par les voyageurs connectés.
+    'GET /v1/reports': (req, url) => {
+      const lines = url.searchParams.get('lines');
+      const keys = lines ? new Set(lines.split(',').map((key) => key.trim()).filter(Boolean).slice(0, 50)) : null;
+      return { status: 200, body: { reports: reportGroups(viewer(req)?.id ?? null, keys) } };
+    },
+
+    'POST /v1/reports': async (req) => {
+      const { user } = authenticate(req);
+      const body = await readJSON(req);
+      if (!REPORT_KINDS[body.kind]) throw new HTTPError(400, 'invalid_report', 'Nature du signalement inconnue');
+      const line = cleanLine(body.line);
+      if (!line.code) throw new HTTPError(400, 'invalid_report', 'Ligne manquante');
+      const minutes = body.kind === 'delay' && Number.isInteger(body.minutes) && body.minutes > 0 && body.minutes <= 180 ? body.minutes : null;
+      const direction = cleanString(body.direction, 120);
+      const stop = cleanString(body.stop, 120);
+      const key = lineKey(line);
+      const group = groupKey(key, direction, body.kind);
+      const time = now();
+      const previous = store.lastReport(user.id, group, time - 10 * 60_000);
+      if (previous) {
+        // Le même voyageur précise son signalement plutôt que de le compter deux fois.
+        store.updateReport(previous.id, { minutes: minutes ?? previous.minutes, stop, createdAt: time });
+      } else {
+        if (store.countReportsSince(user.id, time - 30 * 60_000) >= 6) {
+          throw new HTTPError(429, 'rate_limited', 'Trop de signalements en peu de temps : réessayez plus tard');
+        }
+        store.addReport({ userId: user.id, groupKey: group, lineKey: key, line: JSON.stringify(line), direction, stop, kind: body.kind, minutes, createdAt: time });
+      }
+      const current = reportGroups(user.id).find((g) => g.key === group);
+      if (current?.confirmed) engine?.kick();
+      return { status: 201, body: { report: current ?? null } };
+    },
+
+    'POST /v1/reports/vote': async (req) => {
+      const { user } = authenticate(req);
+      const body = await readJSON(req);
+      if (typeof body.key !== 'string' || body.key.length > 300) throw new HTTPError(400, 'invalid_vote', 'Signalement inconnu');
+      if (body.vote !== 'confirm' && body.vote !== 'deny') throw new HTTPError(400, 'invalid_vote', 'Vote inconnu');
+      const before = reportGroups(user.id).find((g) => g.key === body.key);
+      if (!before) throw new HTTPError(404, 'not_found', 'Ce signalement est terminé');
+      store.vote(body.key, user.id, body.vote === 'confirm' ? 1 : -1, now());
+      const after = reportGroups(user.id).find((g) => g.key === body.key) ?? null;
+      if (after?.confirmed && !before.confirmed) engine?.kick();
+      return { status: 200, body: { report: after } };
+    },
+
+    // Notifications : l'iPhone donne son jeton (ou le retire).
+    'POST /v1/devices': async (req) => {
+      const { user } = authenticate(req);
+      const body = await readJSON(req);
+      if (typeof body.token !== 'string' || !/^[0-9a-fA-F]{32,200}$/.test(body.token)) {
+        throw new HTTPError(400, 'invalid_device', 'Jeton de notification invalide');
+      }
+      if (body.enabled === false) {
+        store.deleteDevice(body.token.toLowerCase(), user.id);
+      } else {
+        store.saveDevice(body.token.toLowerCase(), user.id, body.environment === 'sandbox' ? 'sandbox' : 'production', now());
+      }
+      return { status: 204 };
+    },
+
+    'GET /v1/alerts': (req) => {
+      const { user } = authenticate(req);
+      return { status: 200, body: { alerts: store.alertsSince(user.id, now() - 86_400_000).map((a) => ({ ...a, createdAt: new Date(a.createdAt).toISOString() })) } };
+    },
+
+    'POST /v1/alerts/seen': async (req) => {
+      const { user } = authenticate(req);
+      const body = await readJSON(req);
+      const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === 'string').slice(0, 100) : [];
+      store.markDelivered(user.id, ids, now());
+      return { status: 204 };
+    },
+
+    // Où monter dans la rame : l'avis des voyageurs, par ligne, station et sens.
+    'GET /v1/tips': (req, url) => {
+      const line = url.searchParams.get('line') ?? '';
+      const stop = url.searchParams.get('stop') ?? '';
+      const direction = url.searchParams.get('direction') ?? '';
+      if (!line || !stop) throw new HTTPError(400, 'invalid_tip', 'Ligne et station nécessaires');
+      const counts = store.tips(lineKey({ id: line, code: line }), normalized(stop), normalized(direction));
+      const byPurpose = new Map();
+      for (const { purpose, position, count } of counts) {
+        const entry = byPurpose.get(purpose) ?? { purpose, positions: {}, total: 0 };
+        entry.positions[position] = count;
+        entry.total += count;
+        byPurpose.set(purpose, entry);
+      }
+      const tips = [...byPurpose.values()].map((entry) => {
+        const [best, bestCount] = Object.entries(entry.positions).sort((a, b) => b[1] - a[1])[0];
+        return { purpose: entry.purpose, position: best, count: bestCount, total: entry.total };
+      });
+      return { status: 200, body: { tips } };
+    },
+
+    'POST /v1/tips': async (req) => {
+      const { user } = authenticate(req);
+      const body = await readJSON(req);
+      const line = cleanLine(body.line);
+      const stop = cleanString(body.stop, 120);
+      const purpose = cleanString(body.purpose, 80);
+      if (!line.code || !stop || !purpose || !POSITIONS.includes(body.position)) {
+        throw new HTTPError(400, 'invalid_tip', 'Conseil incomplet');
+      }
+      store.saveTip({
+        lineKey: lineKey(line), stopKey: normalized(stop), directionKey: normalized(body.direction),
+        purpose: normalized(purpose), position: body.position, userId: user.id,
+      }, now());
+      return { status: 204 };
+    },
+
     'GET /v1/habits': (req) => {
       const { user } = authenticate(req);
-      return { status: 200, body: computeHabits(store.items(user.id, 'trip'), store.items(user.id, 'validation'), { now: now() }) };
+      return { status: 200, body: habitsOf(user.id) };
     },
   };
 
@@ -301,7 +444,8 @@ export function createApp({ store, apple, config = {}, now = () => Date.now(), l
         res.end(JSON.stringify({ error: { code: known ? error.code : 'server_error', message: known ? error.message : 'Erreur du serveur' } }));
       }
     } finally {
-      log(`${req.method} ${url.pathname} ${status} ${now() - started} ms`);
+      // Le contrôle de santé (toutes les 30 s) n'encombre pas le journal.
+      if (url.pathname !== '/health' || status !== 200) log(`${req.method} ${url.pathname} ${status} ${now() - started} ms`);
     }
   };
 }

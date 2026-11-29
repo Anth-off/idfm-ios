@@ -72,7 +72,7 @@ export function computeHabits(tripItems, validationItems = [], { now = Date.now(
   for (const trip of trips) {
     if (!trip.origin || !trip.destination) continue;
     const key = `${normalized(trip.origin)}→${normalized(trip.destination)}`;
-    const route = routes.get(key) ?? { origin: trip.origin, destination: trip.destination, count: 0, lastAt: 0, weekday: [], weekend: [], durations: [] };
+    const route = routes.get(key) ?? { origin: trip.origin, destination: trip.destination, count: 0, lastAt: 0, weekday: [], weekend: [], durations: [], lineSets: new Map() };
     const when = local(new Date(trip.start));
     route.count += 1;
     route.origin = trip.origin;
@@ -80,6 +80,14 @@ export function computeHabits(tripItems, validationItems = [], { now = Date.now(
     route.lastAt = Math.max(route.lastAt, trip.start);
     (when.weekend ? route.weekend : route.weekday).push(when.minutes);
     if (trip.end > trip.start) route.durations.push((trip.end - trip.start) / 60000);
+    // Les lignes prises le plus souvent pour ce trajet.
+    if (trip.lines.length) {
+      const signature = trip.lines.map((line) => `${line.mode ?? ''}:${line.code}`).join('>');
+      const set = route.lineSets.get(signature) ?? { lines: trip.lines, count: 0 };
+      set.count += 1;
+      set.lines = trip.lines;
+      route.lineSets.set(signature, set);
+    }
     routes.set(key, route);
   }
   const topRoutes = [...routes.values()]
@@ -96,6 +104,7 @@ export function computeHabits(tripItems, validationItems = [], { now = Date.now(
         usualDeparture: usual.length >= 2 ? hhmm(median(usual)) : null,
         onWeekdays: route.weekday.length >= route.weekend.length,
         averageMinutes: route.durations.length ? Math.round(route.durations.reduce((a, b) => a + b, 0) / route.durations.length) : null,
+        lines: [...route.lineSets.values()].sort((a, b) => b.count - a.count)[0]?.lines ?? [],
       };
     });
 

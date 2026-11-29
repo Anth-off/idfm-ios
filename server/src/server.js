@@ -1,9 +1,12 @@
 // Point d'entrée : lit la configuration (variables d'environnement), ouvre la base et sert l'API.
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { AlertEngine } from './alerts.js';
+import { APNs } from './apns.js';
 import { AppleAuth } from './apple.js';
 import { createApp } from './app.js';
 import { openStore } from './db.js';
+import { Prim } from './prim.js';
 
 function env(name, fallback = null) {
   const value = process.env[name];
@@ -18,9 +21,21 @@ const store = openStore(env('DATABASE_PATH', './data/mon-reseau-idf.db'));
 const apple = new AppleAuth({ clientIds, teamId: env('APPLE_TEAM_ID'), keyId: env('APPLE_KEY_ID'), privateKey });
 const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
 
+// Alertes : info trafic de PRIM, notifications Apple (la même clé .p8, si elle a aussi le service APNs).
+const prim = new Prim({ apiKey: env('PRIM_API_KEY') });
+const push = new APNs({
+  teamId: env('APPLE_TEAM_ID'),
+  keyId: env('APPLE_PUSH_KEY_ID') ?? env('APPLE_KEY_ID'),
+  privateKey: env('APPLE_PUSH_KEY') ?? privateKey,
+  topic: clientIds[0],
+});
+const engine = new AlertEngine({ store, prim, push, log });
+engine.start(Number(env('ALERTS_INTERVAL_SECONDS', '180')) * 1000);
+
 const handle = createApp({
   store,
   apple,
+  engine,
   config: {
     sessionDays: Number(env('SESSION_DAYS', '180')),
     trustProxy: env('TRUST_PROXY') === '1',
@@ -31,20 +46,29 @@ const handle = createApp({
 
 const port = Number(env('PORT', '8080'));
 const server = createServer(handle);
+// Connexions gardées ouvertes un peu plus longtemps que Caddy, requêtes lentes coupées.
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 70_000;
+server.requestTimeout = 30_000;
 server.listen(port, () => {
   log(`Mon Réseau IDF : serveur prêt sur le port ${port} (app${clientIds.length > 1 ? 's' : ''} ${clientIds.join(', ')})`);
   if (!apple.canRevoke) log('Clé « Sign in with Apple » absente : la suppression de compte ne pourra pas révoquer l\'accès Apple.');
+  log(prim.configured ? 'Info trafic PRIM : active pour les alertes.' : 'Pas de clé PRIM (PRIM_API_KEY) : alertes d\'après les signalements seulement.');
+  log(push.configured ? 'Notifications Apple : actives.' : 'Notifications Apple non configurées : l\'app relève les alertes elle-même.');
 });
 
 // Les sessions expirées sont effacées toutes les heures.
 const cleanup = setInterval(() => {
   const removed = store.deleteExpiredSessions(Date.now());
   if (removed) log(`${removed} session(s) expirée(s) effacée(s)`);
+  store.optimize();
 }, 3600_000);
 cleanup.unref();
 
 function stop(signal) {
   log(`${signal} : arrêt`);
+  engine.stop();
+  push.close();
   server.close(() => {
     store.close();
     process.exit(0);
