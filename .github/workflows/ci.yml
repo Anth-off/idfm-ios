@@ -10,6 +10,10 @@ on:
         description: "Sonde PRIM seulement : compare Calculateur et Prochains passages sur de vraies gares (artefact)"
         type: boolean
         default: false
+      textes:
+        description: "Textes à traduire seulement : Xcode exporte les textes de l'app (XLIFF, artefact)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -18,7 +22,7 @@ concurrency:
 jobs:
   relais:
     name: Tests du relais PRIM, du serveur et des scripts
-    if: ${{ !inputs.sonde }}
+    if: ${{ !inputs.sonde && !inputs.textes }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +44,7 @@ jobs:
 
   site:
     name: Site web (types, tests, construction)
-    if: ${{ !inputs.sonde }}
+    if: ${{ !inputs.sonde && !inputs.textes }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -62,7 +66,7 @@ jobs:
 
   app:
     name: Tests LigneCore et compilation de l'app
-    if: ${{ !inputs.sonde }}
+    if: ${{ !inputs.sonde && !inputs.textes }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -127,3 +131,33 @@ jobs:
         with:
           name: sonde-prim
           path: ${{ runner.temp }}/sonde
+
+  # Lancement manuel avec « textes » : tous les textes de l'interface, extraits par Xcode (formats exacts des nombres et
+  # des noms insérés), pour la traduction anglaise.
+  textes:
+    name: Textes à traduire (XLIFF)
+    if: ${{ inputs.textes }}
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choisir le dernier Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Installer XcodeGen
+        run: brew install xcodegen
+      - name: Générer le projet Xcode
+        run: xcodegen generate
+      - name: Exporter les textes (anglais)
+        run: |
+          xcodebuild -exportLocalizations \
+            -project Ligne.xcodeproj \
+            -localizationPath "$RUNNER_TEMP/textes" \
+            -exportLanguage en \
+            SWIFT_EMIT_LOC_STRINGS=YES CODE_SIGNING_ALLOWED=NO
+          find "$RUNNER_TEMP/textes" -name '*.xliff' -exec wc -c {} \;
+      - name: Garder les textes (artefact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: textes
+          path: ${{ runner.temp }}/textes
