@@ -111,7 +111,7 @@ test("quota PRIM atteint : la dernière réponse connue plutôt qu'une erreur", 
   const first = await handle(get(path), env, null, { fetch: ok.fetch, cache });
   assert.equal(first.status, 200);
   // Le cache de 20 s a expiré ; PRIM refuse ensuite (quota).
-  cache.store.delete(`${UPSTREAM}${path}`);
+  for (const key of [...cache.store.keys()]) if (!key.includes("ligne-secours")) cache.store.delete(key);
   const refused = recorder({ message: "quota" }, 429);
   const second = await handle(get(path), env, null, { fetch: refused.fetch, cache });
   assert.equal(second.status, 200);
@@ -141,4 +141,25 @@ test("la copie de secours est gardée plus longtemps que le cache", async () => 
   assert.equal(keys.length, 2);
   const backup = cache.store.get(keys.find((key) => key.includes("ligne-secours=1")));
   assert.equal(backup.headers.get("cache-control"), `public, max-age=${6 * 3600}`);
+});
+
+test("prochains passages : une seule requête PRIM par gare, chaque ligne ne reçoit que ses passages", async () => {
+  const cache = memoryCache();
+  const visit = (line, name) => ({ MonitoredVehicleJourney: { LineRef: { value: line }, VehicleJourneyName: [{ value: name }] } });
+  const { calls, fetch } = recorder({ Siri: { ServiceDelivery: { StopMonitoringDelivery: [{ MonitoredStopVisit: [
+    visit("STIF:Line::C01742:", "NEGE44"), visit("STIF:Line::C01728:", "ROPE12"), visit("STIF:Line::C01742:", "QIKY12"),
+  ] }] } } });
+  const names = async (res) => (await res.json()).Siri.ServiceDelivery.StopMonitoringDelivery[0].MonitoredStopVisit
+    .map((v) => v.MonitoredVehicleJourney.VehicleJourneyName[0].value);
+  const rerA = await handle(get("/stop-monitoring?MonitoringRef=STIF:StopArea:SP:470195:&LineRef=STIF:Line::C01742:"), env, null, { fetch, cache });
+  assert.deepEqual(await names(rerA), ["NEGE44", "QIKY12"]);
+  assert.equal(calls.length, 1);
+  assert.ok(!calls[0].url.includes("LineRef"), "la ligne n'est pas envoyée à PRIM");
+  const rerD = await handle(get("/stop-monitoring?MonitoringRef=STIF:StopArea:SP:470195:&LineRef=STIF:Line::C01728:"), env, null, { fetch, cache });
+  assert.equal(rerD.headers.get("x-ligne-cache"), "hit", "même gare : même réponse en cache");
+  assert.deepEqual(await names(rerD), ["ROPE12"]);
+  const all = await handle(get("/stop-monitoring?MonitoringRef=STIF:StopArea:SP:470195:"), env, null, { fetch, cache });
+  assert.equal(all.headers.get("x-ligne-cache"), "hit", "sans ligne (voies des trains) : toujours la même réponse");
+  assert.equal((await names(all)).length, 3);
+  assert.equal(calls.length, 1);
 });

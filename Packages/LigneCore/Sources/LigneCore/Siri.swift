@@ -44,12 +44,18 @@ struct SiriCall: Decodable {
     }
 }
 
+struct SiriTrainNumbers: Decodable {
+    let trainNumberRef: [SiriText]?
+    enum CodingKeys: String, CodingKey { case trainNumberRef = "TrainNumberRef" }
+}
+
 struct SiriJourney: Decodable {
     let lineRef: SiriText?
     let destinationName: SiriText?
     let directionName: SiriText?
     let journeyNote: SiriText?
     let vehicleJourneyName: SiriText?
+    let trainNumbers: SiriTrainNumbers?
     let monitoredCall: SiriCall?
 
     enum CodingKeys: String, CodingKey {
@@ -58,7 +64,16 @@ struct SiriJourney: Decodable {
         case directionName = "DirectionName"
         case journeyNote = "JourneyNote"
         case vehicleJourneyName = "VehicleJourneyName"
+        case trainNumbers = "TrainNumbers"
         case monitoredCall = "MonitoredCall"
+    }
+
+    /// Le numéro de la rame, écrit comme le Calculateur (`trip_short_name`) : « NEGE44 » (RER A),
+    /// « 155816-155817 » (RER D), « 142468 » (Transilien). Vérifié sur 53 trains sur 54 en heure de pointe.
+    var tripName: String? {
+        if let name = vehicleJourneyName?.text?.trimmingCharacters(in: .whitespaces), !name.isEmpty { return name }
+        let numbers = (trainNumbers?.trainNumberRef ?? []).compactMap(\.text).filter { !$0.isEmpty }
+        return numbers.isEmpty ? nil : numbers.joined(separator: "-")
     }
 }
 
@@ -92,12 +107,21 @@ struct SiriEnvelope: Decodable {
 }
 
 public enum Siri {
-    /// "stop_point:IDFM:473924" → "STIF:StopPoint:Q:473924:"
+    /// "stop_point:IDFM:473924" → "STIF:StopPoint:Q:473924:" (quai) ; les gares RER et trains, que le Calculateur
+    /// désigne par leur zone d'arrêt : "stop_point:IDFM:monomodalStopPlace:45739" → "STIF:StopArea:SP:45739:".
     public static func monitoringRef(for stopPointID: String) -> String? {
         let parts = stopPointID.split(separator: ":")
-        guard parts.count == 3, parts[0] == "stop_point", parts[1] == "IDFM",
-              !parts[2].isEmpty, parts[2].allSatisfy(\.isNumber) else { return nil }
-        return "STIF:StopPoint:Q:\(parts[2]):"
+        guard parts.count >= 3, parts[0] == "stop_point", parts[1] == "IDFM",
+              let number = parts.last, !number.isEmpty, number.allSatisfy(\.isNumber) else { return nil }
+        if parts.count == 3 { return "STIF:StopPoint:Q:\(number):" }
+        if parts.count == 4, parts[2] == "monomodalStopPlace" { return "STIF:StopArea:SP:\(number):" }
+        return nil
+    }
+
+    /// "line:IDFM:C01742" → "STIF:Line::C01742:" (pour que le relais ne renvoie que cette ligne).
+    public static func lineRef(for lineID: String?) -> String? {
+        guard let lineID, let range = lineID.range(of: "C[0-9]{5}$", options: .regularExpression) else { return nil }
+        return "STIF:Line::\(lineID[range]):"
     }
 
     /// "STIF:StopPoint:Q:473924:" → "stop_point:IDFM:473924"
@@ -136,8 +160,15 @@ public enum Siri {
             var info = line
             info.direction = destination.main.isEmpty ? line.direction : destination.main
             info.headsign = destination.other
+            let note = journey.journeyNote?.text
+            let platform = (arrivals ? call.arrivalPlatformName?.text ?? call.departurePlatformName?.text
+                                     : call.departurePlatformName?.text ?? call.arrivalPlatformName?.text)?
+                .trimmingCharacters(in: .whitespaces)
             return Departure(time: time, baseTime: aimed, direction: info.direction, line: info,
-                             stopPointID: stopPointID(from: visit.monitoringRef?.text), isRealtime: expected != nil)
+                             stopPointID: stopPointID(from: visit.monitoringRef?.text), isRealtime: expected != nil,
+                             platform: platform.flatMap { ["", "-", "unknown"].contains($0.lowercased()) ? nil : $0 },
+                             mission: note.flatMap { $0.range(of: "^[A-Z]{4}$", options: .regularExpression) != nil ? $0 : nil },
+                             tripName: journey.tripName)
         }
         .sorted { $0.time < $1.time }
     }

@@ -56,8 +56,10 @@ public enum Realtime {
         guard let match = passage(of: leg, at: stopIndex, arrival: arrival, in: passages) else { return nil }
         let stop = leg.stops[stopIndex]
         let delta = match.time.timeIntervalSince(arrival ? stop.arrival : stop.departure)
-        // Rame reconnue avec certitude : on accepte un gros retard. Sinon, prudence.
-        let sure = leg.vehicleJourneyID != nil && match.vehicleJourneyID != nil
+        // Rame reconnue avec certitude (même rame ou même numéro de train) : on accepte un gros retard.
+        // Sinon, prudence.
+        let sure = (leg.vehicleJourneyID != nil && match.vehicleJourneyID != nil)
+            || (leg.tripName != nil && match.tripName == leg.tripName)
         return abs(delta) <= (sure ? 3600 : 900) ? delta : nil
     }
 

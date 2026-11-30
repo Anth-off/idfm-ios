@@ -154,15 +154,25 @@ public final class PrimClient: TransitService, @unchecked Sendable {
         }
     }
 
-    /// Métro, tram, navettes : l'API « Prochains passages » (un million de requêtes par jour, au lieu de
-    /// 20 000 pour le Calculateur), où l'app suit la rame la plus proche de son estimation. RER, train, bus :
-    /// le Calculateur, qui identifie la rame (numéro, horaire prévu). Sans réponse utile de « Prochains
-    /// passages » (quai inconnu, service terminé, erreur), le Calculateur prend le relais.
+    /// L'API « Prochains passages » (un million de requêtes par jour, au lieu de 20 000 pour le Calculateur) :
+    /// - métro, tram, navettes : l'app y suit la rame la plus proche de son estimation (les lignes RATP n'y
+    ///   donnent que l'heure estimée) ;
+    /// - RER et trains : la rame s'y reconnaît à son numéro, écrit comme dans le Calculateur, et à son heure
+    ///   prévue (53 trains sur 54 retrouvés à l'identique en heure de pointe, même temps réel).
+    /// Bus : le Calculateur, qui identifie la rame (les bus RATP n'ont pas d'heure prévue dans « Prochains
+    /// passages »). Sans réponse utile (quai inconnu, service terminé, erreur), le Calculateur prend le relais.
+    /// Le relais ne renvoie que la ligne demandée (`LineRef`) : quelques Ko au lieu de 400 dans une grande gare.
     public func passages(stopPointID: String, line: LineInfo, arrivals: Bool, count: Int) async throws -> [Departure] {
-        if line.mode.isFrequent, line.id != nil, let ref = Siri.monitoringRef(for: stopPointID),
-           let answer: (value: SiriEnvelope, stale: Bool) = try? await load("stop-monitoring", [URLQueryItem(name: "MonitoringRef", value: ref)]) {
+        let rail = line.mode == .rer || line.mode == .train
+        if line.mode.isFrequent || rail, let lineRef = Siri.lineRef(for: line.id), let ref = Siri.monitoringRef(for: stopPointID),
+           let answer: (value: SiriEnvelope, stale: Bool) = try? await load("stop-monitoring", [
+               URLQueryItem(name: "MonitoringRef", value: ref), URLQueryItem(name: "LineRef", value: lineRef),
+           ]) {
             let found = Siri.passages(answer.value, line: line, arrivals: arrivals)
-            if !found.isEmpty { return Self.marked(Array(found.prefix(count)), stale: answer.stale) }
+            // RER, trains : seulement les passages avec leur heure prévue (et tous, pour retrouver notre rame
+            // à son numéro même loin dans la liste).
+            let usable = rail ? found.filter { $0.baseTime != nil } : Array(found.prefix(count))
+            if !usable.isEmpty { return Self.marked(usable, stale: answer.stale) }
         }
         if arrivals, let lineID = line.id {
             return try await self.arrivals(stopPointID: stopPointID, lineID: lineID, count: count)

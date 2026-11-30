@@ -1313,7 +1313,8 @@ final class GuidanceSession: Identifiable {
               Date().timeIntervalSince(boardingRealtimeAt) >= 30,
               let line = leg.line, let stop = leg.boardingStop else { return }
         boardingRealtimeAt = Date()
-        guard let passages = try? await service.departures(stopPointID: stop.id, lineID: line.id, count: 6),
+        // RER, trains : « Prochains passages » (rame reconnue à son numéro) ; bus : le Calculateur.
+        guard let passages = try? await service.passages(stopPointID: stop.id, line: line, arrivals: false, count: 6),
               journey.legs.indices.contains(index), journey.legs[index].id == leg.id else { return }
         let current = journey.legs[index]
         guard let ours = Realtime.passage(of: current, at: 0, arrival: false, in: passages),
@@ -1694,7 +1695,15 @@ final class GuidanceSession: Identifiable {
         }
         guard missed, let line = leg.line, let stop = leg.boardingStop, !missedHandled.contains(leg.id) else { return }
         missedCheckedAt = Date()
-        if let passages = try? await service.departures(stopPointID: stop.id, lineID: line.id, count: 4),
+        // RER, trains : « Prochains passages », où la rame se reconnaît à son numéro ; métro, tram, bus : le
+        // Calculateur, qui donne l'heure prévue nécessaire pour savoir si notre rame est seulement en retard.
+        let found: [Departure]?
+        if line.mode == .rer || line.mode == .train {
+            found = try? await service.passages(stopPointID: stop.id, line: line, arrivals: false, count: 4)
+        } else {
+            found = try? await service.departures(stopPointID: stop.id, lineID: line.id, count: 4)
+        }
+        if let passages = found,
            let delta = Realtime.delta(of: leg, at: 0, arrival: false, in: passages),
            stop.departure.addingTimeInterval(delta) > now.addingTimeInterval(-20) {
             // Le train n'est pas encore parti : simple retard.

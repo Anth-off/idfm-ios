@@ -29,7 +29,10 @@ final class PlatformTests: XCTestCase {
         XCTAssertEqual(hints[0].time.timeIntervalSince(try XCTUnwrap(hints[0].baseTime)), 90)
         XCTAssertNil(hints[1].platform, "« - » veut dire voie inconnue")
         XCTAssertEqual(Siri.monitoringRef(for: "stop_point:IDFM:473924"), "STIF:StopPoint:Q:473924:")
-        XCTAssertNil(Siri.monitoringRef(for: "stop_point:IDFM:monomodalStopPlace:45873"))
+        XCTAssertEqual(Siri.monitoringRef(for: "stop_point:IDFM:monomodalStopPlace:45873"), "STIF:StopArea:SP:45873:",
+                       "gare RER : sa zone d'arrêt")
+        XCTAssertNil(Siri.monitoringRef(for: "stop_point:IDFM:autre:45873"))
+        XCTAssertEqual(Siri.lineRef(for: "line:IDFM:C01742"), "STIF:Line::C01742:")
     }
 
     func testBoardingInfoUsesThePlatformOfThePlannedTrainOnly() throws {

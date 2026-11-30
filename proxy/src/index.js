@@ -46,6 +46,28 @@ export function matchRoute(pathname) {
   return ROUTES.find((route) => route.pattern.test(pathname)) ?? null;
 }
 
+// « Prochains passages » d'une grande gare RER : 100 à 400 Ko pour toutes les lignes et les deux sens.
+// L'app demande sa ligne (`LineRef`) : PRIM est interrogé pour la gare entière (une seule réponse en cache,
+// partagée par toutes les lignes) et le relais ne renvoie que les passages de cette ligne, quelques Ko.
+async function onlyLine(response, lineRef) {
+  if (!lineRef || !response || !response.ok) return response;
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    return json(502, { error: "upstream_invalid", message: "Réponse de PRIM illisible." });
+  }
+  for (const delivery of data?.Siri?.ServiceDelivery?.StopMonitoringDelivery ?? []) {
+    if (Array.isArray(delivery?.MonitoredStopVisit)) {
+      delivery.MonitoredStopVisit = delivery.MonitoredStopVisit
+        .filter((visit) => visit?.MonitoredVehicleJourney?.LineRef?.value === lineRef);
+    }
+  }
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  return new Response(JSON.stringify(data), { status: response.status, headers });
+}
+
 // Compare deux chaînes en temps constant pour ne pas révéler le jeton.
 function safeEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
@@ -89,19 +111,30 @@ export async function handle(request, env, ctx, deps = {}) {
     return json(500, { error: "missing_key", message: "PRIM_API_KEY n'est pas configurée sur le relais." });
   }
 
-  const upstreamURL = `${UPSTREAM}${url.pathname}${url.search}`;
+  // Prochains passages : la ligne demandée n'est pas envoyée à PRIM (voir `onlyLine`), et les paramètres sont
+  // écrits toujours de la même façon pour que toutes les lignes d'une gare partagent la même réponse en cache.
+  let lineRef = null;
+  let search = url.search;
+  if (url.pathname === "/stop-monitoring") {
+    const params = new URLSearchParams(url.search);
+    lineRef = params.get("LineRef");
+    params.delete("LineRef");
+    const rest = params.toString();
+    search = rest ? `?${rest}` : "";
+  }
+  const upstreamURL = `${UPSTREAM}${url.pathname}${search}`;
   const cacheKey = new Request(upstreamURL, { method: "GET" });
   const staleKey = route.stale && cache
-    ? new Request(`${upstreamURL}${url.search ? "&" : "?"}ligne-secours=1`, { method: "GET" })
+    ? new Request(`${upstreamURL}${search ? "&" : "?"}ligne-secours=1`, { method: "GET" })
     : null;
-  // La dernière réponse connue, sinon l'erreur.
+  // La dernière réponse connue (seulement la ligne demandée), sinon l'erreur.
   const orStale = async (error) => {
     const copy = staleKey ? await cache.match(staleKey) : undefined;
     if (!copy) return error;
     const stale = new Response(copy.body, copy);
     stale.headers.set("x-ligne-cache", "stale");
     stale.headers.set("cache-control", "no-store");
-    return stale;
+    return onlyLine(stale, lineRef);
   };
 
   if (route.ttl > 0 && cache) {
@@ -109,7 +142,7 @@ export async function handle(request, env, ctx, deps = {}) {
     if (cached) {
       const hit = new Response(cached.body, cached);
       hit.headers.set("x-ligne-cache", "hit");
-      return hit;
+      return onlyLine(hit, lineRef);
     }
   }
 
@@ -160,7 +193,7 @@ export async function handle(request, env, ctx, deps = {}) {
     else await put;
   }
 
-  return response;
+  return onlyLine(response, lineRef);
 }
 
 export default {

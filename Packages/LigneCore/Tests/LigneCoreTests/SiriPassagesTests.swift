@@ -107,17 +107,87 @@ final class LivePassagesClientTests: XCTestCase {
         XCTAssertTrue(paths[1].contains("/v2/navitia/stop_points/stop_point:IDFM:22101/lines/line:IDFM:C01371/arrivals"), paths[1])
     }
 
-    func testRerStaysOnTheCalculator() async throws {
+    func testRerUsesNextDeparturesWithTheStationAndLine() async throws {
+        var paths: [String] = []
+        StubURLProtocol.handler = { request in
+            paths.append(request.url?.absoluteString ?? "")
+            return (200, Data(rerSample.utf8))
+        }
+        let passages = try await client().passages(stopPointID: "stop_point:IDFM:monomodalStopPlace:470549", line: rerA,
+                                                    arrivals: false, count: 1)
+        XCTAssertEqual(paths.count, 1)
+        XCTAssertTrue(paths[0].contains("MonitoringRef=STIF:StopArea:SP:470549:"), paths[0])
+        XCTAssertTrue(paths[0].contains("LineRef=STIF:Line::C01742:"), paths[0])
+        XCTAssertEqual(passages.map(\.tripName), ["QIKY12", "NEGE44"], "toute la liste (dans l'ordre), pour retrouver notre rame à son numéro")
+    }
+
+    func testBusStaysOnTheCalculator() async throws {
         var paths: [String] = []
         StubURLProtocol.handler = { request in
             paths.append(request.url?.absoluteString ?? "")
             return (200, Data(#"{"departures":[]}"#.utf8))
         }
-        var rer = metro1
-        rer.mode = .rer
-        rer.id = "line:IDFM:C01742"
-        _ = try await client().passages(stopPointID: "stop_point:IDFM:monomodalStopPlace:473875", line: rer, arrivals: false, count: 4)
+        var bus = metro1
+        bus.mode = .bus
+        bus.id = "line:IDFM:C01415"
+        _ = try await client().passages(stopPointID: "stop_point:IDFM:426149", line: bus, arrivals: false, count: 4)
         XCTAssertEqual(paths.count, 1)
         XCTAssertTrue(paths[0].contains("/v2/navitia/stop_points/"), paths[0])
+    }
+}
+
+/// RER A en heure de pointe, au format relevé par la sonde : heure prévue, numéro de train (comme le
+/// `trip_short_name` du Calculateur), mission et voie.
+private let rerSample = """
+{"Siri":{"ServiceDelivery":{"StopMonitoringDelivery":[{"MonitoredStopVisit":[
+ {"MonitoringRef":{"value":"STIF:StopArea:SP:470549:"},"MonitoredVehicleJourney":{"LineRef":{"value":"STIF:Line::C01742:"},
+  "DestinationName":[{"value":"Boissy-Saint-Léger"}],"JourneyNote":[{"value":"NEGE"}],"VehicleJourneyName":[{"value":"NEGE44"}],
+  "TrainNumbers":{"TrainNumberRef":[{"value":"NEGE44"}]},
+  "MonitoredCall":{"AimedDepartureTime":"2026-11-30T07:10:00.000Z","ExpectedDepartureTime":"2026-11-30T07:16:30.000Z",
+   "DeparturePlatformName":{"value":"1"},"DestinationDisplay":[{"value":"Boissy-Saint-Léger"}]}}},
+ {"MonitoringRef":{"value":"STIF:StopArea:SP:470549:"},"MonitoredVehicleJourney":{"LineRef":{"value":"STIF:Line::C01742:"},
+  "DestinationName":[{"value":"Cergy-le-Haut"}],"JourneyNote":[{"value":"QIKY"}],"VehicleJourneyName":[],
+  "TrainNumbers":{"TrainNumberRef":[{"value":"QIKY12"}]},
+  "MonitoredCall":{"AimedDepartureTime":"2026-11-30T07:12:00.000Z","DeparturePlatformName":{"value":"unknown"}}}}
+]}]}}}
+"""
+
+private let rerA = LineInfo(id: "line:IDFM:C01742", code: "A", mode: .rer, modeName: "RER", colorHex: "E3051C",
+                            textColorHex: "FFFFFF", direction: "Boissy-Saint-Léger (Boissy-Saint-Léger)", headsign: "NEGE")
+
+final class SiriRailTests: XCTestCase {
+    private func passages() throws -> [Departure] {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return Siri.passages(try decoder.decode(SiriEnvelope.self, from: Data(rerSample.utf8)), line: rerA, arrivals: false)
+    }
+
+    func testTrainNumberMissionAndPlatform() throws {
+        let found = try passages()
+        XCTAssertEqual(found.count, 2)
+        let late = try XCTUnwrap(found.first { $0.tripName == "NEGE44" })
+        XCTAssertEqual(late.mission, "NEGE")
+        XCTAssertEqual(late.platform, "1")
+        XCTAssertTrue(late.isRealtime)
+        XCTAssertEqual(late.time.timeIntervalSince(try XCTUnwrap(late.baseTime)), 390, "6 min 30 de retard")
+        let next = try XCTUnwrap(found.first { $0.tripName == "QIKY12" }, "sans nom de rame : le numéro du train")
+        XCTAssertNil(next.platform, "« unknown » : voie inconnue")
+        XCTAssertFalse(next.isRealtime)
+        XCTAssertEqual(found.map(\.tripName), ["QIKY12", "NEGE44"], "dans l'ordre des heures")
+    }
+
+    func testOurTrainIsFoundByItsNumberEvenWhenLate() throws {
+        let found = try passages()
+        let base = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-30T07:10:00Z"))
+        let stop = StopTime(id: "stop_point:IDFM:monomodalStopPlace:470549", name: "La Défense", coordinate: nil,
+                            arrival: base, departure: base, baseDeparture: base, baseArrival: base)
+        var leg = Leg(id: "rer", kind: .transit, departure: base, arrival: base.addingTimeInterval(1200),
+                      from: nil, to: nil, line: rerA, stops: [stop, stop])
+        leg.tripName = "NEGE44"
+        XCTAssertEqual(Realtime.passage(of: leg, at: 0, arrival: false, in: found)?.tripName, "NEGE44")
+        XCTAssertEqual(Realtime.delta(of: leg, at: 0, arrival: false, in: found), 390)
+        // Le train d'après, même direction, ne passe jamais pour le nôtre.
+        leg.tripName = "QIKY12"
+        XCTAssertEqual(Realtime.passage(of: leg, at: 0, arrival: false, in: found)?.tripName, "QIKY12")
     }
 }
