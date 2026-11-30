@@ -10,6 +10,7 @@ struct LigneApp: App {
     init() {
         // Les textes de LigneCore dans la langue de l'app (français ou anglais), avant tout le reste.
         L10n.use(language: Bundle.main.preferredLocalizations.first ?? "fr")
+        TripJournal.discardIfUnused()
         _model = State(wrappedValue: AppModel())
         NotificationService.shared.configure()
     }

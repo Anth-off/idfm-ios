@@ -63,10 +63,17 @@ def make_token(key_path, key_id, issuer_id):
 
 
 class Client:
-    def __init__(self, token):
+    def __init__(self, token, renew=None, clock=time.time):
         self.token = token
+        # Les clés de session ne durent que 15 minutes : au-delà de 10, on en prend une nouvelle (attente d'un build).
+        self.renew = renew
+        self.clock = clock
+        self.issued = clock()
 
     def call(self, method, path, body=None):
+        if self.renew and self.clock() - self.issued > 10 * 60:
+            self.token = self.renew()
+            self.issued = self.clock()
         url = path if path.startswith("http") else f"{API}{path}"
         data = json.dumps(body).encode("utf-8") if body is not None else None
         request = urllib.request.Request(url, data=data, method=method)
@@ -576,40 +583,182 @@ def availability(client, app_id, lines):
     return True
 
 
-def latest_build(client, app_id, version, lines):
-    """Le build le plus récent et valide de cette version (ex. 1.0) est celui proposé à l'examen."""
-    params = {"filter[app]": app_id, "filter[preReleaseVersion.version]": version["attributes"].get("versionString", ""),
-              "filter[processingState]": "VALID", "filter[expired]": "false", "sort": "-uploadedDate", "limit": 1}
-    builds = client.call("GET", f"/builds?{query(params)}")["data"]
-    if not builds:
-        lines.append("- Build : aucun build valide pour cette version (encore en traitement ?)")
-        return None
-    newest = builds[0]
-    try:
-        current = client.call("GET", f"/appStoreVersions/{version['id']}/build").get("data")
-    except ApiError as error:
-        if error.status != 404:
-            raise
-        current = None
-    number = newest["attributes"].get("version", "?")
-    if current and current["id"] == newest["id"]:
-        lines.append(f"- Build : {number} (le plus récent)")
-        return newest["id"]
-    client.call("PATCH", f"/appStoreVersions/{version['id']}/relationships/build", {"data": {"type": "builds", "id": newest["id"]}})
-    lines.append(f"- Build : {number} choisi pour l'examen")
-    return newest["id"]
-
-
 def release_setup(client, app_id, version, lines):
-    """Prix, disponibilité et build : chaque étape est indépendante, une erreur n'arrête pas les autres."""
+    """Prix et disponibilité : chaque étape est indépendante, une erreur n'arrête pas l'autre. Le build n'est pas
+    choisi ici : seule la version App Store (sans les outils de debug) l'est, par « build-ready »."""
     for label, step in (("Prix", lambda: free_price(client, app_id, lines)),
-                        ("Disponibilité", lambda: availability(client, app_id, lines)),
-                        ("Build", lambda: latest_build(client, app_id, version, lines))):
+                        ("Disponibilité", lambda: availability(client, app_id, lines))):
         try:
             step()
         except ApiError as error:
             print(f"::warning::{label} non réglé ({error.status}) : {brief(error.body)}")
             lines.append(f"- {label} : à régler dans App Store Connect ({error.status})")
+
+
+# --- build-ready : après l'envoi ---------------------------------------------------
+
+TESTFLIGHT_NOTES = {
+    True: "Version App Store, sans les outils de debug : c'est elle qui sera publiée. "
+          "Installez-la pour une dernière vérification avant l'envoi à Apple.",
+    False: "Version de test, avec les outils de debug : journal du trajet (Réglages › Suivi sous terre) et détail du GPS "
+           "et des capteurs (toucher la pastille de position pendant le guidage).",
+}
+
+
+def version_state(version):
+    return version["attributes"].get("appStoreState") or version["attributes"].get("appVersionState")
+
+
+def wait_build(client, app_id, number, sleep=time.sleep, attempts=120):
+    """Le build de ce lancement (son numéro), une fois traité par Apple : souvent 5 à 30 minutes, 60 au plus."""
+    params = {"filter[app]": app_id, "filter[version]": number, "include": "preReleaseVersion", "limit": 1}
+    for attempt in range(attempts):
+        response = client.call("GET", f"/builds?{query(params)}")
+        builds = response.get("data") or []
+        if builds:
+            build = builds[0]
+            state = build["attributes"].get("processingState")
+            if state == "VALID":
+                versions = [i for i in response.get("included") or [] if i.get("type") == "preReleaseVersions"]
+                build["versionString"] = versions[0]["attributes"].get("version") if versions else None
+                return build
+            if state in ("FAILED", "INVALID"):
+                fail(f"Apple a refusé le build {number} pendant son traitement ({state}) : voir l'e-mail d'Apple.")
+        if attempt < attempts - 1:
+            sleep(30)
+    fail(f"Le build {number} n'est toujours pas traité par Apple après {attempts // 2} minutes : relancez plus tard.")
+
+
+def note_build(client, build_id, text, lines):
+    """« Quoi tester » dans TestFlight : dit de quelle version il s'agit (test ou App Store)."""
+    try:
+        existing = client.call("GET", f"/builds/{build_id}/betaBuildLocalizations")["data"]
+        target = next((loc for loc in existing if loc["attributes"].get("locale") == "fr-FR"), None)
+        if target is None:
+            client.call("POST", "/betaBuildLocalizations", {"data": {
+                "type": "betaBuildLocalizations", "attributes": {"locale": "fr-FR", "whatsNew": text},
+                "relationships": {"build": {"data": {"type": "builds", "id": build_id}}}}})
+        elif target["attributes"].get("whatsNew") != text:
+            client.call("PATCH", f"/betaBuildLocalizations/{target['id']}", {"data": {
+                "type": "betaBuildLocalizations", "id": target["id"], "attributes": {"whatsNew": text}}})
+        lines.append("- Note dans TestFlight (« Quoi tester ») : écrite")
+    except ApiError as error:
+        print(f"::warning::Note TestFlight non écrite ({error.status}) : {brief(error.body)}")
+        lines.append(f"- Note dans TestFlight : non écrite ({error.status})")
+
+
+def choose_build(client, app_id, build, lines):
+    """La version de l'App Store en préparation (même numéro, ex. 1.0) prend ce build."""
+    wanted = build.get("versionString")
+    versions = client.call("GET", f"/apps/{app_id}/appStoreVersions?{query({'filter[platform]': 'IOS', 'limit': 10})}")["data"]
+    same = [v for v in versions if not wanted or v["attributes"].get("versionString") == wanted]
+    # READY_FOR_REVIEW : ajoutée à une soumission pas encore envoyée, encore modifiable.
+    editable = [v for v in same if version_state(v) in EDITABLE_VERSION_STATES | {"READY_FOR_REVIEW"}]
+    if not editable:
+        if any(version_state(v) in FROZEN_STATES for v in same):
+            fail(f"La version {wanted} est déjà envoyée à Apple ou publiée : son build ne peut plus changer. Pour une "
+                 "mise à jour, créez la version suivante dans App Store Connect (ex. 1.1) et changez MARKETING_VERSION "
+                 "dans project.yml.")
+        fail(f"Aucune version {wanted or ''} en préparation dans App Store Connect (« + Version ou plateforme »).")
+    version = editable[0]
+    client.call("PATCH", f"/appStoreVersions/{version['id']}/relationships/build",
+                {"data": {"type": "builds", "id": build["id"]}})
+    lines.append(f"- Version {version['attributes'].get('versionString')} de l'App Store : build "
+                 f"{build['attributes'].get('version')} choisi pour la publication")
+    return version
+
+
+# Ce qu'Apple réclame avant l'examen (ses messages sont en anglais) : l'endroit où le régler, en français.
+MISSING_HINTS = [
+    ("privacy", "Confidentialité de l'app (App Store Connect › Confidentialité de l'app : remplir, puis « Publier »)"),
+    ("contact", "coordonnées pour l'examen (Version 1.0 › Informations pour la vérification de l'app : prénom, nom, "
+                "téléphone, e-mail)"),
+    ("screenshot", "captures d'écran (relancer TestFlight avec « captures »)"),
+    ("age", "classification par âge (Informations sur l'app › Classification par âge)"),
+    ("price", "prix (Prix et disponibilité)"),
+    ("agreement", "accords (App Store Connect › Accords, taxes et banques)"),
+    ("build", "build de la version"),
+]
+
+
+def refusal_reasons(body):
+    """Les messages d'un refus, y compris les erreurs associées (une par élément manquant)."""
+    try:
+        errors = json.loads(body).get("errors") or []
+    except (ValueError, AttributeError):
+        return [" ".join(str(body).split())[:500]]
+    reasons = []
+    for error in errors:
+        detail = error.get("detail") or error.get("title") or error.get("code") or "?"
+        associated = (error.get("meta") or {}).get("associatedErrors") or {}
+        nested = [e for group in associated.values() for e in group]
+        if nested:
+            reasons += [e.get("detail") or e.get("title") or e.get("code") or "?" for e in nested]
+        else:
+            reasons.append(detail)
+    return list(dict.fromkeys(reasons))
+
+
+def hints(reasons):
+    text = " ".join(reasons).lower()
+    return [hint for key, hint in MISSING_HINTS if key in text]
+
+
+def submit_for_review(client, app_id, version, lines):
+    """Envoie la version à Apple pour vérification. Une soumission déjà préparée est reprise ; déjà envoyée : rien."""
+    submissions = client.call("GET", f"/reviewSubmissions?{query({'filter[app]': app_id, 'filter[platform]': 'IOS', 'limit': 20})}")["data"]
+    if any(s["attributes"].get("state") in ("WAITING_FOR_REVIEW", "IN_REVIEW") for s in submissions):
+        lines.append("- Envoi à Apple : déjà fait (vérification en attente ou en cours)")
+        return True
+    draft = next((s for s in submissions if s["attributes"].get("state") == "READY_FOR_REVIEW"), None)
+    try:
+        if draft is None:
+            draft = client.call("POST", "/reviewSubmissions", {"data": {
+                "type": "reviewSubmissions", "attributes": {"platform": "IOS"},
+                "relationships": {"app": {"data": {"type": "apps", "id": app_id}}}}})["data"]
+        if not client.call("GET", f"/reviewSubmissions/{draft['id']}/items")["data"]:
+            client.call("POST", "/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems", "relationships": {
+                "reviewSubmission": {"data": {"type": "reviewSubmissions", "id": draft["id"]}},
+                "appStoreVersion": {"data": {"type": "appStoreVersions", "id": version["id"]}}}}})
+        client.call("PATCH", f"/reviewSubmissions/{draft['id']}", {"data": {
+            "type": "reviewSubmissions", "id": draft["id"], "attributes": {"submitted": True}}})
+    except ApiError as error:
+        reasons = refusal_reasons(error.body)
+        for reason in reasons:
+            print(f"::warning::Apple : {reason}")
+        missing = hints(reasons)
+        lines.append("- Envoi à Apple : refusé pour l'instant. À compléter : "
+                     + ("; ".join(missing) if missing else "voir les messages d'Apple ci-dessous"))
+        lines += [f"  - Apple : {reason}" for reason in reasons]
+        return False
+    lines.append("- Envoi à Apple : fait. Réponse en général sous 24 à 48 heures, par e-mail ; "
+                 "publication dès l'acceptation (sauf si « publication manuelle » est choisie dans la version)")
+    return True
+
+
+def build_ready(client, env, number, sleep=time.sleep):
+    """Après l'envoi : le build traité est noté dans TestFlight ; la version App Store est choisie pour la
+    publication, et envoyée à Apple pour vérification si SOUMETTRE=true."""
+    app_id = find_app(client, env["LIGNE_BUNDLE_ID"])
+    if not app_id:
+        fail(f"Aucune app {env['LIGNE_BUNDLE_ID']} dans App Store Connect.")
+    appstore = env.get("APPSTORE") == "true"
+    build = wait_build(client, app_id, number, sleep=sleep)
+    lines = [f"- Build {number} traité par Apple"]
+    note_build(client, build["id"], TESTFLIGHT_NOTES[appstore], lines)
+    if not appstore:
+        summary(["### Version de test (TestFlight, avec les outils de debug)", *lines])
+        return lines
+    version = choose_build(client, app_id, build, lines)
+    if env.get("SOUMETTRE") == "true":
+        if not submit_for_review(client, app_id, version, lines):
+            summary(["### Version App Store", *lines])
+            fail("Apple refuse l'envoi pour vérification tant qu'il manque des éléments : voir la liste ci-dessus.")
+    else:
+        lines.append("- Envoi à Apple : pas demandé (relancer avec « soumettre », ou « Ajouter pour vérification » "
+                     "dans App Store Connect)")
+    summary(["### Version App Store (sans les outils de debug)", *lines])
+    return lines
 
 
 # --- screenshots ----------------------------------------------------------------
@@ -696,19 +845,26 @@ def screenshots(client, env, folder, sender=upload, sleep=time.sleep):
     return lines
 
 
+WITH_ARGUMENT = {"screenshots": "DOSSIER", "build-ready": "NUMÉRO_DU_BUILD"}
+
+
 def main(argv):
-    if len(argv) < 2 or argv[1] not in ("prepare", "add-tester", "status", "invite", "app-info", "screenshots") \
-            or (argv[1] == "screenshots") != (len(argv) == 3):
-        sys.exit("usage : asc.py prepare | add-tester | status | invite | app-info | screenshots DOSSIER")
+    commands = ("prepare", "add-tester", "status", "invite", "app-info", "screenshots", "build-ready")
+    if len(argv) < 2 or argv[1] not in commands or (argv[1] in WITH_ARGUMENT) != (len(argv) == 3):
+        sys.exit("usage : asc.py prepare | add-tester | status | invite | app-info | screenshots DOSSIER"
+                 " | build-ready NUMÉRO_DU_BUILD")
     env = {name: os.environ.get(name, "").strip() for name in
            ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID", "LIGNE_TEAM_ID", "TESTER_EMAIL",
             "APP_NAME", "ACCOUNT_HOST", "REVIEW_CONTACT_EMAIL", "REVIEW_CONTACT_PHONE",
-            "REVIEW_CONTACT_FIRST_NAME", "REVIEW_CONTACT_LAST_NAME")}
+            "REVIEW_CONTACT_FIRST_NAME", "REVIEW_CONTACT_LAST_NAME", "APPSTORE", "SOUMETTRE")}
     missing = [n for n in ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID") if not env[n]]
     if missing:
         fail(f"Variables manquantes : {', '.join(missing)}")
 
-    client = Client(make_token(env["ASC_KEY_PATH"], env["ASC_KEY_ID"], env["ASC_ISSUER_ID"]))
+    def token():
+        return make_token(env["ASC_KEY_PATH"], env["ASC_KEY_ID"], env["ASC_ISSUER_ID"])
+
+    client = Client(token(), renew=token)
     try:
         if argv[1] == "prepare":
             prepare(client, env)
@@ -718,6 +874,8 @@ def main(argv):
             status(client, env)
         elif argv[1] == "screenshots":
             screenshots(client, env, argv[2])
+        elif argv[1] == "build-ready":
+            build_ready(client, env, argv[2])
         elif argv[1] == "app-info":
             app_info(client, env)
             fiche_path = os.environ.get("FICHE_PATH", os.path.join(os.path.dirname(__file__), "..", "store", "fiche.json"))

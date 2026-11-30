@@ -22,4 +22,9 @@ LIGNE_PRIM_KEY =
 // Serveur des comptes (Se connecter avec Apple, profil), SANS "https://". Vide = comptes pas encore disponibles.
 LIGNE_ACCOUNT_HOST =
 
+// Outils de debug (journal du trajet, détail du GPS et des capteurs) : « OUTILS » pour la version TestFlight,
+// vide pour la version App Store (ils n'y sont alors pas du tout). Le workflow TestFlight l'écrit dans
+// Secrets.xcconfig. En Debug (Xcode, simulateur), les outils sont toujours là.
+LIGNE_OUTILS =
+
 #include? "Secrets.xcconfig"

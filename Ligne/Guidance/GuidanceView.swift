@@ -20,7 +20,9 @@ struct GuidanceView: View {
     /// « Besoin d'aide ? » : 3117, SMS au 31177 prérempli.
     @State private var showSafety = false
     @State private var celebrate = false
+    #if OUTILS || DEBUG
     @State private var showSensorDetails = false
+    #endif
     @State private var showDetail = false
     @State private var suggestionDetail: Journey?
     @State private var reporting: ReportTarget?
@@ -345,31 +347,46 @@ struct GuidanceView: View {
     @ViewBuilder
     private func positionChip(usesGPS: Bool) -> some View {
         if let status = positionStatus(usesGPS: usesGPS) {
-            Button {
-                withAnimation(.snappy) { showSensorDetails.toggle() }
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label(status.text, systemImage: status.icon)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(status.color)
-                        .lineLimit(2)
-                        .contentTransition(.opacity)
-                    if showSensorDetails {
-                        Text(sensorDetail)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.muted)
-                            .monospacedDigit()
-                            .transition(.opacity)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Theme.surface.opacity(0.94), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .transition(.opacity.combined(with: .move(edge: .leading)))
-            .accessibilityHint("Affiche le détail du GPS et des capteurs")
+            positionChipBody(status)
+                .transition(.opacity.combined(with: .move(edge: .leading)))
         }
+    }
+
+    #if OUTILS || DEBUG
+    /// Outil de debug (version de test) : toucher la pastille affiche le détail du GPS et des capteurs.
+    private func positionChipBody(_ status: PositionStatus) -> some View {
+        Button {
+            withAnimation(.snappy) { showSensorDetails.toggle() }
+        } label: {
+            positionLabel(status, detail: showSensorDetails ? sensorDetail : nil)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Affiche le détail du GPS et des capteurs")
+    }
+    #else
+    private func positionChipBody(_ status: PositionStatus) -> some View {
+        positionLabel(status, detail: nil)
+    }
+    #endif
+
+    private func positionLabel(_ status: PositionStatus, detail: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(status.text, systemImage: status.icon)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(status.color)
+                .lineLimit(2)
+                .contentTransition(.opacity)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.muted)
+                    .monospacedDigit()
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Theme.surface.opacity(0.94), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     /// Ce qui donne la position, sans jamais dire « sous terre » quand on est à l'air libre :
@@ -436,7 +453,8 @@ struct GuidanceView: View {
         return PositionStatus(text: String(localized: "\(place) · \(state) · capteurs"), icon: underground ? "tram.fill.tunnel" : "gyroscope", color: Theme.textSecondary)
     }
 
-    /// Diagnostic (toucher la pastille) : utile pour vérifier les capteurs pendant un trajet.
+    #if OUTILS || DEBUG
+    /// Diagnostic (toucher la pastille, version de test) : utile pour vérifier les capteurs pendant un trajet.
     private var sensorDetail: String {
         var parts: [String] = []
         if let accuracy = session.gpsAccuracy, !session.gpsSignalLost {
@@ -467,6 +485,7 @@ struct GuidanceView: View {
     private static func decimal(_ value: Double) -> String {
         String(format: "%.2f", value).replacingOccurrences(of: ".", with: ",")
     }
+    #endif
 
     /// Distance et direction vers le quai, quand on marche vers une ligne avec un GPS fiable.
     private var quayFinder: QuayFinder? {

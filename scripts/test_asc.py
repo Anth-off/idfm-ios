@@ -1,5 +1,6 @@
 """Tests de scripts/asc.py avec un faux App Store Connect (aucun appel réseau)."""
 
+import json
 import os
 import sys
 import tempfile
@@ -245,16 +246,14 @@ class StoreListingTests(unittest.TestCase):
             ("PATCH", "/ageRatingDeclarations/a1", {"data": {}}),
             ("GET", "/appStoreVersions/v1/appStoreReviewDetail", {"data": None}),
             ("POST", "/appStoreReviewDetails", {"data": {}}),
-            # Prix, disponibilité et build déjà réglés : rien n'est modifié.
+            # Prix et disponibilité déjà réglés : rien n'est modifié. Le build n'est pas choisi par la fiche.
             ("GET", "/apps/app1/appPriceSchedule", {"data": {"id": "app1"}}),
             ("GET", "/appPriceSchedules/app1/manualPrices", {"data": [{"id": "prix1"}]}),
             ("GET", "/apps/app1/appAvailabilityV2", {"data": {"id": "dispo1"}}),
-            ("GET", "/builds?", {"data": [{"id": "b34", "attributes": {"version": "34"}}]}),
-            ("GET", "/appStoreVersions/v1/build", {"data": {"id": "b34"}}),
         ])
         lines = asc.store_listing(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "ACCOUNT_HOST": "h.sslip.io"}, fiche)
         self.assertIn("- Prix : déjà choisi", lines)
-        self.assertIn("- Build : 34 (le plus récent)", lines)
+        self.assertFalse([c for c in client.calls if "/build" in c[1]], "la fiche ne touche pas au build")
         calls = {(c[0], c[1].split("?")[0]): c[2] for c in client.calls}
         texts = calls[("PATCH", "/appStoreVersionLocalizations/l1")]["data"]["attributes"]
         self.assertEqual(texts, {"description": "Desc", "promotionalText": "Promo", "supportUrl": "https://h.sslip.io/support"},
@@ -268,7 +267,7 @@ class StoreListingTests(unittest.TestCase):
 
 
 class ReleaseSetupTests(unittest.TestCase):
-    def test_free_worldwide_and_newest_build(self):
+    def test_free_and_worldwide(self):
         version = {"id": "v1", "attributes": {"versionString": "1.0"}}
         client = FakeClient([
             ("GET", "/apps/app1/appPriceSchedule", asc.ApiError(404, "{}")),
@@ -279,9 +278,6 @@ class ReleaseSetupTests(unittest.TestCase):
             ("GET", "/apps/app1/appAvailabilityV2", asc.ApiError(404, "{}")),
             ("GET", "/territories?", {"data": [{"id": "FRA"}, {"id": "CHN"}, {"id": "USA"}]}),
             ("POST", "https://api.appstoreconnect.apple.com/v2/appAvailabilities", {"data": {}}),
-            ("GET", "/builds?", {"data": [{"id": "b35", "attributes": {"version": "35"}}]}),
-            ("GET", "/appStoreVersions/v1/build", {"data": {"id": "b34"}}),
-            ("PATCH", "/appStoreVersions/v1/relationships/build", {}),
         ])
         lines = []
         asc.release_setup(client, "app1", version, lines)
@@ -294,24 +290,17 @@ class ReleaseSetupTests(unittest.TestCase):
         self.assertEqual(included, {"FRA": True, "CHN": False, "USA": True}, "chaque pays, la Chine marquée non disponible")
         self.assertTrue(places["data"]["attributes"]["availableInNewTerritories"])
         self.assertEqual(len(places["data"]["relationships"]["territoryAvailabilities"]["data"]), 3)
-        self.assertEqual(posts["/appStoreVersions/v1/relationships/build"], {"data": {"type": "builds", "id": "b35"}})
-        builds_query = next(c[1] for c in client.calls if c[1].startswith("/builds?"))
-        self.assertIn("preReleaseVersion.version%5D=1.0", builds_query)
-        self.assertEqual(lines, ["- Prix : gratuite", "- Disponibilité : 2 pays et régions (tous sauf la Chine continentale)",
-                                 "- Build : 35 choisi pour l'examen"])
+        self.assertEqual(lines, ["- Prix : gratuite", "- Disponibilité : 2 pays et régions (tous sauf la Chine continentale)"])
 
     def test_an_error_does_not_stop_the_other_steps(self):
         version = {"id": "v1", "attributes": {"versionString": "1.0"}}
         client = FakeClient([
             ("GET", "/apps/app1/appPriceSchedule", asc.ApiError(403, "interdit")),
             ("GET", "/apps/app1/appAvailabilityV2", {"data": {"id": "d1"}}),
-            ("GET", "/builds?", {"data": []}),
         ])
         lines = []
         asc.release_setup(client, "app1", version, lines)
-        self.assertEqual(lines[0], "- Prix : à régler dans App Store Connect (403)")
-        self.assertEqual(lines[1], "- Disponibilité : déjà choisie")
-        self.assertIn("aucun build valide", lines[2])
+        self.assertEqual(lines, ["- Prix : à régler dans App Store Connect (403)", "- Disponibilité : déjà choisie"])
 
 
 class ScreenshotTests(unittest.TestCase):
@@ -369,6 +358,139 @@ class ScreenshotTests(unittest.TestCase):
         client = FakeClient([("GET", "/appScreenshots/n1", processing("UPLOAD_COMPLETE")) for _ in range(3)])
         pending, refused = asc.wait_processed(client, {"n1": "fr-FR/1-accueil.png"}, sleep=lambda _: None, attempts=3)
         self.assertEqual((pending, refused), (["fr-FR/1-accueil.png"], []))
+
+
+def built(number, state="VALID", version="1.0"):
+    return {"data": [{"id": f"b{number}", "attributes": {"version": str(number), "processingState": state}}],
+            "included": [{"type": "preReleaseVersions", "id": "p1", "attributes": {"version": version}}]}
+
+
+class BuildReadyTests(unittest.TestCase):
+    """Après l'envoi : note TestFlight, build de la version App Store, envoi à Apple."""
+
+    ENV = {"LIGNE_BUNDLE_ID": "com.exemple.ligne"}
+
+    def setUp(self):
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+    def test_waits_for_apple_then_returns_the_build_and_its_version(self):
+        client = FakeClient([
+            ("GET", "/builds?", {"data": []}),  # pas encore visible
+            ("GET", "/builds?", built(52, state="PROCESSING")),
+            ("GET", "/builds?", built(52)),
+        ])
+        waits = []
+        build = asc.wait_build(client, "app1", "52", sleep=waits.append)
+        self.assertEqual((build["id"], build["versionString"]), ("b52", "1.0"))
+        self.assertEqual(waits, [30, 30])
+        self.assertIn("filter%5Bversion%5D=52", client.calls[0][1])
+
+    def test_test_build_is_only_labelled(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/builds?", built(52)),
+            ("GET", "/builds/b52/betaBuildLocalizations", {"data": []}),
+            ("POST", "/betaBuildLocalizations", {"data": {}}),
+        ])
+        asc.build_ready(client, {**self.ENV, "APPSTORE": "false"}, "52", sleep=lambda _: None)
+        note = client.calls[-1][2]["data"]
+        self.assertEqual(note["attributes"]["locale"], "fr-FR")
+        self.assertTrue(note["attributes"]["whatsNew"].startswith("Version de test, avec les outils de debug"))
+        self.assertFalse([c for c in client.calls if "appStoreVersions" in c[1]], "la version App Store n'est pas touchée")
+
+    def test_app_store_build_is_chosen_for_the_version_in_preparation(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/builds?", built(53)),
+            ("GET", "/builds/b53/betaBuildLocalizations", {"data": [
+                {"id": "n1", "attributes": {"locale": "fr-FR", "whatsNew": None}}]}),
+            ("PATCH", "/betaBuildLocalizations/n1", {"data": {}}),
+            ("GET", "/apps/app1/appStoreVersions", {"data": [
+                {"id": "v1", "attributes": {"versionString": "1.0", "appStoreState": "PREPARE_FOR_SUBMISSION"}}]}),
+            ("PATCH", "/appStoreVersions/v1/relationships/build", {}),
+        ])
+        lines = asc.build_ready(client, {**self.ENV, "APPSTORE": "true"}, "53", sleep=lambda _: None)
+        calls = {(c[0], c[1]): c[2] for c in client.calls}
+        self.assertTrue(calls[("PATCH", "/betaBuildLocalizations/n1")]["data"]["attributes"]["whatsNew"]
+                        .startswith("Version App Store, sans les outils de debug"))
+        self.assertEqual(calls[("PATCH", "/appStoreVersions/v1/relationships/build")], {"data": {"type": "builds", "id": "b53"}})
+        self.assertIn("- Version 1.0 de l'App Store : build 53 choisi pour la publication", lines)
+        self.assertFalse([c for c in client.calls if "reviewSubmission" in c[1]], "pas d'envoi à Apple sans « soumettre »")
+
+    def test_version_already_sent_to_apple_cannot_change_its_build(self):
+        client = FakeClient([
+            ("GET", "/apps/app1/appStoreVersions", {"data": [
+                {"id": "v1", "attributes": {"versionString": "1.0", "appStoreState": "WAITING_FOR_REVIEW"}}]}),
+        ])
+        with self.assertRaises(SystemExit):
+            asc.choose_build(client, "app1", {"id": "b54", "versionString": "1.0", "attributes": {"version": "54"}}, [])
+
+    def test_submission_creates_adds_and_sends(self):
+        client = FakeClient([
+            ("GET", "/reviewSubmissions?", {"data": []}),
+            ("POST", "/reviewSubmissions", {"data": {"id": "s1", "attributes": {"state": "READY_FOR_REVIEW"}}}),
+            ("GET", "/reviewSubmissions/s1/items", {"data": []}),
+            ("POST", "/reviewSubmissionItems", {"data": {}}),
+            ("PATCH", "/reviewSubmissions/s1", {"data": {}}),
+        ])
+        lines = []
+        self.assertTrue(asc.submit_for_review(client, "app1", {"id": "v1"}, lines))
+        calls = {(c[0], c[1].split("?")[0]): c[2] for c in client.calls}
+        self.assertEqual(calls[("POST", "/reviewSubmissions")]["data"]["attributes"], {"platform": "IOS"})
+        item = calls[("POST", "/reviewSubmissionItems")]["data"]["relationships"]
+        self.assertEqual(item["appStoreVersion"]["data"]["id"], "v1")
+        self.assertEqual(item["reviewSubmission"]["data"]["id"], "s1")
+        self.assertEqual(calls[("PATCH", "/reviewSubmissions/s1")]["data"]["attributes"], {"submitted": True})
+        self.assertTrue(lines[0].startswith("- Envoi à Apple : fait"))
+
+    def test_already_in_review_sends_nothing(self):
+        client = FakeClient([("GET", "/reviewSubmissions?", {"data": [{"id": "s0", "attributes": {"state": "IN_REVIEW"}}]})])
+        lines = []
+        self.assertTrue(asc.submit_for_review(client, "app1", {"id": "v1"}, lines))
+        self.assertEqual(len(client.calls), 1)
+
+    def test_refusal_lists_what_is_missing_in_french(self):
+        refusal = asc.ApiError(409, json.dumps({"errors": [{
+            "code": "STATE_ERROR.ENTITY_STATE_INVALID", "detail": "This resource cannot be reviewed",
+            "meta": {"associatedErrors": {
+                "/v1/appStoreVersions/v1": [{"code": "ENTITY_ERROR.ATTRIBUTE.REQUIRED",
+                                             "detail": "You must provide a value for the attribute 'contactPhone'"}],
+                "/v1/apps/app1/appDataUsages": [{"code": "STATE_ERROR",
+                                                 "detail": "You must publish your app privacy details"}],
+            }}}]}))
+        client = FakeClient([
+            ("GET", "/reviewSubmissions?", {"data": [{"id": "s1", "attributes": {"state": "READY_FOR_REVIEW"}}]}),
+            ("GET", "/reviewSubmissions/s1/items", {"data": []}),
+            ("POST", "/reviewSubmissionItems", refusal),
+        ])
+        lines = []
+        self.assertFalse(asc.submit_for_review(client, "app1", {"id": "v1"}, lines))
+        self.assertIn("Confidentialité de l'app", lines[0])
+        self.assertIn("coordonnées pour l'examen", lines[0])
+        self.assertIn("  - Apple : You must provide a value for the attribute 'contactPhone'", lines)
+        self.assertFalse([c for c in client.calls if c[0] == "PATCH"], "rien n'est envoyé")
+
+
+class TokenRenewalTests(unittest.TestCase):
+    def test_new_session_key_after_ten_minutes(self):
+        now = [0.0]
+        client = asc.Client("cle-1", renew=lambda: "cle-2", clock=lambda: now[0])
+        seen = []
+
+        def fake_urlopen(request, timeout=30):
+            seen.append(request.get_header("Authorization"))
+            raise asc.urllib.error.HTTPError(request.full_url, 404, "absent", {}, None)
+
+        original = asc.urllib.request.urlopen
+        asc.urllib.request.urlopen = fake_urlopen
+        try:
+            for minutes in (0, 9, 11):
+                now[0] = minutes * 60
+                with self.assertRaises(asc.ApiError):
+                    client.call("GET", "/apps")
+        finally:
+            asc.urllib.request.urlopen = original
+        self.assertEqual(seen, ["Bearer cle-1", "Bearer cle-1", "Bearer cle-2"])
 
 
 def processing(state, errors=None):

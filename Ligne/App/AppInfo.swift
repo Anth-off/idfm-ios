@@ -11,6 +11,16 @@ enum AppInfo {
         guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String else { return short }
         return "\(short) (\(build))"
     }
+
+    /// « Version 1.0 (42) » dans les réglages ; la version de test (TestFlight, avec les outils de debug) le dit, pour
+    /// savoir d'un coup d'œil laquelle est installée. La version App Store est compilée sans le drapeau OUTILS.
+    static var versionLabel: String {
+        #if OUTILS || DEBUG
+        return String(localized: "Version \(version) · version de test")
+        #else
+        return String(localized: "Version \(version)")
+        #endif
+    }
 }
 
 /// Le logo de l'app, dessiné comme son icône : une ligne jaune sur le plan, la station de départ

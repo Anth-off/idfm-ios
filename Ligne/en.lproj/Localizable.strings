@@ -665,3 +665,7 @@
 "à l'arrêt" = "stopped";
 "à l'instant" = "just now";
 "≈ %@ de CO₂ évités" = "≈ %@ of CO₂ avoided";
+
+/* Version App Store (sans outils de debug) et version de test. */
+"Version %@ · version de test" = "Version %@ · test build";
+"Passe Navigo dans le Wallet de l'iPhone : Mon Réseau IDF peut savoir quand vous validez au portique. Dans l'app Raccourcis › Automatisation › + › Transaction, choisissez votre carte Navigo, « Exécuter immédiatement », puis l'action « Validation au portique Navigo » de Mon Réseau IDF. iOS ne la déclenche pas toujours en mode Express : la ligne ci-dessus montre si elle arrive." = "Navigo pass in the iPhone Wallet: Mon Réseau IDF can know when you tap in at the gate. In the Shortcuts app › Automation › + › Transaction, choose your Navigo card, “Run Immediately”, then the Mon Réseau IDF action “Navigo gate validation”. iOS doesn't always trigger it in Express mode: the line above shows whether it arrives.";

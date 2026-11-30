@@ -196,6 +196,8 @@ struct SettingsView: View {
             }
 
             Section {
+                // Outil de debug : le journal du trajet n'existe que dans la version de test (TestFlight).
+                #if OUTILS || DEBUG
                 if TripJournal.exists {
                     ShareLink(item: TripJournal.url) {
                         Label("Envoyer le journal du dernier trajet", systemImage: "doc.text.magnifyingglass")
@@ -204,11 +206,16 @@ struct SettingsView: View {
                     Text("Aucun trajet enregistré pour l'instant.")
                         .foregroundStyle(Theme.muted)
                 }
+                #endif
                 LabeledContent("Dernière validation Navigo reçue", value: NavigoValidations.last.map { LigneFormat.time($0) } ?? "aucune")
             } header: {
                 Text("Suivi sous terre")
             } footer: {
+                #if OUTILS || DEBUG
                 Text("Pendant le guidage, Mon Réseau IDF note sur votre iPhone les positions données par iOS (GPS, Wi-Fi, antennes), les capteurs et ses décisions. Rien n'est envoyé : si un trajet se passe mal, partagez ce journal pour qu'on corrige la détection sur un vrai trajet.\n\nPasse Navigo dans le Wallet de l'iPhone : Mon Réseau IDF peut savoir quand vous validez au portique. Dans l'app Raccourcis › Automatisation › + › Transaction, choisissez votre carte Navigo, « Exécuter immédiatement », puis l'action « Validation au portique Navigo » de Mon Réseau IDF. iOS ne la déclenche pas toujours en mode Express : la ligne ci-dessus montre si elle arrive.")
+                #else
+                Text("Passe Navigo dans le Wallet de l'iPhone : Mon Réseau IDF peut savoir quand vous validez au portique. Dans l'app Raccourcis › Automatisation › + › Transaction, choisissez votre carte Navigo, « Exécuter immédiatement », puis l'action « Validation au portique Navigo » de Mon Réseau IDF. iOS ne la déclenche pas toujours en mode Express : la ligne ci-dessus montre si elle arrive.")
+                #endif
             }
 
             Section {
@@ -221,7 +228,7 @@ struct SettingsView: View {
                         Text("Développée par \(AppInfo.developer)")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.muted)
-                        Text("Version \(AppInfo.version)")
+                        Text(AppInfo.versionLabel)
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.faint)
                             .monospacedDigit()

@@ -4,6 +4,9 @@ import LigneCore
 /// Journal du trajet en cours : positions iOS (GPS, Wi-Fi, antennes), capteurs, pression, et décisions du
 /// guidage. Gardé sur l'iPhone pour comprendre un trajet raté sous terre et régler la détection sur de
 /// vrais trajets. Rien n'est envoyé : on le partage soi-même depuis Réglages.
+///
+/// Outil de debug : seulement dans la version de test (TestFlight, drapeau OUTILS) et en développement. La
+/// version App Store n'écrit rien, et efface le journal laissé par une ancienne version de test.
 final class TripJournal {
     static let shared = TripJournal()
 
@@ -18,8 +21,16 @@ final class TripJournal {
 
     static var exists: Bool { FileManager.default.fileExists(atPath: url.path) }
 
+    /// Version App Store : le journal d'une ancienne version de test (il contient des positions) est effacé.
+    static func discardIfUnused() {
+        #if !(OUTILS || DEBUG)
+        try? FileManager.default.removeItem(at: url)
+        #endif
+    }
+
     /// Nouveau trajet : le journal repart de zéro (le trajet repris après une relance continue l'ancien).
     func start(_ journey: Journey, resumed: Bool) {
+        #if OUTILS || DEBUG
         queue.async {
             let url = Self.url
             if !resumed || !FileManager.default.fileExists(atPath: url.path) {
@@ -39,19 +50,24 @@ final class TripJournal {
             }
             self.write(lines.joined(separator: "\n") + "\n")
         }
+        #endif
     }
 
     /// Une ligne datée (« fix », « capteurs », « portes », « recalage »…).
     func log(_ text: @autoclosure () -> String) {
+        #if OUTILS || DEBUG
         let line = "\(Self.time(Date())) \(text())\n"
         queue.async { self.write(line) }
+        #endif
     }
 
     func stop() {
+        #if OUTILS || DEBUG
         queue.async {
             try? self.handle?.close()
             self.handle = nil
         }
+        #endif
     }
 
     private func write(_ text: String) {

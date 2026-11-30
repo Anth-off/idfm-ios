@@ -88,14 +88,17 @@ jobs:
       - name: Générer le projet Xcode
         run: xcodegen generate
 
-      - name: Compiler pour le simulateur (sans signature)
+      # La version App Store (Release, sans les outils de debug) ; le test des captures, juste après, compile en
+      # Debug la version avec les outils : les deux variantes sont vérifiées.
+      - name: Compiler la version App Store pour le simulateur (sans signature)
         run: |
           xcodebuild build \
             -quiet \
             -project Ligne.xcodeproj \
             -scheme Ligne \
-            -configuration Debug \
+            -configuration Release \
             -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Compiler le test des captures d'écran

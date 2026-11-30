@@ -102,6 +102,15 @@ Onglet **Actions** › **TestFlight** › **Run workflow**. Le workflow :
 
 Après le traitement par Apple (souvent 10 à 30 minutes), l'invitation arrive par e-mail : installez l'app **TestFlight** sur l'iPhone et acceptez-la. Chaque lancement prend un nouveau numéro de build ; pousser un tag `v1.1` lance aussi l'envoi.
 
+### Deux versions : TestFlight et App Store
+
+Au lancement, le choix **version** décide de ce qui est fabriqué, à partir du même code :
+
+- **TestFlight (avec les outils de debug)**, par défaut : le journal du trajet (Réglages › Suivi sous terre) et le détail du GPS et des capteurs (toucher la pastille de position pendant le guidage). Les réglages affichent « version de test ».
+- **App Store (sans les outils de debug)** : ces outils ne sont pas du tout dans l'app (drapeau de compilation `OUTILS` absent), et le workflow vérifie qu'ils n'y sont pas avant l'envoi. Une fois le build traité par Apple, il est choisi pour la version en préparation dans App Store Connect (ex. 1.0). Cochez **soumettre** pour l'envoyer aussi à Apple pour vérification ; s'il manque quelque chose (confidentialité de l'app, coordonnées pour l'examen…), le résumé du workflow dit quoi et où.
+
+Les deux arrivent dans TestFlight, avec une note « Quoi tester » qui dit laquelle c'est : installez la version App Store une fois avant de la soumettre. Un tag `v1.1` fabrique la version App Store.
+
 **Variables facultatives** (onglet Variables) : `LIGNE_BUNDLE_ID` pour un autre identifiant, `LIGNE_TEAM_ID` si le Team ID n'est pas retrouvé, `TESTER_EMAIL` pour inviter une autre adresse que celle du titulaire.
 
 ## Vraies données PRIM et partage en direct

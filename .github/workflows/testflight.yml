@@ -16,6 +16,18 @@ on:
         description: "Prendre les captures d'écran de l'App Store (iPhone 6,9 pouces, app en démo) et les mettre dans la fiche"
         type: boolean
         default: false
+      version:
+        description: "Version à fabriquer : TestFlight (avec les outils de debug) ou App Store (sans, celle qui est publiée)"
+        type: choice
+        options:
+          - TestFlight (avec les outils de debug)
+          - App Store (sans les outils de debug)
+        default: TestFlight (avec les outils de debug)
+      soumettre:
+        description: "Version App Store : l'envoyer à Apple pour vérification (publiée dès qu'elle est acceptée)"
+        type: boolean
+        default: false
+  # Un tag v1.0, v1.1… fabrique la version App Store (sans l'envoyer à Apple).
   push:
     tags: ["v*"]
 
@@ -163,6 +175,8 @@ jobs:
       LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID || 'com.anthoff.ligne' }}
       LIGNE_TEAM_ID: ${{ vars.LIGNE_TEAM_ID }}
       VENV: ${{ github.workspace }}/.venv-asc
+      # Version App Store (sans les outils de debug) : lancement « App Store » ou tag v1.0, v1.1…
+      APPSTORE: ${{ github.event_name == 'push' || startsWith(inputs.version, 'App Store') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -232,6 +246,14 @@ jobs:
           if [ -z "$ACCOUNT_HOST" ] && [[ "$HETZNER_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             ACCOUNT_HOST="${HETZNER_HOST//./-}.sslip.io"
           fi
+          # Outils de debug (journal du trajet, détail des capteurs) : dans la version TestFlight seulement.
+          if [ "$APPSTORE" = true ]; then
+            outils=""
+            variante="App Store (sans les outils de debug)"
+          else
+            outils="OUTILS"
+            variante="TestFlight (avec les outils de debug)"
+          fi
           {
             echo "LIGNE_BUNDLE_ID = $LIGNE_BUNDLE_ID"
             echo "LIGNE_TEAM_ID = $LIGNE_TEAM_ID"
@@ -239,7 +261,10 @@ jobs:
             echo "LIGNE_PROXY_TOKEN = $token"
             echo "LIGNE_PRIM_KEY = $prim_key"
             echo "LIGNE_ACCOUNT_HOST = $ACCOUNT_HOST"
+            echo "LIGNE_OUTILS = $outils"
           } > Config/Secrets.xcconfig
+          echo "Version : $variante"
+          echo "VARIANTE=$variante" >> "$GITHUB_ENV"
           if [ -n "$ACCOUNT_HOST" ]; then
             echo "Comptes : serveur $ACCOUNT_HOST"
           else
@@ -264,6 +289,21 @@ jobs:
             -archivePath "$RUNNER_TEMP/Ligne.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }}
+
+      # La version App Store ne contient pas du tout les outils de debug : sinon, elle n'est pas envoyée.
+      - name: Vérifier la version (outils de debug)
+        run: |
+          app=$(find "$RUNNER_TEMP/Ligne.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -1)
+          binary="$app/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
+          if strings -a "$binary" | grep -q "Envoyer le journal du dernier trajet"; then outils=oui; else outils=non; fi
+          echo "Outils de debug dans l'app : $outils ($VARIANTE)"
+          if [ "$APPSTORE" = true ] && [ "$outils" = oui ]; then
+            echo "::error::La version App Store contient les outils de debug : elle n'est pas envoyée."
+            exit 1
+          fi
+          if [ "$APPSTORE" != true ] && [ "$outils" = non ]; then
+            echo "::warning::Outils de debug introuvables dans la version TestFlight."
+          fi
 
       # L'archive n'est pas signée : on y appose une signature locale qui porte les droits de l'app
       # (« Se connecter avec Apple »), que l'export reprend en signant pour l'App Store.
@@ -317,11 +357,48 @@ jobs:
       - name: Résumé
         run: |
           {
-            echo "### Build ${{ github.run_number }} envoyé sur TestFlight"
+            echo "### Build ${{ github.run_number }} envoyé : version $VARIANTE"
             echo "- App : \`$LIGNE_BUNDLE_ID\` · données : $DATA_MODE"
             echo "- Groupe de test interne « Équipe Ligne » : reçoit ce build dès qu'Apple a fini de le traiter (souvent 10 à 30 minutes)."
+            if [ "$APPSTORE" = true ]; then
+              echo "- Une fois traité, il est choisi pour la version de l'App Store (job « Build traité »)."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Nettoyer la clé
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc" Config/Secrets.xcconfig "$VENV"
+
+  # Une fois le build traité par Apple : une note dans TestFlight dit de quelle version il s'agit ; la version App
+  # Store est choisie pour la publication (version 1.0 en préparation), et envoyée à Apple si « soumettre » est coché.
+  build-traite:
+    name: Build traité (note TestFlight, version App Store)
+    needs: testflight
+    if: ${{ !cancelled() && needs.testflight.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID || 'com.anthoff.ligne' }}
+      APPSTORE: ${{ github.event_name == 'push' || startsWith(inputs.version, 'App Store') }}
+      SOUMETTRE: ${{ github.event_name == 'workflow_dispatch' && startsWith(inputs.version, 'App Store') && inputs.soumettre }}
+      VENV: ${{ github.workspace }}/.venv-asc
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Attendre le traitement par Apple, puis noter et choisir le build
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          python3 -m venv "$VENV"
+          "$VENV/bin/pip" install --quiet pyjwt cryptography
+          mkdir -p "$RUNNER_TEMP/asc"
+          key="$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          "$VENV/bin/python" scripts/normalize_p8.py "$key"
+          ASC_KEY_PATH="$key" "$VENV/bin/python" scripts/asc.py build-ready ${{ github.run_number }}
+
+      - name: Nettoyer la clé
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc" "$VENV"
