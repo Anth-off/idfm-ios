@@ -406,8 +406,11 @@ AGE_RATING_NONE = [
     "medicalOrTreatmentInformation", "profanityOrCrudeHumor", "sexualContentGraphicAndNudity", "sexualContentOrNudity",
     "violenceCartoonOrFantasy", "violenceRealistic", "violenceRealisticProlongedGraphicOrSadistic", "gunsOrOtherWeapons",
 ]
+# Réseaux sociaux, rencontres : non. Contenu créé par les utilisateurs : non plus, les signalements sont des
+# choix prédéfinis, sans texte libre (expliqué dans les notes pour l'examen). Le partage de position (trajet
+# partagé avec un proche) reste à déclarer par le développeur dans App Store Connect.
 AGE_RATING_FALSE = ["gambling", "unrestrictedWebAccess", "lootBox", "messagingAndChat", "advertising", "parentalControls",
-                    "ageAssurance", "healthOrWellnessTopics"]
+                    "ageAssurance", "healthOrWellnessTopics", "socialMedia", "userGeneratedContent", "datingAndRelationships"]
 
 
 def patch(client, kind, resource_id, attributes, lines, label):
@@ -553,21 +556,23 @@ def free_price(client, app_id, lines):
 
 
 def availability(client, app_id, lines):
-    """Disponible dans tous les pays (sauf la Chine continentale), si rien n'a encore été choisi."""
+    """Disponible dans tous les pays (sauf la Chine continentale), si rien n'a encore été choisi.
+    Apple veut chaque pays dans la demande : ceux qu'on exclut y figurent, marqués « non disponible »."""
     if not missing(client, f"/apps/{app_id}/appAvailabilityV2"):
         lines.append("- Disponibilité : déjà choisie")
         return False
-    territories = [t["id"] for t in client.call("GET", f"/territories?{query({'limit': 200})}")["data"]
-                   if t["id"] not in EXCLUDED_TERRITORIES]
+    territories = [t["id"] for t in client.call("GET", f"/territories?{query({'limit': 200})}")["data"]]
     client.call("POST", f"{API_V2}/appAvailabilities", {
         "data": {"type": "appAvailabilities", "attributes": {"availableInNewTerritories": True}, "relationships": {
             "app": {"data": {"type": "apps", "id": app_id}},
             "territoryAvailabilities": {"data": [{"type": "territoryAvailabilities", "id": f"${{{t}}}"} for t in territories]},
         }},
-        "included": [{"type": "territoryAvailabilities", "id": f"${{{t}}}", "attributes": {"available": True},
+        "included": [{"type": "territoryAvailabilities", "id": f"${{{t}}}",
+                      "attributes": {"available": t not in EXCLUDED_TERRITORIES},
                       "relationships": {"territory": {"data": {"type": "territories", "id": t}}}} for t in territories],
     })
-    lines.append(f"- Disponibilité : {len(territories)} pays et régions (tous sauf la Chine continentale)")
+    available = sum(1 for t in territories if t not in EXCLUDED_TERRITORIES)
+    lines.append(f"- Disponibilité : {available} pays et régions (tous sauf la Chine continentale)")
     return True
 
 

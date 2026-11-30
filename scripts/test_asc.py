@@ -240,7 +240,8 @@ class StoreListingTests(unittest.TestCase):
             ("GET", "/appInfos/i1/appInfoLocalizations", {"data": [{"id": "il1", "attributes": {"subtitle": None}}]}),
             ("PATCH", "/appInfoLocalizations/il1", {"data": {}}),
             ("GET", "/appInfos/i1/ageRatingDeclaration", {"data": {"id": "a1", "attributes": {
-                "violenceRealistic": None, "gambling": None, "userGeneratedContent": None, "contests": "NONE"}}}),
+                "violenceRealistic": None, "gambling": None, "userGeneratedContent": None, "contests": "NONE",
+                "sharedLocation": None}}}),
             ("PATCH", "/ageRatingDeclarations/a1", {"data": {}}),
             ("GET", "/appStoreVersions/v1/appStoreReviewDetail", {"data": None}),
             ("POST", "/appStoreReviewDetails", {"data": {}}),
@@ -259,8 +260,8 @@ class StoreListingTests(unittest.TestCase):
         self.assertEqual(texts, {"description": "Desc", "promotionalText": "Promo", "supportUrl": "https://h.sslip.io/support"},
                          "les mots-clés déjà à jour ne sont pas renvoyés")
         age = calls[("PATCH", "/ageRatingDeclarations/a1")]["data"]["attributes"]
-        self.assertEqual(age, {"violenceRealistic": "NONE", "gambling": False})
-        self.assertTrue(any("userGeneratedContent" in line for line in lines), "question nouvelle : laissée à l'utilisateur")
+        self.assertEqual(age, {"violenceRealistic": "NONE", "gambling": False, "userGeneratedContent": False})
+        self.assertTrue(any("sharedLocation" in line for line in lines), "partage de position : laissé au développeur")
         categories = calls[("PATCH", "/appInfos/i1")]["data"]["relationships"]
         self.assertEqual(categories["primaryCategory"]["data"]["id"], "NAVIGATION")
         self.assertEqual(calls[("POST", "/appStoreReviewDetails")]["data"]["attributes"]["notes"], "Notes")
@@ -289,9 +290,10 @@ class ReleaseSetupTests(unittest.TestCase):
         self.assertEqual(price["data"]["relationships"]["baseTerritory"]["data"]["id"], "FRA")
         self.assertEqual(price["included"][0]["relationships"]["appPricePoint"]["data"]["id"], "pp-0", "le palier gratuit")
         places = posts["https://api.appstoreconnect.apple.com/v2/appAvailabilities"]
-        self.assertEqual([i["relationships"]["territory"]["data"]["id"] for i in places["included"]], ["FRA", "USA"])
+        included = {i["relationships"]["territory"]["data"]["id"]: i["attributes"]["available"] for i in places["included"]}
+        self.assertEqual(included, {"FRA": True, "CHN": False, "USA": True}, "chaque pays, la Chine marquée non disponible")
         self.assertTrue(places["data"]["attributes"]["availableInNewTerritories"])
-        self.assertEqual(len(places["data"]["relationships"]["territoryAvailabilities"]["data"]), 2)
+        self.assertEqual(len(places["data"]["relationships"]["territoryAvailabilities"]["data"]), 3)
         self.assertEqual(posts["/appStoreVersions/v1/relationships/build"], {"data": {"type": "builds", "id": "b35"}})
         builds_query = next(c[1] for c in client.calls if c[1].startswith("/builds?"))
         self.assertIn("preReleaseVersion.version%5D=1.0", builds_query)
