@@ -768,6 +768,34 @@ def build_ready(client, env, number, sleep=time.sleep):
     return lines
 
 
+def submit_version(client, env):
+    """Envoi à Apple sans nouveau build : la version en préparation, avec le build App Store déjà choisi."""
+    app_id = find_app(client, env["LIGNE_BUNDLE_ID"])
+    if not app_id:
+        fail(f"Aucune app {env['LIGNE_BUNDLE_ID']} dans App Store Connect.")
+    versions = client.call("GET", f"/apps/{app_id}/appStoreVersions?{query({'filter[platform]': 'IOS', 'limit': 10})}")["data"]
+    editable = [v for v in versions if version_state(v) in EDITABLE_VERSION_STATES | {"READY_FOR_REVIEW"}]
+    if not editable:
+        if any(version_state(v) in ("WAITING_FOR_REVIEW", "IN_REVIEW") for v in versions):
+            summary(["### Envoi à Apple", "- Déjà fait : vérification en attente ou en cours"])
+            return
+        fail("Aucune version en préparation dans App Store Connect (« + Version ou plateforme »).")
+    version = editable[0]
+    try:
+        build = client.call("GET", f"/appStoreVersions/{version['id']}/build").get("data")
+    except ApiError as error:
+        if error.status != 404:
+            raise
+        build = None
+    if not build:
+        fail("Aucun build choisi pour cette version : lancez d'abord la version App Store (« app » coché).")
+    lines = [f"- Version {version['attributes'].get('versionString')}, build {build['attributes'].get('version')}"]
+    if not submit_for_review(client, app_id, version, lines):
+        summary(["### Envoi à Apple", *lines])
+        fail("Apple refuse l'envoi pour vérification tant qu'il manque des éléments : voir la liste ci-dessus.")
+    summary(["### Envoi à Apple", *lines])
+
+
 # --- screenshots ----------------------------------------------------------------
 
 SCREENSHOT_TYPE = "APP_IPHONE_67"  # 6,7 et 6,9 pouces (1290 × 2796, 1320 × 2868)
@@ -856,10 +884,10 @@ WITH_ARGUMENT = {"screenshots": "DOSSIER", "build-ready": "NUMÉRO_DU_BUILD"}
 
 
 def main(argv):
-    commands = ("prepare", "add-tester", "status", "invite", "app-info", "screenshots", "build-ready")
+    commands = ("prepare", "add-tester", "status", "invite", "app-info", "screenshots", "build-ready", "submit")
     if len(argv) < 2 or argv[1] not in commands or (argv[1] in WITH_ARGUMENT) != (len(argv) == 3):
         sys.exit("usage : asc.py prepare | add-tester | status | invite | app-info | screenshots DOSSIER"
-                 " | build-ready NUMÉRO_DU_BUILD")
+                 " | build-ready NUMÉRO_DU_BUILD | submit")
     env = {name: os.environ.get(name, "").strip() for name in
            ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID", "LIGNE_TEAM_ID", "TESTER_EMAIL",
             "APP_NAME", "ACCOUNT_HOST", "REVIEW_CONTACT_EMAIL", "REVIEW_CONTACT_PHONE",
@@ -883,6 +911,8 @@ def main(argv):
             screenshots(client, env, argv[2])
         elif argv[1] == "build-ready":
             build_ready(client, env, argv[2])
+        elif argv[1] == "submit":
+            submit_version(client, env)
         elif argv[1] == "app-info":
             app_info(client, env)
             fiche_path = os.environ.get("FICHE_PATH", os.path.join(os.path.dirname(__file__), "..", "store", "fiche.json"))

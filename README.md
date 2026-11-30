@@ -111,6 +111,8 @@ Au lancement, le choix **version** décide de ce qui est fabriqué, à partir du
 
 Les deux arrivent dans TestFlight, avec une note « Quoi tester » qui dit laquelle c'est : installez la version App Store une fois avant de la soumettre. Un tag `v1.1` fabrique la version App Store.
 
+Pour envoyer à Apple la version App Store déjà prête, sans nouveau build : **app** décoché, **version** App Store, **soumettre** coché.
+
 **Variables facultatives** (onglet Variables) : `LIGNE_BUNDLE_ID` pour un autre identifiant, `LIGNE_TEAM_ID` si le Team ID n'est pas retrouvé, `TESTER_EMAIL` pour inviter une autre adresse que celle du titulaire.
 
 ## Vraies données PRIM et partage en direct

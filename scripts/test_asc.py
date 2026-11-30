@@ -476,6 +476,37 @@ class BuildReadyTests(unittest.TestCase):
         self.assertFalse([c for c in client.calls if c[0] == "PATCH"], "rien n'est envoyé")
 
 
+class SubmitVersionTests(unittest.TestCase):
+    def setUp(self):
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+    def test_sends_the_version_with_its_chosen_build(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/appStoreVersions", {"data": [
+                {"id": "v1", "attributes": {"versionString": "1.0", "appStoreState": "PREPARE_FOR_SUBMISSION"}}]}),
+            ("GET", "/appStoreVersions/v1/build", {"data": {"id": "b53", "attributes": {"version": "53"}}}),
+            ("GET", "/reviewSubmissions?", {"data": []}),
+            ("POST", "/reviewSubmissions", {"data": {"id": "s1", "attributes": {"state": "READY_FOR_REVIEW"}}}),
+            ("GET", "/reviewSubmissions/s1/items", {"data": []}),
+            ("POST", "/reviewSubmissionItems", {"data": {}}),
+            ("PATCH", "/reviewSubmissions/s1", {"data": {}}),
+        ])
+        asc.submit_version(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne"})
+        self.assertEqual(client.calls[-1][2]["data"]["attributes"], {"submitted": True})
+
+    def test_without_a_chosen_build_nothing_is_sent(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/appStoreVersions", {"data": [
+                {"id": "v1", "attributes": {"versionString": "1.0", "appStoreState": "PREPARE_FOR_SUBMISSION"}}]}),
+            ("GET", "/appStoreVersions/v1/build", {"data": None}),
+        ])
+        with self.assertRaises(SystemExit):
+            asc.submit_version(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne"})
+        self.assertFalse([c for c in client.calls if "reviewSubmission" in c[1]])
+
+
 class TokenRenewalTests(unittest.TestCase):
     def test_new_session_key_after_ten_minutes(self):
         now = [0.0]

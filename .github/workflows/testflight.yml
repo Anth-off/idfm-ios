@@ -24,7 +24,7 @@ on:
           - App Store (sans les outils de debug)
         default: TestFlight (avec les outils de debug)
       soumettre:
-        description: "Version App Store : l'envoyer à Apple pour vérification (publiée dès qu'elle est acceptée)"
+        description: "Version App Store : l'envoyer à Apple pour vérification (publiée dès qu'elle est acceptée). Avec « app » décoché : envoie la version déjà prête, sans nouveau build"
         type: boolean
         default: false
   # Un tag v1.0, v1.1… fabrique la version App Store (sans l'envoyer à Apple).
@@ -368,6 +368,37 @@ jobs:
       - name: Nettoyer la clé
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc" Config/Secrets.xcconfig "$VENV"
+
+  # Envoi à Apple sans nouveau build (« app » décoché, version App Store, « soumettre » coché) : la version en
+  # préparation part en vérification avec le build App Store déjà choisi, une fois la fiche mise à jour.
+  soumission:
+    name: Envoi à Apple pour vérification
+    needs: fiche
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.app && inputs.soumettre && startsWith(inputs.version, 'App Store') }}
+    runs-on: ubuntu-latest
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID || 'com.anthoff.ligne' }}
+      VENV: ${{ github.workspace }}/.venv-asc
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Envoyer la version à Apple
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          python3 -m venv "$VENV"
+          "$VENV/bin/pip" install --quiet pyjwt cryptography
+          mkdir -p "$RUNNER_TEMP/asc"
+          key="$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          "$VENV/bin/python" scripts/normalize_p8.py "$key"
+          ASC_KEY_PATH="$key" "$VENV/bin/python" scripts/asc.py submit
+
+      - name: Nettoyer la clé
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc" "$VENV"
 
   # Une fois le build traité par Apple : une note dans TestFlight dit de quelle version il s'agit ; la version App
   # Store est choisie pour la publication (version 1.0 en préparation), et envoyée à Apple si « soumettre » est coché.
