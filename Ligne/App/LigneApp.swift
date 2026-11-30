@@ -77,7 +77,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 model.resumeActiveTripIfNeeded()
-                model.releaseIfIdle(foreground: true)
+                model.releaseIfIdle()
                 model.guidance?.refreshNow()
                 // Le profil se met à jour à chaque retour dans l'app (changements faits sur un autre appareil),
                 // et les alertes du serveur sont relevées.
@@ -86,13 +86,13 @@ struct RootView: View {
                     await model.account.relayAlerts()
                 }
             } else if phase == .background {
-                model.releaseIfIdle(foreground: false)
+                model.releaseIfIdle()
                 if model.account.isSignedIn { AppDelegate.scheduleRefresh() }
             }
         }
         .onAppear {
             model.resumeActiveTripIfNeeded()
-            if UIApplication.shared.applicationState != .background { model.releaseIfIdle(foreground: true) }
+            if UIApplication.shared.applicationState != .background { model.releaseIfIdle() }
             model.account.checkAppleCredential()
             if model.account.isSignedIn { Task { await model.account.enableNotifications() } }
         }

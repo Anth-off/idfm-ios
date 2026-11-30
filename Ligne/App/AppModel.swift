@@ -166,9 +166,9 @@ final class AppModel {
 
     /// Aucun trajet guidé (ou trajet terminé) : plus de localisation en arrière-plan, plus de Live Activity
     /// orpheline. Appelé à chaque retour au premier plan et à chaque passage en arrière-plan.
-    func releaseIfIdle(foreground: Bool) {
+    func releaseIfIdle() {
         if let guidance, guidance.progress.phase != .arrived { return }
-        location.releaseAll(foreground: foreground)
+        location.releaseAll()
         if guidance == nil { Task { await LiveActivityController.endOrphans() } }
     }
 
