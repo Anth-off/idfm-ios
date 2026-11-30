@@ -1,5 +1,7 @@
 """Tests de scripts/asc.py avec un faux App Store Connect (aucun appel réseau)."""
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -505,6 +507,41 @@ class SubmitVersionTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             asc.submit_version(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne"})
         self.assertFalse([c for c in client.calls if "reviewSubmission" in c[1]])
+
+
+class FeedbackTests(unittest.TestCase):
+    def test_comments_screenshots_and_crashes_are_saved_not_printed(self):
+        folder = tempfile.mkdtemp()
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/betaFeedbackScreenshotSubmissions?", {"data": [{"id": "fb1234567890", "attributes": {
+                "createdDate": "2026-11-30T19:00:00Z", "comment": "La carte reste grise", "email": "testeur@exemple.fr",
+                "deviceModel": "iPhone17,1", "osVersion": "26.1",
+                "screenshots": [{"url": "https://exemple/capture.png", "width": 1206, "height": 2622}]},
+                "relationships": {"build": {"data": {"type": "builds", "id": "b53"}}}}],
+                "included": [{"type": "builds", "id": "b53", "attributes": {"version": "53"}}]}),
+            ("GET", "/apps/app1/betaFeedbackCrashSubmissions?", asc.ApiError(400, "tri inconnu")),
+            ("GET", "/apps/app1/betaFeedbackCrashSubmissions?", {"data": [{"id": "cr1234567890", "attributes": {
+                "createdDate": "2026-11-30T19:05:00Z", "comment": None}}]}),
+            ("GET", "/betaFeedbackCrashSubmissions/cr1234567890/crashLog", {"data": {"attributes": {"logText": "Thread 0 crashed"}}}),
+        ])
+        fetched = []
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            entries = asc.feedback(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne"}, folder,
+                                   fetch=lambda url: fetched.append(url) or b"PNG")
+        self.assertEqual(fetched, ["https://exemple/capture.png"])
+        self.assertEqual([e["build"] for e in entries], ["53", None])
+        files = sorted(os.listdir(folder))
+        self.assertIn("commentaires.json", files)
+        self.assertIn("2026-11-30T19-00-00-fb123456-1.png", files)
+        self.assertIn("2026-11-30T19-05-00-cr123456-plantage.txt", files)
+        with open(os.path.join(folder, "resume.txt"), encoding="utf-8") as handle:
+            self.assertIn("Commentaire : La carte reste grise", handle.read())
+        printed = output.getvalue()
+        self.assertIn("1 commentaire(s), 1 plantage(s)", printed)
+        self.assertNotIn("testeur@exemple.fr", printed)
+        self.assertNotIn("La carte reste grise", printed, "dépôt public : le journal ne montre rien de personnel")
 
 
 class TokenRenewalTests(unittest.TestCase):

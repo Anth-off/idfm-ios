@@ -796,6 +796,106 @@ def submit_version(client, env):
     summary(["### Envoi à Apple", *lines])
 
 
+# --- feedback : commentaires envoyés depuis TestFlight -------------------------------
+
+def fetch_file(url):
+    request = urllib.request.Request(url)
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read()
+
+
+def image_urls(value):
+    """Les adresses des captures d'un commentaire (« url », ou « templateUrl » à compléter), où qu'elles soient."""
+    found = []
+    if isinstance(value, dict):
+        if isinstance(value.get("url"), str):
+            found.append(value["url"])
+        elif isinstance(value.get("templateUrl"), str):
+            width, height = value.get("width") or 1290, value.get("height") or 2796
+            found.append(value["templateUrl"].replace("{w}", str(width)).replace("{h}", str(height)).replace("{f}", "png"))
+        else:
+            for item in value.values():
+                found += image_urls(item)
+    elif isinstance(value, list):
+        for item in value:
+            found += image_urls(item)
+    return found
+
+
+def list_feedback(client, path):
+    """Les plus récents d'abord, avec le numéro de leur build ; sans tri si l'API ne le permet pas."""
+    for params in ({"limit": 50, "sort": "-createdDate", "include": "build"}, {"limit": 50}):
+        try:
+            response = client.call("GET", f"{path}?{query(params)}")
+        except ApiError as error:
+            if error.status != 400:
+                raise
+            continue
+        builds = {b["id"]: (b.get("attributes") or {}).get("version")
+                  for b in response.get("included") or [] if b.get("type") == "builds"}
+        items = response.get("data") or []
+        for item in items:
+            link = ((item.get("relationships") or {}).get("build") or {}).get("data") or {}
+            item["buildNumber"] = builds.get(link.get("id"))
+        return items
+    return []
+
+
+def feedback(client, env, folder, fetch=fetch_file):
+    """Commentaires TestFlight (texte, captures, plantages) dans un dossier. Le journal n'affiche que leur nombre :
+    le dépôt est public, le workflow chiffre le dossier avant de le garder."""
+    app_id = find_app(client, env["LIGNE_BUNDLE_ID"])
+    if not app_id:
+        fail(f"Aucune app {env['LIGNE_BUNDLE_ID']} dans App Store Connect.")
+    os.makedirs(folder, exist_ok=True)
+    everything, summary_lines, counts = [], [], {}
+    for kind, label in (("betaFeedbackScreenshotSubmissions", "commentaire"), ("betaFeedbackCrashSubmissions", "plantage")):
+        try:
+            items = list_feedback(client, f"/apps/{app_id}/{kind}")
+        except ApiError as error:
+            print(f"::warning::{kind} : refusé ({error.status}) : {brief(error.body)}")
+            continue
+        counts[label] = len(items)
+        for item in items:
+            attributes = item.get("attributes") or {}
+            entry = {"type": kind, "id": item.get("id"), "attributes": attributes, "build": item.get("buildNumber")}
+            stamp = (attributes.get("createdDate") or "")[:19].replace(":", "-")
+            saved = []
+            for index, url in enumerate(image_urls(attributes.get("screenshots"))):
+                name = f"{stamp}-{item['id'][:8]}-{index + 1}.png"
+                try:
+                    with open(os.path.join(folder, name), "wb") as handle:
+                        handle.write(fetch(url))
+                    saved.append(name)
+                except Exception as error:  # noqa: BLE001 (une capture expirée n'arrête pas les autres)
+                    saved.append(f"{name} : non téléchargée ({error})")
+            entry["captures"] = saved
+            if kind == "betaFeedbackCrashSubmissions":
+                try:
+                    log = client.call("GET", f"/{kind}/{item['id']}/crashLog").get("data") or {}
+                    text = (log.get("attributes") or {}).get("logText") or ""
+                    name = f"{stamp}-{item['id'][:8]}-plantage.txt"
+                    with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                        handle.write(text)
+                    entry["journal"] = name
+                except ApiError as error:
+                    entry["journal"] = f"non lu ({error.status})"
+            everything.append(entry)
+            summary_lines += [
+                f"## {label} · {attributes.get('createdDate', '?')} · build {entry['build'] or '?'}",
+                f"Appareil : {attributes.get('deviceModel', '?')} · iOS {attributes.get('osVersion', '?')}",
+                f"Commentaire : {attributes.get('comment') or '(aucun)'}",
+                f"Captures : {', '.join(saved) or 'aucune'}",
+                "",
+            ]
+    with open(os.path.join(folder, "commentaires.json"), "w", encoding="utf-8") as handle:
+        json.dump(everything, handle, ensure_ascii=False, indent=2)
+    with open(os.path.join(folder, "resume.txt"), "w", encoding="utf-8") as handle:
+        handle.write("\n".join(summary_lines) or "Aucun commentaire.\n")
+    print("Commentaires TestFlight : " + ", ".join(f"{n} {label}(s)" for label, n in counts.items()))
+    return everything
+
+
 # --- screenshots ----------------------------------------------------------------
 
 SCREENSHOT_TYPE = "APP_IPHONE_67"  # 6,7 et 6,9 pouces (1290 × 2796, 1320 × 2868)
@@ -880,14 +980,15 @@ def screenshots(client, env, folder, sender=upload, sleep=time.sleep):
     return lines
 
 
-WITH_ARGUMENT = {"screenshots": "DOSSIER", "build-ready": "NUMÉRO_DU_BUILD"}
+WITH_ARGUMENT = {"screenshots": "DOSSIER", "build-ready": "NUMÉRO_DU_BUILD", "feedback": "DOSSIER"}
 
 
 def main(argv):
-    commands = ("prepare", "add-tester", "status", "invite", "app-info", "screenshots", "build-ready", "submit")
+    commands = ("prepare", "add-tester", "status", "invite", "app-info", "screenshots", "build-ready", "submit",
+                "feedback")
     if len(argv) < 2 or argv[1] not in commands or (argv[1] in WITH_ARGUMENT) != (len(argv) == 3):
         sys.exit("usage : asc.py prepare | add-tester | status | invite | app-info | screenshots DOSSIER"
-                 " | build-ready NUMÉRO_DU_BUILD | submit")
+                 " | build-ready NUMÉRO_DU_BUILD | submit | feedback DOSSIER")
     env = {name: os.environ.get(name, "").strip() for name in
            ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID", "LIGNE_TEAM_ID", "TESTER_EMAIL",
             "APP_NAME", "ACCOUNT_HOST", "REVIEW_CONTACT_EMAIL", "REVIEW_CONTACT_PHONE",
@@ -913,6 +1014,8 @@ def main(argv):
             build_ready(client, env, argv[2])
         elif argv[1] == "submit":
             submit_version(client, env)
+        elif argv[1] == "feedback":
+            feedback(client, env, argv[2])
         elif argv[1] == "app-info":
             app_info(client, env)
             fiche_path = os.environ.get("FICHE_PATH", os.path.join(os.path.dirname(__file__), "..", "store", "fiche.json"))
