@@ -170,6 +170,8 @@ jobs:
         if: steps.check.outputs.skip != '1'
         run: |
           $SSH "cd $DIR && docker compose up -d --build --remove-orphans && docker image prune -f >/dev/null"
+          # Mémoire du serveur (la carte en temps réel en utilise environ 1 Go).
+          $SSH "free -m | head -2; nproc" || true
           # Sauvegarde de la base chaque nuit à 3 h (14 gardées).
           $SSH "(crontab -l 2>/dev/null | grep -v mon-reseau-idf-sauvegarde; echo '0 3 * * * cd $DIR && docker compose exec -T api node --disable-warning=ExperimentalWarning src/backup.js >> /var/log/mon-reseau-idf-sauvegarde.log 2>&1 # mon-reseau-idf-sauvegarde') | crontab -"
 

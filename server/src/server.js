@@ -1,6 +1,7 @@
 // Point d'entrée : lit la configuration (variables d'environnement), ouvre la base et sert l'API.
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { dirname, join } from 'node:path';
 import { AlertEngine } from './alerts.js';
 import { APNs } from './apns.js';
 import { AppleAuth } from './apple.js';
@@ -8,6 +9,7 @@ import { createApp } from './app.js';
 import { openStore } from './db.js';
 import { Prim } from './prim.js';
 import { createRelay } from './relay.js';
+import { startVehicleService } from './vehicles-service.js';
 
 function env(name, fallback = null) {
   const value = process.env[name];
@@ -18,7 +20,8 @@ const privateKeyFile = env('APPLE_PRIVATE_KEY_FILE');
 const privateKey = env('APPLE_PRIVATE_KEY') ?? (privateKeyFile ? readFileSync(privateKeyFile, 'utf8') : null);
 const clientIds = env('APPLE_CLIENT_IDS', 'com.anthoff.ligne').split(',').map((id) => id.trim()).filter(Boolean);
 
-const store = openStore(env('DATABASE_PATH', './data/mon-reseau-idf.db'));
+const databasePath = env('DATABASE_PATH', './data/mon-reseau-idf.db');
+const store = openStore(databasePath);
 const apple = new AppleAuth({ clientIds, teamId: env('APPLE_TEAM_ID'), keyId: env('APPLE_KEY_ID'), privateKey });
 const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
 
@@ -44,11 +47,22 @@ const push = new APNs({
 const engine = new AlertEngine({ store, prim, push, log });
 engine.start(Number(env('ALERTS_INTERVAL_SECONDS', '300')) * 1000);
 
+// Carte en temps réel : la requête globale de PRIM (tout le réseau) toutes les 90 s, dans un fil à part.
+const vehicles = env('PRIM_API_KEY') && env('VEHICLES') !== 'off'
+  ? startVehicleService({
+    primKey: env('PRIM_API_KEY'),
+    dir: join(dirname(databasePath), 'opendata'),
+    interval: Number(env('VEHICLES_INTERVAL_SECONDS', '90')) * 1000,
+    log,
+  })
+  : null;
+
 const handle = createApp({
   store,
   apple,
   engine,
   relay,
+  vehicles,
   config: {
     sessionDays: Number(env('SESSION_DAYS', '180')),
     trustProxy: env('TRUST_PROXY') === '1',
@@ -80,6 +94,8 @@ server.listen(port, () => {
 const cleanup = setInterval(() => {
   store.kvCleanup(Date.now());
   if (relay) log(`PRIM aujourd'hui (${relay.usage.day}) : ${relay.usage.upstream} requêtes envoyées pour ${relay.usage.served} servies (le reste vient du cache)`);
+  const map = vehicles?.state;
+  if (map?.usage) log(`Carte : ${map.usage.requests} requêtes globales aujourd'hui (${map.usage.failures} en échec), ${map.snapshot?.vehicles.length ?? 0} véhicules placés`);
   const removed = store.deleteExpiredSessions(Date.now());
   if (removed) log(`${removed} session(s) expirée(s) effacée(s)`);
   store.optimize();
@@ -89,6 +105,7 @@ cleanup.unref();
 function stop(signal) {
   log(`${signal} : arrêt`);
   engine.stop();
+  vehicles?.stop();
   push.close();
   server.close(() => {
     store.close();

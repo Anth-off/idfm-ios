@@ -1,5 +1,5 @@
 // L'API HTTP : comptes (Se connecter avec Apple), profil, synchronisation et habitudes.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { AuthError } from './apple.js';
 import { HTTPError, RateLimiter } from './http.js';
 import { KINDS as REPORT_KINDS, POSITIONS, activeGroups, cleanLine, groupKey, lineKey, normalized } from './community.js';
@@ -8,6 +8,7 @@ import { computeHabits } from './habits.js';
 import { privacyPage } from './privacy.js';
 import { isRelayPath, sendWebResponse, toWebRequest } from './relay.js';
 import { supportPage } from './support.js';
+import { MODES as VEHICLE_MODES } from './vehicles-service.js';
 import { createWeb } from './web.js';
 
 const DAY = 86400_000;
@@ -33,7 +34,7 @@ function cleanString(value, max) {
  * @param {import('./db.js').Store} deps.store
  * @param {import('./apple.js').AppleAuth} deps.apple
  */
-export function createApp({ store, apple, engine = null, relay = null, web = null, config = {}, now = () => Date.now(), log = () => {} }) {
+export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, config = {}, now = () => Date.now(), log = () => {} }) {
   // Le site web (app web et son API) : servi à la même adresse que l'API des comptes et le relais.
   const site = web ?? createWeb({ relay, appToken: config.appToken ?? null, config, now, log });
   const sessionDays = config.sessionDays ?? 180;
@@ -399,7 +400,40 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       const { user } = authenticate(req);
       return { status: 200, body: habitsOf(user.id) };
     },
+
+    // Carte en temps réel : les véhicules d'une zone (bbox = ouest,sud,est,nord), avec leur trajectoire des
+    // 3 prochaines minutes. Réservée à l'app (son jeton, comme le relais PRIM).
+    'GET /v1/vehicles': (req, url) => {
+      requireAppToken(req);
+      if (!vehicles?.ready()) throw new HTTPError(503, 'not_ready', 'Carte en temps réel en préparation : réessayez dans une minute.', { 'retry-after': '60' });
+      const bbox = (url.searchParams.get('bbox') ?? '').split(',').map(Number);
+      if (bbox.length !== 4 || bbox.some((v) => !Number.isFinite(v)) || bbox[0] >= bbox[2] || bbox[1] >= bbox[3]
+          || bbox[2] - bbox[0] > 1.5 || bbox[3] - bbox[1] > 1) {
+        throw new HTTPError(400, 'bad_bbox', 'Zone invalide (ouest,sud,est,nord ; au plus 1,5° × 1°)');
+      }
+      const wanted = (url.searchParams.get('modes') ?? '').split(',').filter((m) => VEHICLE_MODES.has(m));
+      const limit = Math.max(1, Math.min(600, Number(url.searchParams.get('limit')) || 400));
+      const body = vehicles.query({ bbox, modes: wanted.length ? new Set(wanted) : null, limit, nowSec: Math.round(now() / 1000) });
+      return { status: 200, body };
+    },
+
+    'GET /v1/vehicle': (req, url) => {
+      requireAppToken(req);
+      const detail = vehicles?.detail(url.searchParams.get('id') ?? '');
+      if (!detail) throw new HTTPError(404, 'not_found', 'Véhicule introuvable (il a peut-être fini sa course).');
+      return { status: 200, body: detail };
+    },
   };
+
+  /** L'app s'identifie par son jeton (le même que pour le relais PRIM), quand le serveur en a un. */
+  function requireAppToken(req) {
+    const expected = config.appToken;
+    if (!expected) return;
+    const given = req.headers['x-ligne-token'];
+    const a = Buffer.from(typeof given === 'string' ? given : '');
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HTTPError(401, 'unauthorized', 'Jeton d\'application manquant ou invalide.');
+  }
 
   return async function handle(req, res) {
     const started = now();
