@@ -18,8 +18,11 @@ import urllib.parse
 import urllib.request
 
 BASE = "https://prim.iledefrance-mobilites.fr/marketplace"
-STATIONS = ["Châtelet", "Nation", "Gare du Nord", "Gare Saint-Lazare", "Porte de Vincennes", "La Défense", "Juvisy"]
-MAX_QUAYS = 7
+STATIONS = ["Châtelet", "Nation", "Gare du Nord", "Gare Saint-Lazare", "Porte de Vincennes", "La Défense", "Juvisy",
+            "Massy - Palaiseau", "Gare de Lyon"]
+MAX_QUAYS = 8
+# RER et trains : leurs quais (« monomodalStopPlace ») ne figurent pas toujours parmi les 40 premiers départs.
+RAIL_MODES = ["physical_mode:RapidTransit", "physical_mode:LocalTrain"]
 
 
 def get(path, params, key):
@@ -36,6 +39,16 @@ def get(path, params, key):
 def number(identifier):
     match = re.search(r":(\d+)$", identifier or "")
     return match.group(1) if match else None
+
+
+def siri_refs(stop_point):
+    """Les références « Prochains passages » à essayer pour un quai du Calculateur."""
+    n = number(stop_point)
+    if not n:
+        return []
+    if "monomodalStopPlace" in stop_point:
+        return [f"STIF:StopArea:SP:{n}:", f"STIF:StopPoint:Q:{n}:"]
+    return [f"STIF:StopPoint:Q:{n}:"]
 
 
 def main(argv):
@@ -56,17 +69,25 @@ def main(argv):
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
         status, departures = get(f"v2/navitia/stop_areas/{area['id']}/departures",
                                  {"count": 40, "data_freshness": "realtime", "depth": 2}, key)
+        rail = {}
+        for mode in RAIL_MODES:
+            code, answer = get(f"v2/navitia/stop_areas/{area['id']}/{mode}/departures",
+                               {"count": 30, "data_freshness": "realtime", "depth": 2}, key)
+            if code == 200:
+                rail[mode] = answer
         quays = {}
-        for departure in departures.get("departures", []):
-            stop_point = (departure.get("stop_point") or {}).get("id")
-            line = ((departure.get("route") or {}).get("line") or {}).get("id")
-            if stop_point and line and len(quays) < MAX_QUAYS:
-                quays.setdefault(stop_point, line)
-        result = {"zone": area, "navitia_departs_zone": departures, "siri_quais": {}, "siri_zone": {}}
+        for source in [*rail.values(), departures]:
+            for departure in source.get("departures", []):
+                stop_point = (departure.get("stop_point") or {}).get("id")
+                line = ((departure.get("route") or {}).get("line") or {}).get("id")
+                if stop_point and line and len(quays) < MAX_QUAYS:
+                    quays.setdefault(stop_point, line)
+        result = {"zone": area, "navitia_departs_zone": departures, "navitia_departs_rail": rail,
+                  "siri_quais": {}, "siri_zone": {}}
         for stop_point in quays:
-            ref = f"STIF:StopPoint:Q:{number(stop_point)}:"
-            status, siri = get("stop-monitoring", {"MonitoringRef": ref}, key)
-            result["siri_quais"][stop_point] = {"statut": status, "ref": ref, "reponse": siri}
+            for ref in siri_refs(stop_point):
+                status, siri = get("stop-monitoring", {"MonitoringRef": ref}, key)
+                result["siri_quais"][f"{stop_point}|{ref}"] = {"statut": status, "ref": ref, "reponse": siri}
         area_ref = f"STIF:StopArea:SP:{number(area['id'])}:"
         status, siri = get("stop-monitoring", {"MonitoringRef": area_ref}, key)
         result["siri_zone"] = {"statut": status, "ref": area_ref, "reponse": siri}
