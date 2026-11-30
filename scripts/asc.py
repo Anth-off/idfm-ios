@@ -34,6 +34,15 @@ class ApiError(Exception):
         self.body = body
 
 
+def brief(body):
+    """Le motif d'un refus d'App Store Connect, sur une ligne (code et détail de chaque erreur)."""
+    try:
+        errors = json.loads(body).get("errors") or []
+    except (ValueError, AttributeError):
+        return " ".join(str(body).split())[:1500]
+    return " | ".join(f"{e.get('code', '?')} : {e.get('detail') or e.get('title') or ''}" for e in errors)[:1500] or str(body)[:1500]
+
+
 def fail(message):
     print(f"::error::{message}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -323,7 +332,7 @@ def invite(client, env):
             sent += 1
             print(f"Invitation renvoyée à {mask(tester['attributes'].get('email') or '')}.")
         except ApiError as error:
-            print(f"Invitation non renvoyée à {mask(tester['attributes'].get('email') or '')} ({error.status}) : {error.body[:300]}")
+            print(f"Invitation non renvoyée à {mask(tester['attributes'].get('email') or '')} ({error.status}) : {brief(error.body)}")
     summary(["", f"Invitations TestFlight renvoyées : {sent}"])
 
 
@@ -383,7 +392,7 @@ def app_info(client, env):
                     else:
                         lines.append(f"- {locale} : nom refusé")
                 else:
-                    print(f"::warning::Fiche {locale} non mise à jour ({error.status}) : {error.body[:300]}")
+                    print(f"::warning::Fiche {locale} non mise à jour ({error.status}) : {brief(error.body)}")
                     lines.append(f"- {locale} : non mise à jour ({error.status})")
     summary(["### Fiche App Store", *lines])
     return lines
@@ -407,7 +416,7 @@ def patch(client, kind, resource_id, attributes, lines, label):
         lines.append(f"- {label} : à jour")
         return True
     except ApiError as error:
-        print(f"::warning::{label} non mis à jour ({error.status}) : {error.body[:300]}")
+        print(f"::warning::{label} non mis à jour ({error.status}) : {brief(error.body)}")
         lines.append(f"- {label} : refusé ({error.status})")
         return False
 
@@ -453,7 +462,7 @@ def store_listing(client, env, fiche):
             }}})
             lines.append("- Catégories : Navigation, Voyages")
         except ApiError as error:
-            print(f"::warning::Catégories non mises à jour ({error.status}) : {error.body[:300]}")
+            print(f"::warning::Catégories non mises à jour ({error.status}) : {brief(error.body)}")
         for localization in client.call("GET", f"/appInfos/{info['id']}/appInfoLocalizations")["data"]:
             if localization["attributes"].get("subtitle") != fiche["subtitle"]:
                 patch(client, "appInfoLocalizations", localization["id"], {"subtitle": fiche["subtitle"]}, lines, "Sous-titre")
@@ -489,7 +498,7 @@ def store_listing(client, env, fiche):
                         "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": version["id"]}}}}})
             lines.append("- Notes pour l'examen : créées")
         except ApiError as error:
-            print(f"::warning::Notes pour l'examen non créées ({error.status}) : {error.body[:300]}")
+            print(f"::warning::Notes pour l'examen non créées ({error.status}) : {brief(error.body)}")
     release_setup(client, app_id, version, lines)
     summary(["### Fiche de la version", *lines])
     return lines
@@ -594,7 +603,7 @@ def release_setup(client, app_id, version, lines):
         try:
             step()
         except ApiError as error:
-            print(f"::warning::{label} non réglé ({error.status}) : {error.body[:300]}")
+            print(f"::warning::{label} non réglé ({error.status}) : {brief(error.body)}")
             lines.append(f"- {label} : à régler dans App Store Connect ({error.status})")
 
 
