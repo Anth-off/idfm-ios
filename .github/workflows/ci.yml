@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      sonde:
+        description: "Sonde PRIM seulement : compare Calculateur et Prochains passages sur de vraies gares (artefact)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -13,6 +18,7 @@ concurrency:
 jobs:
   relais:
     name: Tests du relais PRIM, du serveur et des scripts
+    if: ${{ !inputs.sonde }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +40,7 @@ jobs:
 
   site:
     name: Site web (types, tests, construction)
+    if: ${{ !inputs.sonde }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -55,6 +62,7 @@ jobs:
 
   app:
     name: Tests LigneCore et compilation de l'app
+    if: ${{ !inputs.sonde }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -94,3 +102,20 @@ jobs:
             -scheme Captures \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
+
+  # Lancement manuel avec « sonde » : réponses brutes de PRIM pour quelques gares, en artefact (aucun déploiement).
+  sonde:
+    name: Sonde PRIM (Calculateur et Prochains passages)
+    if: ${{ inputs.sonde }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Interroger PRIM
+        env:
+          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+        run: python3 scripts/sonde_prim.py "$RUNNER_TEMP/sonde"
+      - name: Garder les réponses (artefact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonde-prim
+          path: ${{ runner.temp }}/sonde
