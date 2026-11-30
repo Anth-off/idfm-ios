@@ -28,6 +28,12 @@ enum LiveMapFilter: String, CaseIterable, Identifiable {
     }
 }
 
+/// Ce que la carte suit : votre position, ou le véhicule dont la fiche est ouverte.
+enum LiveMapFollow: Equatable {
+    case user
+    case vehicle(String)
+}
+
 /// Le véhicule touché sur la carte, pour sa fiche.
 struct LiveMapSelection: Identifiable, Equatable {
     let vehicle: LiveVehicle
@@ -56,6 +62,8 @@ final class LiveMapStore {
     private(set) var status: Status = .idle
     /// Bus choisis, mais carte trop large pour les montrer (des milliers de véhicules).
     private(set) var busesNeedZoom = false
+    /// Ce que la carte suit (pour l'état des boutons).
+    private(set) var follow: LiveMapFollow?
 
     var selected: Set<String> {
         didSet {
@@ -124,6 +132,10 @@ final class LiveMapStore {
 
     func center(on id: String) {
         map?.center(on: id)
+    }
+
+    func followChanged(_ follow: LiveMapFollow?) {
+        if self.follow != follow { self.follow = follow }
     }
 
     func centerOnUser() {

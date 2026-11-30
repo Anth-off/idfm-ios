@@ -30,6 +30,9 @@ struct GuidanceMap: View {
     var follow = MapFollow()
     /// Pour placer la boussole hors de la carte (à côté des boutons).
     var scope: Namespace.ID? = nil
+    /// Appelé à chaque mouvement de la carte pendant que le suivi est coupé (ce sont alors les gestes de
+    /// l'utilisateur) : le suivi reprend seul quelques secondes après le dernier.
+    var onUserMove: (() -> Void)? = nil
     @Binding var camera: MapCameraPosition
 
     private struct StationMark: Identifiable {
@@ -199,6 +202,7 @@ struct GuidanceMap: View {
         // Le quai suit le zoom et la rotation de la carte en direct.
         .onMapCameraChange(frequency: .continuous) { _ in
             cameraTick.version &+= 1
+            if !follow.isOn { onUserMove?() }
         }
     }
 }
@@ -212,6 +216,13 @@ struct MapFollow: Equatable {
     var isOn = true
     /// Change à chaque demande de recentrage (bouton « Recentrer »).
     var token = 0
+}
+
+/// L'heure du dernier geste sur la carte, hors de SwiftUI : la noter à chaque mouvement ne redessine rien.
+final class MapTouchClock {
+    /// Délai après le dernier geste avant que la carte reprenne le suivi.
+    static let resumeAfter: TimeInterval = 8
+    var last = Date.distantPast
 }
 
 /// L'état de la caméra, hors de SwiftUI : le mettre à jour ne redessine pas la carte.

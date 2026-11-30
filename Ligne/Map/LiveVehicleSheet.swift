@@ -5,6 +5,8 @@ import SwiftUI
 struct LiveVehicleSheet: View {
     let selection: LiveMapSelection
     let client: VehicleClient?
+    /// La carte suit ce véhicule (elle cesse quand on la fait glisser ; le bouton reprend le suivi).
+    let following: Bool
     var onCenter: () -> Void
 
     @State private var detail: LiveVehicleDetail?
@@ -69,12 +71,13 @@ struct LiveVehicleSheet: View {
             Button(action: onCenter) {
                 Image(systemName: "scope")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(following ? Theme.background : Theme.text)
                     .frame(width: 42, height: 42)
-                    .background(Theme.surfaceRaised, in: Circle())
+                    .background(following ? Theme.text : Theme.surfaceRaised, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Montrer sur la carte")
+            .animation(.easeOut(duration: 0.2), value: following)
+            .accessibilityLabel(following ? "La carte suit ce véhicule" : "Suivre ce véhicule sur la carte")
         }
     }
 

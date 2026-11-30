@@ -39,6 +39,12 @@ struct LiveMapCanvas: UIViewRepresentable {
         map.isPitchEnabled = false
         map.showsCompass = false
         map.register(LiveVehicleView.self, forAnnotationViewWithReuseIdentifier: LiveVehicleView.reuseID)
+        // Un glissement d'un doigt arrête le suivi (de votre position ou d'un véhicule) ; zoomer à deux doigts, non.
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(LiveMapCoordinator.userPanned(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = false
+        pan.delegate = context.coordinator
+        map.addGestureRecognizer(pan)
         // L'Île-de-France et ses abords.
         map.setCameraBoundary(MKMapView.CameraBoundary(coordinateRegion: MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: 48.70, longitude: 2.50),
@@ -71,9 +77,10 @@ struct LiveMapCanvas: UIViewRepresentable {
     }
 }
 
-/// Les pastilles de la carte : ajoutées, déplacées et retirées au fil des réponses du serveur.
+/// Les pastilles de la carte : ajoutées, déplacées et retirées au fil des réponses du serveur ; et la caméra,
+/// qui suit votre position ou le véhicule dont la fiche est ouverte sans qu'on ait à toucher « Centrer ».
 @MainActor
-final class LiveMapCoordinator: NSObject, MKMapViewDelegate {
+final class LiveMapCoordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
     private let store: LiveMapStore
     private weak var map: MKMapView?
     var onSelect: ((LiveMapSelection) -> Void)?
@@ -83,10 +90,18 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate {
     /// Numéros de ligne et flèches (de près), ou simples points (de loin).
     private var badges = false
     private var selectedID: String?
-    /// Centrer la carte sur la première position connue, si elle arrive vite et que la carte n'a pas bougé.
+    /// Centrer la carte sur la première position connue, tant qu'on n'a pas fait glisser la carte.
     private var shouldCenterOnUser = true
-    private var attachedAt = Date()
     private var centerOnNextFix = false
+    /// Ce que la carte suit : un glissement d'un doigt l'arrête (le zoom, non).
+    private var follow: LiveMapFollow? {
+        didSet {
+            guard follow != oldValue else { return }
+            // Hors de la mise à jour de la vue en cours (les boutons suivent au tour suivant).
+            let value = follow
+            Task { @MainActor [weak self] in self?.store.followChanged(value) }
+        }
+    }
 
     init(store: LiveMapStore) {
         self.store = store
@@ -102,7 +117,7 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate {
         store.map = self
         badges = map.region.span.longitudeDelta <= LiveMapPolicy.badgeMaxSpan
         shouldCenterOnUser = !centeredOnUser
-        attachedAt = Date()
+        if centeredOnUser { follow = .user }
     }
 
     // MARK: Réponses du serveur
@@ -197,6 +212,7 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate {
             }
         }
         if badges { updateHeadings(map) }
+        keepFollowing(force: false, lead: duration)
     }
 
     private func updateHeadings(_ map: MKMapView) {
@@ -214,30 +230,88 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate {
         if id == nil, selectedID != nil || !map.selectedAnnotations.isEmpty {
             selectedID = nil
             for annotation in map.selectedAnnotations { map.deselectAnnotation(annotation, animated: true) }
+            // Fiche fermée : la carte ne suit plus le véhicule.
+            if case .vehicle = follow { follow = nil }
         } else if let id {
             selectedID = id
         }
     }
 
-    /// Le véhicule dans le tiers haut de l'écran : la fiche couvre le bas.
+    /// Suivre le véhicule (fiche ouverte) : de loin, on se rapproche ; il reste ensuite dans le haut de l'écran.
     func center(on id: String) {
         guard let map, let annotation = annotations[id] else { return }
-        let span = map.region.span.longitudeDelta > LiveMapPolicy.badgeMaxSpan
-            ? MKCoordinateSpan(latitudeDelta: 0.022, longitudeDelta: 0.03)
-            : map.region.span
-        let center = CLLocationCoordinate2D(latitude: annotation.coordinate.latitude - span.latitudeDelta * 0.2,
-                                            longitude: annotation.coordinate.longitude)
-        map.setRegion(MKCoordinateRegion(center: center, span: span), animated: true)
+        follow = .vehicle(id)
+        if map.region.span.longitudeDelta > LiveMapPolicy.badgeMaxSpan {
+            let span = MKCoordinateSpan(latitudeDelta: 0.022, longitudeDelta: 0.03)
+            // Le centre de la carte un peu au sud du véhicule, pour qu'il apparaisse au-dessus de la fiche.
+            let height = max(map.bounds.height, 1)
+            let below = Double((map.bounds.midY - desiredPoint(in: map).y) / height) * span.latitudeDelta
+            let center = CLLocationCoordinate2D(latitude: annotation.coordinate.latitude - below, longitude: annotation.coordinate.longitude)
+            map.setRegion(MKCoordinateRegion(center: center, span: span), animated: true)
+        } else {
+            keepFollowing(force: true)
+        }
     }
 
+    /// Suivre votre position : de loin, on se rapproche ; sinon le zoom choisi est gardé.
     func centerOnUser() {
         guard let map else { return }
+        follow = .user
         guard let location = map.userLocation.location else {
             centerOnNextFix = true
             return
         }
-        map.setRegion(MKCoordinateRegion(center: location.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.022, longitudeDelta: 0.03)),
-                      animated: true)
+        if map.region.span.longitudeDelta > LiveMapPolicy.busMaxSpan {
+            map.setRegion(MKCoordinateRegion(center: location.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.022, longitudeDelta: 0.03)),
+                          animated: true)
+        } else {
+            keepFollowing(force: true)
+        }
+    }
+
+    /// Où garder ce qui est suivi : au milieu de la carte sous les filtres, ou au-dessus de la fiche ouverte.
+    private func desiredPoint(in map: MKMapView) -> CGPoint {
+        let top: CGFloat = 100
+        let bottom = selectedID == nil ? map.bounds.height : map.bounds.height * 0.55
+        return CGPoint(x: map.bounds.midX, y: (top + max(top + 40, bottom)) / 2)
+    }
+
+    /// Garde ce qui est suivi à sa place. Hors `force`, on attend qu'il s'en éloigne un peu : une carte sans cesse
+    /// en mouvement charge mal ses fonds et fait chauffer l'iPhone. `lead` : où sera le véhicule à la fin du pas.
+    private func keepFollowing(force: Bool, lead: TimeInterval = 0) {
+        guard let map, let follow, map.bounds.width > 50, map.bounds.height > 150 else { return }
+        let target: CLLocationCoordinate2D
+        switch follow {
+        case .user:
+            guard let location = map.userLocation.location, Self.isInIleDeFrance(location.coordinate) else { return }
+            target = location.coordinate
+        case .vehicle(let id):
+            guard let annotation = annotations[id] else { return }
+            target = annotation.track.position(at: Date().addingTimeInterval(lead))?.cl ?? annotation.coordinate
+        }
+        let desired = desiredPoint(in: map)
+        let point = map.convert(target, toPointTo: map)
+        let dx = point.x - desired.x
+        let dy = point.y - desired.y
+        let visible = selectedID == nil ? map.bounds.height - 100 : map.bounds.height * 0.55 - 100
+        let zone: CGFloat = force ? 3 : max(24, min(map.bounds.width, visible) * 0.15)
+        guard (dx * dx + dy * dy).squareRoot() > zone else { return }
+        let center = CGPoint(x: map.bounds.midX + dx, y: map.bounds.midY + dy)
+        map.setCenter(map.convert(center, toCoordinateFrom: map), animated: true)
+    }
+
+    // MARK: Gestes
+
+    @objc func userPanned(_ gesture: UIPanGestureRecognizer) {
+        guard gesture.state == .began else { return }
+        shouldCenterOnUser = false
+        centerOnNextFix = false
+        follow = nil
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
     }
 
     private static func isInIleDeFrance(_ coordinate: CLLocationCoordinate2D) -> Bool {
@@ -276,22 +350,27 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate {
             centerOnUser()
             return
         }
-        // À l'ouverture, la carte se pose sur vous (si vous êtes en Île-de-France).
-        guard shouldCenterOnUser else { return }
-        shouldCenterOnUser = false
-        guard Date().timeIntervalSince(attachedAt) < 8, selectedID == nil, Self.isInIleDeFrance(coordinate) else { return }
-        mapView.setRegion(MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.035)),
-                          animated: true)
+        // À l'ouverture, la carte se pose sur vous et vous suit (si vous êtes en Île-de-France), tant qu'on ne
+        // l'a pas fait glisser.
+        if shouldCenterOnUser {
+            shouldCenterOnUser = false
+            guard selectedID == nil, Self.isInIleDeFrance(coordinate) else { return }
+            follow = .user
+            mapView.setRegion(MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.035)),
+                              animated: true)
+            return
+        }
+        if follow == .user { keepFollowing(force: false) }
     }
 
     func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
         guard let annotation = view.annotation as? LiveVehicleAnnotation else { return }
         selectedID = annotation.vehicle.id
         shouldCenterOnUser = false
-        // Un véhicule touché dans le bas de l'écran passerait sous la fiche : on le remonte.
-        let point = mapView.convert(annotation.coordinate, toPointTo: mapView)
-        if point.y > mapView.bounds.height * 0.5 { center(on: annotation.vehicle.id) }
+        centerOnNextFix = false
         onSelect?(LiveMapSelection(vehicle: annotation.vehicle, line: annotation.line))
+        // La carte suit le véhicule tant que sa fiche est ouverte, au-dessus d'elle.
+        center(on: annotation.vehicle.id)
     }
 }
 

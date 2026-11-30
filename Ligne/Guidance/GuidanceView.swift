@@ -12,6 +12,8 @@ struct GuidanceView: View {
     @State private var following = true
     /// Change à chaque toucher de « Recentrer ».
     @State private var recenterToken = 0
+    /// Dernier geste sur la carte (hors de SwiftUI : le noter ne redessine rien).
+    @State private var mapTouch = MapTouchClock()
     @Namespace private var mapScope
     @State private var showTransfer = false
     @State private var showShare = false
@@ -61,6 +63,7 @@ struct GuidanceView: View {
                     vehicleAtPlatform: false,
                     follow: MapFollow(target: session.livePosition, visible: visibleRect, isOn: following, token: recenterToken),
                     scope: mapScope,
+                    onUserMove: { mapTouch.last = Date() },
                     camera: $camera
                 )
                 .ignoresSafeArea()
@@ -212,6 +215,21 @@ struct GuidanceView: View {
         }
         .onChange(of: camera) { _, newValue in
             if newValue.positionedByUser { following = false }
+        }
+        // Comme Plans en navigation : après un coup d'œil (glisser, zoomer), la carte reprend seule le suivi
+        // 8 s après le dernier geste, sans avoir à toucher « Recentrer ». Le zoom choisi est gardé.
+        .task(id: following) {
+            guard !following else { return }
+            mapTouch.last = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled, !following else { return }
+                if Date().timeIntervalSince(mapTouch.last) >= MapTouchClock.resumeAfter {
+                    following = true
+                    recenterToken &+= 1
+                    return
+                }
+            }
         }
         .onChange(of: p.phase) { _, phase in
             guard phase == .arrived else { return }

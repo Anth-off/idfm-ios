@@ -45,7 +45,7 @@ struct LiveMapView: View {
             await store.run()
         }
         .sheet(item: $selection) { selected in
-            LiveVehicleSheet(selection: selected, client: store.client) {
+            LiveVehicleSheet(selection: selected, client: store.client, following: store.follow == .vehicle(selected.id)) {
                 store.center(on: selected.id)
             }
             .presentationDetents([.fraction(0.45), .large])
@@ -177,15 +177,17 @@ struct LiveMapView: View {
 
     // MARK: Boutons
 
+    /// Suivre ma position : la carte vous suit ensuite d'elle-même (flèche pleine) jusqu'à ce qu'on la fasse glisser.
     @ViewBuilder
     private var buttons: some View {
         if showsUser {
+            let following = store.follow == .user
             Button {
                 store.centerOnUser()
             } label: {
-                Image(systemName: "location.fill")
+                Image(systemName: following ? "location.fill" : "location")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(following ? Theme.position : Theme.text)
                     .frame(width: 46, height: 46)
                     .background(Theme.surface.opacity(0.96), in: Circle())
                     .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
@@ -193,7 +195,7 @@ struct LiveMapView: View {
             }
             .buttonStyle(.plain)
             .padding(16)
-            .accessibilityLabel("Centrer sur ma position")
+            .accessibilityLabel(following ? "La carte suit votre position" : "Suivre ma position")
         }
     }
 }
