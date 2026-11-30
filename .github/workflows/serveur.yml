@@ -188,10 +188,30 @@ jobs:
                 || echo "::warning::La page d'accueil du site web ne répond pas comme prévu."
               curl -fsS --max-time 10 "https://$DOMAIN/api/config" || true
               echo
+              # Carte en temps réel : le premier calcul (données ouvertes d'IDFM, puis la requête globale de PRIM)
+              # prend une à deux minutes après un redémarrage. On attend au plus 5 minutes, sans bloquer le déploiement.
+              map="pas encore prête"
+              if [ -n "$PRIM_API_KEY" ]; then
+                token="${LIGNE_PROXY_TOKEN:-$(printf 'ligne-app:%s' "$PRIM_API_KEY" | sha256sum | cut -c1-40)}"
+                echo "::add-mask::$token"
+                for j in $(seq 1 30); do
+                  code=$(curl -s -o "$RUNNER_TEMP/vehicles.json" -w '%{http_code}' --max-time 15 -H "x-ligne-token: $token" \
+                    "https://$DOMAIN/v1/vehicles?bbox=2.25,48.81,2.42,48.91&modes=metro,rer,train,tram&limit=600" || true)
+                  if [ "$code" = 200 ]; then
+                    map=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["vehicles"]), "métros, RER, trains et trams dans Paris")' "$RUNNER_TEMP/vehicles.json")
+                    break
+                  fi
+                  sleep 10
+                done
+                echo "Carte en temps réel : $map"
+                $SSH "cd $DIR && docker compose logs --tail 400 api | grep -i 'carte' | tail -5" || true
+                [ "$code" = 200 ] || echo "::warning::Carte en temps réel pas encore prête (HTTP $code) : voir le journal ci-dessus."
+              fi
               {
                 echo "### Serveur prêt"
                 echo "- Site web : https://$DOMAIN"
                 echo "- Confidentialité : https://$DOMAIN/confidentialite"
+                echo "- Carte en temps réel : $map"
               } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
