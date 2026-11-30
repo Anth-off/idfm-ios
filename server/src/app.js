@@ -1,46 +1,18 @@
 // L'API HTTP : comptes (Se connecter avec Apple), profil, synchronisation et habitudes.
 import { createHash, randomBytes } from 'node:crypto';
 import { AuthError } from './apple.js';
+import { HTTPError, RateLimiter } from './http.js';
 import { KINDS as REPORT_KINDS, POSITIONS, activeGroups, cleanLine, groupKey, lineKey, normalized } from './community.js';
 import { KINDS } from './db.js';
 import { computeHabits } from './habits.js';
 import { privacyPage } from './privacy.js';
 import { isRelayPath, sendWebResponse, toWebRequest } from './relay.js';
 import { supportPage } from './support.js';
+import { createWeb } from './web.js';
 
 const DAY = 86400_000;
 
-export class HTTPError extends Error {
-  constructor(status, code, message) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
-
-/** Limite simple par adresse : `max` requêtes par fenêtre de `windowMs`. */
-export class RateLimiter {
-  constructor({ max, windowMs, now = () => Date.now() }) {
-    this.max = max;
-    this.windowMs = windowMs;
-    this.now = now;
-    this.hits = new Map();
-  }
-
-  allow(key) {
-    const now = this.now();
-    let entry = this.hits.get(key);
-    if (!entry || entry.resetAt <= now) {
-      entry = { count: 0, resetAt: now + this.windowMs };
-      this.hits.set(key, entry);
-    }
-    entry.count += 1;
-    if (this.hits.size > 10_000) {
-      for (const [k, v] of this.hits) if (v.resetAt <= now) this.hits.delete(k);
-    }
-    return entry.count <= this.max;
-  }
-}
+export { HTTPError, RateLimiter };
 
 export function hashToken(token) {
   return createHash('sha256').update(token).digest('hex');
@@ -61,7 +33,9 @@ function cleanString(value, max) {
  * @param {import('./db.js').Store} deps.store
  * @param {import('./apple.js').AppleAuth} deps.apple
  */
-export function createApp({ store, apple, engine = null, relay = null, config = {}, now = () => Date.now(), log = () => {} }) {
+export function createApp({ store, apple, engine = null, relay = null, web = null, config = {}, now = () => Date.now(), log = () => {} }) {
+  // Le site web (app web et son API) : servi à la même adresse que l'API des comptes et le relais.
+  const site = web ?? createWeb({ relay, appToken: config.appToken ?? null, config, now, log });
   const sessionDays = config.sessionDays ?? 180;
   const trustProxy = Boolean(config.trustProxy);
   const maxBody = config.maxBodyBytes ?? 4 * 1024 * 1024;
@@ -191,7 +165,12 @@ export function createApp({ store, apple, engine = null, relay = null, config = 
       return { status: 200, body: { ok: true } };
     },
 
-    'GET /': () => ({ status: 200, body: { name: 'Mon Réseau IDF', developer: 'N0thyTV', privacy: '/confidentialite', support: '/support' } }),
+    // Un navigateur reçoit le site web ; l'app et les outils, la carte d'identité du serveur.
+    'GET /': (req, url) => {
+      const file = /text\/html/.test(req.headers.accept ?? '') ? site.serveStatic(req, url) : null;
+      if (file) return { status: 200, file };
+      return { status: 200, body: { name: 'Mon Réseau IDF', developer: 'N0thyTV', site: site.hasSite(), privacy: '/confidentialite', support: '/support' } };
+    },
 
     'GET /confidentialite': () => ({
       status: 200,
@@ -426,6 +405,8 @@ export function createApp({ store, apple, engine = null, relay = null, config = 
     const started = now();
     const url = new URL(req.url ?? '/', 'http://localhost');
     let status = 500;
+    // Les fichiers du site (scripts, images) n'encombrent pas le journal.
+    let quiet = false;
     try {
       if (relay && isRelayPath(url.pathname)) {
         if (!relayLimiter.allow(clientAddress(req))) throw new HTTPError(429, 'rate_limited', 'Trop de requêtes');
@@ -436,14 +417,34 @@ export function createApp({ store, apple, engine = null, relay = null, config = 
         return;
       }
       if (!globalLimiter.allow(clientAddress(req))) throw new HTTPError(429, 'rate_limited', 'Trop de requêtes');
+      if (url.pathname.startsWith('/api/')) {
+        const proto = trustProxy ? (req.headers['x-forwarded-proto'] ?? 'https') : 'http';
+        const result = await site.handleApi(req, url, clientAddress(req), { proto });
+        status = result.status;
+        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...result.headers });
+        res.end(JSON.stringify(result.body));
+        return;
+      }
       const route = routes[`${req.method} ${url.pathname}`];
       if (!route) {
+        const file = site.serveStatic(req, url);
+        if (file) {
+          status = file.status;
+          quiet = true;
+          res.writeHead(status, file.headers);
+          res.end(status === 304 ? undefined : file.body);
+          return;
+        }
         const known = Object.keys(routes).some((key) => key.endsWith(` ${url.pathname}`));
         throw known ? new HTTPError(405, 'method_not_allowed', 'Méthode non permise') : new HTTPError(404, 'not_found', 'Introuvable');
       }
       const result = await route(req, url);
       status = result.status;
-      if (result.html) {
+      if (result.file) {
+        status = result.file.status;
+        res.writeHead(status, result.file.headers);
+        res.end(status === 304 ? undefined : result.file.body);
+      } else if (result.html) {
         res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' });
         res.end(result.html);
       } else if (result.body === undefined) {
@@ -458,12 +459,12 @@ export function createApp({ store, apple, engine = null, relay = null, config = 
       status = known ? error.status : 500;
       if (!known) log(`erreur ${req.method} ${url.pathname} : ${error.stack ?? error}`);
       if (!res.headersSent) {
-        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(known ? error.headers : {}) });
         res.end(JSON.stringify({ error: { code: known ? error.code : 'server_error', message: known ? error.message : 'Erreur du serveur' } }));
       }
     } finally {
       // Le contrôle de santé (toutes les 30 s) n'encombre pas le journal.
-      if (url.pathname !== '/health' || status !== 200) log(`${req.method} ${url.pathname} ${status} ${now() - started} ms`);
+      if (!quiet && (url.pathname !== '/health' || status !== 200)) log(`${req.method} ${url.pathname} ${status} ${now() - started} ms`);
     }
   };
 }

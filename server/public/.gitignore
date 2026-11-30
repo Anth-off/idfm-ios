@@ -1,0 +1,3 @@
+# L'app web construite (web/ → npm run build) : produite au déploiement, jamais versionnée.
+*
+!.gitignore

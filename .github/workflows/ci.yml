@@ -32,6 +32,27 @@ jobs:
           python3 scripts/test_ssh_key.py
           python3 scripts/test_captures.py
 
+  site:
+    name: Site web (types, tests, construction)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Vérification des types (Svelte, TypeScript)
+        run: npm run check
+      - name: Tests du guidage (mêmes cas que LigneCore)
+        run: npm test
+      - name: Construction
+        run: npm run build
+
   app:
     name: Tests LigneCore et compilation de l'app
     runs-on: macos-26

@@ -1,5 +1,5 @@
 // Point d'entrée : lit la configuration (variables d'environnement), ouvre la base et sert l'API.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { AlertEngine } from './alerts.js';
 import { APNs } from './apns.js';
@@ -53,6 +53,10 @@ const handle = createApp({
     sessionDays: Number(env('SESSION_DAYS', '180')),
     trustProxy: env('TRUST_PROXY') === '1',
     contactEmail: env('CONTACT_EMAIL'),
+    // Site web : l'API du navigateur passe par le relais avec le jeton de l'app (jamais envoyé au navigateur),
+    // dans la limite d'un budget de requêtes PRIM par jour (le reste du quota reste à l'app iPhone).
+    appToken: env('APP_TOKEN'),
+    webBudget: Number(env('WEB_PRIM_BUDGET', '500')),
   },
   log,
 });
@@ -69,6 +73,7 @@ server.listen(port, () => {
   log(prim.configured ? 'Info trafic PRIM : active pour les alertes.' : 'Pas de clé PRIM (PRIM_API_KEY) : alertes d\'après les signalements seulement.');
   log(push.configured ? 'Notifications Apple : actives.' : 'Notifications Apple non configurées : l\'app relève les alertes elle-même.');
   log(relay ? 'Relais PRIM : actif (cache commun, partage de trajet).' : 'Relais PRIM inactif (pas de PRIM_API_KEY).');
+  log(existsSync(new URL('../public/index.html', import.meta.url)) ? 'Site web : servi à la même adresse.' : 'Site web : pas encore construit (dossier public/ vide).');
 });
 
 // Les sessions expirées sont effacées toutes les heures.

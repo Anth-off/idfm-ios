@@ -1,0 +1,29 @@
+{
+  "name": "mon-reseau-idf-web",
+  "private": true,
+  "type": "module",
+  "description": "Le site web de Mon Réseau IDF : itinéraires, départs, trafic et guidage dans le navigateur.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/clean-public.mjs && vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "demo-data": "node scripts/demo-data.mjs"
+  },
+  "dependencies": {
+    "maplibre-gl": "^6.20.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@types/geojson": "^7946.0.16",
+    "@types/node": "^22.20.7",
+    "svelte": "^5.59.2",
+    "svelte-check": "^4.7.8",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.0"
+  }
+}

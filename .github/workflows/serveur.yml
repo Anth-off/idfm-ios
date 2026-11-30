@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["server/**"]
+    paths: ["server/**", "web/**"]
   workflow_call:
     outputs:
       host:
@@ -26,6 +26,12 @@ jobs:
           node-version: 24
       - run: npm test
         working-directory: server
+      - name: Tests du site web
+        working-directory: web
+        run: |
+          npm ci
+          npm run check
+          npm test
 
   deploy:
     name: Installer ou mettre à jour sur Hetzner
@@ -48,6 +54,8 @@ jobs:
       APPLE_KEY_P8: ${{ secrets.APPLE_SIGNIN_KEY_P8 }}
       PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
       LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+      # Requêtes PRIM par jour pour le site web (le reste du quota reste à l'app iPhone) ; 500 si vide.
+      WEB_PRIM_BUDGET: ${{ vars.WEB_PRIM_BUDGET }}
       DIR: /opt/mon-reseau-idf
     steps:
       - uses: actions/checkout@v4
@@ -112,6 +120,21 @@ jobs:
             mkdir -p '"$DIR"'/secrets
             docker --version'
 
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip != '1'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Construire le site web (servi par le serveur, à la même adresse)
+        if: steps.check.outputs.skip != '1'
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          test -f ../server/public/index.html
+
       - name: Envoyer les fichiers
         if: steps.check.outputs.skip != '1'
         run: rsync -az --delete --exclude .env --exclude secrets --exclude data -e "$SSH_RSYNC" server/ "$SSH_USER@$HOST:$DIR/"
@@ -125,6 +148,7 @@ jobs:
             echo "CONTACT_EMAIL=$CONTACT_EMAIL"
             echo "SESSION_DAYS=180"
             echo "PRIM_API_KEY=$PRIM_API_KEY"
+            if [ -n "$WEB_PRIM_BUDGET" ]; then echo "WEB_PRIM_BUDGET=$WEB_PRIM_BUDGET"; fi
             # Même jeton que celui donné à l'app par le workflow TestFlight.
             if [ -n "$PRIM_API_KEY" ]; then
               echo "APP_TOKEN=${LIGNE_PROXY_TOKEN:-$(printf 'ligne-app:%s' "$PRIM_API_KEY" | sha256sum | cut -c1-40)}"
@@ -157,9 +181,14 @@ jobs:
             if curl -fsS --max-time 10 "https://$DOMAIN/health"; then
               echo
               echo "Serveur prêt : https://$DOMAIN"
+              # Le site web répond aussi (page d'accueil HTML et son API).
+              curl -fsS --max-time 10 -H 'accept: text/html' "https://$DOMAIN/" | grep -q '<div id="app">' \
+                || echo "::warning::La page d'accueil du site web ne répond pas comme prévu."
+              curl -fsS --max-time 10 "https://$DOMAIN/api/config" || true
+              echo
               {
-                echo "### Serveur des comptes prêt"
-                echo "- Adresse : https://$DOMAIN"
+                echo "### Serveur prêt"
+                echo "- Site web : https://$DOMAIN"
                 echo "- Confidentialité : https://$DOMAIN/confidentialite"
               } >> "$GITHUB_STEP_SUMMARY"
               exit 0

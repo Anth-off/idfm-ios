@@ -30,6 +30,34 @@ Sans compte, tout reste sur l'iPhone comme avant. Le serveur (Node.js + SQLite, 
 (secrets `HETZNER_HOST` et `HETZNER_SSH_KEY`), puis le workflow **Serveur** installe tout et le workflow TestFlight
 relie l'app au serveur, sans nom de domaine à acheter (`<adresse>.sslip.io`).
 
+## Site web
+
+La même app, dans le navigateur, à l'adresse du serveur (`https://<adresse>.sslip.io`), sur téléphone comme
+sur ordinateur, et installable sur l'écran d'accueil :
+
+- **Itinéraires** : recherche de gares, d'arrêts et d'adresses, départ maintenant ou à une heure choisie, « sans escaliers ».
+- **Détail** : chaque ligne aux couleurs officielles, voie et mission des RER et trains (SIRI), arrêts, marche pas à pas.
+- **Guidage** : bandeau « Descendez à … dans 3 arrêts », carte qui suit la rame le long de la vraie voie, point bleu
+  du GPS, quai dessiné à la longueur des rames, retards appliqués en temps réel, nouvel itinéraire si une
+  correspondance saute ou si le train part sans vous, détection du train dans lequel on est déjà, annonces
+  vocales, écran gardé allumé, reprise du trajet après un rechargement, partage en direct par SMS.
+- **Départs** d'une gare en temps réel, **info trafic** (métro, RER, Transilien, tram), **démo** sans accès PRIM.
+
+Le navigateur n'a ni clé PRIM ni jeton : l'API du site (`/api/…`, dans `server/src/web.js`) passe par le relais du
+serveur (même cache, même quota que l'app iPhone) et renvoie des données déjà nettoyées avec les mêmes règles
+que LigneCore (`server/src/navitia.js`, testé avec les mêmes réponses PRIM enregistrées). Le guidage est porté en
+TypeScript dans `web/src/lib` (mêmes cas de test que LigneCore). Un budget de requêtes PRIM par jour
+(variable GitHub `WEB_PRIM_BUDGET`, 500 par défaut) garde le reste du quota pour l'app iPhone.
+
+```sh
+cd web && npm ci
+npm run dev       # le site sur http://localhost:5173 (API : le serveur local, port 8080)
+npm test          # tests du guidage
+npm run build     # construit le site dans server/public, servi par le serveur
+```
+
+Le workflow **Serveur** construit le site et le met en ligne avec le serveur.
+
 ## Organisation
 
 | Dossier | Contenu |
@@ -38,6 +66,8 @@ relie l'app au serveur, sans nom de domaine à acheter (`<adresse>.sslip.io`).
 | `LigneWidgets/` | La Live Activity (écran verrouillé, Dynamic Island) |
 | `Shared/` | Code commun à l'app et au widget |
 | `Packages/LigneCore/` | Le cœur testable : modèles, client PRIM, suivi de trajet, formats français |
+| `web/` | Le site web (Svelte, TypeScript, carte MapLibre), construit dans `server/public` |
+| `server/` | Le serveur Hetzner : comptes, relais PRIM, partage de trajet, API et fichiers du site |
 | `proxy/` | Le relais Cloudflare Worker qui garde la clé PRIM secrète |
 | `Config/` | Réglages de build (identifiants, adresse du relais) |
 | `.github/workflows/` | Tests automatiques et envoi sur TestFlight |
