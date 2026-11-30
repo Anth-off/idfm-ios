@@ -24,7 +24,7 @@ on:
           - App Store (sans les outils de debug)
         default: TestFlight (avec les outils de debug)
       soumettre:
-        description: "Version App Store : l'envoyer à Apple pour vérification (publiée dès qu'elle est acceptée). Avec « app » décoché : envoie la version déjà prête, sans nouveau build"
+        description: "Version App Store : l'envoyer à Apple pour vérification (publiée dès qu'elle est acceptée). Un envoi déjà en attente est remplacé par le nouveau build. Avec « app » décoché : envoie la version déjà prête, sans nouveau build"
         type: boolean
         default: false
   # Un tag v1.0, v1.1… fabrique la version App Store (sans l'envoyer à Apple).
@@ -290,12 +290,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }}
 
-      # La version App Store ne contient pas du tout les outils de debug : sinon, elle n'est pas envoyée.
+      # La version App Store ne contient pas du tout les outils de debug (journal, mode démo forcé) : sinon, elle
+      # n'est pas envoyée.
       - name: Vérifier la version (outils de debug)
         run: |
           app=$(find "$RUNNER_TEMP/Ligne.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -1)
           binary="$app/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
-          if strings -a "$binary" | grep -q "Envoyer le journal du dernier trajet"; then outils=oui; else outils=non; fi
+          # Repères : le journal du trajet (Réglages) et « Forcer le mode démo » (accent coupé par strings).
+          if strings -a "$binary" | grep -q -e "Envoyer le journal du dernier trajet" -e "Forcer le mode d"; then outils=oui; else outils=non; fi
           echo "Outils de debug dans l'app : $outils ($VARIANTE)"
           if [ "$APPSTORE" = true ] && [ "$outils" = oui ]; then
             echo "::error::La version App Store contient les outils de debug : elle n'est pas envoyée."

@@ -743,6 +743,35 @@ def submit_for_review(client, app_id, version, lines):
     return True
 
 
+def load_fiche():
+    path = os.environ.get("FICHE_PATH", os.path.join(os.path.dirname(__file__), "..", "store", "fiche.json"))
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def withdraw_from_review(client, app_id, lines, sleep=time.sleep, attempts=30):
+    """Retire de la vérification l'envoi en attente, pour le remplacer par un nouveau build ; attend que la version
+    redevienne modifiable. Faux s'il n'y avait rien en attente."""
+    params = {"filter[app]": app_id, "filter[platform]": "IOS", "limit": 20}
+    submissions = client.call("GET", f"/reviewSubmissions?{query(params)}")["data"]
+    waiting = [s for s in submissions if s["attributes"].get("state") in ("WAITING_FOR_REVIEW", "IN_REVIEW")]
+    if not waiting:
+        return False
+    for submission in waiting:
+        client.call("PATCH", f"/reviewSubmissions/{submission['id']}", {"data": {
+            "type": "reviewSubmissions", "id": submission["id"], "attributes": {"canceled": True}}})
+    for attempt in range(attempts):
+        versions = client.call("GET", f"/apps/{app_id}/appStoreVersions?{query({'filter[platform]': 'IOS', 'limit': 10})}")["data"]
+        if any(version_state(v) in EDITABLE_VERSION_STATES | {"READY_FOR_REVIEW"} for v in versions):
+            break
+        if attempt < attempts - 1:
+            sleep(10)
+    lines.append("- Envoi précédent retiré de la vérification, pour être remplacé par ce build")
+    return True
+
+
 def build_ready(client, env, number, sleep=time.sleep):
     """Après l'envoi : le build traité est noté dans TestFlight ; la version App Store est choisie pour la
     publication, et envoyée à Apple pour vérification si SOUMETTRE=true."""
@@ -756,6 +785,12 @@ def build_ready(client, env, number, sleep=time.sleep):
     if not appstore:
         summary(["### Version de test (TestFlight, avec les outils de debug)", *lines])
         return lines
+    # « soumettre » avec un envoi déjà en attente chez Apple : il est remplacé (retiré, puis refait avec ce build),
+    # et la fiche, figée pendant l'attente, est remise à jour.
+    if env.get("SOUMETTRE") == "true" and withdraw_from_review(client, app_id, lines, sleep=sleep):
+        fiche = load_fiche()
+        if fiche:
+            store_listing(client, env, fiche)
     version = choose_build(client, app_id, build, lines)
     if env.get("SOUMETTRE") == "true":
         if not submit_for_review(client, app_id, version, lines):
@@ -1018,10 +1053,9 @@ def main(argv):
             feedback(client, env, argv[2])
         elif argv[1] == "app-info":
             app_info(client, env)
-            fiche_path = os.environ.get("FICHE_PATH", os.path.join(os.path.dirname(__file__), "..", "store", "fiche.json"))
-            if os.path.exists(fiche_path):
-                with open(fiche_path, encoding="utf-8") as handle:
-                    store_listing(client, env, json.load(handle))
+            fiche = load_fiche()
+            if fiche:
+                store_listing(client, env, fiche)
         else:
             invite(client, env)
     except ApiError as error:

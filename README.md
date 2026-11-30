@@ -106,8 +106,8 @@ Après le traitement par Apple (souvent 10 à 30 minutes), l'invitation arrive p
 
 Au lancement, le choix **version** décide de ce qui est fabriqué, à partir du même code :
 
-- **TestFlight (avec les outils de debug)**, par défaut : le journal du trajet (Réglages › Suivi sous terre) et le détail du GPS et des capteurs (toucher la pastille de position pendant le guidage). Les réglages affichent « version de test ».
-- **App Store (sans les outils de debug)** : ces outils ne sont pas du tout dans l'app (drapeau de compilation `OUTILS` absent), et le workflow vérifie qu'ils n'y sont pas avant l'envoi. Une fois le build traité par Apple, il est choisi pour la version en préparation dans App Store Connect (ex. 1.0). Cochez **soumettre** pour l'envoyer aussi à Apple pour vérification ; s'il manque quelque chose (confidentialité de l'app, coordonnées pour l'examen…), le résumé du workflow dit quoi et où.
+- **TestFlight (avec les outils de debug)**, par défaut : le journal du trajet (Réglages › Suivi sous terre), le détail du GPS et des capteurs (toucher la pastille de position pendant le guidage) et la section Réglages › Données (source, relais, « Forcer le mode démo »). Les réglages affichent « version de test ».
+- **App Store (sans les outils de debug)** : ces outils ne sont pas du tout dans l'app (drapeau de compilation `OUTILS` absent), et le workflow vérifie qu'ils n'y sont pas avant l'envoi. Une fois le build traité par Apple, il est choisi pour la version en préparation dans App Store Connect (ex. 1.0). Cochez **soumettre** pour l'envoyer aussi à Apple pour vérification ; s'il manque quelque chose (confidentialité de l'app, coordonnées pour l'examen…), le résumé du workflow dit quoi et où. Si un envoi attend déjà la vérification, il est retiré puis refait avec le nouveau build.
 
 Les deux arrivent dans TestFlight, avec une note « Quoi tester » qui dit laquelle c'est : installez la version App Store une fois avant de la soumettre. Un tag `v1.1` fabrique la version App Store.
 

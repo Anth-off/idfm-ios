@@ -44,6 +44,9 @@ struct SettingsView: View {
                 Text("Compte")
             }
 
+            // Outils de test : la source des données, le relais et « Forcer le mode démo » ne sont pas dans la version
+            // App Store.
+            #if OUTILS || DEBUG
             Section {
                 HStack {
                     Text("Source")
@@ -69,6 +72,7 @@ struct SettingsView: View {
             } footer: {
                 Text("En mode démo, le guidage avance \(Int(GuidanceSession.demoSpeed)) fois plus vite que la réalité.")
             }
+            #endif
 
             Section {
                 Toggle("Perturbations sur mes trajets habituels", isOn: $alertsEnabled)

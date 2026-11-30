@@ -111,7 +111,13 @@ final class AppModel {
 
     init(config: AppConfig = .load()) {
         self.config = config
+        #if OUTILS || DEBUG
         let forceDemo = UserDefaults.standard.bool(forKey: Keys.forceDemo)
+        #else
+        // Version App Store : pas de mode démo forcé (outil de test) ; celui d'une ancienne version de test est oublié.
+        let forceDemo = false
+        UserDefaults.standard.removeObject(forKey: Keys.forceDemo)
+        #endif
         self.forceDemo = forceDemo
         self.service = Self.makeService(config: config, forceDemo: forceDemo)
         self.account = AccountService(host: config.accountHost)

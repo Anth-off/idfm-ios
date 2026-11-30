@@ -432,6 +432,57 @@ class BuildReadyTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             asc.choose_build(client, "app1", {"id": "b54", "versionString": "1.0", "attributes": {"version": "54"}}, [])
 
+    def test_new_build_replaces_the_one_waiting_for_review(self):
+        os.environ["FICHE_PATH"] = "/nexiste/pas.json"  # la fiche n'est pas relue dans ce test
+        try:
+            client = FakeClient([
+                ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+                ("GET", "/builds?", built(55)),
+                ("GET", "/builds/b55/betaBuildLocalizations", {"data": []}),
+                ("POST", "/betaBuildLocalizations", {"data": {}}),
+                # Le build 53 attend la vérification : l'envoi est retiré…
+                ("GET", "/reviewSubmissions?", {"data": [{"id": "s53", "attributes": {"state": "WAITING_FOR_REVIEW"}}]}),
+                ("PATCH", "/reviewSubmissions/s53", {"data": {}}),
+                ("GET", "/apps/app1/appStoreVersions", {"data": [
+                    {"id": "v1", "attributes": {"versionString": "1.0", "appStoreState": "WAITING_FOR_REVIEW"}}]}),
+                ("GET", "/apps/app1/appStoreVersions", {"data": [
+                    {"id": "v1", "attributes": {"versionString": "1.0", "appStoreState": "DEVELOPER_REJECTED"}}]}),
+                # … la version prend le build 55…
+                ("GET", "/apps/app1/appStoreVersions", {"data": [
+                    {"id": "v1", "attributes": {"versionString": "1.0", "appStoreState": "DEVELOPER_REJECTED"}}]}),
+                ("PATCH", "/appStoreVersions/v1/relationships/build", {}),
+                # … et repart chez Apple.
+                ("GET", "/reviewSubmissions?", {"data": [{"id": "s53", "attributes": {"state": "COMPLETE"}}]}),
+                ("POST", "/reviewSubmissions", {"data": {"id": "s55", "attributes": {"state": "READY_FOR_REVIEW"}}}),
+                ("GET", "/reviewSubmissions/s55/items", {"data": []}),
+                ("POST", "/reviewSubmissionItems", {"data": {}}),
+                ("PATCH", "/reviewSubmissions/s55", {"data": {}}),
+            ])
+            waits = []
+            lines = asc.build_ready(client, {**self.ENV, "APPSTORE": "true", "SOUMETTRE": "true"}, "55", sleep=waits.append)
+        finally:
+            os.environ.pop("FICHE_PATH", None)
+        calls = [(c[0], c[1].split("?")[0], c[2]) for c in client.calls]
+        self.assertIn(("PATCH", "/reviewSubmissions/s53",
+                       {"data": {"type": "reviewSubmissions", "id": "s53", "attributes": {"canceled": True}}}), calls)
+        self.assertIn("- Envoi précédent retiré de la vérification, pour être remplacé par ce build", lines)
+        self.assertIn("- Version 1.0 de l'App Store : build 55 choisi pour la publication", lines)
+        self.assertEqual(calls[-1][2]["data"]["attributes"], {"submitted": True})
+        self.assertEqual(waits, [10], "attend que la version redevienne modifiable")
+
+    def test_without_submit_the_waiting_review_is_left_alone(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/builds?", built(55)),
+            ("GET", "/builds/b55/betaBuildLocalizations", {"data": []}),
+            ("POST", "/betaBuildLocalizations", {"data": {}}),
+            ("GET", "/apps/app1/appStoreVersions", {"data": [
+                {"id": "v1", "attributes": {"versionString": "1.0", "appStoreState": "WAITING_FOR_REVIEW"}}]}),
+        ])
+        with self.assertRaises(SystemExit):
+            asc.build_ready(client, {**self.ENV, "APPSTORE": "true"}, "55", sleep=lambda _: None)
+        self.assertFalse([c for c in client.calls if c[0] == "PATCH"], "rien n'est retiré sans « soumettre »")
+
     def test_submission_creates_adds_and_sends(self):
         client = FakeClient([
             ("GET", "/reviewSubmissions?", {"data": []}),
