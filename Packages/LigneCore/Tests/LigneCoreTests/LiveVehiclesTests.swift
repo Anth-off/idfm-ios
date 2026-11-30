@@ -85,8 +85,11 @@ final class LiveVehiclesTests: XCTestCase {
         XCTAssertLessThanOrEqual(far.east - far.west, 1.4 + 1e-9)
         XCTAssertLessThanOrEqual(far.north - far.south, 0.95 + 1e-9)
         XCTAssertFalse(near.contains(far))
-        XCTAssertEqual(LiveMapPolicy.limit(for: ["metro", "bus"]), 600)
-        XCTAssertEqual(LiveMapPolicy.limit(for: ["metro"]), 400)
+        XCTAssertEqual(LiveMapPolicy.limit(for: ["metro", "bus"]), 1200)
+        XCTAssertEqual(LiveMapPolicy.limit(for: ["metro"]), 1000, "Paris entier sans bus : 600 à 800 véhicules")
+        XCTAssertEqual(LiveMapPolicy.tickInterval(badges: true, reduced: false), 1)
+        XCTAssertEqual(LiveMapPolicy.tickInterval(badges: false, reduced: false), 3)
+        XCTAssertEqual(LiveMapPolicy.tickInterval(badges: false, reduced: true), 6)
     }
 
     func testClientSendsTheZoneAndTheAppToken() async throws {
@@ -105,6 +108,7 @@ final class LiveVehiclesTests: XCTestCase {
         XCTAssertTrue(url.hasPrefix("https://serveur.example/v1/vehicles?"), url)
         XCTAssertTrue(url.contains("bbox=2.2500,48.8100,2.4200,48.9100"), url)
         XCTAssertTrue(url.contains("modes=metro,rer"), url)
+        XCTAssertTrue(url.contains("horizon=120"), "trajectoire de 2 minutes : \(url)")
         XCTAssertEqual(seen?.value(forHTTPHeaderField: "X-Ligne-Token"), "jeton")
     }
 }

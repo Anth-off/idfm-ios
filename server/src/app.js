@@ -412,8 +412,16 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
         throw new HTTPError(400, 'bad_bbox', 'Zone invalide (ouest,sud,est,nord ; au plus 1,5° × 1°)');
       }
       const wanted = (url.searchParams.get('modes') ?? '').split(',').filter((m) => VEHICLE_MODES.has(m));
-      const limit = Math.max(1, Math.min(600, Number(url.searchParams.get('limit')) || 400));
-      const body = vehicles.query({ bbox, modes: wanted.length ? new Set(wanted) : null, limit, nowSec: Math.round(now() / 1000) });
+      // Paris entier compte 600 à 800 métros, RER, trains et trams en journée : jusqu'à 1 500 par réponse.
+      const limit = Math.max(1, Math.min(1500, Number(url.searchParams.get('limit')) || 400));
+      const horizon = Number(url.searchParams.get('horizon'));
+      const body = vehicles.query({
+        bbox,
+        modes: wanted.length ? new Set(wanted) : null,
+        limit,
+        horizon: Number.isFinite(horizon) && horizon > 0 ? Math.max(30, Math.min(600, horizon)) : null,
+        nowSec: Math.round(now() / 1000),
+      });
       vehicles.state.served = (vehicles.state.served ?? 0) + 1;
       return { status: 200, body };
     },

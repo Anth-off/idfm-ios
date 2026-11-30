@@ -196,9 +196,9 @@ jobs:
                 echo "::add-mask::$token"
                 for j in $(seq 1 30); do
                   code=$(curl -s -o "$RUNNER_TEMP/vehicles.json" -w '%{http_code}' --max-time 15 -H "x-ligne-token: $token" \
-                    "https://$DOMAIN/v1/vehicles?bbox=2.25,48.81,2.42,48.91&modes=metro,rer,train,tram&limit=600" || true)
+                    "https://$DOMAIN/v1/vehicles?bbox=2.25,48.81,2.42,48.91&modes=metro,rer,train,tram&limit=1500&horizon=120" || true)
                   if [ "$code" = 200 ]; then
-                    map=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["vehicles"]), "métros, RER, trains et trams dans Paris")' "$RUNNER_TEMP/vehicles.json")
+                    map=$(python3 -c 'import json,sys,collections; d=json.load(open(sys.argv[1])); m=collections.Counter(d["lines"].get(v["line"],{}).get("mode","?") for v in d["vehicles"]); print(len(d["vehicles"]), "véhicules dans Paris (" + ", ".join(f"{k} {n}" for k, n in m.most_common()) + ")" + (", liste tronquée" if d.get("truncated") else ""))' "$RUNNER_TEMP/vehicles.json")
                     break
                   fi
                   sleep 10

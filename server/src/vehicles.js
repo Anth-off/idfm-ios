@@ -516,7 +516,12 @@ const PRIORITY = { rer: 0, train: 0, metro: 1, tram: 2, cable: 2, bus: 3 };
  * Les véhicules d'une zone (bbox = [ouest, sud, est, nord]), trajectoire à partir de maintenant.
  * Trains, métros et trams d'abord ; au-delà de `limit`, la réponse le signale (`truncated`).
  */
-export function queryVehicles(snapshot, { bbox, modes = null, nowSec = Math.round(Date.now() / 1000), limit = 500 } = {}) {
+/**
+ * Les véhicules d'une zone [ouest, sud, est, nord] à l'instant `nowSec`, RER et trains d'abord, puis métros, trams
+ * et bus, au plus `limit`. Chaque trajectoire part de maintenant ; `horizon` (secondes) la raccourcit : l'app qui
+ * redemande toutes les 30 s n'a pas besoin des 3 minutes entières.
+ */
+export function queryVehicles(snapshot, { bbox, modes = null, nowSec = Math.round(Date.now() / 1000), limit = 500, horizon = null } = {}) {
   const [west, south, east, north] = bbox;
   const found = [];
   for (const vehicle of snapshot?.vehicles ?? []) {
@@ -531,7 +536,9 @@ export function queryVehicles(snapshot, { bbox, modes = null, nowSec = Math.roun
   const kept = found.slice(0, limit);
   const lines = {};
   const vehicles = kept.map((vehicle) => {
-    const skip = Math.max(0, Math.min(vehicle.p.length / 2 - 1, Math.floor((nowSec - vehicle.t0) / STEP)));
+    const count = vehicle.p.length / 2;
+    const skip = Math.max(0, Math.min(count - 1, Math.floor((nowSec - vehicle.t0) / STEP)));
+    const end = horizon ? Math.min(count, skip + Math.ceil(horizon / STEP) + 1) : count;
     const line = snapshot.lines?.[vehicle.line];
     if (line && !lines[vehicle.line]) lines[vehicle.line] = line;
     return {
@@ -542,7 +549,7 @@ export function queryVehicles(snapshot, { bbox, modes = null, nowSec = Math.roun
       nextAt: vehicle.nextAt,
       delay: vehicle.delay,
       t0: vehicle.t0 + skip * STEP,
-      p: encodeTrack(vehicle.p.slice(skip * 2)),
+      p: encodeTrack(vehicle.p.slice(skip * 2, end * 2)),
     };
   });
   return { at: nowSec, step: STEP, truncated: found.length > kept.length, lines, vehicles };

@@ -116,6 +116,11 @@ test('zone, modes et trajectoire compacte', () => {
   assert.equal(queryVehicles(snapshot, { bbox: [2.2, 48.8, 2.5, 48.9], modes: new Set(['bus']), nowSec: NOW / 1000 }).vehicles.length, 0);
   const detail = vehicleDetail(snapshot, 'J1');
   assert.deepEqual(detail.calls.map((c) => c.name), ['B', 'C']);
+  // Trajectoire raccourcie à 1 minute : 7 points (maintenant, puis toutes les 10 s), les mêmes que la complète.
+  const short = queryVehicles(snapshot, { bbox: [2.2, 48.8, 2.5, 48.9], nowSec: NOW / 1000 + 25, horizon: 60 }).vehicles[0];
+  assert.equal(decodeTrack(short.p).length / 2, 7);
+  assert.deepEqual(decodeTrack(short.p), decoded.slice(0, 14));
+  assert.equal(short.t0, vehicle.t0);
 });
 
 test('API : jeton de l\'app, zone valide, carte prête', async () => {
@@ -135,6 +140,8 @@ test('API : jeton de l\'app, zone valide, carte prête', async () => {
     const body = await ok.json();
     assert.equal(body.vehicles.length, 1);
     assert.equal(body.step, 10);
+    const short = await (await get('/v1/vehicles?bbox=2.2,48.8,2.5,48.9&horizon=60&limit=1200')).json();
+    assert.equal(decodeTrack(short.vehicles[0].p).length / 2, 7, 'trajectoire d\'une minute');
     assert.equal((await get('/v1/vehicle?id=J1')).status, 200);
     assert.equal((await get('/v1/vehicle?id=inconnu')).status, 404);
     ready.state.snapshot = null;

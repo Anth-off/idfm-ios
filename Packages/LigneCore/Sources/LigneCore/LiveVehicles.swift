@@ -263,9 +263,18 @@ public enum LiveMapPolicy {
         return modes
     }
 
-    /// Les bus sont nombreux : plus de véhicules par réponse quand ils sont affichés.
+    /// Paris entier compte 600 à 800 métros, RER, trains et trams en journée ; de près, les bus s'y ajoutent.
     public static func limit(for modes: Set<String>) -> Int {
-        modes.contains("bus") ? 600 : 400
+        modes.contains("bus") ? 1200 : 1000
+    }
+
+    /// Trajectoire demandée : 2 minutes suffisent à une app qui redemande toutes les 30 s (réponses plus légères).
+    public static let horizon = 120
+
+    /// Pas de l'animation : chaque seconde de près ; de loin, un véhicule avance de moins d'un point par seconde à
+    /// l'écran, et des centaines de pastilles bougent : toutes les 3 s suffisent et ménagent la batterie.
+    public static func tickInterval(badges: Bool, reduced: Bool) -> TimeInterval {
+        (badges ? 1 : 3) * (reduced ? 2 : 1)
     }
 
     /// La zone demandée au serveur : la partie visible et une marge, pour que les véhicules qui y entrent en
@@ -292,16 +301,17 @@ public final class VehicleClient: @unchecked Sendable {
     }
 
     /// Les véhicules de la zone [ouest, sud, est, nord].
-    public func vehicles(west: Double, south: Double, east: Double, north: Double, modes: Set<String>, limit: Int = 400) async throws -> LiveVehicles {
+    public func vehicles(west: Double, south: Double, east: Double, north: Double, modes: Set<String>, limit: Int = 1000) async throws -> LiveVehicles {
         try await vehicles(in: LiveBox(west: west, south: south, east: east, north: north), modes: modes, limit: limit)
     }
 
-    public func vehicles(in box: LiveBox, modes: Set<String>, limit: Int = 400) async throws -> LiveVehicles {
+    public func vehicles(in box: LiveBox, modes: Set<String>, limit: Int = 1000, horizon: Int = LiveMapPolicy.horizon) async throws -> LiveVehicles {
         let bbox = [box.west, box.south, box.east, box.north].map { String(format: "%.4f", $0) }.joined(separator: ",")
         return try await get("v1/vehicles", [
             URLQueryItem(name: "bbox", value: bbox),
             URLQueryItem(name: "modes", value: modes.sorted().joined(separator: ",")),
             URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "horizon", value: String(horizon)),
         ])
     }
 

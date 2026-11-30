@@ -93,7 +93,9 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate {
         super.init()
     }
 
-    private var tickInterval: TimeInterval { Effects.shared.reduced ? 2 : 1 }
+    private var tickInterval: TimeInterval {
+        LiveMapPolicy.tickInterval(badges: badges, reduced: Effects.shared.reduced)
+    }
 
     func attach(_ map: MKMapView, centeredOnUser: Bool) {
         self.map = map
@@ -142,16 +144,28 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate {
 
     func setActive(_ active: Bool) {
         if active, timer == nil {
-            let timer = Timer(timeInterval: tickInterval, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
-            timer.tolerance = 0.1
-            // Mode « common » : les véhicules avancent aussi pendant qu'on fait glisser la carte.
-            RunLoop.main.add(timer, forMode: .common)
-            self.timer = timer
+            startTimer()
             tick()
         } else if !active, let timer {
             timer.invalidate()
             self.timer = nil
         }
+    }
+
+    private func startTimer() {
+        let timer = Timer(timeInterval: tickInterval, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        timer.tolerance = 0.1
+        // Mode « common » : les véhicules avancent aussi pendant qu'on fait glisser la carte.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    /// Le pas de l'animation suit le zoom (voir `LiveMapPolicy.tickInterval`).
+    private func restartTimerIfRunning() {
+        guard let timer, timer.timeInterval != tickInterval else { return }
+        timer.invalidate()
+        startTimer()
+        tick()
     }
 
     /// Chaque véhicule glisse vers sa position dans une seconde ; une trajectoire périmée (plus de réponse
@@ -250,6 +264,7 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate {
                 guard let view = mapView.view(for: annotation) as? LiveVehicleView else { continue }
                 view.configure(annotation, badge: badges, heading: badges ? annotation.track.heading(at: now) : nil)
             }
+            restartTimerIfRunning()
         }
         store.regionChanged(region)
     }
