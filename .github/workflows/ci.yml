@@ -118,6 +118,10 @@ jobs:
         env:
           PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
         run: python3 scripts/sonde_globale.py "$RUNNER_TEMP/sonde/globale"
+      - name: Accessibilité et plan B (sans escaliers, sorties des gares, ligne évitée)
+        env:
+          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+        run: python3 scripts/sonde_acces.py "$RUNNER_TEMP/sonde/acces"
       - name: Garder les réponses (artefact)
         uses: actions/upload-artifact@v4
         with:
