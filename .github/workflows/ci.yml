@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Tests du cœur (pannes, stats, sauvegarde)
+    runs-on: ubuntu-latest
+    container: swift:6.4-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests DBLCore
+        run: swift test --package-path Packages/DBLCore
+
+  scripts:
+    name: Tests du script App Store Connect
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/test_asc.py
+
+  app:
+    name: Compilation de l'app iPhone
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choisir le dernier Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Version d'Xcode
+        run: xcodebuild -version
+
+      - name: Générer le projet Xcode
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+          xcodegen generate
+
+      - name: Compiler pour iPhone (sans signature)
+        run: |
+          xcodebuild build \
+            -quiet \
+            -project DBLTrack.xcodeproj \
+            -scheme DBLTrack \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO

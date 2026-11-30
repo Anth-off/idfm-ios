@@ -1,0 +1,10 @@
+// Réglages partagés de l'app DBLTrack.
+// Rien de secret ici : la CI écrit Config/Secrets.xcconfig (ignoré par git).
+
+// Identifiant unique de l'app sur l'App Store.
+DBL_BUNDLE_ID = com.anthoff.dbltrack
+
+// Identifiant de l'équipe Apple Developer (10 caractères) ; retrouvé automatiquement par la CI.
+DBL_TEAM_ID =
+
+#include? "Secrets.xcconfig"

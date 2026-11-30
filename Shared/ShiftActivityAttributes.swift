@@ -1,0 +1,32 @@
+import ActivityKit
+import Foundation
+
+/// La Live Activity du poste : état des machines et boutons rapides sur l'écran verrouillé.
+/// L'app prépare tout ; l'extension ne fait qu'afficher.
+struct ShiftActivityAttributes: ActivityAttributes {
+    struct MachineState: Codable, Hashable {
+        var id: String
+        /// Nom court ("Imp. 1", "Jivaro").
+        var name: String
+        var isDown: Bool
+        var since: Date?
+    }
+
+    struct ContentState: Codable, Hashable {
+        var shiftStart: Date
+        var machines: [MachineState]
+        /// "toilet", "pause" ou nil.
+        var personal: String?
+        var personalSince: Date?
+        var conveyorCount: Int
+        var breakdownCount: Int
+    }
+
+    /// Début de cette Live Activity (iOS l'arrête au bout de 8 h : l'app la relance avant).
+    var startedAt: Date
+}
+
+extension ShiftActivityAttributes.ContentState {
+    var downCount: Int { machines.filter(\.isDown).count }
+    var earliestDown: Date? { machines.compactMap(\.since).min() }
+}

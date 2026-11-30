@@ -1,0 +1,196 @@
+import DBLCore
+import SwiftUI
+
+/// Une machine : panne ↔ remise en route en un appui, consommables, palettes, bourrages.
+struct MachineCard: View {
+    @Environment(AppModel.self) private var model
+    let machine: Machine
+    let report: DayReport
+
+    var body: some View {
+        let open = model.journal.openBreakdown(machineID: machine.id)
+        let stats = report.stats(for: machine.id)
+        VStack(alignment: .leading, spacing: 12) {
+            MachineHeader(machine: machine, open: open, stats: stats)
+            if let open {
+                CausePicker(entry: open, reasons: model.journal.setup.breakdownReasons)
+            }
+            BreakdownButton(machine: machine, isDown: open != nil)
+            if !machine.consumables.isEmpty || machine.showsJam {
+                FlowLayout(spacing: 8, lineSpacing: 8) {
+                    ForEach(machine.consumables) { consumable in
+                        ActionChip(
+                            symbol: EntryKind.refill.symbol,
+                            title: consumable.name,
+                            tint: Palette.refill,
+                            count: report.count(.refill, machineID: machine.id, consumableID: consumable.id),
+                            retroTitle: "\(consumable.name) · \(machine.name)",
+                            action: { model.logRefill(machineID: machine.id, consumableID: consumable.id) },
+                            retro: { date in model.logRefill(machineID: machine.id, consumableID: consumable.id, at: date) }
+                        )
+                        if consumable.usesPallets {
+                            ActionChip(
+                                symbol: EntryKind.pallet.symbol,
+                                title: palletTitle(consumable),
+                                tint: Palette.pallet,
+                                count: report.count(.pallet, machineID: machine.id, consumableID: consumable.id),
+                                retroTitle: "Palette \(consumable.name.lowercased()) · \(machine.name)",
+                                action: { model.logPallet(machineID: machine.id, consumableID: consumable.id) },
+                                retro: { date in model.logPallet(machineID: machine.id, consumableID: consumable.id, at: date) }
+                            )
+                        }
+                    }
+                    if machine.showsJam {
+                        ActionChip(
+                            symbol: EntryKind.jam.symbol,
+                            title: "Bourrage",
+                            tint: Palette.jam,
+                            count: report.count(.jam, machineID: machine.id),
+                            retroTitle: "Bourrage · \(machine.name)",
+                            action: { model.logJam(machineID: machine.id) },
+                            retro: { date in model.logJam(machineID: machine.id, at: date) }
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .card(padding: 14, tint: open == nil ? nil : Palette.down)
+        .animation(.snappy, value: open?.id)
+    }
+
+    /// « Palette », ou « Palette papier » quand la machine a plusieurs consommables sur palette.
+    private func palletTitle(_ consumable: Consumable) -> String {
+        let palletCount = machine.consumables.filter(\.usesPallets).count
+        return palletCount > 1 ? "Palette \(consumable.name.lowercased())" : "Palette"
+    }
+}
+
+struct MachineHeader: View {
+    @Environment(AppModel.self) private var model
+    let machine: Machine
+    let open: Entry?
+    let stats: MachineDayStats?
+
+    var body: some View {
+        let tint = open == nil ? Palette.running : Palette.down
+        HStack(spacing: 12) {
+            Image(systemName: machine.kind.symbol)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: 42, height: 42)
+                .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(machine.name)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            if let open {
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text("EN PANNE")
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(Palette.down)
+                    Text(open.start, style: .timer)
+                        .font(Theme.display(22))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.down)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    Circle().fill(Palette.running).frame(width: 8, height: 8)
+                    Text("En marche")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.running)
+                }
+            }
+        }
+    }
+
+    private var subtitle: String {
+        if let open {
+            return "depuis \(Fmt.clock(open.start, calendar: model.calendar))"
+        }
+        guard let stats, !stats.breakdowns.isEmpty else { return machine.kind.label }
+        return "\(Fmt.plural(stats.breakdowns.count, "panne", "pannes")) · \(Fmt.duration(stats.downtime)) d'arrêt"
+    }
+}
+
+/// Le gros bouton : signaler la panne, ou la remise en route.
+struct BreakdownButton: View {
+    @Environment(AppModel.self) private var model
+    let machine: Machine
+    let isDown: Bool
+
+    var body: some View {
+        Button {
+            model.toggleBreakdown(machine.id)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: isDown ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                Text(isDown ? "Remise en route" : "Signaler une panne")
+            }
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(isDown ? Palette.ink : Palette.down)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(isDown ? Palette.running : Palette.down.opacity(0.13), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
+                    .strokeBorder(isDown ? Color.clear : Palette.down.opacity(0.5), lineWidth: 1)
+            )
+        }
+        .buttonStyle(PressableStyle())
+        .contextMenu {
+            RetroMenuItems(title: isDown ? "Remise en route · \(machine.name)" : "Panne · \(machine.name)") { date in
+                model.toggleBreakdown(machine.id, at: date)
+            }
+        }
+    }
+}
+
+/// Cause de la panne en cours : un appui, facultatif.
+struct CausePicker: View {
+    @Environment(AppModel.self) private var model
+    let entry: Entry
+    let reasons: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(entry.reason == nil ? "Cause ? (facultatif)" : "Cause")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(reasons, id: \.self) { reason in
+                        CauseChip(reason: reason, isSelected: entry.reason == reason) {
+                            model.setReason(entry.reason == reason ? nil : reason, for: entry.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct CauseChip: View {
+    let reason: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(reason)
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 38)
+                .background(isSelected ? Palette.down : Theme.raised, in: Capsule())
+                .foregroundStyle(isSelected ? Color.white : Theme.text)
+        }
+        .buttonStyle(PressableStyle())
+    }
+}

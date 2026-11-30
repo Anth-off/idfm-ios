@@ -1,0 +1,332 @@
+import Foundation
+
+// MARK: - Machines
+
+/// Les familles de machines du poste DBL.
+public enum MachineKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case printer
+    case lidder
+    case separator
+    case other
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .printer: return "Imprimante"
+        case .lidder: return "Fermeuse à coiffe"
+        case .separator: return "Poseuse de séparateurs"
+        case .other: return "Autre machine"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .printer: return "printer.fill"
+        case .lidder: return "shippingbox.fill"
+        case .separator: return "rectangle.split.3x1.fill"
+        case .other: return "gearshape.2.fill"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = MachineKind(rawValue: raw) ?? .other
+    }
+}
+
+/// Un consommable d'une machine (papier, coiffes, séparateurs…).
+public struct Consumable: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var symbol: String
+    /// Le consommable arrive sur palette : un bouton « Palette » est proposé.
+    public var usesPallets: Bool
+
+    public init(id: UUID = UUID(), name: String, symbol: String, usesPallets: Bool) {
+        self.id = id
+        self.name = name
+        self.symbol = symbol
+        self.usesPallets = usesPallets
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, symbol, usesPallets
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Consommable"
+        symbol = try c.decodeIfPresent(String.self, forKey: .symbol) ?? "shippingbox.fill"
+        usesPallets = try c.decodeIfPresent(Bool.self, forKey: .usesPallets) ?? true
+    }
+}
+
+public struct Machine: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    /// Nom court pour l'écran verrouillé (vide = abréviation automatique).
+    public var shortName: String
+    public var kind: MachineKind
+    public var consumables: [Consumable]
+    /// Affiche un bouton « Bourrage » (micro-arrêt) sur la carte de la machine.
+    public var showsJam: Bool
+    /// Machine retirée du poste : masquée, mais son historique reste dans les stats.
+    public var isArchived: Bool
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        shortName: String = "",
+        kind: MachineKind,
+        consumables: [Consumable],
+        showsJam: Bool = true,
+        isArchived: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.shortName = shortName
+        self.kind = kind
+        self.consumables = consumables
+        self.showsJam = showsJam
+        self.isArchived = isArchived
+    }
+
+    public var displayShortName: String {
+        let custom = shortName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return custom.isEmpty ? Machine.abbreviate(name) : custom
+    }
+
+    /// "Imprimante 1" → "Imp. 1", "Jivaro" → "Jivaro".
+    public static func abbreviate(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.count <= 7 { return trimmed }
+        let words = trimmed.split(separator: " ")
+        if words.count >= 2, let last = words.last, last.count <= 3 {
+            return "\(words[0].prefix(3)). \(last)"
+        }
+        return String(trimmed.prefix(5)) + "."
+    }
+
+    public func consumable(_ id: UUID?) -> Consumable? {
+        guard let id else { return nil }
+        return consumables.first { $0.id == id }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, shortName, kind, consumables, showsJam, isArchived
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Machine"
+        shortName = try c.decodeIfPresent(String.self, forKey: .shortName) ?? ""
+        kind = try c.decodeIfPresent(MachineKind.self, forKey: .kind) ?? .other
+        consumables = try c.decodeIfPresent([Consumable].self, forKey: .consumables) ?? []
+        showsJam = try c.decodeIfPresent(Bool.self, forKey: .showsJam) ?? true
+        isArchived = try c.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
+    }
+}
+
+/// Bouton personnalisé (« Appel maintenance », « Nettoyage »…).
+public struct CustomAction: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var symbol: String
+
+    public init(id: UUID = UUID(), name: String, symbol: String) {
+        self.id = id
+        self.name = name
+        self.symbol = symbol
+    }
+}
+
+/// Configuration du poste : machines, actions perso, causes de panne.
+public struct Setup: Codable, Equatable, Sendable {
+    public var machines: [Machine]
+    public var customActions: [CustomAction]
+    public var breakdownReasons: [String]
+
+    public init(machines: [Machine], customActions: [CustomAction], breakdownReasons: [String]) {
+        self.machines = machines
+        self.customActions = customActions
+        self.breakdownReasons = breakdownReasons
+    }
+
+    public var activeMachines: [Machine] { machines.filter { !$0.isArchived } }
+
+    public func machine(_ id: UUID?) -> Machine? {
+        guard let id else { return nil }
+        return machines.first { $0.id == id }
+    }
+
+    public func action(_ id: UUID?) -> CustomAction? {
+        guard let id else { return nil }
+        return customActions.first { $0.id == id }
+    }
+
+    /// Cherche le consommable dans la machine donnée, puis dans toutes les machines.
+    public func consumable(_ id: UUID?, machineID: UUID? = nil) -> Consumable? {
+        guard let id else { return nil }
+        if let found = machine(machineID)?.consumable(id) { return found }
+        for machine in machines {
+            if let found = machine.consumable(id) { return found }
+        }
+        return nil
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case machines, customActions, breakdownReasons
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        machines = try c.decodeIfPresent([Machine].self, forKey: .machines) ?? []
+        customActions = try c.decodeIfPresent([CustomAction].self, forKey: .customActions) ?? []
+        breakdownReasons = try c.decodeIfPresent([String].self, forKey: .breakdownReasons) ?? Defaults.breakdownReasons
+    }
+}
+
+// MARK: - Journal
+
+public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case shift
+    case breakdown
+    case toilet
+    case pause
+    case refill
+    case pallet
+    case conveyor
+    case jam
+    case custom
+    case note
+
+    public var id: String { rawValue }
+
+    /// Les entrées qui ont un début et une fin.
+    public var isDuration: Bool {
+        switch self {
+        case .shift, .breakdown, .toilet, .pause: return true
+        default: return false
+        }
+    }
+
+    public var isPersonal: Bool { self == .toilet || self == .pause }
+
+    /// Ce qui arrête ou gêne la production.
+    public var isIncident: Bool { self == .breakdown || self == .jam || self == .conveyor }
+
+    public var needsMachine: Bool { self == .breakdown || self == .refill || self == .pallet || self == .jam }
+
+    public var label: String {
+        switch self {
+        case .shift: return "Poste"
+        case .breakdown: return "Panne"
+        case .toilet: return "Toilettes"
+        case .pause: return "Pause"
+        case .refill: return "Remplissage"
+        case .pallet: return "Changement de palette"
+        case .conveyor: return "Déblocage convoyeur"
+        case .jam: return "Bourrage"
+        case .custom: return "Action"
+        case .note: return "Note"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .shift: return "clock.fill"
+        case .breakdown: return "exclamationmark.triangle.fill"
+        case .toilet: return "toilet.fill"
+        case .pause: return "cup.and.saucer.fill"
+        case .refill: return "arrow.triangle.2.circlepath"
+        case .pallet: return "square.stack.3d.up.fill"
+        case .conveyor: return "hand.raised.fill"
+        case .jam: return "exclamationmark.octagon.fill"
+        case .custom: return "star.fill"
+        case .note: return "note.text"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = EntryKind(rawValue: raw) ?? .note
+    }
+}
+
+/// Une ligne du journal : un événement instantané, ou une durée (fin nulle = en cours).
+public struct Entry: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var kind: EntryKind
+    public var start: Date
+    public var end: Date?
+    public var machineID: UUID?
+    public var consumableID: UUID?
+    public var actionID: UUID?
+    /// Cause d'une panne, zone d'un convoyeur.
+    public var reason: String?
+    public var note: String?
+    /// Données d'exemple, effaçables d'un coup.
+    public var demo: Bool?
+
+    public init(
+        id: UUID = UUID(),
+        kind: EntryKind,
+        start: Date,
+        end: Date? = nil,
+        machineID: UUID? = nil,
+        consumableID: UUID? = nil,
+        actionID: UUID? = nil,
+        reason: String? = nil,
+        note: String? = nil,
+        demo: Bool? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.start = start
+        self.end = end
+        self.machineID = machineID
+        self.consumableID = consumableID
+        self.actionID = actionID
+        self.reason = reason
+        self.note = note
+        self.demo = demo
+    }
+
+    public var isOpen: Bool { kind.isDuration && end == nil }
+
+    public var isDemo: Bool { demo == true }
+
+    /// Fin effective : la fin enregistrée, ou maintenant si l'entrée est en cours.
+    public func effectiveEnd(now: Date) -> Date {
+        guard kind.isDuration else { return start }
+        return max(start, end ?? now)
+    }
+
+    public func duration(now: Date) -> TimeInterval {
+        effectiveEnd(now: now).timeIntervalSince(start)
+    }
+
+    public func interval(now: Date) -> DateInterval {
+        DateInterval(start: start, end: effectiveEnd(now: now))
+    }
+}
+
+extension Array where Element == Entry {
+    /// Index du premier élément dont le début est ≥ date (tableau trié par début).
+    func lowerBound(start date: Date) -> Int {
+        var low = 0
+        var high = count
+        while low < high {
+            let mid = (low + high) / 2
+            if self[mid].start < date {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return low
+    }
+}

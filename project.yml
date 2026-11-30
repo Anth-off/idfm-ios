@@ -1,0 +1,87 @@
+# Projet Xcode généré par XcodeGen : `brew install xcodegen && xcodegen`
+name: DBLTrack
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: fr
+
+configFiles:
+  Debug: Config/DBLTrack.xcconfig
+  Release: Config/DBLTrack.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: $(DBL_TEAM_ID)
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+
+packages:
+  DBLCore:
+    path: Packages/DBLCore
+
+targets:
+  DBLTrack:
+    type: application
+    platform: iOS
+    sources:
+      - path: DBLTrack
+      - path: Shared
+    dependencies:
+      - package: DBLCore
+      - target: DBLWidgets
+    info:
+      path: DBLTrack/Info.plist
+      properties:
+        CFBundleDisplayName: DBLTrack
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.productivity
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIUserInterfaceStyle: Dark
+        NSSupportsLiveActivities: true
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(DBL_BUNDLE_ID)
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+  DBLWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: DBLWidgets
+      - path: Shared
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: DBLWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: DBLTrack
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(DBL_BUNDLE_ID).widgets
+        TARGETED_DEVICE_FAMILY: "1"
+
+schemes:
+  DBLTrack:
+    build:
+      targets:
+        DBLTrack: all
+    run:
+      config: Debug
+    archive:
+      config: Release
