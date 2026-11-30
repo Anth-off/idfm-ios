@@ -103,3 +103,42 @@ test("signale une clé manquante sur le relais", async () => {
   const res = await handle(get("/v2/navitia/places?q=x"), { APP_TOKEN: "app-token" }, null, { fetch: recorder().fetch });
   assert.equal(res.status, 500);
 });
+
+test("quota PRIM atteint : la dernière réponse connue plutôt qu'une erreur", async () => {
+  const cache = memoryCache();
+  const path = "/stop-monitoring?MonitoringRef=STIF:StopPoint:Q:22101:";
+  const ok = recorder({ Siri: { passages: 2 } });
+  const first = await handle(get(path), env, null, { fetch: ok.fetch, cache });
+  assert.equal(first.status, 200);
+  // Le cache de 20 s a expiré ; PRIM refuse ensuite (quota).
+  cache.store.delete(`${UPSTREAM}${path}`);
+  const refused = recorder({ message: "quota" }, 429);
+  const second = await handle(get(path), env, null, { fetch: refused.fetch, cache });
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get("x-ligne-cache"), "stale");
+  assert.equal(second.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await second.json(), { Siri: { passages: 2 } });
+  // PRIM injoignable ou en erreur : pareil.
+  const down = async () => { throw new Error("réseau"); };
+  assert.equal((await handle(get(path), env, null, { fetch: down, cache })).headers.get("x-ligne-cache"), "stale");
+  const broken = recorder({ message: "erreur" }, 503);
+  assert.equal((await handle(get(path), env, null, { fetch: broken.fetch, cache })).headers.get("x-ligne-cache"), "stale");
+});
+
+test("sans copie de secours, le quota atteint reste une erreur 429", async () => {
+  const refused = recorder({ message: "quota" }, 429);
+  const res = await handle(get("/stop-monitoring?MonitoringRef=STIF:StopPoint:Q:1:"), env, null, { fetch: refused.fetch, cache: memoryCache() });
+  assert.equal(res.status, 429);
+  const journeys = await handle(get("/v2/navitia/journeys?from=a&to=b"), env, null, { fetch: refused.fetch, cache: memoryCache() });
+  assert.equal(journeys.status, 429, "les itinéraires ne sont jamais servis de mémoire");
+});
+
+test("la copie de secours est gardée plus longtemps que le cache", async () => {
+  const cache = memoryCache();
+  const { fetch } = recorder({ lines: [] });
+  await handle(get("/v2/navitia/physical_modes/physical_mode:Metro/lines?depth=0"), env, null, { fetch, cache });
+  const keys = [...cache.store.keys()];
+  assert.equal(keys.length, 2);
+  const backup = cache.store.get(keys.find((key) => key.includes("ligne-secours=1")));
+  assert.equal(backup.headers.get("cache-control"), `public, max-age=${6 * 3600}`);
+});

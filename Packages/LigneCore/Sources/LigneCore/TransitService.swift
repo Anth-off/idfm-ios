@@ -34,7 +34,7 @@ public enum TransitError: LocalizedError, Equatable {
         switch self {
         case .notConfigured: return "Le relais PRIM n'est pas configuré. L'app fonctionne en mode démo."
         case .noSolution: return "Aucun itinéraire trouvé entre ces deux lieux à cette heure-ci."
-        case .quota: return "Le quota PRIM du jour est atteint. Réessayez dans un moment."
+        case .quota: return "Le service est très demandé en ce moment. Réessayez dans quelques minutes."
         case .unauthorized: return "Le relais refuse la connexion. Vérifiez le jeton de l'app."
         case .server(let message): return message
         case .network: return "Pas de connexion. Vérifiez le réseau et réessayez."
@@ -52,7 +52,18 @@ public protocol TransitService: Sendable {
     func arrivals(stopPointID: String, lineID: String, count: Int) async throws -> [Departure]
     /// Voies et missions annoncées à un quai (API SIRI « Prochains passages »).
     func platformHints(stopPointID: String) async throws -> [Departure]
+    /// Prochains passages (ou arrivées) d'une ligne à un quai, pour suivre une rame en temps réel.
+    func passages(stopPointID: String, line: LineInfo, arrivals: Bool, count: Int) async throws -> [Departure]
     func lineStatuses() async throws -> [LineStatus]
+}
+
+extension TransitService {
+    public func passages(stopPointID: String, line: LineInfo, arrivals: Bool, count: Int) async throws -> [Departure] {
+        if arrivals, let lineID = line.id {
+            return try await self.arrivals(stopPointID: stopPointID, lineID: lineID, count: count)
+        }
+        return try await departures(stopPointID: stopPointID, lineID: line.id, count: count)
+    }
 }
 
 /// Client HTTP vers PRIM : via le relais (`proxy/`, jeton `X-Ligne-Token`)
@@ -117,19 +128,46 @@ public final class PrimClient: TransitService, @unchecked Sendable {
         } else {
             path = "v2/navitia/stop_areas/\(stopPointID)/departures"
         }
-        let response: NDeparturesResponse = try await get(path, [
+        let (response, stale): (NDeparturesResponse, Bool) = try await load(path, [
             URLQueryItem(name: "count", value: String(count)),
             URLQueryItem(name: "data_freshness", value: "realtime"),
         ])
-        return (response.departures ?? []).compactMap(NavitiaMapper.departure)
+        return Self.marked((response.departures ?? []).compactMap(NavitiaMapper.departure), stale: stale)
     }
 
     public func arrivals(stopPointID: String, lineID: String, count: Int) async throws -> [Departure] {
-        let response: NArrivalsResponse = try await get("v2/navitia/stop_points/\(stopPointID)/lines/\(lineID)/arrivals", [
+        let (response, stale): (NArrivalsResponse, Bool) = try await load("v2/navitia/stop_points/\(stopPointID)/lines/\(lineID)/arrivals", [
             URLQueryItem(name: "count", value: String(count)),
             URLQueryItem(name: "data_freshness", value: "realtime"),
         ])
-        return (response.arrivals ?? []).compactMap(NavitiaMapper.arrival)
+        return Self.marked((response.arrivals ?? []).compactMap(NavitiaMapper.arrival), stale: stale)
+    }
+
+    /// Réponse de secours du relais (PRIM saturé ou injoignable) : des heures de quelques minutes, pas du
+    /// temps réel. L'app les traite comme des horaires prévus.
+    static func marked(_ passages: [Departure], stale: Bool) -> [Departure] {
+        guard stale else { return passages }
+        return passages.map { passage in
+            var copy = passage
+            copy.isRealtime = false
+            return copy
+        }
+    }
+
+    /// Métro, tram, navettes : l'API « Prochains passages » (un million de requêtes par jour, au lieu de
+    /// 20 000 pour le Calculateur), où l'app suit la rame la plus proche de son estimation. RER, train, bus :
+    /// le Calculateur, qui identifie la rame (numéro, horaire prévu). Sans réponse utile de « Prochains
+    /// passages » (quai inconnu, service terminé, erreur), le Calculateur prend le relais.
+    public func passages(stopPointID: String, line: LineInfo, arrivals: Bool, count: Int) async throws -> [Departure] {
+        if line.mode.isFrequent, line.id != nil, let ref = Siri.monitoringRef(for: stopPointID),
+           let answer: (value: SiriEnvelope, stale: Bool) = try? await load("stop-monitoring", [URLQueryItem(name: "MonitoringRef", value: ref)]) {
+            let found = Siri.passages(answer.value, line: line, arrivals: arrivals)
+            if !found.isEmpty { return Self.marked(Array(found.prefix(count)), stale: answer.stale) }
+        }
+        if arrivals, let lineID = line.id {
+            return try await self.arrivals(stopPointID: stopPointID, lineID: lineID, count: count)
+        }
+        return try await departures(stopPointID: stopPointID, lineID: line.id, count: count)
     }
 
     public func platformHints(stopPointID: String) async throws -> [Departure] {
@@ -159,6 +197,11 @@ public final class PrimClient: TransitService, @unchecked Sendable {
     ]
 
     private func get<T: Decodable>(_ path: String, _ items: [URLQueryItem]) async throws -> T {
+        try await load(path, items).value
+    }
+
+    /// La réponse décodée, et si c'est la copie de secours du relais (`x-ligne-cache: stale`).
+    private func load<T: Decodable>(_ path: String, _ items: [URLQueryItem]) async throws -> (value: T, stale: Bool) {
         guard var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
             throw TransitError.notConfigured
         }
@@ -191,8 +234,9 @@ public final class PrimClient: TransitService, @unchecked Sendable {
             }
             throw TransitError.server("Le service a répondu \(status). Réessayez plus tard.")
         }
+        let stale = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-ligne-cache") == "stale"
         do {
-            return try decoder.decode(T.self, from: data)
+            return (try decoder.decode(T.self, from: data), stale)
         } catch {
             if status == 404 { throw TransitError.noSolution }
             throw TransitError.decoding

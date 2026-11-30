@@ -1251,10 +1251,11 @@ final class GuidanceSession: Identifiable {
               Date().timeIntervalSince(realtimeFetchedAt) >= interval else { return }
         let leg = journey.legs[index]
         let frequent = leg.line?.mode.isFrequent ?? true
-        guard let lineID = leg.line?.id, let alightStop = leg.alightingStop,
+        guard let line = leg.line, line.id != nil, let alightStop = leg.alightingStop,
               frequent || alightStop.baseArrival != nil || leg.vehicleJourneyID != nil else { return }
         realtimeFetchedAt = Date()
-        guard let arrivals = try? await service.arrivals(stopPointID: alightStop.id, lineID: lineID, count: 8),
+        // Métro, tram, navettes : « Prochains passages » (quota large) ; RER, train, bus : le Calculateur.
+        guard let arrivals = try? await service.passages(stopPointID: alightStop.id, line: line, arrivals: true, count: 8),
               progress.phase == .riding, progress.legIndex == index, journey.legs[index].id == leg.id else { return }
         let current = journey.legs[index]
         let last = current.stops.count - 1
@@ -1377,7 +1378,12 @@ final class GuidanceSession: Identifiable {
             return
         }
         do {
-            var found = try await service.departures(stopPointID: stop.id, lineID: leg.line?.id, count: 4)
+            var found: [Departure]
+            if let line = leg.line {
+                found = try await service.passages(stopPointID: stop.id, line: line, arrivals: false, count: 4)
+            } else {
+                found = try await service.departures(stopPointID: stop.id, lineID: nil, count: 4)
+            }
             if leg.line?.mode == .rer || leg.line?.mode == .train,
                let hints = try? await service.platformHints(stopPointID: stop.id) {
                 found = Platforms.enrich(found, with: hints)

@@ -63,8 +63,12 @@ struct SiriJourney: Decodable {
 }
 
 struct SiriVisit: Decodable {
+    let monitoringRef: SiriText?
     let monitoredVehicleJourney: SiriJourney?
-    enum CodingKeys: String, CodingKey { case monitoredVehicleJourney = "MonitoredVehicleJourney" }
+    enum CodingKeys: String, CodingKey {
+        case monitoringRef = "MonitoringRef"
+        case monitoredVehicleJourney = "MonitoredVehicleJourney"
+    }
 }
 
 struct SiriDelivery: Decodable {
@@ -96,6 +100,52 @@ public enum Siri {
         return "STIF:StopPoint:Q:\(parts[2]):"
     }
 
+    /// "STIF:StopPoint:Q:473924:" → "stop_point:IDFM:473924"
+    static func stopPointID(from ref: String?) -> String? {
+        guard let ref, let range = ref.range(of: "StopPoint:Q:[0-9]+", options: .regularExpression) else { return nil }
+        return "stop_point:IDFM:\(ref[range].split(separator: ":").last ?? "")"
+    }
+
+    /// La destination à afficher et une variante pour reconnaître la direction. Les exploitants n'écrivent
+    /// pas pareil : « Château de Vincennes » et « Chat.vincennes » (RATP), « Gare de Saint-Ge » tronqué et
+    /// « Gare de Saint-Germain » (bus de banlieue). La plus longue des deux est la plus lisible.
+    static func destinations(_ journey: SiriJourney, _ call: SiriCall?) -> (main: String, other: String?) {
+        let generic: Set<String> = ["aller", "retour", "a", "r"]
+        let candidates = [journey.destinationName?.text, call?.destinationDisplay?.text, journey.directionName?.text]
+            .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !generic.contains($0.lowercased()) }
+        guard let main = candidates.prefix(2).max(by: { $0.count < $1.count }) ?? candidates.first else { return ("", nil) }
+        return (main, candidates.first { $0 != main })
+    }
+
+    /// Passages d'une ligne à un quai, pour suivre une rame (métro, tram, navettes). Les lignes RATP n'y
+    /// donnent que l'heure estimée, sans l'heure prévue : la rame se reconnaît à son heure (la plus proche
+    /// de l'estimation) et à sa direction, comme le fait déjà l'app pour ces lignes.
+    static func passages(_ envelope: SiriEnvelope, line: LineInfo, arrivals: Bool) -> [Departure] {
+        visits(envelope).compactMap { visit -> Departure? in
+            guard let journey = visit.monitoredVehicleJourney, let call = journey.monitoredCall,
+                  let id = lineID(from: journey.lineRef?.text), id == line.id else { return nil }
+            let expected = arrivals
+                ? date(call.expectedArrivalTime) ?? date(call.expectedDepartureTime)
+                : date(call.expectedDepartureTime) ?? date(call.expectedArrivalTime)
+            let aimed = arrivals
+                ? date(call.aimedArrivalTime) ?? date(call.aimedDepartureTime)
+                : date(call.aimedDepartureTime) ?? date(call.aimedArrivalTime)
+            guard let time = expected ?? aimed else { return nil }
+            let destination = destinations(journey, call)
+            var info = line
+            info.direction = destination.main.isEmpty ? line.direction : destination.main
+            info.headsign = destination.other
+            return Departure(time: time, baseTime: aimed, direction: info.direction, line: info,
+                             stopPointID: stopPointID(from: visit.monitoringRef?.text), isRealtime: expected != nil)
+        }
+        .sorted { $0.time < $1.time }
+    }
+
+    static func visits(_ envelope: SiriEnvelope) -> [SiriVisit] {
+        envelope.siri?.serviceDelivery?.stopMonitoringDelivery?.flatMap { $0.monitoredStopVisit ?? [] } ?? []
+    }
+
     /// "STIF:Line::C01742:" → "line:IDFM:C01742"
     static func lineID(from ref: String?) -> String? {
         guard let ref, let range = ref.range(of: "C[0-9]{5}", options: .regularExpression) else { return nil }
@@ -120,12 +170,11 @@ public enum Siri {
     }
 
     static func departures(_ envelope: SiriEnvelope) -> [Departure] {
-        let visits = envelope.siri?.serviceDelivery?.stopMonitoringDelivery?.flatMap { $0.monitoredStopVisit ?? [] } ?? []
-        return visits.compactMap { visit -> Departure? in
+        visits(envelope).compactMap { visit -> Departure? in
             guard let journey = visit.monitoredVehicleJourney, let call = journey.monitoredCall,
                   let time = date(call.expectedDepartureTime) ?? date(call.aimedDepartureTime)
                     ?? date(call.expectedArrivalTime) ?? date(call.aimedArrivalTime) else { return nil }
-            let direction = call.destinationDisplay?.text ?? journey.destinationName?.text ?? journey.directionName?.text ?? ""
+            let direction = destinations(journey, call).main
             let note = journey.journeyNote?.text ?? journey.vehicleJourneyName?.text
             let mission = note.flatMap { $0.range(of: "^[A-Z]{4}$", options: .regularExpression) != nil ? $0 : nil }
             let platform = (call.departurePlatformName?.text ?? call.arrivalPlatformName?.text)?

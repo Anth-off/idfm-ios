@@ -9,22 +9,27 @@ import { handleShare } from "./share.js";
 
 export const UPSTREAM = "https://prim.iledefrance-mobilites.fr/marketplace";
 
-// Routes autorisées, avec la durée de cache en secondes (0 = pas de cache).
+// Routes autorisées, avec la durée de cache en secondes (0 = pas de cache) et celle de la copie de
+// secours (`stale`) : si PRIM refuse (quota atteint) ou ne répond pas, le relais renvoie la dernière
+// réponse connue plutôt qu'une erreur. Les passages gardent leurs heures : l'app s'en sert comme des
+// horaires prévus, et repasse d'elle-même aux horaires théoriques quand ils sont trop anciens.
 const SEGMENT = "[A-Za-z0-9:_.\\-]+";
 export const ROUTES = [
-  { pattern: new RegExp("^/v2/navitia/places$"), ttl: 3600 },
+  { pattern: new RegExp("^/v2/navitia/places$"), ttl: 3600, stale: 7 * 86400 },
   { pattern: new RegExp("^/v2/navitia/journeys$"), ttl: 0 },
   {
     pattern: new RegExp(`^/v2/navitia/stop_points/${SEGMENT}/lines/${SEGMENT}/(departures|arrivals)$`),
     ttl: 20,
+    stale: 900,
   },
-  { pattern: new RegExp(`^/v2/navitia/stop_areas/${SEGMENT}/departures$`), ttl: 20 },
+  { pattern: new RegExp(`^/v2/navitia/stop_areas/${SEGMENT}/departures$`), ttl: 20, stale: 900 },
   {
     pattern: new RegExp(`^/v2/navitia/physical_modes/physical_mode:[A-Za-z]+/lines$`),
     ttl: 300,
+    stale: 6 * 3600,
   },
-  // Prochains passages SIRI (voie et mission des trains).
-  { pattern: new RegExp("^/stop-monitoring$"), ttl: 20 },
+  // Prochains passages SIRI (métro, tram et navettes en temps réel ; voie et mission des trains).
+  { pattern: new RegExp("^/stop-monitoring$"), ttl: 20, stale: 900 },
 ];
 
 const MAX_QUERY_LENGTH = 1024;
@@ -86,6 +91,18 @@ export async function handle(request, env, ctx, deps = {}) {
 
   const upstreamURL = `${UPSTREAM}${url.pathname}${url.search}`;
   const cacheKey = new Request(upstreamURL, { method: "GET" });
+  const staleKey = route.stale && cache
+    ? new Request(`${upstreamURL}${url.search ? "&" : "?"}ligne-secours=1`, { method: "GET" })
+    : null;
+  // La dernière réponse connue, sinon l'erreur.
+  const orStale = async (error) => {
+    const copy = staleKey ? await cache.match(staleKey) : undefined;
+    if (!copy) return error;
+    const stale = new Response(copy.body, copy);
+    stale.headers.set("x-ligne-cache", "stale");
+    stale.headers.set("cache-control", "no-store");
+    return stale;
+  };
 
   if (route.ttl > 0 && cache) {
     const cached = await cache.match(cacheKey);
@@ -103,7 +120,7 @@ export async function handle(request, env, ctx, deps = {}) {
       headers: { apikey: env.PRIM_API_KEY, accept: "application/json" },
     });
   } catch (error) {
-    return json(502, { error: "upstream_unreachable", message: "PRIM ne répond pas pour le moment." });
+    return orStale(json(502, { error: "upstream_unreachable", message: "PRIM ne répond pas pour le moment." }));
   }
 
   if (upstream.status === 401 || upstream.status === 403) {
@@ -113,7 +130,11 @@ export async function handle(request, env, ctx, deps = {}) {
     });
   }
   if (upstream.status === 429) {
-    return json(429, { error: "quota", message: "Quota PRIM atteint. Réessayez plus tard." }, { "retry-after": "60" });
+    return orStale(json(429, { error: "quota", message: "Quota PRIM atteint. Réessayez plus tard." }, { "retry-after": "60" }));
+  }
+  if (upstream.status >= 500 && staleKey) {
+    const stale = await orStale(null);
+    if (stale) return stale;
   }
 
   const response = new Response(upstream.body, {
@@ -126,8 +147,15 @@ export async function handle(request, env, ctx, deps = {}) {
   });
 
   if (route.ttl > 0 && cache && upstream.ok) {
-    const toStore = response.clone();
-    const put = cache.put(cacheKey, toStore);
+    const puts = [cache.put(cacheKey, response.clone())];
+    if (staleKey) {
+      const backup = response.clone();
+      puts.push(cache.put(staleKey, new Response(backup.body, {
+        status: backup.status,
+        headers: { "content-type": backup.headers.get("content-type"), "cache-control": `public, max-age=${route.stale}` },
+      })));
+    }
+    const put = Promise.all(puts);
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put);
     else await put;
   }
