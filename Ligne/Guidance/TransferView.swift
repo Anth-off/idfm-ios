@@ -247,10 +247,20 @@ struct DepartureRow: View {
                             .font(.system(size: 11, weight: .bold).monospaced())
                             .foregroundStyle(Theme.muted)
                     }
+                    if departure.observedAt != nil {
+                        // Heure corrigée d'après le GPS d'un voyageur à bord de ce véhicule.
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Theme.live)
+                            .accessibilityLabel("position réelle")
+                    }
                 }
                 Text(subtitle)
                     .font(.system(size: 12, weight: isYours ? .semibold : .regular))
                     .foregroundStyle(isYours ? Theme.live : (status == .tooTight ? Theme.faint : Theme.muted))
+                if let crowding = departure.crowding {
+                    CrowdBadge(level: crowding, compact: true)
+                }
             }
             Spacer()
             if let platform = departure.platform {

@@ -53,11 +53,14 @@ final class LiveVehiclesTests: XCTestCase {
     func testOneBadVehicleDoesNotBreakTheMap() throws {
         let json = """
         {"at":1,"step":10,"lines":{"C1":{"code":"H","mode":"train","color":""}},
-         "vehicles":[{"id":"a","line":"C1","t0":1,"p":[1,2]},{"id":"b"},{"id":"c","line":"C1","dest":"Persan","t0":1,"p":[1,2],"delay":null}]}
+         "vehicles":[{"id":"a","line":"C1","t0":1,"p":[1,2]},{"id":"b"},{"id":"c","line":"C1","dest":"Persan","t0":1,"p":[1,2],"delay":null,
+           "observed":{"at":1,"shift":180}}]}
         """
         let response = try JSONDecoder().decode(LiveVehicles.self, from: Data(json.utf8))
         XCTAssertEqual(response.vehicles.map(\.id), ["a", "c"], "le véhicule sans trajectoire est ignoré")
         XCTAssertEqual(response.vehicles[0].dest, "")
+        XCTAssertNil(response.vehicles[0].observed, "position estimée")
+        XCTAssertEqual(response.vehicles[1].observed?.shift, 180, "position réelle, 3 min de retard")
         XCTAssertFalse(response.truncated)
         let line = try XCTUnwrap(response.lines["C1"])
         XCTAssertEqual(line.color, "8A93A3", "ligne sans couleur : gris")

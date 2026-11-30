@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @AppStorage(GuidanceSession.senderKey) private var senderName = ""
+    @AppStorage(CrowdSharing.enabledKey) private var crowdSharing = false
     @AppStorage(WelcomeView.seenKey) private var welcomeSeen = true
     @State private var showProfile = false
     @AppStorage(AlertSettings.enabledKey) private var alertsEnabled = true
@@ -145,6 +146,17 @@ struct SettingsView: View {
                 Text(model.location.isAlwaysAuthorized
                      ? "Le guidage continue écran verrouillé ou dans une autre app : GPS, capteurs, temps réel, annonces et écran verrouillé. Si iOS ferme l'app en route, le trajet reprend dès que vous la rouvrez. Fermée en la balayant, elle s'arrête vraiment : plus de GPS ni de flèche bleue."
                      : "Le guidage continue écran verrouillé ou dans une autre app (flèche bleue en haut de l'écran). Si iOS ferme l'app en route, le trajet reprend dès que vous la rouvrez. Fermée en la balayant, elle s'arrête vraiment : plus de GPS ni de flèche bleue.")
+            }
+
+            if model.crowdClient != nil {
+                Section {
+                    Toggle("Partager la position de ma rame", isOn: $crowdSharing)
+                        .onChange(of: crowdSharing) { _, _ in UserDefaults.standard.set(true, forKey: CrowdSharing.askedKey) }
+                } header: {
+                    Text("Aider les autres voyageurs")
+                } footer: {
+                    Text("Pendant un trajet guidé, quand le GPS capte (bus, tram, RER ou train en surface), Mon Réseau IDF envoie la position de votre véhicule avec sa ligne et sa direction, sans votre compte ni identifiant de l'iPhone : un numéro tiré au hasard pour chaque section du trajet. Le serveur s'en sert quelques minutes pour placer le véhicule à sa vraie position sur la carte et corriger les horaires de ceux qui l'attendent, puis l'oublie. Rien n'est envoyé hors d'un trajet guidé, ni sous terre.")
+                }
             }
 
             Section {

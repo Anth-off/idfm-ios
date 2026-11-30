@@ -96,8 +96,11 @@ const cleanup = setInterval(() => {
   if (relay) log(`PRIM aujourd'hui (${relay.usage.day}) : ${relay.usage.upstream} requêtes envoyées pour ${relay.usage.served} servies (le reste vient du cache)`);
   const map = vehicles?.state;
   if (map?.usage) {
-    log(`Carte : ${map.usage.requests} requêtes globales aujourd'hui (${map.usage.failures} en échec), ${map.snapshot?.vehicles.length ?? 0} véhicules placés, ${map.served} vues servies dans l'heure`);
+    const observed = map.snapshot?.vehicles.filter((v) => v.observed).length ?? 0;
+    log(`Carte : ${map.usage.requests} requêtes globales aujourd'hui (${map.usage.failures} en échec), ${map.snapshot?.vehicles.length ?? 0} véhicules placés dont ${observed} recalés par des voyageurs, ${map.served} vues, ${map.probes} positions et ${map.crowding} affluences de voyageurs dans l'heure`);
     map.served = 0;
+    map.probes = 0;
+    map.crowding = 0;
   }
   const removed = store.deleteExpiredSessions(Date.now());
   if (removed) log(`${removed} session(s) expirée(s) effacée(s)`);

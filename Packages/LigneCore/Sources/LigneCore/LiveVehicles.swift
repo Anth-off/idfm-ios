@@ -59,6 +59,18 @@ public struct LiveLine: Codable, Hashable, Sendable {
     }
 }
 
+/// Un véhicule recalé sur le GPS d'un voyageur à bord : l'heure de sa position (s) et l'écart avec les horaires (s,
+/// positif en retard).
+public struct LiveObservation: Codable, Hashable, Sendable {
+    public var at: Int
+    public var shift: Int
+
+    public init(at: Int, shift: Int) {
+        self.at = at
+        self.shift = shift
+    }
+}
+
 public struct LiveVehicle: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     public var line: String
@@ -68,6 +80,10 @@ public struct LiveVehicle: Codable, Identifiable, Hashable, Sendable {
     public var delay: Int?
     public var t0: Int
     public var p: [Int]
+    /// Position réelle (GPS d'un voyageur à bord), sinon nil : position estimée d'après les horaires.
+    public var observed: LiveObservation?
+    /// Affluence signalée à bord, sinon nil.
+    public var crowd: ObservedVehicle.Crowd?
 
     public init(id: String, line: String, dest: String, next: String, nextAt: Int, delay: Int?, t0: Int, p: [Int]) {
         self.id = id
@@ -90,6 +106,8 @@ public struct LiveVehicle: Codable, Identifiable, Hashable, Sendable {
         delay = try? container.decode(Int.self, forKey: .delay)
         t0 = try container.decode(Int.self, forKey: .t0)
         p = try container.decode([Int].self, forKey: .p)
+        observed = try? container.decode(LiveObservation.self, forKey: .observed)
+        crowd = try? container.decode(ObservedVehicle.Crowd.self, forKey: .crowd)
     }
 
     /// Les points de la trajectoire (un toutes les `step` secondes à partir de `t0`).
@@ -172,6 +190,8 @@ public struct LiveVehicleDetail: Codable, Sendable {
     public var dest: String
     public var delay: Int?
     public var calls: [Call]
+    public var observed: LiveObservation?
+    public var crowd: ObservedVehicle.Crowd?
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -180,6 +200,8 @@ public struct LiveVehicleDetail: Codable, Sendable {
         dest = (try? container.decode(String.self, forKey: .dest)) ?? ""
         delay = try? container.decode(Int.self, forKey: .delay)
         calls = ((try? container.decode([Lossy<Call>].self, forKey: .calls)) ?? []).compactMap(\.value).filter { !$0.name.isEmpty }
+        observed = try? container.decode(LiveObservation.self, forKey: .observed)
+        crowd = try? container.decode(ObservedVehicle.Crowd.self, forKey: .crowd)
     }
 }
 

@@ -219,7 +219,15 @@ private struct StepRow: View {
                         Text(line.displayName)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.textSecondary)
-                        if leg?.isRealtime == true {
+                        if let crowding = leg?.crowding {
+                            CrowdBadge(level: crowding, compact: true)
+                        }
+                        if leg?.observedAt != nil {
+                            // Heures corrigées d'après le GPS d'un voyageur à bord de ce véhicule.
+                            Label("Position réelle", systemImage: "dot.radiowaves.left.and.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.live)
+                        } else if leg?.isRealtime == true {
                             HStack(spacing: 4) {
                                 LiveDot(size: 6)
                                 Text("Temps réel")

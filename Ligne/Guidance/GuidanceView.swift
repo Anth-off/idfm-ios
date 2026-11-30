@@ -106,6 +106,20 @@ struct GuidanceView: View {
                         .padding(.horizontal, 12)
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
+                    if session.asksCrowdSharing {
+                        CrowdPromptCard(line: p.leg?.line) { share in
+                            withAnimation { session.answerCrowdSharing(share) }
+                        }
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    if session.asksCrowding {
+                        CrowdingPromptCard { level in
+                            withAnimation { session.reportCrowding(level) }
+                        }
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                     if let prompt = session.tipPrompt {
                         TipPromptCard(
                             prompt: prompt,

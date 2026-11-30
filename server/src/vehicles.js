@@ -19,6 +19,14 @@ export const STEP = 10;
 export const HORIZON = 180;
 /** Un arrêt à plus de cette distance du tracé n'est pas sur ce tracé (m). */
 const MAX_OFFSET = 250;
+/** Une position GPS de voyageur à plus de cette distance du tracé n'est pas sur la ligne (m). */
+const GPS_OFFSET = 120;
+/** Durée pendant laquelle la position GPS d'un voyageur recale encore son véhicule (ms) : sous terre, plus de GPS. */
+export const OBSERVED_TTL = 180_000;
+/** Durée pendant laquelle l'affluence signalée par un voyageur à bord vaut pour son véhicule (ms). */
+export const CROWD_TTL = 900_000;
+/** Affluence signalée : 1 places assises, 2 debout, 3 bondé. */
+export const CROWD_LEVELS = new Set([1, 2, 3]);
 
 export function lineMode(row) {
   switch (row.transportmode) {
@@ -260,6 +268,77 @@ function aimedTime(call) {
   return Number.isFinite(value) ? value : null;
 }
 
+/** La distance le long du tracé à l'instant t (ms), d'après les points de passage (s et t croissants). */
+function sAt(points, t) {
+  if (t <= points[0].t) return points[0].s;
+  for (let i = 1; i < points.length; i++) {
+    if (t <= points[i].t) {
+      const a = points[i - 1];
+      const b = points[i];
+      return b.t > a.t ? a.s + ((b.s - a.s) * (t - a.t)) / (b.t - a.t) : b.s;
+    }
+  }
+  return points[points.length - 1].s;
+}
+
+/**
+ * L'instant (ms) où les points de passage mettent le véhicule à la distance `s` (la première fois : à l'arrivée en
+ * station). Avant le premier point, à la vitesse du premier tronçon (celle que les horaires lui donnent) ; après le
+ * dernier, à la vitesse `speed` (m/s).
+ */
+function tAt(points, s, speed) {
+  const first = points[0];
+  if (s <= first.s) {
+    let pace = speed;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1];
+      const b = points[i];
+      if (b.s > a.s && b.t > a.t) {
+        pace = Math.max(1, Math.min(40, (b.s - a.s) / ((b.t - a.t) / 1000)));
+        break;
+      }
+    }
+    return first.t - ((first.s - s) / pace) * 1000;
+  }
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    if (s <= b.s && b.s > a.s) return a.t + ((s - a.s) / (b.s - a.s)) * (b.t - a.t);
+  }
+  const last = points[points.length - 1];
+  return last.t + ((s - last.s) / speed) * 1000;
+}
+
+/** La trajectoire : une position toutes les 10 s pendant 3 minutes, à partir de maintenant. */
+function sampleTrack(part, points, now) {
+  const t0 = Math.floor(now / 1000 / STEP) * STEP;
+  const p = [];
+  for (let k = 0; k * STEP <= HORIZON; k++) {
+    const [lon, lat] = part.at(sAt(points, (t0 + k * STEP) * 1000));
+    p.push(Math.round(lon * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5);
+  }
+  return { t0, p };
+}
+
+/** Le numéro du train (RER, Transilien), le même que celui des itinéraires (trip_short_name de Navitia). */
+function tripName(journey) {
+  const name = text(journey.VehicleJourneyName);
+  if (name) return name;
+  const numbers = (journey.TrainNumbers?.TrainNumberRef ?? []).map((ref) => text(ref)).filter(Boolean);
+  return numbers.length ? numbers.join('-') : null;
+}
+
+/** Le véhicule avec l'affluence signalée à bord (niveau, heure en s). */
+function withCrowd(vehicle, crowd) {
+  return { ...vehicle, crowd: { level: crowd.level, at: Math.round(crowd.at / 1000) } };
+}
+
+function sameDestination(a, b) {
+  const x = fold(a);
+  const y = fold(b);
+  return Boolean(x && y && (x === y || x.includes(y) || y.includes(x)));
+}
+
 /**
  * Suit les courses d'une réponse globale à l'autre, et place chaque véhicule sur sa ligne.
  * Garde, pour chaque course, le dernier arrêt passé : il sert de point de départ entre deux arrêts.
@@ -268,11 +347,26 @@ export class VehicleTracker {
   constructor(network) {
     this.network = network;
     this.memory = new Map();
+    /** Pour chaque véhicule placé : son morceau de tracé et ses points de passage (pour le recaler sur un GPS). */
+    this.placements = new Map();
+    /** Les véhicules placés de chaque ligne. */
+    this.byLine = new Map();
+    /** Dernière position GPS observée de chaque véhicule recalé. */
+    this.observations = new Map();
+    /** Le véhicule associé à chaque trajet de voyageur (identifiant tiré au hasard par l'app). */
+    this.rides = new Map();
+    /** Affluence signalée par les voyageurs à bord : niveau et heure, par véhicule. */
+    this.crowding = new Map();
   }
 
   setNetwork(network) {
     this.network = network;
     this.memory.clear();
+    this.placements.clear();
+    this.byLine.clear();
+    this.observations.clear();
+    this.rides.clear();
+    this.crowding.clear();
   }
 
   /**
@@ -290,7 +384,9 @@ export class VehicleTracker {
     }
     const vehicles = [];
     const seen = new Set();
-    const stats = { journeys: journeys.length, placed: 0, unknownLine: 0, noShape: 0, notRunning: 0 };
+    const stats = { journeys: journeys.length, placed: 0, unknownLine: 0, noShape: 0, notRunning: 0, observed: 0 };
+    this.placements = new Map();
+    this.byLine = new Map();
     for (const journey of journeys) {
       const id = text(journey.DatedVehicleJourneyRef) || text(journey.FramedVehicleJourneyRef?.DatedVehicleJourneyRef);
       const code = lineCode(text(journey.LineRef));
@@ -323,14 +419,43 @@ export class VehicleTracker {
       memory.calls = calls;
       memory.at = now;
       this.memory.set(id, memory);
-      const vehicle = this.place(id, code, line, journey, calls, memory.last, now);
-      if (vehicle) {
-        vehicles.push(vehicle);
+      const placed = this.place(id, code, line, journey, calls, memory.last, now);
+      if (placed) {
+        vehicles.push(placed.vehicle);
+        this.placements.set(id, { code, mode: line.mode, part: placed.part, points: placed.points, base: placed.vehicle });
+        if (!this.byLine.has(code)) this.byLine.set(code, []);
+        this.byLine.get(code).push(id);
         stats.placed += 1;
       } else {
         stats.notRunning += 1;
       }
     }
+    // Les positions GPS récentes des voyageurs recalent encore leur véhicule : les horaires de PRIM n'en tiennent pas
+    // compte (un bus coincé dans un bouchon y reste « à l'heure » plusieurs minutes).
+    const index = new Map(vehicles.map((vehicle, i) => [vehicle.id, i]));
+    for (const [id, observation] of this.observations) {
+      const placement = this.placements.get(id);
+      const corrected = placement && now - observation.at <= OBSERVED_TTL ? this.recalibrate(placement, observation, now) : null;
+      if (!corrected) {
+        this.observations.delete(id);
+        continue;
+      }
+      vehicles[index.get(id)] = corrected;
+      stats.observed += 1;
+    }
+    for (const [ride, entry] of this.rides) {
+      if (now - entry.seen > 600_000) this.rides.delete(ride);
+    }
+    // L'affluence signalée à bord, un quart d'heure.
+    for (const [id, crowd] of this.crowding) {
+      const i = index.get(id);
+      if (now - crowd.at > CROWD_TTL || i === undefined) {
+        if (now - crowd.at > CROWD_TTL) this.crowding.delete(id);
+        continue;
+      }
+      vehicles[i] = withCrowd(vehicles[i], crowd);
+    }
+    for (const vehicle of vehicles) this.placements.get(vehicle.id).current = vehicle;
     // Les courses absentes depuis 10 minutes sont oubliées.
     for (const [id, memory] of this.memory) {
       if (!seen.has(id) && now - memory.at > 600_000) this.memory.delete(id);
@@ -457,40 +582,165 @@ export class VehicleTracker {
     }
 
     // La trajectoire : une position toutes les 10 s pendant 3 minutes.
-    const t0 = Math.floor(now / 1000 / STEP) * STEP;
-    const p = [];
-    for (let k = 0; k * STEP <= HORIZON; k++) {
-      const t = (t0 + k * STEP) * 1000;
-      let s = points[points.length - 1].s;
-      if (t <= points[0].t) s = points[0].s;
-      else {
-        for (let i = 1; i < points.length; i++) {
-          if (t <= points[i].t) {
-            const a = points[i - 1];
-            const b = points[i];
-            s = b.t > a.t ? a.s + ((b.s - a.s) * (t - a.t)) / (b.t - a.t) : b.s;
-            break;
-          }
-        }
-      }
-      const [lon, lat] = part.at(s);
-      p.push(Math.round(lon * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5);
-    }
-    return {
+    const { t0, p } = sampleTrack(part, points, now);
+    const vehicle = {
       id,
       line: code,
       mode: line.mode,
       dest: text(journey.DestinationName) || text(journey.DirectionName),
+      trip: tripName(journey),
       next: first.stop.name,
       nextAt: Math.round(first.t / 1000),
       delay: first.aimed ? Math.round((first.t - first.aimed) / 1000) : null,
       t0,
       p,
       calls: upcoming.filter((c) => c.t >= next.t).slice(0, 12).map((c) => ({
+        key: c.key,
         name: network.stops.get(code)?.get(c.key)?.name ?? '',
         at: Math.round(c.t / 1000),
         delay: c.aimed ? Math.round((c.t - c.aimed) / 1000) : null,
       })),
+    };
+    return { vehicle, part: chosen.part, points };
+  }
+
+  /**
+   * La position GPS d'un voyageur à bord, envoyée sans compte ni identifiant de l'appareil (un identifiant tiré au
+   * hasard pour chaque trajet) : le véhicule qu'il emprunte est recalé sur sa vraie position, et ses heures de
+   * passage suivantes décalées d'autant. Le véhicule est celui de la ligne dont le tracé passe sous le GPS, dans le
+   * sens où le voyageur avance, au plus près de sa position estimée ; le numéro du train (RER, Transilien) tranche.
+   * @param {{ ride: string, line: string, trip?: string|null, dest?: string|null,
+   *   points: { t: number, lat: number, lon: number, acc?: number }[] }} probe  t en secondes
+   * @returns {object|null} le véhicule recalé, ou null (position inexploitable, aucun véhicule vraisemblable)
+   */
+  observe(probe, now = Date.now()) {
+    const code = lineCode(probe?.line);
+    const fixes = (probe?.points ?? [])
+      .filter((f) => Number.isFinite(f?.t) && Number.isFinite(f?.lat) && Number.isFinite(f?.lon) && (f.acc ?? 0) <= 60
+        && f.t * 1000 <= now + 10_000 && now - f.t * 1000 <= OBSERVED_TTL)
+      .sort((a, b) => a.t - b.t);
+    if (!code || !fixes.length || !probe.ride) return null;
+    const fix = fixes[fixes.length - 1];
+    const firstFix = fixes[0];
+    const known = this.rides.get(probe.ride);
+    // Un nouveau trajet doit montrer au moins 10 s de positions (le sens de marche, une position plausible).
+    if (!known && fix.t - firstFix.t < 10) return null;
+    const moved = Math.hypot((fix.lon - firstFix.lon) * KX, (fix.lat - firstFix.lat) * KY) > 40;
+    let best = null;
+    for (const id of this.byLine.get(code) ?? []) {
+      const placement = this.placements.get(id);
+      const part = this.network.parts.get(code)?.[placement?.part];
+      if (!part) continue;
+      const hits = part.project(fix.lon * KX, fix.lat * KY).filter((h) => h.d <= GPS_OFFSET);
+      if (!hits.length) continue;
+      const sModel = sAt(placement.points, fix.t * 1000);
+      const hit = hits.reduce((a, b) => (Math.abs(a.s - sModel) <= Math.abs(b.s - sModel) ? a : b));
+      // Le tracé est orienté dans le sens de la course : un voyageur qui y recule est dans l'autre sens.
+      if (moved) {
+        const before = part.project(firstFix.lon * KX, firstFix.lat * KY).filter((h) => h.d <= GPS_OFFSET);
+        const prior = before.length ? before.reduce((a, b) => (Math.abs(a.s - hit.s) <= Math.abs(b.s - hit.s) ? a : b)) : null;
+        if (prior && hit.s < prior.s - 30) continue;
+      }
+      const vehicle = placement.base;
+      // Deux numéros de train différents : ce n'est pas ce train.
+      if (probe.trip && vehicle.trip && fold(probe.trip) !== fold(vehicle.trip)) continue;
+      const gap = Math.abs(hit.s - sModel);
+      if (gap > Math.max(2500, (SPEEDS[placement.mode] ?? 6) * 600)) continue;
+      let score = gap + hit.d * 2;
+      if (probe.trip && vehicle.trip) score -= 1e6;
+      if (probe.dest && vehicle.dest && !sameDestination(probe.dest, vehicle.dest)) score += 1500;
+      if (known?.id === id) score -= 800;
+      if (!best || score < best.score) best = { id, placement, s: hit.s, score };
+    }
+    if (!best) return null;
+    this.rides.set(probe.ride, { id: best.id, seen: now });
+    const observation = { at: fix.t * 1000, lon: fix.lon, lat: fix.lat, s: best.s, part: best.placement.part };
+    const recalibrated = this.recalibrate(best.placement, observation, now);
+    if (!recalibrated) return null;
+    this.observations.set(best.id, observation);
+    const crowd = this.crowding.get(best.id);
+    const corrected = crowd && now - crowd.at <= CROWD_TTL ? withCrowd(recalibrated, crowd) : recalibrated;
+    best.placement.current = corrected;
+    return corrected;
+  }
+
+  /**
+   * L'affluence signalée par un voyageur à bord (sans compte ni position) : rattachée à son véhicule, celui de son
+   * trajet s'il partage sa position, sinon celui de la ligne qui doit passer à son arrêt de descente à l'heure dite
+   * (à 2 min 30 près ; le numéro du train tranche).
+   * @param {{ ride?: string|null, line: string, stop: string, at: number, level: number, trip?: string|null }} report  at en s
+   * @returns {object|null} le véhicule avec son affluence, ou null (véhicule introuvable)
+   */
+  reportCrowding(report, now = Date.now()) {
+    const code = lineCode(report?.line);
+    if (!code || !CROWD_LEVELS.has(report.level)) return null;
+    let id = report.ride ? this.rides.get(report.ride)?.id : null;
+    if (id && this.placements.get(id)?.code !== code) id = null;
+    if (!id) {
+      let best = null;
+      for (const candidate of this.byLine.get(code) ?? []) {
+        const vehicle = this.placements.get(candidate)?.base;
+        if (!vehicle) continue;
+        if (report.trip && vehicle.trip && fold(report.trip) !== fold(vehicle.trip)) continue;
+        for (const call of vehicle.calls) {
+          if (call.key !== report.stop) continue;
+          const gap = Math.abs(call.at - report.at);
+          if (gap <= 150 && (!best || gap < best.gap)) best = { id: candidate, gap };
+        }
+      }
+      id = best?.id ?? null;
+    }
+    const placement = id ? this.placements.get(id) : null;
+    if (!placement) return null;
+    const crowd = { level: report.level, at: now };
+    this.crowding.set(id, crowd);
+    placement.current = withCrowd(placement.current ?? placement.base, crowd);
+    return placement.current;
+  }
+
+  /**
+   * Le véhicule recalé sur une position observée : il y est à l'heure du GPS, puis repart vers les arrêts suivants
+   * avec le même décalage sur leurs heures de passage. null si la position n'est plus sur son tracé.
+   */
+  recalibrate(placement, observation, now) {
+    const part = this.network.parts.get(placement.code)?.[placement.part];
+    if (!part) return null;
+    let s = observation.s;
+    if (observation.part !== placement.part) {
+      // Le véhicule a été replacé sur un autre morceau de tracé : on y reprojette la position.
+      const sModel = sAt(placement.points, observation.at);
+      const hits = part.project(observation.lon * KX, observation.lat * KY).filter((h) => h.d <= GPS_OFFSET);
+      if (!hits.length) return null;
+      s = hits.reduce((a, b) => (Math.abs(a.s - sModel) <= Math.abs(b.s - sModel) ? a : b)).s;
+      observation.s = s;
+      observation.part = placement.part;
+    }
+    const speed = SPEEDS[placement.mode] ?? 6;
+    // Le décalage : en retard (positif) si les horaires le mettaient ici plus tôt. Au plus 10 min d'avance, 30 de retard.
+    const shift = Math.max(-600_000, Math.min(1_800_000, observation.at - tAt(placement.points, s, speed)));
+    const points = [{ s, t: observation.at }];
+    for (const point of placement.points) {
+      if (point.s <= s + 1) continue;
+      points.push({ s: point.s, t: Math.max(points[points.length - 1].t, point.t + shift) });
+    }
+    const { t0, p } = sampleTrack(part, points, now);
+    // Les arrêts que les horaires lui faisaient atteindre après cet endroit sont décalés ; `was` garde l'heure
+    // annoncée, pour retrouver ces passages dans les horaires de l'app.
+    const modelAt = observation.at - shift;
+    const base = placement.base;
+    const calls = base.calls.map((c) => (c.at * 1000 > modelAt
+      ? { ...c, at: Math.round(c.at + shift / 1000), was: c.at, delay: c.delay === null ? null : Math.round(c.delay + shift / 1000) }
+      : { ...c, was: c.at }));
+    const upcoming = calls.find((c) => c.at * 1000 >= now);
+    return {
+      ...base,
+      next: upcoming?.name || base.next,
+      nextAt: upcoming?.at ?? base.nextAt,
+      delay: base.delay === null ? null : Math.round(base.delay + shift / 1000),
+      t0,
+      p,
+      calls,
+      observed: { at: Math.round(observation.at / 1000), shift: Math.round(shift / 1000) },
     };
   }
 }
@@ -550,6 +800,9 @@ export function queryVehicles(snapshot, { bbox, modes = null, nowSec = Math.roun
       delay: vehicle.delay,
       t0: vehicle.t0 + skip * STEP,
       p: encodeTrack(vehicle.p.slice(skip * 2, end * 2)),
+      // Position réelle : recalé sur le GPS d'un voyageur à bord il y a moins de 3 minutes.
+      ...(isObserved(vehicle, nowSec) ? { observed: vehicle.observed } : {}),
+      ...(isCrowded(vehicle, nowSec) ? { crowd: vehicle.crowd } : {}),
     };
   });
   return { at: nowSec, step: STEP, truncated: found.length > kept.length, lines, vehicles };
@@ -588,7 +841,7 @@ export function decodeTrack(encoded) {
 }
 
 /** Le détail d'un véhicule : ses prochains arrêts. */
-export function vehicleDetail(snapshot, id) {
+export function vehicleDetail(snapshot, id, nowSec = Math.round(Date.now() / 1000)) {
   const vehicle = snapshot?.vehicles?.find((v) => v.id === id);
   if (!vehicle) return null;
   const line = snapshot.lines?.[vehicle.line];
@@ -597,6 +850,40 @@ export function vehicleDetail(snapshot, id) {
     line: { id: vehicle.line, ...(line ?? {}) },
     dest: vehicle.dest,
     delay: vehicle.delay,
-    calls: vehicle.calls,
+    calls: vehicle.calls.map(({ name, at, delay }) => ({ name, at, delay })),
+    ...(isObserved(vehicle, nowSec) ? { observed: vehicle.observed } : {}),
+    ...(isCrowded(vehicle, nowSec) ? { crowd: vehicle.crowd } : {}),
   };
+}
+
+function isObserved(vehicle, nowSec) {
+  return Boolean(vehicle.observed && nowSec - vehicle.observed.at <= OBSERVED_TTL / 1000);
+}
+
+function isCrowded(vehicle, nowSec) {
+  return Boolean(vehicle.crowd && nowSec - vehicle.crowd.at <= CROWD_TTL / 1000);
+}
+
+/**
+ * Les véhicules dont des voyageurs à bord ont donné des nouvelles, pour les horaires de l'app : recalés sur un GPS
+ * (moins de 3 minutes : `observed`, et pour chaque arrêt à venir l'heure corrigée `at` et l'heure annoncée `was` qui
+ * permet de retrouver le passage) et/ou avec l'affluence signalée à bord (moins d'un quart d'heure : `crowd`).
+ */
+export function queryObserved(snapshot, { lines = null, nowSec = Math.round(Date.now() / 1000) } = {}) {
+  const vehicles = [];
+  for (const vehicle of snapshot?.vehicles ?? []) {
+    const observed = isObserved(vehicle, nowSec);
+    const crowded = isCrowded(vehicle, nowSec);
+    if ((!observed && !crowded) || (lines && !lines.has(vehicle.line))) continue;
+    vehicles.push({
+      id: vehicle.id,
+      line: vehicle.line,
+      dest: vehicle.dest,
+      trip: vehicle.trip ?? null,
+      ...(observed ? { observed: vehicle.observed } : {}),
+      ...(crowded ? { crowd: vehicle.crowd } : {}),
+      calls: vehicle.calls.map((c) => ({ key: c.key, name: c.name, at: c.at, was: observed ? (c.was ?? c.at) : c.at })),
+    });
+  }
+  return { at: nowSec, vehicles };
 }

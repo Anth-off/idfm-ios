@@ -18,14 +18,32 @@ struct LiveVehicleSheet: View {
         return text.isEmpty ? selection.vehicle.dest : text
     }
     private var delay: Int? { detail?.delay ?? selection.vehicle.delay }
+    private var observed: LiveObservation? { detail.map(\.observed) ?? selection.vehicle.observed }
+    private var crowd: ObservedVehicle.Crowd? { detail.map(\.crowd) ?? selection.vehicle.crowd }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
-                punctuality
+                HStack(spacing: 8) {
+                    punctuality
+                    if let observed { observedLabel(observed) }
+                }
+                if let crowd, let level = CrowdLevel(rawValue: crowd.level) {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        let minutes = max(0, Int(context.date.timeIntervalSince1970) - crowd.at) / 60
+                        HStack(spacing: 6) {
+                            CrowdBadge(level: level)
+                            Text(minutes == 0 ? "· signalé à l'instant" : "· signalé il y a \(minutes) min")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.muted)
+                        }
+                    }
+                }
                 stops
-                Text("Position estimée d'après les horaires en temps réel d'Île-de-France Mobilités : les véhicules ne transmettent pas leur position GPS.")
+                Text(observed == nil
+                     ? "Position estimée d'après les horaires en temps réel d'Île-de-France Mobilités : les véhicules ne transmettent pas leur position GPS."
+                     : "Position réelle : un voyageur à bord partage celle de ce véhicule (sans compte ni identifiant). Ses prochains passages sont corrigés d'autant pour tous.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
@@ -91,6 +109,22 @@ struct LiveVehicleSheet: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(style.color.opacity(0.14), in: Capsule())
+        }
+    }
+
+    /// « Position réelle · il y a 20 s » ; et l'écart avec l'horaire annoncé, s'il dépasse une minute.
+    private func observedLabel(_ observed: LiveObservation) -> some View {
+        TimelineView(.periodic(from: .now, by: 10)) { context in
+            let age = max(0, Int(context.date.timeIntervalSince1970) - observed.at)
+            let minutes = Int((Double(abs(observed.shift)) / 60).rounded())
+            let gap = minutes == 0 ? "" : observed.shift > 0 ? " · \(minutes) min de plus que prévu" : " · \(minutes) min d'avance"
+            Label("Position réelle · il y a \(age < 60 ? "\(age) s" : "\(age / 60) min")\(gap)", systemImage: "dot.radiowaves.left.and.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Theme.surfaceRaised, in: Capsule())
+                .overlay(Capsule().stroke(Color.white.opacity(0.7), lineWidth: 1))
         }
     }
 

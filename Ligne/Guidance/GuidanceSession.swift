@@ -83,6 +83,13 @@ final class GuidanceSession: Identifiable {
     }
 
     @ObservationIgnored var community: CommunityHooks?
+    /// Partage à bord : la position de la rame part au serveur (sans identifiant), si le voyageur l'a accepté.
+    @ObservationIgnored var crowd: CrowdClient?
+    @ObservationIgnored private var crowdRecorder = CrowdRecorder()
+    /// Réponse donnée pendant ce trajet (la carte de la question disparaît tout de suite).
+    private(set) var crowdAnswered = false
+    /// Sections où l'affluence a été demandée (une fois par section).
+    private(set) var crowdingAskedLegs: Set<String> = []
     /// Signalements des voyageurs sur les lignes qui restent à prendre.
     private(set) var communityReports: [CommunityReport] = []
     /// Conseil de placement pour la prochaine ligne à prendre.
@@ -499,6 +506,7 @@ final class GuidanceSession: Identifiable {
         processStationFix()
         processDoors()
         holdArrivalOnGPS()
+        shareRidePosition()
         if !isDemo { journal() }
         let gps = gpsCoordinate
         if let gps, progress.phase != .riding {
@@ -630,6 +638,44 @@ final class GuidanceSession: Identifiable {
                 alight(legIndex: i, at: docked == leg.stops.count - 1 ? (observer.dockedSince ?? now) : now)
             }
         }
+    }
+
+    /// Partage à bord : à bord d'une ligne, avec un vrai GPS (en surface), les positions de la rame partent par lots
+    /// toutes les 20 s, sous un identifiant tiré au hasard pour la section ; rien à pied, rien sous terre.
+    private func shareRidePosition() {
+        guard !isDemo, let crowd, CrowdSharing.isEnabled else { return }
+        let leg = progress.phase == .riding ? progress.leg : nil
+        guard let probe = crowdRecorder.record(leg: leg, fix: location.lastFix, hasGPS: location.hasGPSSpeed, now: Date()) else { return }
+        Task.detached(priority: .utility) { try? await crowd.send(probe) }
+    }
+
+    /// À bord, la première fois : proposer le partage (une seule fois ; la réponse se change dans Réglages).
+    var asksCrowdSharing: Bool {
+        crowd != nil && !isDemo && !crowdAnswered && !CrowdSharing.wasAsked && progress.phase == .riding
+    }
+
+    /// « Il y a du monde ? » : une fois par section, une minute après le départ, jusqu'à 30 s avant la descente.
+    /// PRIM ne donne pas l'affluence : ce sont les voyageurs qui la disent à ceux qui attendent ce véhicule.
+    var asksCrowding: Bool {
+        guard crowd != nil, !isDemo, !asksCrowdSharing, progress.phase == .riding, let leg = progress.leg,
+              leg.kind == .transit, !crowdingAskedLegs.contains(leg.id) else { return false }
+        return now >= leg.departure.addingTimeInterval(60) && now <= leg.arrival.addingTimeInterval(-30)
+    }
+
+    /// L'affluence d'un toucher (nil : pas de réponse), rattachée par le serveur au véhicule où l'on est.
+    func reportCrowding(_ level: CrowdLevel?) {
+        guard let leg = progress.leg else { return }
+        crowdingAskedLegs.insert(leg.id)
+        guard let level, let crowd,
+              let report = CrowdingReport.make(leg: leg, level: level, ride: CrowdSharing.isEnabled ? crowdRecorder.ride : nil) else { return }
+        TripJournal.shared.log("affluence signalée : \(level.title)")
+        Task.detached(priority: .utility) { try? await crowd.report(report) }
+    }
+
+    func answerCrowdSharing(_ share: Bool) {
+        CrowdSharing.answer(share)
+        crowdAnswered = true
+        TripJournal.shared.log("partage à bord : \(share ? "accepté" : "refusé")")
     }
 
     /// Le trajet fait (les lignes prises jusqu'ici) va dans l'historique des trajets et des dépenses.

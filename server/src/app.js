@@ -23,10 +23,51 @@ function publicUser(user) {
   return { id: user.id, name: user.name, email: user.email, createdAt: new Date(user.createdAt).toISOString() };
 }
 
+/** Requêtes fréquentes, comptées à l'heure plutôt qu'écrites une à une dans le journal. */
+const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding']);
+
+/**
+ * L'affluence signalée à bord : la ligne, l'arrêt de descente (« Q:22084 » ou « SP:45739 ») et l'heure d'arrivée qui
+ * y est prévue (s), le niveau (1 places assises, 2 debout, 3 bondé). null si elle est illisible.
+ */
+export function cleanCrowding(body, nowMs) {
+  const line = typeof body?.line === 'string' ? /C\d{5}/.exec(body.line)?.[0] ?? null : null;
+  const stop = typeof body?.stop === 'string' && /^(Q|SP):\d{1,10}$/.test(body.stop) ? body.stop : null;
+  const at = Number(body?.at);
+  const level = Number(body?.level);
+  if (!line || !stop || !Number.isFinite(at) || ![1, 2, 3].includes(level)) return null;
+  if (at * 1000 < nowMs - 600_000 || at * 1000 > nowMs + 7_200_000) return null;
+  const ride = typeof body.ride === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.ride) ? body.ride : null;
+  return { ride, line, stop, at, level, trip: cleanString(body.trip, 32) };
+}
+
 function cleanString(value, max) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim().slice(0, max);
   return trimmed.length ? trimmed : null;
+}
+
+/**
+ * Une position de voyageur à bord, réduite à ce qui sert : la ligne, le sens, le numéro du train et quelques
+ * positions récentes en Île-de-France. null si elle est illisible.
+ */
+export function cleanProbe(body, nowMs) {
+  const ride = typeof body?.ride === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.ride) ? body.ride : null;
+  const line = typeof body?.line === 'string' ? /C\d{5}/.exec(body.line)?.[0] ?? null : null;
+  if (!ride || !line || !Array.isArray(body.points)) return null;
+  const points = [];
+  for (const point of body.points.slice(0, 20)) {
+    const t = Number(point?.t);
+    const lat = Number(point?.lat);
+    const lon = Number(point?.lon);
+    const acc = Number(point?.acc ?? 0);
+    if (![t, lat, lon, acc].every(Number.isFinite)) continue;
+    if (lat < 47.8 || lat > 49.6 || lon < 1 || lon > 4 || acc < 0 || acc > 200) continue;
+    if (t * 1000 > nowMs + 60_000 || nowMs - t * 1000 > 300_000) continue;
+    points.push({ t, lat, lon, acc });
+  }
+  if (!points.length) return null;
+  return { ride, line, trip: cleanString(body.trip, 32), dest: cleanString(body.dest, 120), points };
 }
 
 /**
@@ -57,6 +98,8 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
   // Le relais PRIM sert toute l'app (recherches, passages, trafic) : une adresse partagée par beaucoup
   // d'abonnés mobiles (CGNAT) doit passer.
   const relayLimiter = new RateLimiter({ max: config.relayRateLimit ?? 3000, windowMs: 60_000, now });
+  // Une app envoie la position de sa rame toutes les 20 s ; une adresse partagée (CGNAT) en porte beaucoup.
+  const probeLimiter = new RateLimiter({ max: config.probeRateLimit ?? 300, windowMs: 60_000, now });
 
   function clientAddress(req) {
     if (trustProxy) {
@@ -426,6 +469,37 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       return { status: 200, body };
     },
 
+    // Position GPS d'un voyageur à bord, pendant un trajet guidé, s'il l'a accepté : sans compte ni identifiant de
+    // l'appareil (un identifiant tiré au hasard pour chaque trajet), jamais écrite sur disque ni dans le journal.
+    'POST /v1/probes': async (req) => {
+      requireAppToken(req);
+      if (!probeLimiter.allow(clientAddress(req))) throw new HTTPError(429, 'rate_limited', 'Trop de positions');
+      const probe = cleanProbe(await readJSON(req), now());
+      if (!probe) throw new HTTPError(400, 'invalid_probe', 'Position illisible');
+      vehicles?.probe(probe);
+      return { status: 202, body: { accepted: probe.points.length } };
+    },
+
+    // Affluence à bord (places assises, debout, bondé), donnée d'un toucher par un voyageur pendant un trajet guidé :
+    // sans compte ni position, rattachée au véhicule qui passe à son arrêt de descente à l'heure dite.
+    'POST /v1/crowding': async (req) => {
+      requireAppToken(req);
+      if (!probeLimiter.allow(clientAddress(req))) throw new HTTPError(429, 'rate_limited', 'Trop de signalements');
+      const report = cleanCrowding(await readJSON(req), now());
+      if (!report) throw new HTTPError(400, 'invalid_crowding', 'Affluence illisible');
+      vehicles?.crowding(report);
+      return { status: 202, body: { accepted: true } };
+    },
+
+    // Les véhicules recalés par les voyageurs, pour corriger les horaires affichés dans l'app.
+    'GET /v1/observed': (req, url) => {
+      requireAppToken(req);
+      const lines = new Set((url.searchParams.get('lines') ?? '').split(',').map((v) => v.trim()).filter((v) => /^C\d{5}$/.test(v)).slice(0, 30));
+      const nowSec = Math.round(now() / 1000);
+      const body = vehicles?.ready() ? vehicles.observed({ lines: lines.size ? lines : null, nowSec }) : { at: nowSec, vehicles: [] };
+      return { status: 200, body };
+    },
+
     'GET /v1/vehicle': (req, url) => {
       requireAppToken(req);
       const detail = vehicles?.detail(url.searchParams.get('id') ?? '');
@@ -506,9 +580,9 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
         res.end(JSON.stringify({ error: { code: known ? error.code : 'server_error', message: known ? error.message : 'Erreur du serveur' } }));
       }
     } finally {
-      // Le contrôle de santé (toutes les 30 s) et la carte (toutes les 30 s par app ouverte, comptée à l'heure)
+      // Le contrôle de santé (toutes les 30 s), la carte et les positions des voyageurs (comptées à l'heure)
       // n'encombrent pas le journal.
-      if (!quiet && ((url.pathname !== '/health' && url.pathname !== '/v1/vehicles') || status !== 200)) log(`${req.method} ${url.pathname} ${status} ${now() - started} ms`);
+      if (!quiet && !(QUIET_PATHS.has(url.pathname) && status < 300)) log(`${req.method} ${url.pathname} ${status} ${now() - started} ms`);
     }
   };
 }

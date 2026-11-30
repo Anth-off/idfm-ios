@@ -136,6 +136,92 @@ struct TipPromptCard: View {
     }
 }
 
+/// Proposé une fois, à bord : partager la position de la rame pour la carte et les horaires de tous.
+struct CrowdPromptCard: View {
+    let line: LineInfo?
+    let onAnswer: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.live)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Aider les autres voyageurs ?")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                    Text("Pendant vos trajets guidés, partagez la position de \(line.map { "ce \($0.displayName)" } ?? "votre véhicule") quand le GPS capte : il apparaît à sa vraie place sur la carte et ses horaires sont corrigés pour ceux qui l'attendent. Sans votre compte ni identifiant de l'iPhone, oublié après quelques minutes.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 8) {
+                Button("Partager") { onAnswer(true) }
+                    .buttonStyle(ChipButtonStyle())
+                Button("Non merci") { onAnswer(false) }
+                    .buttonStyle(ChipButtonStyle())
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(14)
+        .background(Theme.surfaceRaised.opacity(0.97), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+    }
+}
+
+/// « Il y a du monde ? » à bord : un toucher, pour ceux qui attendent ce véhicule.
+struct CrowdingPromptCard: View {
+    let onAnswer: (CrowdLevel?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                Text("Il y a du monde à bord ? Votre réponse s'affiche pour ceux qui attendent ce véhicule.")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button { onAnswer(nil) } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.muted)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ne pas répondre")
+            }
+            HStack(spacing: 6) {
+                ForEach(CrowdLevel.allCases) { level in
+                    Button { onAnswer(level) } label: {
+                        Label(level.title, systemImage: level.symbol)
+                    }
+                    .buttonStyle(ChipButtonStyle())
+                }
+            }
+        }
+        .padding(14)
+        .background(Theme.surfaceRaised.opacity(0.97), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+    }
+}
+
+/// L'affluence signalée à bord : « Bondé », en orange ; « Debout », « Places assises » plus discrets.
+struct CrowdBadge: View {
+    let level: CrowdLevel
+    var compact = false
+
+    var body: some View {
+        Label(level.title, systemImage: level.symbol)
+            .font(.system(size: compact ? 11 : 12, weight: .semibold))
+            .foregroundStyle(level == .full ? Theme.warning : (level == .standing ? Theme.textSecondary : Theme.live))
+            .labelStyle(.titleAndIcon)
+            .accessibilityLabel("Affluence signalée par un voyageur : \(level.title)")
+    }
+}
+
 /// « Montez plutôt en tête de rame · d'après 5 voyageurs »
 struct BoardingTipLabel: View {
     let tip: BoardingTip

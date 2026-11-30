@@ -187,6 +187,7 @@ final class AppModel {
             lastSentArrival: trip.lastSentArrival
         )
         session.community = communityHooks()
+        session.crowd = crowdClient
         session.onEnded = endedHandler(for: session)
         guidance = session
         session.start(resumed: true)
@@ -204,6 +205,14 @@ final class AppModel {
     var vehicleClient: VehicleClient? {
         guard let host = config.accountHost, let url = URL(string: "https://\(host)") else { return nil }
         return VehicleClient(baseURL: url, token: config.proxyToken)
+    }
+
+    /// Partage à bord (positions de la rame) et horaires corrigés par les voyageurs : le serveur de l'app.
+    var crowdClient: CrowdClient? { Self.makeCrowdClient(config: config) }
+
+    private static func makeCrowdClient(config: AppConfig) -> CrowdClient? {
+        guard let host = config.accountHost, let url = URL(string: "https://\(host)"), config.proxyToken != nil else { return nil }
+        return CrowdClient(baseURL: url, token: config.proxyToken)
     }
 
     /// « Pars maintenant » : rappel 2 minutes avant l'heure de départ du trajet.
@@ -318,6 +327,7 @@ final class AppModel {
         guidance?.stop()
         let session = GuidanceSession(journey: journey, service: service, location: location, motion: motion, voice: voice, shareClient: shareClient)
         session.community = communityHooks()
+        session.crowd = crowdClient
         session.onEnded = endedHandler(for: session)
         guidance = session
         session.start()
@@ -482,7 +492,10 @@ final class AppModel {
         if forceDemo { return DemoService() }
         switch config.source {
         case .proxy(let url, let token):
-            return PrimClient(baseURL: url, token: token)
+            let prim = PrimClient(baseURL: url, token: token)
+            // Les horaires corrigés par les véhicules que des voyageurs à bord ont recalés (GPS).
+            guard let crowd = makeCrowdClient(config: config) else { return prim }
+            return CrowdCorrectedService(base: prim, client: crowd)
         case .direct(let key):
             return PrimClient(baseURL: PrimClient.directBaseURL, token: key, authHeader: "apikey")
         case .demo:

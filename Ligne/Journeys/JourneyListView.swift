@@ -227,7 +227,15 @@ struct JourneyCard: View {
             if let first = journey.transitLegs.first, let line = first.line {
                 Rectangle().fill(Theme.divider).frame(height: 1)
                 HStack(spacing: 8) {
-                    if first.isRealtime { LiveDot() }
+                    if first.observedAt != nil {
+                        // Heure corrigée d'après le GPS d'un voyageur à bord de ce véhicule.
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Theme.live)
+                            .accessibilityLabel("Position réelle du véhicule")
+                    } else if first.isRealtime {
+                        LiveDot()
+                    }
                     TimelineView(.periodic(from: .now, by: 30)) { context in
                         (Text(LigneFormat.countdown(to: first.departure, from: context.date)).bold().foregroundStyle(first.isRealtime ? Theme.live : Theme.text)
                          + Text(" · \(LigneFormat.shortName(first.boardingStop?.name ?? "")), dir. \(line.shortDirection)").foregroundStyle(Theme.textSecondary))

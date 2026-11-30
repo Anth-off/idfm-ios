@@ -43,6 +43,20 @@ async function poll() {
   }
 }
 
+// Position GPS d'un voyageur à bord : son véhicule est recalé tout de suite (sans attendre la réponse globale suivante).
+// Affluence signalée à bord : rattachée au véhicule, tout de suite aussi.
+parentPort.on('message', (message) => {
+  if (!tracker) return;
+  try {
+    let vehicle = null;
+    if (message?.type === 'probe') vehicle = tracker.observe(message.probe, Date.now());
+    else if (message?.type === 'crowding') vehicle = tracker.reportCrowding(message.report, Date.now());
+    if (vehicle) parentPort.postMessage({ type: 'patch', vehicle });
+  } catch (error) {
+    log(`carte : message de voyageur ignoré (${error.message})`);
+  }
+});
+
 await refreshNetwork();
 await poll();
 setInterval(poll, interval);

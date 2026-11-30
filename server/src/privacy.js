@@ -31,7 +31,16 @@ export function privacyPage({ contactEmail, developer = 'N0thyTV', appName = 'Mo
 <p>${escapeHTML(appName)}, application indépendante développée par ${escapeHTML(developer)}. Elle n'est ni éditée ni approuvée par Île-de-France Mobilités, la RATP ou la SNCF.</p>
 
 <h2>Sans compte</h2>
-<p>Tout reste sur votre iPhone : votre position sert seulement à calculer et suivre vos trajets, et vos trajets, lieux et favoris ne quittent pas l'appareil. Les recherches d'itinéraires passent par la plateforme PRIM d'Île-de-France Mobilités, sans rien qui vous identifie.</p>
+<p>Vos trajets, lieux et favoris restent sur votre iPhone, et votre position sert à calculer et suivre vos trajets sur l'appareil. Les recherches d'itinéraires et les horaires passent par la plateforme PRIM d'Île-de-France Mobilités, sans rien qui vous identifie. La carte en temps réel n'envoie au serveur que la zone affichée et les modes choisis.</p>
+
+<h2>Partage à bord (seulement si vous l'acceptez)</h2>
+<p>Pendant un trajet guidé, quand le GPS capte (bus, tram, RER ou train en surface), l'app peut envoyer la position du véhicule où vous êtes : sa ligne, sa direction, son numéro de train et quelques positions GPS. Rien ne vous identifie : ni votre compte, ni un identifiant de l'iPhone, seulement un numéro tiré au hasard pour chaque section du trajet. Le serveur s'en sert pour placer ce véhicule à sa vraie position sur la carte et corriger ses horaires pour tous les voyageurs. Ces positions restent en mémoire au plus 10 minutes ; elles ne sont jamais écrites sur disque ni dans les journaux du serveur. Rien n'est envoyé hors d'un trajet guidé. La question vous est posée une fois, à bord ; vous pouvez changer d'avis à tout moment dans Réglages › Aider les autres voyageurs.</p>
+
+<h2>Affluence à bord</h2>
+<p>Pendant un trajet guidé, l'app peut vous demander s'il y a du monde à bord (places assises, debout, bondé). Si vous répondez, le serveur reçoit votre réponse avec la ligne, l'arrêt de descente et l'heure d'arrivée prévue (pour retrouver le véhicule), sans position ni identifiant ; elle est affichée un quart d'heure à ceux qui attendent ce véhicule, puis oubliée.</p>
+
+<h2>Partage de trajet avec un proche</h2>
+<p>Quand vous partagez un trajet, l'état de ce trajet (lignes, heures, position estimée ou GPS, heure d'arrivée) est publié sur une page de suivi que seules les personnes ayant le lien peuvent voir. Le lien expire de lui-même après le trajet.</p>
 
 <h2>Avec un compte (« Se connecter avec Apple »)</h2>
 <p>Pour retrouver votre profil sur vos appareils, le serveur garde :</p>

@@ -171,6 +171,8 @@ struct LiveMapView: View {
             if store.busesNeedZoom { return count == 0 ? "Zoomez pour voir les bus" : "\(count) en circulation · zoomez pour voir les bus" }
             if truncated { return "\(count) en circulation · zoomez pour tout voir" }
             if count == 0 { return "Aucun véhicule en circulation ici pour l'instant" }
+            let real = store.response.vehicles.filter { $0.observed != nil }.count
+            if real > 0 { return "\(count) en circulation · \(real) position\(real > 1 ? "s" : "") réelle\(real > 1 ? "s" : "")" }
             return "\(count) en circulation · positions estimées"
         }
     }

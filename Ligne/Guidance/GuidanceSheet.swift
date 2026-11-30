@@ -169,6 +169,11 @@ struct GuidanceSheet: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.warning)
             }
+        } else if session.departures.contains(where: { $0.observedAt != nil }) {
+            // Le véhicule attendu est recalé sur le GPS d'un voyageur à bord.
+            Label("Position réelle", systemImage: "dot.radiowaves.left.and.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.live)
         } else if session.journey.legs.contains(where: \.isRealtime) {
             HStack(spacing: 6) {
                 LiveDot(size: 7)

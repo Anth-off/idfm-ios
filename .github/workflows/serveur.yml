@@ -204,6 +204,9 @@ jobs:
                   sleep 10
                 done
                 echo "Carte en temps réel : $map"
+                # Horaires corrigés par les voyageurs à bord (positions GPS, affluence) : la route répond.
+                observed=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "x-ligne-token: $token" "https://$DOMAIN/v1/observed?lines=C01742" || true)
+                echo "Horaires corrigés par les voyageurs : HTTP $observed"
                 $SSH "cd $DIR && docker compose logs --tail 400 api | grep -i 'carte' | tail -5" || true
                 [ "$code" = 200 ] || echo "::warning::Carte en temps réel pas encore prête (HTTP $code) : voir le journal ci-dessus."
               fi

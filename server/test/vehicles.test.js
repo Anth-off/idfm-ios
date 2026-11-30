@@ -2,11 +2,12 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { createApp } from '../src/app.js';
+import { cleanCrowding, cleanProbe, createApp } from '../src/app.js';
 import { openStore } from '../src/db.js';
 import { vehicleService } from '../src/vehicles-service.js';
 import {
-  Network, VehicleTracker, decodeTrack, encodeTrack, lineCode, positionAt, queryVehicles, stopKeyFromId, stopKeyFromRef, vehicleDetail,
+  Network, VehicleTracker, decodeTrack, encodeTrack, lineCode, positionAt, queryObserved, queryVehicles, stopKeyFromId, stopKeyFromRef,
+  vehicleDetail,
 } from '../src/vehicles.js';
 
 const NOW = Date.parse('2026-11-30T08:00:00Z');
@@ -150,4 +151,172 @@ test('API : jeton de l\'app, zone valide, carte prête', async () => {
     await new Promise((resolve) => server.close(resolve));
     store.close();
   }
+});
+
+// Positions GPS des voyageurs à bord : la rame J1 (vers l'est, B à +60 s, C à +240 s) est estimée vers 2,333 ;
+// le GPS d'un voyageur la voit en réalité à 2,32, en retard.
+function probe({ ride = 'trajet-0001', lons = [2.3185, 2.32], seconds = [-15, 0], trip = null, dest = 'C' } = {}) {
+  return {
+    ride,
+    line: 'IDFM:C00001',
+    trip,
+    dest,
+    points: lons.map((lon, i) => ({ t: NOW / 1000 + seconds[i], lat: 48.85, lon, acc: 10 })),
+  };
+}
+
+test('le GPS d\'un voyageur recale sa rame : position réelle et heures de passage décalées', () => {
+  const tracker = new VehicleTracker(network());
+  const snapshot = tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[2, 60], [3, 240]])]), NOW);
+  const [estimated] = positionAt(snapshot.vehicles[0], NOW / 1000);
+  assert.ok(estimated > 2.325, `estimée devant le voyageur (${estimated})`);
+  const vehicle = tracker.observe(probe(), NOW);
+  assert.ok(vehicle, 'rame retrouvée');
+  assert.equal(vehicle.id, 'J1');
+  const [lon] = positionAt(vehicle, NOW / 1000);
+  assert.ok(Math.abs(lon - 2.32) < 0.0005, `à la position du GPS (${lon})`);
+  // Estimée à 2,333 à 20 m/s (d'après les heures de B et C), elle n'est qu'à 2,32 : 976 m, soit 48 s de retard.
+  assert.ok(Math.abs(vehicle.observed.shift - 48) <= 3, `en retard (${vehicle.observed.shift} s)`);
+  const b = vehicle.calls[0];
+  assert.equal(b.key, 'Q:2');
+  assert.equal(b.was, NOW / 1000 + 60, 'heure annoncée gardée');
+  assert.equal(b.at, b.was + vehicle.observed.shift, 'heure corrigée');
+  assert.equal(vehicle.nextAt, b.at);
+  // La rame avance ensuite vers B, qu'elle atteint à l'heure corrigée.
+  const [atB] = positionAt(vehicle, b.at);
+  assert.ok(Math.abs(atB - 2.35) < 0.001, `à B à l'heure corrigée (${atB})`);
+});
+
+test('voyageur : autre sens, autre train ou position trop courte, rien n\'est recalé', () => {
+  const tracker = new VehicleTracker(network());
+  tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[2, 60], [3, 240]])]), NOW);
+  assert.equal(tracker.observe(probe({ lons: [2.3215, 2.32] }), NOW), null, 'il recule sur le tracé : autre sens');
+  assert.equal(tracker.observe(probe({ lons: [2.32], seconds: [0] }), NOW), null, 'nouveau trajet : 10 s de positions au moins');
+  assert.equal(tracker.observe({ ...probe(), line: 'IDFM:C99999' }, NOW), null, 'ligne inconnue');
+  const far = probe();
+  far.points = far.points.map((p) => ({ ...p, lat: 48.86 }));
+  assert.equal(tracker.observe(far, NOW), null, 'à 1 km du tracé');
+});
+
+test('voyageur : le numéro du train tranche', () => {
+  const tracker = new VehicleTracker(network());
+  const named = journey('J1', { id: 3, name: 'C' }, [[2, 60], [3, 240]]);
+  named.VehicleJourneyName = [{ value: 'PAKO12' }];
+  tracker.update(siri([named]), NOW);
+  assert.equal(tracker.observe(probe({ trip: 'ZOZO99' }), NOW), null, 'autre train');
+  assert.equal(tracker.observe(probe({ trip: 'pako12' }), NOW)?.trip, 'PAKO12');
+});
+
+test('voyageur : le recalage tient d\'une réponse globale à l\'autre, puis expire sans GPS', () => {
+  const tracker = new VehicleTracker(network());
+  const j1 = () => siri([journey('J1', { id: 3, name: 'C' }, [[2, 60], [3, 240]])]);
+  tracker.update(j1(), NOW);
+  const observed = tracker.observe(probe(), NOW);
+  const next = tracker.update(j1(), NOW + 30_000);
+  assert.equal(next.vehicles[0].observed.at, observed.observed.at, 'toujours recalée');
+  assert.ok(Math.abs(next.vehicles[0].observed.shift - observed.observed.shift) <= 3, 'avec le même retard');
+  assert.equal(next.stats.observed, 1);
+  const later = tracker.update(j1(), NOW + 200_000);
+  assert.equal(later.vehicles.find((v) => v.id === 'J1')?.observed, undefined, 'plus de GPS depuis 3 min : horaires seuls');
+  assert.equal(queryObserved(later, { nowSec: NOW / 1000 + 200 }).vehicles.length, 0);
+});
+
+test('positions des voyageurs : nettoyage de ce qui est reçu', () => {
+  const now = NOW;
+  const ok = cleanProbe({ ...probe(), extra: 'ignoré' }, now);
+  assert.deepEqual(Object.keys(ok).sort(), ['dest', 'line', 'points', 'ride', 'trip']);
+  assert.equal(ok.line, 'C00001');
+  assert.equal(ok.points.length, 2);
+  assert.equal(cleanProbe({ ...probe(), ride: 'x' }, now), null, 'identifiant de trajet trop court');
+  assert.equal(cleanProbe({ ...probe(), line: 'RER A' }, now), null);
+  const outside = probe();
+  outside.points = [{ t: NOW / 1000, lat: 43.3, lon: 5.4, acc: 5 }];
+  assert.equal(cleanProbe(outside, now), null, 'hors d\'Île-de-France');
+  const old = probe();
+  old.points = [{ t: NOW / 1000 - 3600, lat: 48.85, lon: 2.32, acc: 5 }];
+  assert.equal(cleanProbe(old, now), null, 'position d\'il y a une heure');
+});
+
+test('API : positions des voyageurs et horaires corrigés', async () => {
+  const tracker = new VehicleTracker(network());
+  const snapshot = tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[2, 60], [3, 240]])]), NOW);
+  const store = openStore(':memory:');
+  const service = vehicleService({ snapshot, tracker, now: () => NOW });
+  const server = createServer(createApp({ store, apple: null, vehicles: service, config: { appToken: 'jeton-app' }, now: () => NOW }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (body, token = 'jeton-app') => fetch(`${base}/v1/probes`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(token ? { 'x-ligne-token': token } : {}) },
+    body: JSON.stringify(body),
+  });
+  const get = (path) => fetch(base + path, { headers: { 'x-ligne-token': 'jeton-app' } });
+  try {
+    assert.equal((await post(probe(), null)).status, 401);
+    assert.equal((await post({ ride: 'trajet-0001' })).status, 400);
+    assert.equal((await get('/v1/observed?lines=C00001')).status, 200);
+    assert.equal((await (await get('/v1/observed?lines=C00001')).json()).vehicles.length, 0, 'personne à bord pour l\'instant');
+    const accepted = await post(probe());
+    assert.equal(accepted.status, 202);
+    assert.equal((await accepted.json()).accepted, 2);
+    const observed = await (await get('/v1/observed?lines=C00001,C12345')).json();
+    assert.equal(observed.vehicles.length, 1);
+    const [vehicle] = observed.vehicles;
+    assert.equal(vehicle.calls[0].key, 'Q:2');
+    assert.equal(vehicle.calls[0].was, NOW / 1000 + 60);
+    assert.ok(vehicle.calls[0].at > vehicle.calls[0].was, 'en retard');
+    const map = await (await get('/v1/vehicles?bbox=2.2,48.8,2.5,48.9')).json();
+    assert.ok(map.vehicles[0].observed, 'position réelle sur la carte');
+    assert.ok((await (await get('/v1/vehicle?id=J1')).json()).observed, 'et dans la fiche');
+    assert.equal(service.state.probes, 1);
+    const crowding = (body) => fetch(`${base}/v1/crowding`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-ligne-token': 'jeton-app' },
+      body: JSON.stringify(body),
+    });
+    assert.equal((await crowding({ line: 'C00001', stop: 'Q:3', at: NOW / 1000 + 240, level: 9 })).status, 400);
+    assert.equal((await crowding({ ride: 'trajet-0001', line: 'C00001', stop: 'Q:3', at: NOW / 1000 + 240, level: 3 })).status, 202);
+    const crowded = await (await get('/v1/observed?lines=C00001')).json();
+    assert.equal(crowded.vehicles[0].crowd.level, 3, 'bondé, pour ceux qui l\'attendent');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    store.close();
+  }
+});
+
+test('affluence à bord : rattachée au véhicule de l\'arrêt de descente, ou à celui du trajet partagé', () => {
+  const tracker = new VehicleTracker(network());
+  const snapshot = tracker.update(siri([
+    journey('J1', { id: 3, name: 'C' }, [[2, 60], [3, 240]]),
+    journey('J4', { id: 3, name: 'C' }, [[2, 420], [3, 600]]),
+  ]), NOW);
+  assert.equal(snapshot.vehicles.length, 2);
+  // Sans partage de position : le véhicule qui arrive à C vers +4 min (à 2 min 30 près).
+  const full = tracker.reportCrowding({ line: 'C00001', stop: 'Q:3', at: NOW / 1000 + 250, level: 3 }, NOW);
+  assert.equal(full.id, 'J1');
+  assert.deepEqual(full.crowd, { level: 3, at: NOW / 1000 });
+  assert.equal(tracker.reportCrowding({ line: 'C00001', stop: 'Q:3', at: NOW / 1000 + 900, level: 2 }, NOW), null, 'aucun véhicule à cette heure');
+  assert.equal(tracker.reportCrowding({ line: 'C00001', stop: 'Q:3', at: NOW / 1000 + 600, level: 7 }, NOW), null, 'niveau inconnu');
+  // Avec partage de position : le véhicule du trajet, même sans heure juste.
+  tracker.observe(probe({ ride: 'trajet-0002' }), NOW);
+  const seated = tracker.reportCrowding({ ride: 'trajet-0002', line: 'C00001', stop: 'Q:3', at: NOW / 1000 + 9999, level: 1 }, NOW);
+  assert.equal(seated.id, 'J1');
+  assert.equal(seated.crowd.level, 1);
+  assert.ok(seated.observed, 'toujours recalé');
+  // Elle tient d'une réponse globale à l'autre, un quart d'heure.
+  const next = tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[2, 60], [3, 240]])]), NOW + 60_000);
+  assert.equal(next.vehicles[0].crowd.level, 1);
+  const observed = queryObserved(next, { nowSec: NOW / 1000 + 60 });
+  assert.equal(observed.vehicles[0].crowd.level, 1);
+  assert.equal(queryVehicles(next, { bbox: [2.2, 48.8, 2.5, 48.9], nowSec: NOW / 1000 + 60 }).vehicles[0].crowd.level, 1);
+  const later = tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[3, 1240]])]), NOW + 1_000_000);
+  assert.equal(later.vehicles[0]?.crowd, undefined, 'oubliée après un quart d\'heure');
+});
+
+test('affluence : nettoyage de ce qui est reçu', () => {
+  assert.deepEqual(cleanCrowding({ line: 'line:IDFM:C00001', stop: 'Q:3', at: NOW / 1000 + 60, level: 2, extra: 1 }, NOW),
+    { ride: null, line: 'C00001', stop: 'Q:3', at: NOW / 1000 + 60, level: 2, trip: null });
+  assert.equal(cleanCrowding({ line: 'C00001', stop: 'gare', at: NOW / 1000, level: 2 }, NOW), null);
+  assert.equal(cleanCrowding({ line: 'C00001', stop: 'Q:3', at: NOW / 1000, level: 0 }, NOW), null);
+  assert.equal(cleanCrowding({ line: 'C00001', stop: 'Q:3', at: NOW / 1000 - 3600, level: 2 }, NOW), null, 'arrivée passée depuis une heure');
 });

@@ -134,7 +134,12 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate, UIGestureRecognizer
             guard let position = track.position(at: now) else { continue }
             seen.insert(vehicle.id)
             if let annotation = annotations[vehicle.id] {
+                let wasObserved = annotation.vehicle.observed != nil
                 annotation.update(vehicle: vehicle, line: line, track: track)
+                // Recalé par un voyageur (ou plus) depuis la réponse précédente : la pastille change.
+                if wasObserved != (vehicle.observed != nil), let view = map.view(for: annotation) as? LiveVehicleView {
+                    view.configure(annotation, badge: badges, heading: badges ? track.heading(at: now) : nil)
+                }
             } else {
                 let annotation = LiveVehicleAnnotation(vehicle: vehicle, line: line, track: track, coordinate: position.cl)
                 annotations[vehicle.id] = annotation
@@ -434,7 +439,8 @@ final class LiveVehicleView: MKAnnotationView {
 
     func configure(_ annotation: LiveVehicleAnnotation, badge: Bool, heading: Double?) {
         let line = annotation.line
-        let image = LiveMarkerImages.image(for: line, badge: badge)
+        let observed = annotation.vehicle.observed != nil
+        let image = LiveMarkerImages.image(for: line, badge: badge, observed: observed)
         let side = badge ? max(image.size.width, image.size.height) + 18 : max(image.size.width, image.size.height) + 6
         bounds = CGRect(x: 0, y: 0, width: side, height: side)
         CATransaction.begin()
@@ -455,7 +461,7 @@ final class LiveVehicleView: MKAnnotationView {
         let info = line.info
         let destination = annotation.vehicle.dest.isEmpty ? "" : ", vers \(annotation.vehicle.dest)"
         let next = annotation.vehicle.next.isEmpty ? "" : ", prochain arrêt \(annotation.vehicle.next)"
-        accessibilityLabel = info.displayName + destination + next
+        accessibilityLabel = info.displayName + destination + next + (observed ? ", position réelle" : ", position estimée")
     }
 
     private var isBadge = false
@@ -501,16 +507,28 @@ enum LiveMarkerImages {
         return UIColor(red: r, green: g, blue: b, alpha: 1)
     }
 
-    static func image(for line: LiveLine, badge: Bool) -> UIImage {
-        let key = "\(badge ? "b" : "d")|\(line.mode)|\(line.code)|\(line.color)|\(line.text)"
+    static func image(for line: LiveLine, badge: Bool, observed: Bool = false) -> UIImage {
+        let key = "\(badge ? "b" : "d")|\(observed ? "o" : "e")|\(line.mode)|\(line.code)|\(line.color)|\(line.text)"
         if let image = cache[key] { return image }
-        let image = badge ? drawBadge(line) : drawDot(line)
+        let image = badge ? drawBadge(line, observed: observed) : drawDot(line, observed: observed)
         cache[key] = image
         return image
     }
 
+    /// Le contour : sombre pour une position estimée, blanc (et plus épais) pour une position réelle.
+    private static func outline(_ path: UIBezierPath, observed: Bool) {
+        if observed {
+            UIColor.white.setStroke()
+            path.lineWidth = 2.5
+        } else {
+            UIColor.black.withAlphaComponent(0.7).setStroke()
+            path.lineWidth = 1.5
+        }
+        path.stroke()
+    }
+
     /// De loin : un point à la couleur de la ligne, un peu plus gros pour les RER et les trains.
-    private static func drawDot(_ line: LiveLine) -> UIImage {
+    private static func drawDot(_ line: LiveLine, observed: Bool) -> UIImage {
         let diameter: CGFloat
         switch line.transitMode {
         case .rer, .train: diameter = 13
@@ -518,21 +536,19 @@ enum LiveMarkerImages {
         case .tram, .cable: diameter = 10
         case .bus, .other: diameter = 8
         }
-        let size = CGSize(width: diameter + 3, height: diameter + 3)
+        let size = CGSize(width: diameter + 4, height: diameter + 4)
         return UIGraphicsImageRenderer(size: size).image { _ in
-            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 1.5)
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2)
             let rounded = line.transitMode == .rer || line.transitMode == .train
             let path = rounded ? UIBezierPath(roundedRect: rect, cornerRadius: 3.5) : UIBezierPath(ovalIn: rect)
             color(line.color).setFill()
             path.fill()
-            UIColor.black.withAlphaComponent(0.75).setStroke()
-            path.lineWidth = 1.5
-            path.stroke()
+            outline(path, observed: observed)
         }
     }
 
     /// De près : la pastille de la ligne (rond pour le métro, carré arrondi sinon), comme dans le reste de l'app.
-    private static func drawBadge(_ line: LiveLine) -> UIImage {
+    private static func drawBadge(_ line: LiveLine, observed: Bool) -> UIImage {
         let height: CGFloat = 22
         let mode = line.transitMode
         let font = UIFont.systemFont(ofSize: line.code.count > 2 ? 10 : 12, weight: .heavy, width: .condensed)
@@ -541,17 +557,15 @@ enum LiveMarkerImages {
         let textSize = text.size(withAttributes: attributes)
         let isRound = mode == .metro && line.code.count <= 2
         let width = isRound ? height : max(height, ceil(textSize.width) + 10)
-        let size = CGSize(width: width + 3, height: height + 3)
+        let size = CGSize(width: width + 4, height: height + 4)
         return UIGraphicsImageRenderer(size: size).image { _ in
-            let rect = CGRect(x: 1.5, y: 1.5, width: width, height: height)
+            let rect = CGRect(x: 2, y: 2, width: width, height: height)
             let path = isRound
                 ? UIBezierPath(ovalIn: rect)
                 : UIBezierPath(roundedRect: rect, cornerRadius: mode == .metro ? height / 2 : 6)
             color(line.color).setFill()
             path.fill()
-            UIColor.black.withAlphaComponent(0.7).setStroke()
-            path.lineWidth = 1.5
-            path.stroke()
+            outline(path, observed: observed)
             text.draw(at: CGPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2), withAttributes: attributes)
         }
     }

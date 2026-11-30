@@ -257,6 +257,10 @@ public struct Leg: Hashable, Codable, Identifiable, Sendable {
     public var vehicleJourneyID: String?
     /// Numéro du train (RER, Transilien), quand Navitia le donne.
     public var tripName: String?
+    /// Heures corrigées d'après le GPS d'un voyageur à bord de ce véhicule (heure de sa position), sinon nil.
+    public var observedAt: Date?
+    /// Affluence à bord signalée par un voyageur (moins d'un quart d'heure), sinon nil.
+    public var crowding: CrowdLevel?
 
     public init(id: String, kind: Kind, departure: Date, arrival: Date, from: Place?, to: Place?, line: LineInfo? = nil, stops: [StopTime] = [], path: [Coordinate] = [], instructions: [String] = [], isRealtime: Bool = false, vehicleJourneyID: String? = nil, tripName: String? = nil) {
         self.id = id
@@ -389,6 +393,10 @@ public struct Departure: Hashable, Codable, Identifiable, Sendable {
     public var vehicleJourneyID: String?
     /// Numéro du train, quand il est connu.
     public var tripName: String?
+    /// Heure corrigée d'après le GPS d'un voyageur à bord de ce véhicule (heure de sa position), sinon nil.
+    public var observedAt: Date?
+    /// Affluence à bord signalée par un voyageur (moins d'un quart d'heure), sinon nil.
+    public var crowding: CrowdLevel?
 
     public init(time: Date, baseTime: Date?, direction: String, line: LineInfo, stopPointID: String?, isRealtime: Bool, platform: String? = nil, mission: String? = nil, vehicleJourneyID: String? = nil, tripName: String? = nil) {
         self.time = time
