@@ -414,10 +414,15 @@ AGE_RATING_NONE = [
     "violenceCartoonOrFantasy", "violenceRealistic", "violenceRealisticProlongedGraphicOrSadistic", "gunsOrOtherWeapons",
 ]
 # Réseaux sociaux, rencontres : non. Contenu créé par les utilisateurs : non plus, les signalements sont des
-# choix prédéfinis, sans texte libre (expliqué dans les notes pour l'examen). Le partage de position (trajet
-# partagé avec un proche) reste à déclarer par le développeur dans App Store Connect.
+# choix prédéfinis, sans texte libre (expliqué dans les notes pour l'examen).
 AGE_RATING_FALSE = ["gambling", "unrestrictedWebAccess", "lootBox", "messagingAndChat", "advertising", "parentalControls",
-                    "ageAssurance", "healthOrWellnessTopics", "socialMedia", "userGeneratedContent", "datingAndRelationships"]
+                    "ageAssurance", "healthOrWellnessTopics", "socialMedia", "userGeneratedContent", "datingAndRelationships",
+                    "socialMediaAgeRestricted"]
+# Oui : « l'app permet de partager sa position réelle avec d'autres personnes » (Apple) : le trajet partagé en direct
+# avec un proche.
+AGE_RATING_TRUE = ["sharedLocation"]
+# Facultatifs, vides d'habitude : catégorie Enfants, classement des jeux en Corée, page qui explique la classification.
+AGE_RATING_OPTIONAL = {"kidsAgeBand", "gracRatingClassificationNumber", "developerAgeRatingInfoUrl"}
 
 
 def patch(client, kind, resource_id, attributes, lines, label):
@@ -484,9 +489,11 @@ def store_listing(client, env, fiche):
             current = declaration.get("attributes") or {}
             answers = {key: "NONE" for key in AGE_RATING_NONE if key in current and current[key] is None}
             answers.update({key: False for key in AGE_RATING_FALSE if key in current and current[key] is None})
+            answers.update({key: True for key in AGE_RATING_TRUE if key in current and current[key] is None})
             if answers:
                 patch(client, "ageRatingDeclarations", declaration["id"], answers, lines, "Classification par âge")
-            left = [key for key, value in current.items() if value is None and key not in answers]
+            left = [key for key, value in current.items()
+                    if value is None and key not in answers and key not in AGE_RATING_OPTIONAL]
             if left:
                 lines.append(f"- Classification par âge, à compléter dans App Store Connect : {', '.join(left)}")
         break

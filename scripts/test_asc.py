@@ -242,7 +242,8 @@ class StoreListingTests(unittest.TestCase):
             ("PATCH", "/appInfoLocalizations/il1", {"data": {}}),
             ("GET", "/appInfos/i1/ageRatingDeclaration", {"data": {"id": "a1", "attributes": {
                 "violenceRealistic": None, "gambling": None, "userGeneratedContent": None, "contests": "NONE",
-                "sharedLocation": None}}}),
+                "sharedLocation": None, "kidsAgeBand": None, "socialMediaAgeRestricted": None,
+                "brandNewQuestion": None}}}),
             ("PATCH", "/ageRatingDeclarations/a1", {"data": {}}),
             ("GET", "/appStoreVersions/v1/appStoreReviewDetail", {"data": None}),
             ("POST", "/appStoreReviewDetails", {"data": {}}),
@@ -259,8 +260,12 @@ class StoreListingTests(unittest.TestCase):
         self.assertEqual(texts, {"description": "Desc", "promotionalText": "Promo", "supportUrl": "https://h.sslip.io/support"},
                          "les mots-clés déjà à jour ne sont pas renvoyés")
         age = calls[("PATCH", "/ageRatingDeclarations/a1")]["data"]["attributes"]
-        self.assertEqual(age, {"violenceRealistic": "NONE", "gambling": False, "userGeneratedContent": False})
-        self.assertTrue(any("sharedLocation" in line for line in lines), "partage de position : laissé au développeur")
+        self.assertEqual(age, {"violenceRealistic": "NONE", "gambling": False, "userGeneratedContent": False,
+                               "socialMediaAgeRestricted": False, "sharedLocation": True},
+                         "trajet partagé avec un proche : partage de position déclaré")
+        left = [line for line in lines if "à compléter" in line]
+        self.assertEqual(left, ["- Classification par âge, à compléter dans App Store Connect : brandNewQuestion"],
+                         "les champs facultatifs (kidsAgeBand…) ne sont pas réclamés ; une question inconnue l'est")
         categories = calls[("PATCH", "/appInfos/i1")]["data"]["relationships"]
         self.assertEqual(categories["primaryCategory"]["data"]["id"], "NAVIGATION")
         self.assertEqual(calls[("POST", "/appStoreReviewDetails")]["data"]["attributes"]["notes"], "Notes")
