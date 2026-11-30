@@ -169,7 +169,7 @@ struct HistoryView: View {
     }
 
     private static func kilograms(_ value: Double) -> String {
-        value >= 10 ? "\(Int(value.rounded())) kg" : String(format: "%.1f kg", value).replacingOccurrences(of: ".", with: ",")
+        value >= 10 ? String(localized: "\(Int(value.rounded())) kg") : String(format: String(localized: "%.1f kg"), value).replacingOccurrences(of: ".", with: ",")
     }
 
     // MARK: Mois et bilan
@@ -307,12 +307,12 @@ struct HistoryView: View {
         LigneFormat.fare(cents: Int((value * 100).rounded()))
     }
 
-    private func tripsText(_ n: Int) -> String { n == 1 ? "1 trajet" : "\(n) trajets" }
+    private func tripsText(_ n: Int) -> String { n == 1 ? String(localized: "1 trajet") : String(localized: "\(n) trajets") }
 
     private func detailText(_ summary: MonthlyExpenses) -> String {
         var parts: [String] = []
-        if summary.railTrips > 0 { parts.append("\(summary.railTrips) en métro, RER ou train") }
-        if summary.busTrips > 0 { parts.append("\(summary.busTrips) en bus ou tram seulement") }
+        if summary.railTrips > 0 { parts.append(String(localized: "\(summary.railTrips) en métro, RER ou train")) }
+        if summary.busTrips > 0 { parts.append(String(localized: "\(summary.busTrips) en bus ou tram seulement")) }
         return parts.joined(separator: " · ")
     }
 
@@ -374,7 +374,7 @@ struct TripHistoryRow: View {
                     .foregroundStyle(Theme.text)
                     .lineLimit(2)
                 if trip.lines.isEmpty {
-                    Label(trip.isBusOnly ? "Validation en bus ou tram" : "Validation au portique", systemImage: "wave.3.right")
+                    Label(trip.isBusOnly ? String(localized: "Validation en bus ou tram") : String(localized: "Validation au portique"), systemImage: "wave.3.right")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.muted)
                 } else {
@@ -397,7 +397,7 @@ struct TripHistoryRow: View {
 
     private var title: String {
         if trip.source == .navigo && trip.destination.isEmpty {
-            return trip.origin == "Validation Navigo" ? "Validation Navigo" : "Entrée à \(LigneFormat.shortName(trip.origin))"
+            return trip.origin == "Validation Navigo" ? String(localized: "Validation Navigo") : String(localized: "Entrée à \(LigneFormat.shortName(trip.origin))")
         }
         return "\(LigneFormat.shortName(trip.origin)) → \(LigneFormat.shortName(trip.destination))"
     }

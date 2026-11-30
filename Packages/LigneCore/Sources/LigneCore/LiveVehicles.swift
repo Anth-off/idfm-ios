@@ -47,12 +47,12 @@ public struct LiveLine: Codable, Hashable, Sendable {
     public var info: LineInfo {
         let modeName: String
         switch transitMode {
-        case .metro: modeName = "Métro"
+        case .metro: modeName = tr("Métro")
         case .rer: modeName = "RER"
         case .train: modeName = "Train"
         case .tram: modeName = "Tram"
         case .bus: modeName = "Bus"
-        case .cable: modeName = "Câble"
+        case .cable: modeName = tr("Câble")
         case .other: modeName = ""
         }
         return LineInfo(id: nil, code: code, mode: transitMode, modeName: modeName, colorHex: color, textColorHex: text, direction: "")
@@ -360,8 +360,8 @@ public final class VehicleClient: @unchecked Sendable {
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200..<300: break
         case 401: throw TransitError.unauthorized
-        case 503: throw TransitError.server("La carte en temps réel se prépare : réessayez dans une minute.")
-        default: throw TransitError.server("La carte en temps réel est indisponible pour le moment.")
+        case 503: throw TransitError.server(tr("La carte en temps réel se prépare : réessayez dans une minute."))
+        default: throw TransitError.server(tr("La carte en temps réel est indisponible pour le moment."))
         }
         do {
             return try JSONDecoder().decode(T.self, from: data)

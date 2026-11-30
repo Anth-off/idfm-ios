@@ -34,7 +34,7 @@ struct LiveVehicleSheet: View {
                         let minutes = max(0, Int(context.date.timeIntervalSince1970) - crowd.at) / 60
                         HStack(spacing: 6) {
                             CrowdBadge(level: level)
-                            Text(minutes == 0 ? "· signalé à l'instant" : "· signalé il y a \(minutes) min")
+                            Text(minutes == 0 ? String(localized: "· signalé à l'instant") : String(localized: "· signalé il y a \(minutes) min"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(Theme.muted)
                         }
@@ -42,8 +42,8 @@ struct LiveVehicleSheet: View {
                 }
                 stops
                 Text(observed == nil
-                     ? "Position estimée d'après les horaires en temps réel d'Île-de-France Mobilités : les véhicules ne transmettent pas leur position GPS."
-                     : "Position réelle : un voyageur à bord partage celle de ce véhicule (sans compte ni identifiant). Ses prochains passages sont corrigés d'autant pour tous.")
+                     ? String(localized: "Position estimée d'après les horaires en temps réel d'Île-de-France Mobilités : les véhicules ne transmettent pas leur position GPS.")
+                     : String(localized: "Position réelle : un voyageur à bord partage celle de ce véhicule (sans compte ni identifiant). Ses prochains passages sont corrigés d'autant pour tous."))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
@@ -79,7 +79,7 @@ struct LiveVehicleSheet: View {
                 Text(line.displayName)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.muted)
-                Text(destination.isEmpty ? "Destination inconnue" : "vers \(destination)")
+                Text(destination.isEmpty ? String(localized: "Destination inconnue") : String(localized: "vers \(destination)"))
                     .font(.system(size: 21, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(2)
@@ -95,7 +95,7 @@ struct LiveVehicleSheet: View {
             }
             .buttonStyle(.plain)
             .animation(.easeOut(duration: 0.2), value: following)
-            .accessibilityLabel(following ? "La carte suit ce véhicule" : "Suivre ce véhicule sur la carte")
+            .accessibilityLabel(following ? String(localized: "La carte suit ce véhicule") : String(localized: "Suivre ce véhicule sur la carte"))
         }
     }
 
@@ -117,7 +117,7 @@ struct LiveVehicleSheet: View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
             let age = max(0, Int(context.date.timeIntervalSince1970) - observed.at)
             let minutes = Int((Double(abs(observed.shift)) / 60).rounded())
-            let gap = minutes == 0 ? "" : observed.shift > 0 ? " · \(minutes) min de plus que prévu" : " · \(minutes) min d'avance"
+            let gap = minutes == 0 ? "" : observed.shift > 0 ? String(localized: " · \(minutes) min de plus que prévu") : String(localized: " · \(minutes) min d'avance")
             Label("Position réelle · il y a \(age < 60 ? "\(age) s" : "\(age / 60) min")\(gap)", systemImage: "dot.radiowaves.left.and.right")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.text)
@@ -130,9 +130,9 @@ struct LiveVehicleSheet: View {
 
     private static func punctuality(_ delay: Int) -> (text: String, color: Color, icon: String) {
         let minutes = Int((Double(abs(delay)) / 60).rounded())
-        if minutes == 0 { return ("À l'heure", Theme.live, "checkmark.circle.fill") }
-        if delay > 0 { return ("Retard de \(minutes) min", Theme.warning, "clock.fill") }
-        return ("En avance de \(minutes) min", Theme.live, "clock.fill")
+        if minutes == 0 { return (String(localized: "À l'heure"), Theme.live, "checkmark.circle.fill") }
+        if delay > 0 { return (String(localized: "Retard de \(minutes) min"), Theme.warning, "clock.fill") }
+        return (String(localized: "En avance de \(minutes) min"), Theme.live, "clock.fill")
     }
 
     private var stops: some View {
@@ -144,7 +144,7 @@ struct LiveVehicleSheet: View {
                 VStack(alignment: .leading, spacing: 0) {
                     let calls = upcoming(at: context.date)
                     if calls.isEmpty {
-                        Text(failed ? "Arrêts indisponibles pour le moment." : "Chargement…")
+                        Text(failed ? String(localized: "Arrêts indisponibles pour le moment.") : String(localized: "Chargement…"))
                             .font(.system(size: 14))
                             .foregroundStyle(Theme.muted)
                     }
@@ -202,7 +202,7 @@ struct LiveVehicleSheet: View {
 
     private func relative(_ date: Date, now: Date) -> String {
         let seconds = date.timeIntervalSince(now)
-        if seconds < 60 { return "à l'approche" }
-        return "dans \(Int((seconds / 60).rounded())) min"
+        if seconds < 60 { return String(localized: "à l'approche") }
+        return String(localized: "dans \(Int((seconds / 60).rounded())) min")
     }
 }

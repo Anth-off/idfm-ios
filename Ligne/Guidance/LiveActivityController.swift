@@ -91,7 +91,7 @@ extension TripActivityAttributes.ContentState {
             lineColorHex: texts.line?.colorHex,
             lineTextColorHex: texts.line?.textColorHex,
             lineIsRound: texts.line?.mode == .metro,
-            caption: p.phase == .arrived ? "Vous êtes arrivé" : texts.caption,
+            caption: p.phase == .arrived ? String(localized: "Vous êtes arrivé") : texts.caption,
             headline: texts.headline,
             bigValue: texts.bigValue,
             bigUnit: texts.bigUnit,

@@ -11,8 +11,8 @@ enum LiveMapFilter: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .metro: return "Métro"
-        case .rer: return "RER · Train"
+        case .metro: return String(localized: "Métro")
+        case .rer: return String(localized: "RER · Train")
         case .tram: return "Tram"
         case .bus: return "Bus"
         }

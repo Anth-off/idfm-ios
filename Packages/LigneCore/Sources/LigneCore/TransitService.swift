@@ -35,13 +35,13 @@ public enum TransitError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .notConfigured: return "Le relais PRIM n'est pas configuré. L'app fonctionne en mode démo."
-        case .noSolution: return "Aucun itinéraire trouvé entre ces deux lieux à cette heure-ci."
-        case .quota: return "Le service est très demandé en ce moment. Réessayez dans quelques minutes."
-        case .unauthorized: return "Le relais refuse la connexion. Vérifiez le jeton de l'app."
+        case .notConfigured: return tr("Le relais PRIM n'est pas configuré. L'app fonctionne en mode démo.")
+        case .noSolution: return tr("Aucun itinéraire trouvé entre ces deux lieux à cette heure-ci.")
+        case .quota: return tr("Le service est très demandé en ce moment. Réessayez dans quelques minutes.")
+        case .unauthorized: return tr("Le relais refuse la connexion. Vérifiez le jeton de l'app.")
         case .server(let message): return message
-        case .network: return "Pas de connexion. Vérifiez le réseau et réessayez."
-        case .decoding: return "La réponse de PRIM est illisible. Réessayez plus tard."
+        case .network: return tr("Pas de connexion. Vérifiez le réseau et réessayez.")
+        case .decoding: return tr("La réponse de PRIM est illisible. Réessayez plus tard.")
         }
     }
 }
@@ -117,7 +117,7 @@ public final class PrimClient: TransitService, @unchecked Sendable {
             if error.id == "no_solution" || error.id == "date_out_of_bounds" || error.id == "no_origin" || error.id == "no_destination" {
                 throw TransitError.noSolution
             }
-            throw TransitError.server(error.message ?? "PRIM a renvoyé une erreur.")
+            throw TransitError.server(error.message ?? tr("PRIM a renvoyé une erreur."))
         }
         let journeys = (response.journeys ?? []).enumerated().compactMap { NavitiaMapper.journey($0.element, index: $0.offset) }
         let withTransit = journeys.filter(\.isWorthShowing)
@@ -246,7 +246,7 @@ public final class PrimClient: TransitService, @unchecked Sendable {
             if let message = try? JSONDecoder().decode(ProxyError.self, from: data).message {
                 throw TransitError.server(message)
             }
-            throw TransitError.server("Le service a répondu \(status). Réessayez plus tard.")
+            throw TransitError.server(tr("Le service a répondu %@. Réessayez plus tard.", status))
         }
         let stale = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-ligne-cache") == "stale"
         do {

@@ -53,9 +53,9 @@ public enum CrowdLevel: Int, Codable, Sendable, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
-        case .seats: return "Places assises"
+        case .seats: return tr("Places assises")
         case .standing: return "Debout"
-        case .full: return "Bondé"
+        case .full: return tr("Bondé")
         }
     }
 
@@ -372,8 +372,8 @@ public struct Reliability: Codable, Hashable, Sendable {
     public var label: String {
         let minutes = Int((Double(delay) / 60).rounded())
         let share = Int((late * 100).rounded())
-        if minutes == 0 { return share >= 5 ? "D'habitude à l'heure à cette heure-ci (\(share) % de retards de 5 min ou plus)" : "D'habitude à l'heure à cette heure-ci" }
-        return "D'habitude \(minutes) min de retard à cette heure (\(share) % de retards de 5 min ou plus)"
+        if minutes == 0 { return share >= 5 ? tr("D'habitude à l'heure à cette heure-ci (%@ %% de retards de 5 min ou plus)", share) : tr("D'habitude à l'heure à cette heure-ci") }
+        return tr("D'habitude %@ min de retard à cette heure (%@ %% de retards de 5 min ou plus)", minutes, share)
     }
 
     /// La clé d'une section : sa ligne, son arrêt de montée et l'heure de départ (« C01742|SP:45739@1796112000 »).
@@ -406,7 +406,7 @@ public final class CrowdClient: @unchecked Sendable {
         request.httpBody = try JSONEncoder().encode(probe)
         let (_, response) = try await session.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
-            throw TransitError.server("Position non envoyée")
+            throw TransitError.server(tr("Position non envoyée"))
         }
     }
 
@@ -419,7 +419,7 @@ public final class CrowdClient: @unchecked Sendable {
         request.httpBody = try JSONEncoder().encode(crowding)
         let (_, response) = try await session.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
-            throw TransitError.server("Affluence non envoyée")
+            throw TransitError.server(tr("Affluence non envoyée"))
         }
     }
 

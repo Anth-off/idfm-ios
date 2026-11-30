@@ -86,7 +86,7 @@ struct ProfileView: View {
             }
             .frame(width: 58, height: 58)
             VStack(alignment: .leading, spacing: 3) {
-                Text(account.user?.name ?? (account.isSignedIn ? "Votre profil" : "Pas encore de compte"))
+                Text(account.user?.name ?? (account.isSignedIn ? String(localized: "Votre profil") : String(localized: "Pas encore de compte")))
                     .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(Theme.text)
                 if let email = account.user?.email {
@@ -142,9 +142,9 @@ struct ProfileView: View {
     private var signIn: some View {
         Section {
             VStack(alignment: .leading, spacing: 16) {
-                benefit("mappin.and.ellipse", Theme.position, "Vos lieux et vos favoris", "Maison, travail et lieux préférés, sur tous vos appareils.")
-                benefit("clock.arrow.circlepath", Theme.live, "Vos trajets sauvegardés", "L'historique et les dépenses ne se perdent plus en changeant d'iPhone.")
-                benefit("chart.bar.fill", Theme.warning, "Vos habitudes", "Trajets fréquents, heure habituelle de départ, lignes les plus prises.")
+                benefit("mappin.and.ellipse", Theme.position, String(localized: "Vos lieux et vos favoris"), String(localized: "Maison, travail et lieux préférés, sur tous vos appareils."))
+                benefit("clock.arrow.circlepath", Theme.live, String(localized: "Vos trajets sauvegardés"), String(localized: "L'historique et les dépenses ne se perdent plus en changeant d'iPhone."))
+                benefit("chart.bar.fill", Theme.warning, String(localized: "Vos habitudes"), String(localized: "Trajets fréquents, heure habituelle de départ, lignes les plus prises."))
                 SignInWithAppleButton(.signIn) { request in
                     account.prepare(request)
                 } onCompletion: { result in
@@ -254,12 +254,12 @@ struct ProfileView: View {
     }
 
     private func routeDetail(_ route: Habits.Route) -> String {
-        var parts = ["\(route.count) trajets"]
+        var parts = [String(localized: "\(route.count) trajets")]
         if let time = route.usualDeparture {
             let hour = time.replacingOccurrences(of: ":", with: " h ")
-            parts.append("souvent vers \(hour) \(route.onWeekdays ? "en semaine" : "le week-end")")
+            parts.append(String(localized: "souvent vers \(hour) \(route.onWeekdays ? "en semaine" : "le week-end")"))
         }
-        if let minutes = route.averageMinutes { parts.append("\(minutes) min") }
+        if let minutes = route.averageMinutes { parts.append(String(localized: "\(minutes) min")) }
         return parts.joined(separator: " · ")
     }
 
@@ -320,7 +320,7 @@ struct ProfileView: View {
                         exporting = false
                     }
                 } label: {
-                    Label(exporting ? "Préparation…" : "Exporter mes données", systemImage: "doc.text")
+                    Label(exporting ? String(localized: "Préparation…") : String(localized: "Exporter mes données"), systemImage: "doc.text")
                 }
                 .disabled(exporting)
             }
@@ -377,11 +377,11 @@ struct MonthBars: View {
         }
         .onAppear { withAnimation(.spring(response: 0.8, dampingFraction: 0.8)) { revealed = true } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(months.map { "\(label($0.month)) : \($0.trips) trajets" }.joined(separator: ", "))
+        .accessibilityLabel(months.map { String(localized: "\(label($0.month)) : \($0.trips) trajets") }.joined(separator: ", "))
     }
 
     private func label(_ month: String) -> String {
-        let names = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+        let names = ["janv.", String(localized: "févr."), "mars", "avr.", "mai", "juin", "juil.", String(localized: "août"), "sept.", "oct.", "nov.", String(localized: "déc.")]
         guard let number = Int(month.suffix(2)), (1...12).contains(number) else { return month }
         return names[number - 1]
     }

@@ -52,7 +52,7 @@ struct DelayCertificateSheet: View {
                         UIPasteboard.general.string = summary
                         withAnimation { copied = true }
                     } label: {
-                        Label(copied ? "Copié" : "Copier ces renseignements", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        Label(copied ? String(localized: "Copié") : String(localized: "Copier ces renseignements"), systemImage: copied ? "checkmark" : "doc.on.doc")
                     }
                     .buttonStyle(ChipButtonStyle())
                 }
@@ -71,7 +71,7 @@ struct DelayCertificateSheet: View {
                                 Text("Formulaire \(entry.company.name)")
                                     .font(.system(size: 16, weight: .bold))
                                     .foregroundStyle(Theme.text)
-                                Text(entry.company == .sncf ? "Bulletin de retard, pour les 3 derniers jours de circulation" : "Attestation de retard en ligne")
+                                Text(entry.company == .sncf ? String(localized: "Bulletin de retard, pour les 3 derniers jours de circulation") : String(localized: "Attestation de retard en ligne"))
                                     .font(.system(size: 12))
                                     .foregroundStyle(Theme.muted)
                             }

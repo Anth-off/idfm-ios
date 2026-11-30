@@ -27,12 +27,12 @@ struct SafetySheet: View {
                     }
                 }
 
-                action(title: "Appeler le 3117", detail: "Gratuit, 24 h/24, sur tout le réseau francilien (SNCF et RATP).",
+                action(title: String(localized: "Appeler le 3117"), detail: String(localized: "Gratuit, 24 h/24, sur tout le réseau francilien (SNCF et RATP)."),
                        symbol: "phone.fill", tint: Theme.warning) {
                     if let url = SafetyAlert.phoneURL(SafetyAlert.callNumber) { openURL(url) }
                 }
 
-                action(title: "Envoyer un SMS au 31177", detail: "Si vous ne pouvez pas parler. Le message est prérempli, complétez-le.",
+                action(title: String(localized: "Envoyer un SMS au 31177"), detail: String(localized: "Si vous ne pouvez pas parler. Le message est prérempli, complétez-le."),
                        symbol: "message.fill", tint: Theme.position) {
                     if let url = SafetyAlert.smsURL(message: message) { openURL(url) }
                 }

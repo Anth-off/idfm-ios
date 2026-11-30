@@ -147,7 +147,7 @@ struct HomeView: View {
             .overlay(Circle().strokeBorder(Theme.stroke))
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(model.account.isSignedIn ? "Mon profil" : "Profil et connexion")
+        .accessibilityLabel(model.account.isSignedIn ? String(localized: "Mon profil") : String(localized: "Profil et connexion"))
     }
 
     private var profileInitials: String? {
@@ -159,9 +159,9 @@ struct HomeView: View {
     private var searchCard: some View {
         ZStack(alignment: .trailing) {
             VStack(spacing: 0) {
-                fieldButton(label: "Départ", value: model.originLabel, isOrigin: true) { picking = .origin }
+                fieldButton(label: String(localized: "Départ"), value: model.originLabel, isOrigin: true) { picking = .origin }
                 Rectangle().fill(Theme.divider).frame(height: 1).padding(.leading, 40).padding(.trailing, 64)
-                fieldButton(label: "Arrivée", value: model.destination?.label ?? "Choisir une destination", isOrigin: false, isPlaceholder: model.destination == nil) {
+                fieldButton(label: String(localized: "Arrivée"), value: model.destination?.label ?? "Choisir une destination", isOrigin: false, isPlaceholder: model.destination == nil) {
                     picking = .destination
                 }
             }
@@ -250,8 +250,8 @@ struct HomeView: View {
     }
 
     private var timeLabel: String {
-        guard let date = model.date else { return "Partir maintenant" }
-        let prefix = model.timeMode == .departure ? "Départ" : "Arrivée"
+        guard let date = model.date else { return String(localized: "Partir maintenant") }
+        let prefix = model.timeMode == .departure ? String(localized: "Départ") : String(localized: "Arrivée")
         let day = Calendar.current.isDateInToday(date) ? "" : date.formatted(.dateTime.weekday(.abbreviated).day()) + " "
         return "\(prefix) \(day)\(LigneFormat.time(date))"
     }
@@ -289,7 +289,7 @@ struct HomeView: View {
                         .transition(.scale.combined(with: .opacity))
                     }
                     Button { picking = .favorite } label: {
-                        Label(model.favorites.isEmpty ? "Ajouter un lieu favori" : "Ajouter", systemImage: "plus")
+                        Label(model.favorites.isEmpty ? String(localized: "Ajouter un lieu favori") : String(localized: "Ajouter"), systemImage: "plus")
                     }
                     .buttonStyle(ChipButtonStyle(isOn: false))
                 }

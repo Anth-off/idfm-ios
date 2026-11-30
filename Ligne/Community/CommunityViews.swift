@@ -39,16 +39,16 @@ struct CommunityReportRow: View {
 
     static func detail(of report: CommunityReport) -> String {
         var parts: [String] = []
-        if let direction = report.direction, !direction.isEmpty { parts.append("vers \(LigneFormat.shortName(direction))") }
+        if let direction = report.direction, !direction.isEmpty { parts.append(String(localized: "vers \(LigneFormat.shortName(direction))")) }
         if !report.stops.isEmpty { parts.append(report.stops.map { LigneFormat.shortName($0) }.joined(separator: ", ")) }
         parts.append(ago(report.lastAt))
-        if report.confirmed { parts.append("confirmé") }
+        if report.confirmed { parts.append(String(localized: "confirmé")) }
         return parts.joined(separator: " · ")
     }
 
     static func ago(_ date: Date) -> String {
         let minutes = max(0, Int(Date().timeIntervalSince(date) / 60))
-        return minutes < 1 ? "à l'instant" : "il y a \(minutes) min"
+        return minutes < 1 ? String(localized: "à l'instant") : String(localized: "il y a \(minutes) min")
     }
 }
 

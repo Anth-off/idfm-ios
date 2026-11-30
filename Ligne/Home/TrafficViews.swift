@@ -62,8 +62,8 @@ struct StatusBadge: View {
 enum TrafficText {
     static func label(_ level: TrafficLevel) -> String {
         switch level {
-        case .normal: return "trafic normal"
-        case .disrupted: return "perturbé"
+        case .normal: return String(localized: "trafic normal")
+        case .disrupted: return String(localized: "perturbé")
         case .blocked: return "interrompu"
         }
     }
@@ -100,7 +100,7 @@ struct TrafficView: View {
                 }
                 .listRowBackground(Theme.warningBackground)
             }
-            section("Métro", mode: .metro)
+            section(String(localized: "Métro"), mode: .metro)
             section("RER", mode: .rer)
             section("Transilien", mode: .train)
             section("Tramway", mode: .tram)
@@ -157,7 +157,7 @@ struct TrafficView: View {
                     HStack(alignment: .top, spacing: 14) {
                         LineBadge(line: status.line, size: 30)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(status.level == .normal ? "Trafic normal" : TrafficText.label(status.level).capitalized)
+                            Text(status.level == .normal ? String(localized: "Trafic normal") : TrafficText.label(status.level).capitalized)
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(color(status.level))
                             ForEach(status.messages, id: \.self) { message in

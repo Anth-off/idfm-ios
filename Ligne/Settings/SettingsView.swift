@@ -27,10 +27,10 @@ struct SettingsView: View {
                             .symbolRenderingMode(.hierarchical)
                             .foregroundStyle(model.account.isSignedIn ? Theme.live : Theme.text)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(model.account.user?.name ?? (model.account.isSignedIn ? "Mon profil" : "Se connecter avec Apple"))
+                            Text(model.account.user?.name ?? (model.account.isSignedIn ? String(localized: "Mon profil") : String(localized: "Se connecter avec Apple")))
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(Theme.text)
-                            Text(model.account.isSignedIn ? "Lieux, favoris, trajets et habitudes sauvegardés" : "Retrouvez vos lieux, favoris et trajets partout")
+                            Text(model.account.isSignedIn ? String(localized: "Lieux, favoris, trajets et habitudes sauvegardés") : String(localized: "Retrouvez vos lieux, favoris et trajets partout"))
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.muted)
                         }
@@ -48,7 +48,7 @@ struct SettingsView: View {
                 HStack {
                     Text("Source")
                     Spacer()
-                    Text(model.isDemo ? "Démo hors ligne" : "PRIM · temps réel")
+                    Text(model.isDemo ? String(localized: "Démo hors ligne") : String(localized: "PRIM · temps réel"))
                         .foregroundStyle(model.isDemo ? Theme.warning : Theme.live)
                 }
                 if model.config.hasLiveData {
@@ -56,7 +56,7 @@ struct SettingsView: View {
                     case .proxy(let url, _):
                         LabeledContent("Relais", value: url.host() ?? url.absoluteString)
                     default:
-                        LabeledContent("Connexion", value: "PRIM en direct")
+                        LabeledContent("Connexion", value: String(localized: "PRIM en direct"))
                     }
                     Toggle("Forcer le mode démo", isOn: $model.forceDemo)
                 } else {
@@ -85,8 +85,8 @@ struct SettingsView: View {
                 Text("Alertes")
             } footer: {
                 Text(model.account.isSignedIn
-                     ? "D'après vos trajets habituels (au moins deux fois le même trajet) : l'app vous prévient dans l'heure avant votre départ en cas de perturbation ou de signalement des voyageurs. Le Calendrier reste sur l'iPhone : il sert à vous dire quand partir."
-                     : "Les alertes sur vos trajets habituels demandent un compte (Profil › Se connecter avec Apple). Le Calendrier, lui, marche sans compte.")
+                     ? String(localized: "D'après vos trajets habituels (au moins deux fois le même trajet) : l'app vous prévient dans l'heure avant votre départ en cas de perturbation ou de signalement des voyageurs. Le Calendrier reste sur l'iPhone : il sert à vous dire quand partir.")
+                     : String(localized: "Les alertes sur vos trajets habituels demandent un compte (Profil › Se connecter avec Apple). Le Calendrier, lui, marche sans compte."))
             }
             .onChange(of: alertsEnabled) { _, _ in Task { await model.account.sync() } }
             .onChange(of: departureReminder) { _, _ in Task { await model.account.sync() } }
@@ -101,15 +101,15 @@ struct SettingsView: View {
                 Text("Partage de trajet")
             } footer: {
                 Text(model.shareClient == nil
-                     ? "Le partage envoie un résumé par SMS. Le suivi en direct sur une page web demande le relais Cloudflare."
-                     : "Affiché sur la page que suivent tes proches. Le lien expire tout seul après le trajet.")
+                     ? String(localized: "Le partage envoie un résumé par SMS. Le suivi en direct sur une page web demande le relais Cloudflare.")
+                     : String(localized: "Affiché sur la page que suivent tes proches. Le lien expire tout seul après le trajet."))
             }
 
             Section {
                 Toggle("Annonces vocales", isOn: Binding(get: { model.voice.isEnabled }, set: { model.voice.isEnabled = $0 }))
                 LabeledContent("Voix", value: model.voice.voiceDescription)
                 Button("Écouter un exemple") {
-                    model.voice.say("Prochain arrêt : Châtelet - Les Halles. Préparez-vous à descendre.", interrupt: true)
+                    model.voice.say(String(localized: "Prochain arrêt : Châtelet - Les Halles. Préparez-vous à descendre."), interrupt: true)
                 }
                 .disabled(!model.voice.isEnabled)
             } header: {
@@ -121,7 +121,7 @@ struct SettingsView: View {
             Section {
                 LabeledContent("Autorisation", value: locationStatus)
                 if model.location.isDenied || model.location.authorization == .notDetermined {
-                    Button(model.location.isDenied ? "Ouvrir les réglages iOS" : "Autoriser la localisation") {
+                    Button(model.location.isDenied ? String(localized: "Ouvrir les réglages iOS") : String(localized: "Autoriser la localisation")) {
                         if model.location.isDenied, let url = URL(string: UIApplication.openSettingsURLString) {
                             openURL(url)
                         } else {
@@ -145,8 +145,8 @@ struct SettingsView: View {
                 Text("Localisation et arrière-plan")
             } footer: {
                 Text(model.location.isAlwaysAuthorized
-                     ? "Le guidage continue écran verrouillé ou dans une autre app : GPS, capteurs, temps réel, annonces et écran verrouillé. Si iOS ferme l'app en route, le trajet reprend dès que vous la rouvrez. Fermée en la balayant, elle s'arrête vraiment : plus de GPS ni de flèche bleue."
-                     : "Le guidage continue écran verrouillé ou dans une autre app (flèche bleue en haut de l'écran). Si iOS ferme l'app en route, le trajet reprend dès que vous la rouvrez. Fermée en la balayant, elle s'arrête vraiment : plus de GPS ni de flèche bleue.")
+                     ? String(localized: "Le guidage continue écran verrouillé ou dans une autre app : GPS, capteurs, temps réel, annonces et écran verrouillé. Si iOS ferme l'app en route, le trajet reprend dès que vous la rouvrez. Fermée en la balayant, elle s'arrête vraiment : plus de GPS ni de flèche bleue.")
+                     : String(localized: "Le guidage continue écran verrouillé ou dans une autre app (flèche bleue en haut de l'écran). Si iOS ferme l'app en route, le trajet reprend dès que vous la rouvrez. Fermée en la balayant, elle s'arrête vraiment : plus de GPS ni de flèche bleue."))
             }
 
             Section {
@@ -187,7 +187,7 @@ struct SettingsView: View {
                     }
                 }
                 if Effects.shared.mode == .automatic {
-                    LabeledContent("En ce moment", value: Effects.shared.reduced ? "réduits (Économie d'énergie)" : "complets")
+                    LabeledContent("En ce moment", value: Effects.shared.reduced ? String(localized: "réduits (Économie d'énergie)") : String(localized: "complets"))
                 }
             } header: {
                 Text("Économie d'énergie")
@@ -229,7 +229,7 @@ struct SettingsView: View {
                 }
                 .padding(.vertical, 4)
                 Button("Revoir la présentation") { welcomeSeen = false }
-                LabeledContent("Position utilisée", value: model.location.isGuiding ? "oui, trajet guidé en cours" : "non")
+                LabeledContent("Position utilisée", value: model.location.isGuiding ? String(localized: "oui, trajet guidé en cours") : String(localized: "non"))
                 if model.guidance != nil {
                     Button("Arrêter le trajet en cours", role: .destructive) { model.stopGuidance() }
                 }
@@ -261,10 +261,10 @@ struct SettingsView: View {
     private var locationStatus: String {
         switch model.location.authorization {
         case .authorizedAlways: return "Toujours"
-        case .authorizedWhenInUse: return "Pendant l'utilisation"
-        case .denied: return "Refusée"
+        case .authorizedWhenInUse: return String(localized: "Pendant l'utilisation")
+        case .denied: return String(localized: "Refusée")
         case .restricted: return "Restreinte"
-        case .notDetermined: return "Pas encore demandée"
+        case .notDetermined: return String(localized: "Pas encore demandée")
         @unknown default: return "Inconnue"
         }
     }

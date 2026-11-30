@@ -120,21 +120,21 @@ public enum TransitMode: String, Codable, Sendable {
     /// on dit « à la gare » ou « à la station », pas « sur le quai ».
     public var arrivedLabel: String {
         switch self {
-        case .bus, .tram: return "Vous êtes à l'arrêt"
-        case .rer, .train: return "Vous êtes à la gare"
-        default: return "Vous êtes à la station"
+        case .bus, .tram: return tr("Vous êtes à l'arrêt")
+        case .rer, .train: return tr("Vous êtes à la gare")
+        default: return tr("Vous êtes à la station")
         }
     }
 
     /// Un bus s'attend à un « arrêt », le reste sur un « quai ».
-    public var stopNoun: String { self == .bus ? "Arrêt" : "Quai" }
+    public var stopNoun: String { self == .bus ? tr("Arrêt") : "Quai" }
 
     /// « À quai », « À l'arrêt », « En station ».
     public var dockedLabel: String {
         switch self {
-        case .bus: return "À l'arrêt"
-        case .cable: return "En station"
-        default: return "À quai"
+        case .bus: return tr("À l'arrêt")
+        case .cable: return tr("En station")
+        default: return tr("À quai")
         }
     }
 
@@ -177,12 +177,12 @@ public struct LineInfo: Hashable, Codable, Sendable {
     /// "Métro 9", "RER A", "Bus 20".
     public var displayName: String {
         switch mode {
-        case .metro: return "Métro \(code)"
-        case .rer: return "RER \(code)"
-        case .tram: return code.uppercased().hasPrefix("T") ? "Tram \(code)" : "Tram T\(code)"
+        case .metro: return tr("Métro %@", code)
+        case .rer: return tr("RER %@", code)
+        case .tram: return code.uppercased().hasPrefix("T") ? tr("Tram %@", code) : tr("Tram T%@", code)
         case .bus:
-            if modeName.localizedCaseInsensitiveContains("noctilien") { return "Noctilien \(code)" }
-            return "Bus \(code)"
+            if modeName.localizedCaseInsensitiveContains("noctilien") { return tr("Noctilien %@", code) }
+            return tr("Bus %@", code)
         default:
             // Navettes (CDGVAL, Orlyval…) : le code se suffit, le nom du mode le répète souvent.
             func words(_ text: String) -> Set<String> {

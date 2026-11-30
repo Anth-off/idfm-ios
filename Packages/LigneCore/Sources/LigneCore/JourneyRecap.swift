@@ -6,16 +6,16 @@ extension LigneFormat {
     /// « 80 m », « 450 m », « 1,2 km », « 12 km ».
     public static func distance(_ meters: Double) -> String {
         let m = max(0, meters)
-        if m < 1000 { return "\(Int((m / 10).rounded() * 10)) m" }
+        if m < 1000 { return tr("%@ m", Int((m / 10).rounded() * 10)) }
         if m < 10_000 { return String(format: "%.1f km", m / 1000).replacingOccurrences(of: ".", with: ",") }
-        return "\(Int((m / 1000).rounded())) km"
+        return tr("%@ km", Int((m / 1000).rounded()))
     }
 
     /// « +3 min », « −2 min », nil à moins d'une minute.
     public static func delay(_ seconds: TimeInterval) -> String? {
         let minutes = Int((seconds / 60).rounded())
         guard minutes != 0 else { return nil }
-        return minutes > 0 ? "+\(minutes) min" : "−\(-minutes) min"
+        return minutes > 0 ? tr("+%@ min", minutes) : tr("−%@ min", -minutes)
     }
 }
 
@@ -135,8 +135,8 @@ public enum RouteSteps {
                     steps.append(change(at: legs[previous], walk: nil, next: leg, journey: journey, index: index))
                 } else if previousTransit == nil, let wait = waitBefore(index, in: legs), wait >= 60, let line = leg.line {
                     steps.append(RouteStep(id: "wait-\(index)", kind: .change, legIndex: index, time: leg.departure.addingTimeInterval(-wait),
-                                           plannedTime: nil, title: "Attendez \(article(line)) sur le quai",
-                                           details: ["Départ dans \(LigneFormat.duration(wait)), à \(LigneFormat.time(leg.departure))"],
+                                           plannedTime: nil, title: tr("Attendez %@ sur le quai", article(line)),
+                                           details: [tr("Départ dans %@, à %@", LigneFormat.duration(wait), LigneFormat.time(leg.departure))],
                                            line: line, duration: wait))
                 }
                 steps.append(ride(leg, index: index, journey: journey))
@@ -147,18 +147,18 @@ public enum RouteSteps {
                     steps.append(change(at: legs[previous], walk: leg, next: legs[next], journey: journey, index: index))
                 } else if let next = nextTransit {
                     let target = place(legs[next].boardingStop?.name ?? leg.to?.name)
-                    var details = ["\(LigneFormat.duration(leg.duration)) à pied · \(LigneFormat.distance(leg.distance))"]
-                    if let access = leg.access { details.append("Entrez par l'\(access.label("accès"))") }
+                    var details = [tr("%@ à pied · %@", LigneFormat.duration(leg.duration), LigneFormat.distance(leg.distance))]
+                    if let access = leg.access { details.append(tr("Entrez par l'%@", access.label(tr("accès")))) }
                     steps.append(RouteStep(id: "walk-\(index)", kind: .walk, legIndex: index, time: leg.departure, plannedTime: nil,
-                                           title: "Marchez jusqu'à \(target)",
+                                           title: tr("Marchez jusqu'à %@", target),
                                            details: details,
                                            line: nil, duration: leg.duration))
                 } else {
                     let target = place(leg.to?.name ?? journey.destination?.name)
-                    var details = ["\(LigneFormat.duration(leg.duration)) à pied · \(LigneFormat.distance(leg.distance))"]
-                    if previousTransit != nil, let access = leg.access { details.insert("Prenez la \(access.label("sortie"))", at: 0) }
+                    var details = [tr("%@ à pied · %@", LigneFormat.duration(leg.duration), LigneFormat.distance(leg.distance))]
+                    if previousTransit != nil, let access = leg.access { details.insert(tr("Prenez la %@", access.label(tr("sortie"))), at: 0) }
                     steps.append(RouteStep(id: "walk-\(index)", kind: .walk, legIndex: index, time: leg.departure, plannedTime: nil,
-                                           title: "Marchez jusqu'à \(target)",
+                                           title: tr("Marchez jusqu'à %@", target),
                                            details: details,
                                            line: nil, duration: leg.duration))
                 }
@@ -169,7 +169,7 @@ public enum RouteSteps {
         }
 
         steps.append(RouteStep(id: "arrive", kind: .arrive, legIndex: nil, time: journey.arrival, plannedTime: nil,
-                               title: "Arrivée à \(place(journey.destination?.name ?? "destination"))",
+                               title: tr("Arrivée à %@", place(journey.destination?.name ?? "destination")),
                                details: [], line: nil, duration: 0))
         return steps
     }
@@ -181,17 +181,17 @@ public enum RouteSteps {
         let line = leg.line
         let first = leg.boardingStop, last = leg.alightingStop
         var details: [String] = []
-        if let first { details.append("Montez à \(place(first.name)) · \(LigneFormat.time(first.departure))") }
-        if let last { details.append("Descendez à \(place(last.name)) · \(LigneFormat.time(last.arrival))") }
+        if let first { details.append(tr("Montez à %@ · %@", place(first.name), LigneFormat.time(first.departure))) }
+        if let last { details.append(tr("Descendez à %@ · %@", place(last.name), LigneFormat.time(last.arrival))) }
         // La ponctualité habituelle de cette ligne à cet arrêt, à cette heure.
         if let reliability = leg.reliability { details.append(reliability.label) }
         // Le bus le soir : descendre entre deux arrêts, sur demande.
         if NightBus.offersStopOnRequest(leg) {
-            details.append("Après 22 h : descente à la demande entre deux arrêts, prévenez le conducteur")
+            details.append(tr("Après 22 h : descente à la demande entre deux arrêts, prévenez le conducteur"))
         }
         // La sortie à prendre, et la voiture où monter pour en être au plus près.
         if let exit = StationExits.exit(after: index, in: journey) {
-            var text = exit.label("Sortie")
+            var text = exit.label(tr("Sortie"))
             if let position = StationExits.boardingPosition(for: leg, toward: exit), position != .partout {
                 text += " · \(position.advice.lowercased())"
             }
@@ -200,11 +200,11 @@ public enum RouteSteps {
         var facts = ["\(LigneFormat.stops(leg.stopCount))", LigneFormat.duration(leg.duration)]
         if let mission = line?.headsign, (line?.mode == .rer || line?.mode == .train),
            mission.range(of: "^[A-Z]{4}$", options: .regularExpression) != nil {
-            facts.append("mission \(mission)")
+            facts.append(tr("mission %@", mission))
         }
         details.append(facts.joined(separator: " · "))
         let planned = first?.baseDeparture.flatMap { abs($0.timeIntervalSince(leg.departure)) >= 60 ? $0 : nil }
-        let title = line.map { "Prenez \(article($0)) direction \(place($0.shortDirection))" } ?? "Prenez le transport"
+        let title = line.map { tr("Prenez %@ direction %@", article($0), place($0.shortDirection)) } ?? tr("Prenez le transport")
         return RouteStep(id: "ride-\(index)", kind: .ride, legIndex: index, time: leg.departure, plannedTime: planned,
                          title: title, details: details, line: line, duration: leg.duration)
     }
@@ -214,16 +214,16 @@ public enum RouteSteps {
         var details: [String] = []
         if let walk, let line = next.line {
             let target = place(next.boardingStop?.name)
-            let towards = target.isEmpty || target == station ? "vers \(article(line))" : "vers \(article(line)) à \(target)"
-            details.append("\(LigneFormat.duration(walk.duration)) à pied \(towards)")
+            let towards = target.isEmpty || target == station ? tr("vers %@", article(line)) : tr("vers %@ à %@", article(line), target)
+            details.append(tr("%@ à pied %@", LigneFormat.duration(walk.duration), towards))
         } else if let line = next.line {
-            details.append("Même gare : prenez \(article(line))")
+            details.append(tr("Même gare : prenez %@", article(line)))
         }
         let ready = walk?.arrival ?? previous.arrival
         let wait = next.departure.timeIntervalSince(ready)
-        if wait >= 60 { details.append("Attente \(LigneFormat.duration(wait)) · départ à \(LigneFormat.time(next.departure))") }
+        if wait >= 60 { details.append(tr("Attente %@ · départ à %@", LigneFormat.duration(wait), LigneFormat.time(next.departure))) }
         return RouteStep(id: "change-\(index)", kind: .change, legIndex: walk == nil ? nil : index, time: walk?.departure ?? previous.arrival,
-                         plannedTime: nil, title: "Changez à \(station)", details: details, line: next.line,
+                         plannedTime: nil, title: tr("Changez à %@", station), details: details, line: next.line,
                          duration: next.departure.timeIntervalSince(walk?.departure ?? previous.arrival))
     }
 
@@ -236,9 +236,9 @@ public enum RouteSteps {
     public static func oneLine(_ journey: Journey) -> String {
         let parts = journey.transitLegs.compactMap { leg -> String? in
             guard let line = leg.line, let last = leg.alightingStop else { return nil }
-            return "\(line.displayName) jusqu'à \(place(last.name))"
+            return tr("%@ jusqu'à %@", line.displayName, place(last.name))
         }
-        if parts.isEmpty { return "À pied, \(LigneFormat.duration(journey.duration))" }
-        return parts.joined(separator: ", puis ")
+        if parts.isEmpty { return tr("À pied, %@", LigneFormat.duration(journey.duration)) }
+        return parts.joined(separator: tr(", puis "))
     }
 }

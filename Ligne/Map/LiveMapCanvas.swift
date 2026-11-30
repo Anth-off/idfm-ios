@@ -403,7 +403,7 @@ final class LiveVehicleAnnotation: NSObject, MKAnnotation {
 
     var title: String? { line.info.displayName }
 
-    var subtitle: String? { vehicle.dest.isEmpty ? nil : "vers \(vehicle.dest)" }
+    var subtitle: String? { vehicle.dest.isEmpty ? nil : String(localized: "vers \(vehicle.dest)") }
 }
 
 /// La pastille d'un véhicule : un point coloré de loin ; de près, le numéro de la ligne et une flèche
@@ -459,9 +459,9 @@ final class LiveVehicleView: MKAnnotationView {
         setHeading(heading)
         zPriority = MKAnnotationViewZPriority(rawValue: Self.priority(line.transitMode))
         let info = line.info
-        let destination = annotation.vehicle.dest.isEmpty ? "" : ", vers \(annotation.vehicle.dest)"
-        let next = annotation.vehicle.next.isEmpty ? "" : ", prochain arrêt \(annotation.vehicle.next)"
-        accessibilityLabel = info.displayName + destination + next + (observed ? ", position réelle" : ", position estimée")
+        let destination = annotation.vehicle.dest.isEmpty ? "" : String(localized: ", vers \(annotation.vehicle.dest)")
+        let next = annotation.vehicle.next.isEmpty ? "" : String(localized: ", prochain arrêt \(annotation.vehicle.next)")
+        accessibilityLabel = info.displayName + destination + next + (observed ? String(localized: ", position réelle") : String(localized: ", position estimée"))
     }
 
     private var isBadge = false

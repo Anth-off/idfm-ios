@@ -97,12 +97,12 @@ final class AccountService {
         switch result {
         case .failure(let error):
             if let error = error as? ASAuthorizationError, error.code == .canceled { return }
-            message = "Connexion avec Apple impossible : \(error.localizedDescription)"
+            message = String(localized: "Connexion avec Apple impossible : \(error.localizedDescription)")
         case .success(let authorization):
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
                   let tokenData = credential.identityToken,
                   let identityToken = String(data: tokenData, encoding: .utf8) else {
-                message = "Apple n'a pas renvoyé votre identité : réessayez."
+                message = String(localized: "Apple n'a pas renvoyé votre identité : réessayez.")
                 return
             }
             await signIn(identityToken: identityToken, credential: credential)
@@ -147,7 +147,7 @@ final class AccountService {
                 UserDefaults.standard.set(response.user.id, forKey: Keys.lastUserID)
             }
             setUser(response.user)
-            message = response.created ? "Compte créé : vos lieux, favoris et trajets sont maintenant sauvegardés." : nil
+            message = response.created ? String(localized: "Compte créé : vos lieux, favoris et trajets sont maintenant sauvegardés.") : nil
             await sync()
             await enableNotifications()
         } catch {
@@ -160,7 +160,7 @@ final class AccountService {
             await unregisterDevice()
             _ = try? await sendRaw("POST", "v1/auth/logout")
         }
-        signOutLocally(message: "Vous êtes déconnecté. Vos lieux et vos trajets restent sur cet iPhone.")
+        signOutLocally(message: String(localized: "Vous êtes déconnecté. Vos lieux et vos trajets restent sur cet iPhone."))
     }
 
     /// Supprime le compte et toutes ses données sur le serveur (ce qui est sur l'iPhone reste).
@@ -172,7 +172,7 @@ final class AccountService {
             UserDefaults.standard.removeObject(forKey: Keys.lastUserID)
             ledger = SyncLedger()
             saveLedger()
-            signOutLocally(message: "Compte supprimé : vos données ont été effacées du serveur. Celles de cet iPhone restent.")
+            signOutLocally(message: String(localized: "Compte supprimé : vos données ont été effacées du serveur. Celles de cet iPhone restent."))
         } catch {
             message = Self.describe(error)
         }
@@ -197,7 +197,7 @@ final class AccountService {
         ASAuthorizationAppleIDProvider().getCredentialState(forUserID: appleUser) { state, _ in
             guard state == .revoked else { return }
             Task { @MainActor [weak self] in
-                self?.signOutLocally(message: "Votre identifiant Apple n'est plus lié à l'app : reconnectez-vous.")
+                self?.signOutLocally(message: String(localized: "Votre identifiant Apple n'est plus lié à l'app : reconnectez-vous."))
             }
         }
     }
@@ -277,7 +277,7 @@ final class AccountService {
                 Self.store(fresh, Keys.habits)
             }
         } catch AccountError.unauthorized {
-            signOutLocally(message: "Session expirée : reconnectez-vous pour retrouver votre profil.")
+            signOutLocally(message: String(localized: "Session expirée : reconnectez-vous pour retrouver votre profil."))
         } catch {
             message = Self.describe(error)
         }
@@ -473,10 +473,10 @@ final class AccountService {
     static func describe(_ error: Error) -> String {
         switch error {
         case AccountError.server(let text): return text
-        case AccountError.unavailable: return "Les comptes ne sont pas encore disponibles dans cette version."
-        case AccountError.unauthorized: return "Session expirée : reconnectez-vous."
-        case let error as URLError where error.code == .notConnectedToInternet: return "Pas de connexion Internet."
-        default: return "Le serveur ne répond pas. Réessayez dans un moment."
+        case AccountError.unavailable: return String(localized: "Les comptes ne sont pas encore disponibles dans cette version.")
+        case AccountError.unauthorized: return String(localized: "Session expirée : reconnectez-vous.")
+        case let error as URLError where error.code == .notConnectedToInternet: return String(localized: "Pas de connexion Internet.")
+        default: return String(localized: "Le serveur ne répond pas. Réessayez dans un moment.")
         }
     }
 

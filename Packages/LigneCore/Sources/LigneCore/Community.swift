@@ -10,7 +10,7 @@ public enum ServerCoding {
             let precise = ISO8601DateFormatter()
             precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             if let date = precise.date(from: text) ?? ISO8601DateFormatter().date(from: text) { return date }
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Date illisible : \(text)")
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: tr("Date illisible : %@", text))
         }
         return decoder
     }
@@ -27,7 +27,7 @@ public struct CommunityReport: Codable, Equatable, Identifiable, Sendable {
         public var title: String {
             switch self {
             case .delay: return "Retard"
-            case .cancelled: return "Supprimé"
+            case .cancelled: return tr("Supprimé")
             case .interrupted: return "Interrompu"
             }
         }
@@ -43,9 +43,9 @@ public struct CommunityReport: Codable, Equatable, Identifiable, Sendable {
         /// « un retard », « un train supprimé »…
         public func phrase(for mode: TransitMode?, minutes: Int? = nil) -> String {
             switch self {
-            case .delay: return minutes.map { "un retard (~\($0) min)" } ?? "un retard"
-            case .cancelled: return mode == .bus ? "un bus supprimé" : (mode == .tram ? "un tram supprimé" : "un train supprimé")
-            case .interrupted: return "un trafic interrompu"
+            case .delay: return minutes.map { tr("un retard (~%@ min)", $0) } ?? tr("un retard")
+            case .cancelled: return mode == .bus ? tr("un bus supprimé") : (mode == .tram ? tr("un tram supprimé") : tr("un train supprimé"))
+            case .interrupted: return tr("un trafic interrompu")
             }
         }
     }
@@ -107,7 +107,7 @@ public struct CommunityReport: Codable, Equatable, Identifiable, Sendable {
 
     /// « 3 voyageurs signalent un retard (~10 min) »
     public var summary: String {
-        let who = count >= 2 ? "\(count) voyageurs signalent" : "Un voyageur signale"
+        let who = count >= 2 ? tr("%@ voyageurs signalent", count) : tr("Un voyageur signale")
         return "\(who) \(kind.phrase(for: line?.mode, minutes: minutes))"
     }
 
@@ -176,19 +176,19 @@ public enum BoardingPosition: String, Codable, Sendable, CaseIterable, Identifia
 
     public var title: String {
         switch self {
-        case .tete: return "En tête"
-        case .milieu: return "Au milieu"
-        case .queue: return "En queue"
-        case .partout: return "Peu importe"
+        case .tete: return tr("En tête")
+        case .milieu: return tr("Au milieu")
+        case .queue: return tr("En queue")
+        case .partout: return tr("Peu importe")
         }
     }
 
     public var advice: String {
         switch self {
-        case .tete: return "Montez plutôt en tête de rame"
-        case .milieu: return "Montez plutôt au milieu de la rame"
-        case .queue: return "Montez plutôt en queue de rame"
-        case .partout: return "N'importe quelle voiture convient"
+        case .tete: return tr("Montez plutôt en tête de rame")
+        case .milieu: return tr("Montez plutôt au milieu de la rame")
+        case .queue: return tr("Montez plutôt en queue de rame")
+        case .partout: return tr("N'importe quelle voiture convient")
         }
     }
 
@@ -219,7 +219,7 @@ public struct BoardingTip: Codable, Equatable, Sendable {
     /// Le but d'un conseil : la sortie à l'arrivée, ou la correspondance avec la ligne suivante.
     public static func purpose(next line: LineInfo?) -> String {
         guard let line else { return "sortie" }
-        return "correspondance \(CommunityReport.simplified(line.code))"
+        return tr("correspondance %@", CommunityReport.simplified(line.code))
     }
 }
 

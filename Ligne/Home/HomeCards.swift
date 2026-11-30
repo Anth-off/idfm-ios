@@ -85,7 +85,7 @@ private struct MeetingCard: View {
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(Theme.text)
                                 .lineLimit(1)
-                            Text(leaveAt.map { "Partez à \(LigneFormat.time($0)) · \(LigneFormat.shortName(meeting.place.name))" }
+                            Text(leaveAt.map { String(localized: "Partez à \(LigneFormat.time($0)) · \(LigneFormat.shortName(meeting.place.name))") }
                                  ?? LigneFormat.shortName(meeting.place.name))
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.textSecondary)
@@ -188,7 +188,7 @@ private struct LastTrainCard: View {
                     Button {
                         Task { await toggleReminders(for: journey) }
                     } label: {
-                        Label(reminding ? "Je rentre ce soir · rappels activés" : "Je rentre ce soir : me prévenir",
+                        Label(reminding ? String(localized: "Je rentre ce soir · rappels activés") : String(localized: "Je rentre ce soir : me prévenir"),
                               systemImage: reminding ? "bell.fill" : "bell")
                             .font(.system(size: 12, weight: .semibold))
                     }
@@ -244,14 +244,14 @@ private struct LastTrainCard: View {
             return
         }
         guard await NotificationService.shared.requestAuthorization() else {
-            message = "Autorisez les notifications de Mon Réseau IDF dans Réglages iOS."
+            message = String(localized: "Autorisez les notifications de Mon Réseau IDF dans Réglages iOS.")
             return
         }
         let reminders = LastDeparture.reminders(for: journey, now: Date())
         remindNight = tonight
         await NotificationService.shared.schedule(reminders, prefix: LastDeparture.reminderPrefix)
         message = reminders.isEmpty
-            ? "Le dernier départ est imminent : partez maintenant."
-            : "Rappels à \(reminders.map { LigneFormat.time($0.date) }.joined(separator: " et ")) (mis à jour si l'horaire change)."
+            ? String(localized: "Le dernier départ est imminent : partez maintenant.")
+            : String(localized: "Rappels à \(reminders.map { LigneFormat.time($0.date) }.joined(separator: " et ")) (mis à jour si l'horaire change).")
     }
 }

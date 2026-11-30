@@ -49,12 +49,12 @@ struct StatsView: View {
     private func totals(_ stats: TravelStats) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             tile("\(stats.trips)", stats.trips > 1 ? "trajets" : "trajet", "tram.fill", Theme.position)
-            tile(stats.kilometers >= 1 ? "\(Int(stats.kilometers.rounded()))" : "—", "km en transport", "point.topleft.down.to.point.bottomright.curvepath.fill", Theme.live)
-            tile(Self.hours(stats.transitTime), "à bord", "clock.fill", Color(hex: "B48CFF"))
-            tile(MonthlyStatement.euros(stats.spent), "dépensés", "eurosign.circle.fill", Theme.warning)
-            tile(stats.co2Avoided >= 1 ? "\(Int(stats.co2Avoided.rounded())) kg" : String(format: "%.1f kg", stats.co2Avoided).replacingOccurrences(of: ".", with: ","),
-                 "de CO₂ évités", "leaf.fill", Theme.live)
-            tile("\(stats.activeDays)", stats.activeDays > 1 ? "jours en transport" : "jour en transport", "calendar", Theme.position)
+            tile(stats.kilometers >= 1 ? "\(Int(stats.kilometers.rounded()))" : "—", String(localized: "km en transport"), "point.topleft.down.to.point.bottomright.curvepath.fill", Theme.live)
+            tile(Self.hours(stats.transitTime), String(localized: "à bord"), "clock.fill", Color(hex: "B48CFF"))
+            tile(MonthlyStatement.euros(stats.spent), String(localized: "dépensés"), "eurosign.circle.fill", Theme.warning)
+            tile(stats.co2Avoided >= 1 ? String(localized: "\(Int(stats.co2Avoided.rounded())) kg") : String(format: String(localized: "%.1f kg"), stats.co2Avoided).replacingOccurrences(of: ".", with: ","),
+                 String(localized: "de CO₂ évités"), "leaf.fill", Theme.live)
+            tile("\(stats.activeDays)", stats.activeDays > 1 ? String(localized: "jours en transport") : String(localized: "jour en transport"), "calendar", Theme.position)
         }
     }
 
@@ -84,8 +84,8 @@ struct StatsView: View {
 
     private func collections(_ stats: TravelStats) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionTitle("Votre collection de lignes")
-            collection("Métro", stats.metro, mode: .metro)
+            sectionTitle(String(localized: "Votre collection de lignes"))
+            collection(String(localized: "Métro"), stats.metro, mode: .metro)
             collection("RER", stats.rer, mode: .rer)
             if stats.tram.count > 0 { collection("Tramway", stats.tram, mode: .tram) }
         }
@@ -99,7 +99,7 @@ struct StatsView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.text)
                 Spacer()
-                Text(collection.isComplete ? "Complète !" : "\(collection.count)/\(collection.all.count)")
+                Text(collection.isComplete ? String(localized: "Complète !") : "\(collection.count)/\(collection.all.count)")
                     .font(.system(size: 13, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(collection.isComplete ? Theme.live : Theme.muted)
@@ -136,24 +136,24 @@ struct StatsView: View {
 
     private func records(_ stats: TravelStats) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Vos records")
+            sectionTitle(String(localized: "Vos records"))
             if let longest = stats.longest {
-                record("hourglass", "Le plus long", Self.hours(longest.value), route(longest.trip))
+                record("hourglass", String(localized: "Le plus long"), Self.hours(longest.value), route(longest.trip))
             }
             if let farthest = stats.farthest {
-                record("ruler", "Le plus loin", "\(Int((farthest.value / 1000).rounded())) km", route(farthest.trip))
+                record("ruler", String(localized: "Le plus loin"), String(localized: "\(Int((farthest.value / 1000).rounded())) km"), route(farthest.trip))
             }
             if let earliest = stats.earliest {
-                record("sunrise.fill", "Le plus matinal", LigneFormat.time(earliest.trip.start), Self.day(earliest.trip.start))
+                record("sunrise.fill", String(localized: "Le plus matinal"), LigneFormat.time(earliest.trip.start), Self.day(earliest.trip.start))
             }
             if let latest = stats.latest, latest.trip.id != stats.earliest?.trip.id {
-                record("moon.stars.fill", "Le plus tardif", LigneFormat.time(latest.trip.start), Self.day(latest.trip.start))
+                record("moon.stars.fill", String(localized: "Le plus tardif"), LigneFormat.time(latest.trip.start), Self.day(latest.trip.start))
             }
             if let best = stats.bestDay, best.trips > 1 {
-                record("flame.fill", "Le jour le plus chargé", "\(best.trips) trajets", Self.day(best.date))
+                record("flame.fill", String(localized: "Le jour le plus chargé"), String(localized: "\(best.trips) trajets"), Self.day(best.date))
             }
             if stats.longestStreak > 1 {
-                record("calendar.badge.checkmark", "Jours d'affilée", "\(stats.longestStreak) jours", "en transport sans interruption")
+                record("calendar.badge.checkmark", String(localized: "Jours d'affilée"), String(localized: "\(stats.longestStreak) jours"), String(localized: "en transport sans interruption"))
             }
         }
         .card(padding: 16, radius: 22)
@@ -193,7 +193,7 @@ struct StatsView: View {
 
     private func favorites(_ stats: TravelStats) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionTitle("Vos préférés")
+            sectionTitle(String(localized: "Vos préférés"))
             if !stats.lines.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 14) {
@@ -235,7 +235,7 @@ struct StatsView: View {
 
     private func rhythm(_ stats: TravelStats) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionTitle("Votre rythme")
+            sectionTitle(String(localized: "Votre rythme"))
             bars(stats.byWeekday, labels: ["L", "M", "M", "J", "V", "S", "D"], highlight: stats.favoriteWeekday)
             let buckets = Self.hourBuckets(stats.byHour)
             bars(buckets.map(\.1), labels: buckets.map(\.0), highlight: buckets.map(\.1).firstIndex(of: buckets.map(\.1).max() ?? 0))
@@ -271,8 +271,8 @@ struct StatsView: View {
     }
 
     private static func hourBuckets(_ hours: [Int]) -> [(String, Int)] {
-        let ranges: [(String, ClosedRange<Int>)] = [("5–8 h", 5...7), ("8–11 h", 8...10), ("11–14 h", 11...13),
-                                                    ("14–17 h", 14...16), ("17–20 h", 17...19), ("20 h–5 h", 20...28)]
+        let ranges: [(String, ClosedRange<Int>)] = [(String(localized: "5–8 h"), 5...7), (String(localized: "8–11 h"), 8...10), (String(localized: "11–14 h"), 11...13),
+                                                    (String(localized: "14–17 h"), 14...16), (String(localized: "17–20 h"), 17...19), (String(localized: "20 h–5 h"), 20...28)]
         return ranges.map { label, range in (label, range.reduce(0) { $0 + hours[$1 % 24] }) }
     }
 
@@ -280,7 +280,7 @@ struct StatsView: View {
 
     private func facts(_ stats: TravelStats) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Le saviez-vous ?")
+            sectionTitle(String(localized: "Le saviez-vous ?"))
             ForEach(stats.funFacts, id: \.self) { fact in
                 Label {
                     Text(fact)
@@ -306,7 +306,7 @@ struct StatsView: View {
 
     private static func hours(_ seconds: TimeInterval) -> String {
         let minutes = Int((seconds / 60).rounded())
-        return minutes >= 60 ? "\(minutes / 60) h \(String(format: "%02d", minutes % 60))" : "\(minutes) min"
+        return minutes >= 60 ? String(localized: "\(minutes / 60) h \(String(format: "%02d", minutes % 60))") : String(localized: "\(minutes) min")
     }
 
     private static func day(_ date: Date) -> String {

@@ -161,8 +161,8 @@ struct JourneyListView: View {
     }
 
     private var subtitle: String {
-        guard let date = model.date else { return "Départ maintenant · \(LigneFormat.time(Date()))" }
-        return "\(model.timeMode == .departure ? "Départ" : "Arrivée") à \(LigneFormat.time(date))"
+        guard let date = model.date else { return String(localized: "Départ maintenant · \(LigneFormat.time(Date()))") }
+        return String(localized: "\(model.timeMode == .departure ? "Départ" : "Arrivée") à \(LigneFormat.time(date))")
     }
 
     @ViewBuilder
@@ -204,9 +204,9 @@ struct JourneyListView: View {
 
     private var badge: String {
         switch model.sort {
-        case .fastest: return "Recommandé"
-        case .lessWalking: return "Le moins de marche"
-        case .fewerTransfers: return "Le plus simple"
+        case .fastest: return String(localized: "Recommandé")
+        case .lessWalking: return String(localized: "Le moins de marche")
+        case .fewerTransfers: return String(localized: "Le plus simple")
         }
     }
 }

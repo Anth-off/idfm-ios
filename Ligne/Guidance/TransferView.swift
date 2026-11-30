@@ -211,18 +211,18 @@ struct TransferView: View {
         if connection.instructions.count >= 2 { return connection.instructions }
         let minutes = LigneFormat.duration(connection.duration)
         guard let line = target?.line else {
-            return ["Marchez jusqu'à \(LigneFormat.shortName(connection.to?.name ?? "destination")) · \(minutes)"]
+            return [String(localized: "Marchez jusqu'à \(LigneFormat.shortName(connection.to?.name ?? "destination")) · \(minutes)")]
         }
         let platform: String
         if let voie = session.boarding?.platform {
-            platform = "Rejoignez la voie \(voie), direction \(line.shortDirection)"
+            platform = String(localized: "Rejoignez la voie \(voie), direction \(line.shortDirection)")
         } else {
-            platform = "Rejoignez le quai direction \(line.shortDirection)"
+            platform = String(localized: "Rejoignez le quai direction \(line.shortDirection)")
         }
-        let mission = session.boarding?.mission.map { " · mission \($0)" } ?? ""
+        let mission = session.boarding?.mission.map { String(localized: " · mission \($0)") } ?? ""
         return [
-            "Suivez « \(line.displayName) – \(LigneFormat.shortName(connection.to?.name ?? "")) »",
-            "Marchez \(minutes) dans les couloirs",
+            String(localized: "Suivez « \(line.displayName) – \(LigneFormat.shortName(connection.to?.name ?? "")) »"),
+            String(localized: "Marchez \(minutes) dans les couloirs"),
             platform + mission,
         ]
     }
@@ -288,9 +288,9 @@ struct DepartureRow: View {
 
     private var subtitle: String {
         switch status {
-        case .tooTight: return "Trop juste avec la marche"
-        case .yours(let margin): return margin <= 0 ? "Le vôtre · pressez le pas" : "Le vôtre · \(margin) min de marge"
-        case .later: return "Départ \(LigneFormat.time(departure.time))"
+        case .tooTight: return String(localized: "Trop juste avec la marche")
+        case .yours(let margin): return margin <= 0 ? String(localized: "Le vôtre · pressez le pas") : String(localized: "Le vôtre · \(margin) min de marge")
+        case .later: return String(localized: "Départ \(LigneFormat.time(departure.time))")
         }
     }
 

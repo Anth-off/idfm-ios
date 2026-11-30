@@ -224,25 +224,25 @@ public struct TripTexts: Equatable, Sendable {
         switch p.phase {
         case .riding:
             let stops = p.stopsRemaining ?? 0
-            texts.caption = "Descendez à"
+            texts.caption = tr("Descendez à")
             texts.bigValue = "\(stops)"
-            texts.bigUnit = stops <= 1 ? "arrêt" : "arrêts"
+            texts.bigUnit = stops <= 1 ? tr("arrêt") : tr("arrêts")
         case .walking:
-            texts.caption = "Marchez jusqu'à"
+            texts.caption = tr("Marchez jusqu'à")
             texts.bigValue = "\(max(1, LigneFormat.minutes(p.legEnd.timeIntervalSince(now))))"
         case .transfer:
-            texts.caption = "Correspondance · \(line?.displayName ?? "à pied")"
+            texts.caption = tr("Correspondance · %@", line?.displayName ?? "à pied")
             texts.bigValue = "\(max(1, LigneFormat.minutes(p.legEnd.timeIntervalSince(now))))"
         case .waiting:
-            texts.caption = "Prochain départ · \(line?.displayName ?? "")"
+            texts.caption = tr("Prochain départ · %@", line?.displayName ?? "")
             let departure = p.nextTransitLeg?.departure ?? p.legEnd
             texts.bigValue = "\(LigneFormat.minutes(departure.timeIntervalSince(now)))"
         case .notStarted:
-            texts.caption = "Départ dans"
-            texts.headline = target.isEmpty ? "Votre trajet" : target
+            texts.caption = tr("Départ dans")
+            texts.headline = target.isEmpty ? tr("Votre trajet") : target
             texts.bigValue = "\(LigneFormat.minutes(journey.departure.timeIntervalSince(now)))"
         case .arrived:
-            texts.caption = "Arrivé"
+            texts.caption = tr("Arrivé")
             texts.headline = journey.destination.map { LigneFormat.shortName($0.name) } ?? "Destination"
             texts.bigUnit = ""
         }
@@ -250,9 +250,9 @@ public struct TripTexts: Equatable, Sendable {
         if let nextLeg = p.nextLeg, p.phase != .arrived {
             if let nextLine = nextLeg.line {
                 let stop = nextLeg.boardingStop.map { " · \(LigneFormat.shortName($0.name))" } ?? ""
-                texts.next = "Ensuite \(nextLine.displayName)\(stop)"
+                texts.next = tr("Ensuite %@%@", nextLine.displayName, stop)
             } else {
-                texts.next = "Ensuite \(LigneFormat.duration(nextLeg.duration)) à pied"
+                texts.next = tr("Ensuite %@ à pied", LigneFormat.duration(nextLeg.duration))
             }
         }
         return texts
@@ -278,17 +278,17 @@ public enum TripAlerts {
             guard leg.kind == .transit, let line = leg.line, let alight = leg.alightingStop, leg.stops.count >= 2 else { return nil }
             let trigger = leg.stops.count >= 3 ? leg.stops[leg.stops.count - 2].departure : leg.departure
             let rest = journey.legs[(index + 1)...]
-            var body = "Préparez-vous à descendre du \(line.displayName)."
+            var body = tr("Préparez-vous à descendre du %@.", line.displayName)
             if let nextTransit = rest.first(where: { $0.kind == .transit }), let nextLine = nextTransit.line {
-                let stop = nextTransit.boardingStop.map { " à \(LigneFormat.shortName($0.name))" } ?? ""
-                body += " Ensuite : \(nextLine.displayName)\(stop), départ \(LigneFormat.time(nextTransit.departure))."
+                let stop = nextTransit.boardingStop.map { tr(" à %@", LigneFormat.shortName($0.name)) } ?? ""
+                body += tr(" Ensuite : %@%@, départ %@.", nextLine.displayName, stop, LigneFormat.time(nextTransit.departure))
             } else if let walk = rest.first(where: { $0.duration >= 60 }) {
-                body += " Ensuite : \(LigneFormat.duration(walk.duration)) à pied."
+                body += tr(" Ensuite : %@ à pied.", LigneFormat.duration(walk.duration))
             }
             return PlannedAlert(
                 id: "\(alightPrefix)\(index)",
                 date: trigger,
-                title: "Prochain arrêt : \(LigneFormat.shortName(alight.name))",
+                title: tr("Prochain arrêt : %@", LigneFormat.shortName(alight.name)),
                 body: body
             )
         }
@@ -301,8 +301,8 @@ public enum TripAlerts {
         return PlannedAlert(
             id: "\(leavePrefix)\(journey.id)",
             date: journey.departure.addingTimeInterval(-lead),
-            title: "Pars maintenant",
-            body: "\(line.displayName) à \(LigneFormat.time(first.departure)) depuis \(from). Arrivée prévue \(LigneFormat.time(journey.arrival))."
+            title: tr("Pars maintenant"),
+            body: tr("%@ à %@ depuis %@. Arrivée prévue %@.", line.displayName, LigneFormat.time(first.departure), from, LigneFormat.time(journey.arrival))
         )
     }
 }
@@ -528,12 +528,12 @@ extension TripShareSnapshot {
 /// Texte court à envoyer par SMS.
 public enum ShareText {
     public static func message(journey: Journey, url: URL?, sender: String?) -> String {
-        let destination = journey.destination.map { LigneFormat.shortName($0.name) } ?? "ma destination"
+        let destination = journey.destination.map { LigneFormat.shortName($0.name) } ?? tr("ma destination")
         let lines = journey.lines.map(\.displayName)
-        var text = "Je suis en route vers \(destination)"
+        var text = tr("Je suis en route vers %@", destination)
         if !lines.isEmpty { text += " (\(lines.joined(separator: " puis ")))" }
-        text += ". Arrivée prévue à \(LigneFormat.time(journey.arrival))."
-        if let url { text += " Suis mon trajet en direct : \(url.absoluteString)" }
+        text += tr(". Arrivée prévue à %@.", LigneFormat.time(journey.arrival))
+        if let url { text += tr(" Suis mon trajet en direct : %@", url.absoluteString) }
         if let sender, !sender.trimmingCharacters(in: .whitespaces).isEmpty { text += " — \(sender)" }
         return text
     }
@@ -719,17 +719,17 @@ public enum FollowPolicy {
         case .started:
             return ShareText.message(journey: journey, url: url, sender: sender)
         case .later(let previous):
-            text = "Petit retard : j'arriverai à \(destination) vers \(arrival) (au lieu de \(LigneFormat.time(previous)))."
+            text = tr("Petit retard : j'arriverai à %@ vers %@ (au lieu de %@).", destination, arrival, LigneFormat.time(previous))
         case .earlier(let previous):
-            text = "Bonne nouvelle : j'arriverai à \(destination) vers \(arrival) (au lieu de \(LigneFormat.time(previous)))."
+            text = tr("Bonne nouvelle : j'arriverai à %@ vers %@ (au lieu de %@).", destination, arrival, LigneFormat.time(previous))
         case .rerouted:
-            text = "J'ai changé d'itinéraire : arrivée à \(destination) vers \(arrival)."
+            text = tr("J'ai changé d'itinéraire : arrivée à %@ vers %@.", destination, arrival)
         case .arrived:
-            text = "Je suis arrivé à \(destination)."
+            text = tr("Je suis arrivé à %@.", destination)
             if let sender, !sender.trimmingCharacters(in: .whitespaces).isEmpty { text += " — \(sender)" }
             return text
         }
-        if let url { text += " Suivi en direct : \(url.absoluteString)" }
+        if let url { text += tr(" Suivi en direct : %@", url.absoluteString) }
         return text
     }
 
@@ -737,11 +737,11 @@ public enum FollowPolicy {
     public static func summary(for update: FollowUpdate, journey: Journey) -> String {
         let arrival = LigneFormat.time(journey.arrival)
         switch update {
-        case .started: return "Envoyer votre heure d'arrivée (\(arrival))"
-        case .later: return "Arrivée repoussée à \(arrival)"
-        case .earlier: return "Arrivée avancée à \(arrival)"
-        case .rerouted: return "Nouvel itinéraire, arrivée à \(arrival)"
-        case .arrived: return "Vous êtes arrivé"
+        case .started: return tr("Envoyer votre heure d'arrivée (%@)", arrival)
+        case .later: return tr("Arrivée repoussée à %@", arrival)
+        case .earlier: return tr("Arrivée avancée à %@", arrival)
+        case .rerouted: return tr("Nouvel itinéraire, arrivée à %@", arrival)
+        case .arrived: return tr("Vous êtes arrivé")
         }
     }
 }

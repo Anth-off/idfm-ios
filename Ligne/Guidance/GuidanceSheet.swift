@@ -27,13 +27,13 @@ struct GuidanceSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(isExpanded ? "Réduire le panneau" : "Afficher les prochains arrêts")
+                .accessibilityLabel(isExpanded ? String(localized: "Réduire le panneau") : String(localized: "Afficher les prochains arrêts"))
                 HStack {
                     if !session.isDemo && session.progress.phase != .arrived {
                         Button {
-                            Task { await session.replan(reason: "Itinéraire recalculé depuis votre position", force: true) }
+                            Task { await session.replan(reason: String(localized: "Itinéraire recalculé depuis votre position"), force: true) }
                         } label: {
-                            Label(session.isReplanning ? "Calcul…" : "Recalculer", systemImage: "arrow.triangle.2.circlepath")
+                            Label(session.isReplanning ? String(localized: "Calcul…") : String(localized: "Recalculer"), systemImage: "arrow.triangle.2.circlepath")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Theme.text)
                                 .symbolEffect(.pulse, isActive: session.isReplanning)
@@ -59,7 +59,7 @@ struct GuidanceSheet: View {
                     }
                     Spacer()
                     Button(action: onShare) {
-                        Label(session.share == nil ? "Partager" : "En direct", systemImage: session.share == nil ? "square.and.arrow.up" : "dot.radiowaves.left.and.right")
+                        Label(session.share == nil ? String(localized: "Partager") : String(localized: "En direct"), systemImage: session.share == nil ? "square.and.arrow.up" : "dot.radiowaves.left.and.right")
                             .symbolEffect(.variableColor.iterative, isActive: session.share != nil)
                             .contentTransition(.symbolEffect(.replace))
                             .font(.system(size: 13, weight: .semibold))
@@ -134,7 +134,7 @@ struct GuidanceSheet: View {
                 Button(action: onShowDetail) {
                     HStack(spacing: 4) {
                         Image(systemName: "list.bullet.rectangle")
-                        Text(p.phase == .arrived ? "Bilan du trajet" : "Détail du trajet")
+                        Text(p.phase == .arrived ? String(localized: "Bilan du trajet") : String(localized: "Détail du trajet"))
                         Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .bold))
                     }
@@ -148,7 +148,7 @@ struct GuidanceSheet: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 6) {
-                Text(p.phase == .arrived ? "Terminé" : LigneFormat.duration(p.remaining))
+                Text(p.phase == .arrived ? String(localized: "Terminé") : LigneFormat.duration(p.remaining))
                     .font(.system(size: 20, weight: .bold))
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
@@ -197,7 +197,7 @@ struct GuidanceSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 StopTimeline(stops: Array(p.upcomingStops.prefix(3)), alighting: p.leg?.alightingStop, now: session.now, color: Color(hex: p.leg?.line?.colorHex ?? "F2F4F7"))
                 if let advice = session.exitAdvice {
-                    Label("À la descente : \(advice.exit.label("sortie"))", systemImage: "door.right.hand.open")
+                    Label("À la descente : \(advice.exit.label(String(localized: "sortie")))", systemImage: "door.right.hand.open")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -224,7 +224,7 @@ struct GuidanceSheet: View {
                                 .padding(.top, 2)
                         } else if let advice = session.exitAdvice, let position = advice.position, position != .partout {
                             // Sans avis des voyageurs : d'après la position de la sortie le long du quai.
-                            Label("\(position.advice) pour la \(advice.exit.label("sortie"))", systemImage: position.symbol)
+                            Label("\(position.advice) pour la \(advice.exit.label(String(localized: "sortie")))", systemImage: position.symbol)
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Theme.live)
                                 .padding(.top, 2)
@@ -306,7 +306,7 @@ struct GuidanceSheet: View {
                     } label: {
                         HStack(spacing: 6) {
                             LineBadge(line: line, size: 18)
-                            Text(p.phase == .riding ? "Déjà dans le \(line.displayName)" : "Je suis dans le \(line.displayName)")
+                            Text(p.phase == .riding ? String(localized: "Déjà dans le \(line.displayName)") : String(localized: "Je suis dans le \(line.displayName)"))
                                 .lineLimit(1)
                         }
                     }
@@ -322,7 +322,7 @@ struct GuidanceSheet: View {
     private func nextRow(_ p: TripProgress) -> AnyView? {
         guard p.phase != .arrived, let target = session.upcomingTransit, let line = target.line else { return nil }
         let walk = session.connectionLeg.map { LigneFormat.duration($0.duration) }
-        let title = walk.map { "\($0) à pied vers \(LigneFormat.shortName(target.boardingStop?.name ?? ""))" }
+        let title = walk.map { String(localized: "\($0) à pied vers \(LigneFormat.shortName(target.boardingStop?.name ?? ""))") }
             ?? "\(line.displayName) à \(LigneFormat.shortName(target.boardingStop?.name ?? ""))"
         return AnyView(
             HStack(spacing: 12) {

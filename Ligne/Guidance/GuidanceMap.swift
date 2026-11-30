@@ -160,7 +160,7 @@ struct GuidanceMap: View {
             }
 
             if let destination = journey.destination?.coordinate {
-                Annotation("Arrivée", coordinate: destination.cl, anchor: .bottom) {
+                Annotation(String(localized: "Arrivée"), coordinate: destination.cl, anchor: .bottom) {
                     Image(systemName: "flag.checkered")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.background)
@@ -182,7 +182,7 @@ struct GuidanceMap: View {
                     .annotationTitles(.hidden)
                 }
             } else if !showsUserLocation, let livePosition {
-                Annotation("Position estimée", coordinate: livePosition.cl, anchor: .center) {
+                Annotation(String(localized: "Position estimée"), coordinate: livePosition.cl, anchor: .center) {
                     PositionPuck(estimated: isEstimated)
                 }
                 .annotationTitles(.hidden)
@@ -346,6 +346,6 @@ struct PositionPuck: View {
         }
         .shadow(color: .black.opacity(0.6), radius: 6, y: 2)
         .onAppear { pulse = true }
-        .accessibilityLabel(estimated ? "Position estimée d'après les horaires" : "Votre position")
+        .accessibilityLabel(estimated ? String(localized: "Position estimée d'après les horaires") : String(localized: "Votre position"))
     }
 }

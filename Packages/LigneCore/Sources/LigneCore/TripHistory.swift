@@ -15,7 +15,7 @@ public enum TransportPass: String, Codable, CaseIterable, Identifiable, Sendable
         case .navigoYear: return "Navigo Annuel"
         case .navigoWeek: return "Navigo Semaine"
         case .libertePlus: return "Navigo Liberté+"
-        case .tickets: return "Tickets à l'unité"
+        case .tickets: return tr("Tickets à l'unité")
         }
     }
 
@@ -118,9 +118,9 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
             id: "\(journey.id)-\(Int(first.departure.timeIntervalSince1970))",
             start: first.departure,
             end: min(end, journey.arrival),
-            origin: first.boardingStop?.name ?? journey.origin?.name ?? "Départ",
-            destination: finished ? (journey.destination?.name ?? last.alightingStop?.name ?? "Arrivée")
-                                  : (last.alightingStop?.name ?? journey.destination?.name ?? "Arrivée"),
+            origin: first.boardingStop?.name ?? journey.origin?.name ?? tr("Départ"),
+            destination: finished ? (journey.destination?.name ?? last.alightingStop?.name ?? tr("Arrivée"))
+                                  : (last.alightingStop?.name ?? journey.destination?.name ?? tr("Arrivée")),
             lines: ridden.compactMap(\.line),
             source: .guidance,
             distance: total > 0 ? total : nil,

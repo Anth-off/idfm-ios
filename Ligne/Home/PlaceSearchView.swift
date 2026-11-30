@@ -36,18 +36,18 @@ struct PlaceSearchView: View {
 
     /// Recherches toutes prêtes, autour de vous ou du lieu choisi.
     private static let categories: [(title: String, icon: String, query: String)] = [
-        ("Centres commerciaux", "bag.fill", "centre commercial"),
-        ("Supermarchés", "cart.fill", "supermarché"),
+        (String(localized: "Centres commerciaux"), "bag.fill", String(localized: "centre commercial")),
+        (String(localized: "Supermarchés"), "cart.fill", String(localized: "supermarché")),
         ("Pharmacies", "cross.case.fill", "pharmacie"),
         ("Restaurants", "fork.knife", "restaurant"),
-        ("Cafés", "cup.and.saucer.fill", "café"),
+        (String(localized: "Cafés"), "cup.and.saucer.fill", String(localized: "café")),
         ("Boulangeries", "basket.fill", "boulangerie"),
-        ("Hôpitaux", "cross.fill", "hôpital"),
+        (String(localized: "Hôpitaux"), "cross.fill", String(localized: "hôpital")),
         ("Parcs", "tree.fill", "parc"),
-        ("Musées", "building.columns.fill", "musée"),
-        ("Cinémas", "film.fill", "cinéma"),
-        ("Hôtels", "bed.double.fill", "hôtel"),
-        ("Salles de sport", "dumbbell.fill", "salle de sport"),
+        (String(localized: "Musées"), "building.columns.fill", String(localized: "musée")),
+        (String(localized: "Cinémas"), "film.fill", String(localized: "cinéma")),
+        (String(localized: "Hôtels"), "bed.double.fill", String(localized: "hôtel")),
+        (String(localized: "Salles de sport"), "dumbbell.fill", String(localized: "salle de sport")),
     ]
 
     var body: some View {
@@ -70,7 +70,7 @@ struct PlaceSearchView: View {
                 }
                 .background(Theme.background)
             }
-            .navigationTitle(pickingArea ? "Autour de…" : title)
+            .navigationTitle(pickingArea ? String(localized: "Autour de…") : title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Theme.background, for: .navigationBar)
             .toolbar {
@@ -95,11 +95,11 @@ struct PlaceSearchView: View {
 
     private var title: String {
         switch field {
-        case .origin: return "Départ"
+        case .origin: return String(localized: "Départ")
         case .destination: return "Destination"
-        case .home: return "Adresse de la maison"
-        case .work: return "Adresse du travail"
-        case .favorite: return "Nouveau lieu favori"
+        case .home: return String(localized: "Adresse de la maison")
+        case .work: return String(localized: "Adresse du travail")
+        case .favorite: return String(localized: "Nouveau lieu favori")
         }
     }
 
@@ -123,7 +123,7 @@ struct PlaceSearchView: View {
     private var searchField: some View {
         HStack(spacing: 10) {
             Image(systemName: pickingArea ? "scope" : "magnifyingglass").foregroundStyle(Theme.muted)
-            TextField(pickingArea ? "Ville, gare, adresse…" : "Lieu, commerce, adresse, gare…",
+            TextField(pickingArea ? String(localized: "Ville, gare, adresse…") : String(localized: "Lieu, commerce, adresse, gare…"),
                       text: pickingArea ? $areaQuery : $query)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -153,7 +153,7 @@ struct PlaceSearchView: View {
     private var suggestedAreas: [AreaEntry] {
         var list: [AreaEntry] = []
         if let destination = model.destination {
-            list.append(AreaEntry(name: field == .destination ? "Destination actuelle" : LigneFormat.shortName(destination.name), place: destination))
+            list.append(AreaEntry(name: field == .destination ? String(localized: "Destination actuelle") : LigneFormat.shortName(destination.name), place: destination))
         }
         if let origin = model.origin, origin.kind != .currentLocation {
             list.append(AreaEntry(name: LigneFormat.shortName(origin.name), place: origin))
@@ -179,7 +179,7 @@ struct PlaceSearchView: View {
                 if let area, !suggestedAreas.contains(where: { $0.place.id == area.id }) {
                     areaChip(LigneFormat.shortName(area.name), icon: "mappin", selected: true) {}
                 }
-                areaChip("Ailleurs…", icon: "scope", selected: false) {
+                areaChip(String(localized: "Ailleurs…"), icon: "scope", selected: false) {
                     areaQuery = ""
                     pickingArea = true
                     // Le champ est recréé pour cette recherche : le clavier revient juste après.
@@ -218,14 +218,14 @@ struct PlaceSearchView: View {
     @ViewBuilder
     private var suggestions: some View {
         if field == .origin {
-            row(icon: "location.fill", title: "Ma position", subtitle: model.location.isDenied ? "Localisation désactivée dans Réglages" : nil) {
+            row(icon: "location.fill", title: String(localized: "Ma position"), subtitle: model.location.isDenied ? String(localized: "Localisation désactivée dans Réglages") : nil) {
                 model.origin = nil
                 model.location.requestAccess()
                 dismiss()
             }
         }
         if !model.isDemo {
-            row(icon: "map.fill", title: "Choisir sur la carte", subtitle: "Commerces, monuments, adresses…") { showMapPicker = true }
+            row(icon: "map.fill", title: String(localized: "Choisir sur la carte"), subtitle: String(localized: "Commerces, monuments, adresses…")) { showMapPicker = true }
         }
         if !model.isDemo && (field == .origin || field == .destination) {
             Section {
@@ -249,7 +249,7 @@ struct PlaceSearchView: View {
                 .listRowBackground(Theme.background)
                 .listRowSeparator(.hidden)
             } header: {
-                Text(area.map { "À proximité de \(LigneFormat.shortName($0.name))" } ?? "À proximité")
+                Text(area.map { String(localized: "À proximité de \(LigneFormat.shortName($0.name))") } ?? "À proximité")
             }
         }
         let favorites = [
@@ -286,7 +286,7 @@ struct PlaceSearchView: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         if !model.isDemo {
-            row(icon: "map.fill", title: "Choisir sur la carte", subtitle: "Placez le repère où vous voulez") { showMapPicker = true }
+            row(icon: "map.fill", title: String(localized: "Choisir sur la carte"), subtitle: String(localized: "Placez le repère où vous voulez")) { showMapPicker = true }
         }
     }
 
@@ -332,8 +332,8 @@ struct PlaceSearchView: View {
 
     private func header(for section: PlaceResults.Section) -> String {
         guard section == .places, !pickingArea, reference != nil else { return section.title }
-        if let area { return "Les plus proches de \(LigneFormat.shortName(area.name))" }
-        return "Les plus proches de vous"
+        if let area { return String(localized: "Les plus proches de \(LigneFormat.shortName(area.name))") }
+        return String(localized: "Les plus proches de vous")
     }
 
     private func row(icon: String, title: String, subtitle: String?, distance: Double? = nil, action: @escaping () -> Void) -> some View {
@@ -410,7 +410,7 @@ struct PlaceSearchView: View {
         guard !Task.isCancelled else { return }
         results = PlaceSearch.merge(query: text, transit: fromTransit ?? [], nearby: fromMaps, around: around)
         if fromTransit == nil && fromMaps.isEmpty {
-            state = .failed("Recherche impossible pour l'instant. Vérifiez la connexion.")
+            state = .failed(String(localized: "Recherche impossible pour l'instant. Vérifiez la connexion."))
         } else {
             state = .loaded
         }

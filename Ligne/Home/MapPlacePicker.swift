@@ -72,20 +72,20 @@ struct MapPlacePicker: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(Theme.text)
                         .lineLimit(2)
-                    Text(selection == nil ? (geocoding ? "Recherche de l'adresse…" : place.label) : place.label)
+                    Text(selection == nil ? (geocoding ? String(localized: "Recherche de l'adresse…") : place.label) : place.label)
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            Text(selection == nil ? "Déplacez la carte pour placer le repère, ou touchez un lieu." : "Touchez ailleurs sur la carte pour revenir au repère.")
+            Text(selection == nil ? String(localized: "Déplacez la carte pour placer le repère, ou touchez un lieu.") : String(localized: "Touchez ailleurs sur la carte pour revenir au repère."))
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.faint)
             Button {
                 onPick(place)
             } label: {
-                Label(selection == nil ? "Choisir ce point" : "Choisir ce lieu", systemImage: "checkmark")
+                Label(selection == nil ? String(localized: "Choisir ce point") : String(localized: "Choisir ce lieu"), systemImage: "checkmark")
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(!PlaceSearch.isInIleDeFrance(place.coordinate ?? center))

@@ -123,7 +123,7 @@ struct GuidanceView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     if session.showsNightBusTip {
-                        InfoCard(symbol: "moon.stars.fill", title: "Descente à la demande", text: NightBus.advice) {
+                        InfoCard(symbol: "moon.stars.fill", title: String(localized: "Descente à la demande"), text: NightBus.advice) {
                             withAnimation { session.dismissNightBusTip() }
                         }
                         .padding(.horizontal, 12)
@@ -312,7 +312,7 @@ struct GuidanceView: View {
         let voice = model.voice
         return Button {
             voice.isEnabled.toggle()
-            if voice.isEnabled { voice.say("Annonces vocales activées.") }
+            if voice.isEnabled { voice.say(String(localized: "Annonces vocales activées.")) }
         } label: {
             Image(systemName: voice.isEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
                 .font(.system(size: 16, weight: .semibold))
@@ -323,7 +323,7 @@ struct GuidanceView: View {
                 .background(Theme.surface.opacity(0.94), in: Circle())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(voice.isEnabled ? "Couper les annonces vocales" : "Activer les annonces vocales")
+        .accessibilityLabel(voice.isEnabled ? String(localized: "Couper les annonces vocales") : String(localized: "Activer les annonces vocales"))
     }
 
     /// La croix réduit le guidage : on navigue dans l'app, le trajet continue (barre en bas pour revenir).
@@ -377,20 +377,20 @@ struct GuidanceView: View {
     private func positionStatus(usesGPS: Bool) -> PositionStatus? {
         let p = session.progress
         if !session.hasPreciseLocation {
-            return PositionStatus(text: "Position approximative : activez « Position exacte » pour Mon Réseau IDF dans Réglages", icon: "location.slash", color: Theme.warning)
+            return PositionStatus(text: String(localized: "Position approximative : activez « Position exacte » pour Mon Réseau IDF dans Réglages"), icon: "location.slash", color: Theme.warning)
         }
         if session.isDemo {
-            return PositionStatus(text: "Démo · position simulée", icon: "play.circle", color: Theme.warning)
+            return PositionStatus(text: String(localized: "Démo · position simulée"), icon: "play.circle", color: Theme.warning)
         }
         let riding = p.phase == .riding
         if usesGPS {
             guard let accuracy = session.gpsAccuracy else { return nil }
             let meters = Int(accuracy.rounded())
             if riding && accuracy > 50 {
-                return PositionStatus(text: "GPS ± \(meters) m · recalé sur la ligne", icon: "location.fill", color: Theme.live)
+                return PositionStatus(text: String(localized: "GPS ± \(meters) m · recalé sur la ligne"), icon: "location.fill", color: Theme.live)
             }
-            var text = "GPS ± \(meters) m"
-            if riding, let speed = session.liveSpeed, speed >= 2 { text += " · \(Int((speed * 3.6).rounded())) km/h" }
+            var text = String(localized: "GPS ± \(meters) m")
+            if riding, let speed = session.liveSpeed, speed >= 2 { text += String(localized: " · \(Int((speed * 3.6).rounded())) km/h") }
             return PositionStatus(text: text, icon: "location.fill", color: Theme.live)
         }
 
@@ -403,63 +403,63 @@ struct GuidanceView: View {
         }
         let underground = lost && Underground.isLikely(mode: mode, at: session.livePosition)
         guard riding else {
-            if underground { return PositionStatus(text: "Dans la station · position estimée", icon: "tram.fill.tunnel", color: Theme.textSecondary) }
-            return PositionStatus(text: lost ? "Sans GPS · position estimée d'après les horaires" : "GPS faible · position estimée d'après les horaires",
+            if underground { return PositionStatus(text: String(localized: "Dans la station · position estimée"), icon: "tram.fill.tunnel", color: Theme.textSecondary) }
+            return PositionStatus(text: lost ? String(localized: "Sans GPS · position estimée d'après les horaires") : String(localized: "GPS faible · position estimée d'après les horaires"),
                                   icon: "location.slash", color: Theme.textSecondary)
         }
-        let place = underground ? "Sous terre" : (lost ? "Sans GPS" : "GPS imprécis")
+        let place = underground ? String(localized: "Sous terre") : (lost ? String(localized: "Sans GPS") : String(localized: "GPS imprécis"))
         // Un repère récent (Wi-Fi de la station, portes vues au baromètre, recalage à la main) : on le dit.
         if let fix = session.undergroundFix, Date().timeIntervalSince(fix.at) < 120 {
             return PositionStatus(text: "\(place) · \(fix.text)", icon: underground ? "tram.fill.tunnel" : "dot.radiowaves.left.and.right",
                                   color: Theme.live)
         }
         if session.motion.isRunning && session.motion.isUserActive {
-            return PositionStatus(text: "\(place) · iPhone en main · position estimée",
+            return PositionStatus(text: String(localized: "\(place) · iPhone en main · position estimée"),
                                   icon: underground ? "tram.fill.tunnel" : "location.slash", color: Theme.textSecondary)
         }
         guard session.sensorsActive else {
-            return PositionStatus(text: "\(place) · position d'après les horaires temps réel",
+            return PositionStatus(text: String(localized: "\(place) · position d'après les horaires temps réel"),
                                   icon: underground ? "tram.fill.tunnel" : "location.slash", color: Theme.textSecondary)
         }
         let state: String
         if session.motion.isUserActive {
-            state = "iPhone en main, capteurs en pause"
+            state = String(localized: "iPhone en main, capteurs en pause")
         } else if case .docked(let stop) = session.stopState {
-            state = "\((mode ?? .other).dockedLabel.lowercased()) à \(LigneFormat.shortName(stop.name))"
+            state = String(localized: "\((mode ?? .other).dockedLabel.lowercased()) à \(LigneFormat.shortName(stop.name))")
         } else if session.motion.phase == .stopped {
-            state = "à l'arrêt"
+            state = String(localized: "à l'arrêt")
         } else if let speed = session.liveSpeed, speed >= 2 {
-            state = "en marche ≈ \(Int((speed * 3.6 / 5).rounded()) * 5) km/h"
+            state = String(localized: "en marche ≈ \(Int((speed * 3.6 / 5).rounded()) * 5) km/h")
         } else {
-            state = "en marche"
+            state = String(localized: "en marche")
         }
-        return PositionStatus(text: "\(place) · \(state) · capteurs", icon: underground ? "tram.fill.tunnel" : "gyroscope", color: Theme.textSecondary)
+        return PositionStatus(text: String(localized: "\(place) · \(state) · capteurs"), icon: underground ? "tram.fill.tunnel" : "gyroscope", color: Theme.textSecondary)
     }
 
     /// Diagnostic (toucher la pastille) : utile pour vérifier les capteurs pendant un trajet.
     private var sensorDetail: String {
         var parts: [String] = []
         if let accuracy = session.gpsAccuracy, !session.gpsSignalLost {
-            parts.append("GPS ± \(Int(accuracy.rounded())) m")
+            parts.append(String(localized: "GPS ± \(Int(accuracy.rounded())) m"))
         } else {
-            parts.append("GPS perdu")
+            parts.append(String(localized: "GPS perdu"))
         }
         let motion = session.motion
         if motion.isRunning {
             let phase: String
             switch motion.phase {
-            case .moving: phase = "en marche"
-            case .stopped: phase = "à l'arrêt"
-            case .unknown: phase = "en analyse"
+            case .moving: phase = String(localized: "en marche")
+            case .stopped: phase = String(localized: "à l'arrêt")
+            case .unknown: phase = String(localized: "en analyse")
             }
-            parts.append("vibrations \(Self.decimal(motion.level)) / seuil \(Self.decimal(motion.threshold)) m/s² · \(phase)")
+            parts.append(String(localized: "vibrations \(Self.decimal(motion.level)) / seuil \(Self.decimal(motion.threshold)) m/s² · \(phase)"))
             if motion.isWalking() {
-                parts.append("vous marchez")
+                parts.append(String(localized: "vous marchez"))
             } else if motion.isUserActive {
-                parts.append("iPhone en main : capteurs en pause")
+                parts.append(String(localized: "iPhone en main : capteurs en pause"))
             }
         } else {
-            parts.append("capteurs inactifs")
+            parts.append(String(localized: "capteurs inactifs"))
         }
         return parts.joined(separator: " · ")
     }
@@ -504,13 +504,13 @@ struct QuayFinder: Equatable {
     var text: String {
         if isThere {
             if (mode == .bus || mode == .tram), let direction {
-                return "\(mode.arrivedLabel) · vérifiez la direction \(direction)"
+                return String(localized: "\(mode.arrivedLabel) · vérifiez la direction \(direction)")
             }
             return mode.arrivedLabel
         }
         let d = toEdge
         let rounded = d < 100 ? Int((d / 5).rounded() * 5) : Int((d / 10).rounded() * 10)
-        return "\(label) à \(max(5, rounded)) m"
+        return String(localized: "\(label) à \(max(5, rounded)) m")
     }
 }
 
@@ -562,8 +562,8 @@ struct InstructionCard: View {
                 }
                 .frame(width: 44, height: 44, alignment: .topTrailing)
                 .frame(maxHeight: .infinity, alignment: .top)
-                .accessibilityLabel(progress.phase == .arrived ? "Terminer le guidage" : "Réduire le guidage")
-                .accessibilityHint(progress.phase == .arrived ? "" : "Le trajet continue ; une barre en bas de l'écran permet d'y revenir")
+                .accessibilityLabel(progress.phase == .arrived ? String(localized: "Terminer le guidage") : String(localized: "Réduire le guidage"))
+                .accessibilityHint(progress.phase == .arrived ? "" : String(localized: "Le trajet continue ; une barre en bas de l'écran permet d'y revenir"))
             }
             .fixedSize(horizontal: false, vertical: true)
 
@@ -597,17 +597,17 @@ struct InstructionCard: View {
 
     private var caption: String {
         switch progress.phase {
-        case .notStarted: return "Départ dans"
-        case .walking: return "Marchez jusqu'à"
-        case .transfer: return "Correspondance vers"
-        case .waiting: return "Prochain départ depuis"
-        case .riding: return "Descendez à"
-        case .arrived: return "Vous êtes arrivé"
+        case .notStarted: return String(localized: "Départ dans")
+        case .walking: return String(localized: "Marchez jusqu'à")
+        case .transfer: return String(localized: "Correspondance vers")
+        case .waiting: return String(localized: "Prochain départ depuis")
+        case .riding: return String(localized: "Descendez à")
+        case .arrived: return String(localized: "Vous êtes arrivé")
         }
     }
 
     private var headline: String {
-        progress.phase == .notStarted && progress.targetName.isEmpty ? "votre trajet" : progress.targetName
+        progress.phase == .notStarted && progress.targetName.isEmpty ? String(localized: "votre trajet") : progress.targetName
     }
 
     @ViewBuilder
@@ -638,7 +638,7 @@ struct InstructionCard: View {
         switch progress.phase {
         case .riding:
             let stops = progress.stopsRemaining ?? 0
-            return (stops, stops <= 1 ? "arrêt" : "arrêts")
+            return (stops, stops <= 1 ? String(localized: "arrêt") : String(localized: "arrêts"))
         case .waiting:
             let departure = progress.nextTransitLeg?.departure ?? progress.legEnd
             return (LigneFormat.minutes(departure.timeIntervalSince(now)), "min")
@@ -747,13 +747,13 @@ struct BoardingLabel: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(info.platform.map { "Voie \($0)" } ?? "Quai")
+            Text(info.platform.map { String(localized: "Voie \($0)") } ?? "Quai")
                 .font(.system(size: 12, weight: .heavy))
                 .foregroundStyle(Theme.background)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(info.platform != nil ? Theme.live : Theme.text, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            Text(info.platform != nil ? (info.detail ?? "") : ["direction \(info.direction)", info.mission.map { "mission \($0)" }].compactMap { $0 }.joined(separator: " · "))
+            Text(info.platform != nil ? (info.detail ?? "") : [String(localized: "direction \(info.direction)"), info.mission.map { String(localized: "mission \($0)") }].compactMap { $0 }.joined(separator: " · "))
                 .font(.system(size: compact ? 12 : 13))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
@@ -847,7 +847,7 @@ struct SuggestionBanner: View {
         let arrival = suggestion.journey.arrival
         let shift = arrival.timeIntervalSince(currentArrival)
         let change = abs(shift) >= 60 ? " (\(LigneFormat.delay(shift) ?? ""))" : ""
-        return "Autre itinéraire : arrivée à \(LigneFormat.time(arrival))\(change)"
+        return String(localized: "Autre itinéraire : arrivée à \(LigneFormat.time(arrival))\(change)")
     }
 }
 

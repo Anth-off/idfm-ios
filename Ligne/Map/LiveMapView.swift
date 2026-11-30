@@ -103,7 +103,7 @@ struct LiveMapView: View {
             .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(filter == .rer ? "RER et trains" : filter.title)
+        .accessibilityLabel(filter == .rer ? String(localized: "RER et trains") : filter.title)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -133,7 +133,7 @@ struct LiveMapView: View {
             .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
         }
         .buttonStyle(.plain)
-        .accessibilityHint(statusAccessory == "arrow.clockwise" ? "Réessayer" : "Explication des positions")
+        .accessibilityHint(statusAccessory == "arrow.clockwise" ? String(localized: "Réessayer") : String(localized: "Explication des positions"))
     }
 
     @ViewBuilder
@@ -158,22 +158,22 @@ struct LiveMapView: View {
     private var statusText: String {
         switch store.status {
         case .unavailable:
-            return model.isDemo ? "Carte en temps réel indisponible en mode démo" : "Carte en temps réel bientôt disponible"
+            return model.isDemo ? String(localized: "Carte en temps réel indisponible en mode démo") : String(localized: "Carte en temps réel bientôt disponible")
         case .failed(let message):
             return message
         case .loading:
-            return "Chargement des véhicules…"
+            return String(localized: "Chargement des véhicules…")
         case .idle:
-            if store.selected.isEmpty { return "Choisissez au moins un mode de transport" }
-            if store.busesNeedZoom { return "Zoomez pour voir les bus" }
-            return "Positions estimées en direct"
+            if store.selected.isEmpty { return String(localized: "Choisissez au moins un mode de transport") }
+            if store.busesNeedZoom { return String(localized: "Zoomez pour voir les bus") }
+            return String(localized: "Positions estimées en direct")
         case .live(let count, let truncated):
-            if store.busesNeedZoom { return count == 0 ? "Zoomez pour voir les bus" : "\(count) en circulation · zoomez pour voir les bus" }
-            if truncated { return "\(count) en circulation · zoomez pour tout voir" }
-            if count == 0 { return "Aucun véhicule en circulation ici pour l'instant" }
+            if store.busesNeedZoom { return count == 0 ? String(localized: "Zoomez pour voir les bus") : String(localized: "\(count) en circulation · zoomez pour voir les bus") }
+            if truncated { return String(localized: "\(count) en circulation · zoomez pour tout voir") }
+            if count == 0 { return String(localized: "Aucun véhicule en circulation ici pour l'instant") }
             let real = store.response.vehicles.filter { $0.observed != nil }.count
-            if real > 0 { return "\(count) en circulation · \(real) position\(real > 1 ? "s" : "") réelle\(real > 1 ? "s" : "")" }
-            return "\(count) en circulation · positions estimées"
+            if real > 0 { return String(localized: "\(count) en circulation · \(real) position\(real > 1 ? "s" : "") réelle\(real > 1 ? "s" : "")") }
+            return String(localized: "\(count) en circulation · positions estimées")
         }
     }
 
@@ -197,7 +197,7 @@ struct LiveMapView: View {
             }
             .buttonStyle(.plain)
             .padding(16)
-            .accessibilityLabel(following ? "La carte suit votre position" : "Suivre ma position")
+            .accessibilityLabel(following ? String(localized: "La carte suit votre position") : String(localized: "Suivre ma position"))
         }
     }
 }

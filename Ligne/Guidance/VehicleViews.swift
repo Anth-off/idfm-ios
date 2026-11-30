@@ -70,10 +70,10 @@ struct VehicleMarker: View {
 
     private var accessibilityState: String {
         switch state {
-        case .moving: return "en route"
-        case .arriving(let s): return "arrive à \(LigneFormat.shortName(s.name))"
-        case .docked(let s): return "\(line.mode.dockedLabel.lowercased()) à \(LigneFormat.shortName(s.name))"
-        case .departing(let s): return "repart de \(LigneFormat.shortName(s.name))"
+        case .moving: return String(localized: "en route")
+        case .arriving(let s): return String(localized: "arrive à \(LigneFormat.shortName(s.name))")
+        case .docked(let s): return String(localized: "\(line.mode.dockedLabel.lowercased()) à \(LigneFormat.shortName(s.name))")
+        case .departing(let s): return String(localized: "repart de \(LigneFormat.shortName(s.name))")
         }
     }
 }

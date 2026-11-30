@@ -9,9 +9,9 @@ public struct TravelStats: Equatable, Sendable {
 
         public var title: String {
             switch self {
-            case .month: return "Ce mois"
-            case .year: return "Cette année"
-            case .all: return "Depuis le début"
+            case .month: return tr("Ce mois")
+            case .year: return tr("Cette année")
+            case .all: return tr("Depuis le début")
             }
         }
     }
@@ -182,21 +182,21 @@ public struct TravelStats: Equatable, Sendable {
     public var funFacts: [String] {
         var facts: [String] = []
         if kilometers >= 35 {
-            facts.append("L'équivalent de \(Self.number(kilometers / 35)) tour\(kilometers >= 70 ? "s" : "") du boulevard périphérique.")
+            facts.append(tr("L'équivalent de %@ tour%@ du boulevard périphérique.", Self.number(kilometers / 35), kilometers >= 70 ? "s" : ""))
         } else if kilometers >= 1 {
-            facts.append("La tour Eiffel couchée \(Int((kilometers * 1000 / 330).rounded())) fois bout à bout.")
+            facts.append(tr("La tour Eiffel couchée %@ fois bout à bout.", Int((kilometers * 1000 / 330).rounded())))
         }
-        if kilometers >= 465 { facts.append("Plus qu'un Paris–Lyon par la route (465 km).") }
+        if kilometers >= 465 { facts.append(tr("Plus qu'un Paris–Lyon par la route (465 km).")) }
         if transitTime >= 2700 {
-            facts.append("\(Int(transitTime / 2700)) épisodes de série de 45 minutes, passés en transport.")
+            facts.append(tr("%@ épisodes de série de 45 minutes, passés en transport.", Int(transitTime / 2700)))
         }
         if co2Avoided >= 0.5 {
-            facts.append("\(Int((co2Avoided / CarbonFootprint.car * 1000).rounded())) km de voiture qui n'ont pas été faits.")
+            facts.append(tr("%@ km de voiture qui n'ont pas été faits.", Int((co2Avoided / CarbonFootprint.car * 1000).rounded())))
         }
-        if stations.count >= 5 { facts.append("\(stations.count) stations différentes au compteur.") }
+        if stations.count >= 5 { facts.append(tr("%@ stations différentes au compteur.", stations.count)) }
         if metro.count > 0 {
-            facts.append(metro.isComplete ? "Toutes les lignes de métro : collection complète !"
-                         : "Encore \(metro.all.count - metro.count) ligne\(metro.all.count - metro.count > 1 ? "s" : "") de métro à découvrir.")
+            facts.append(metro.isComplete ? tr("Toutes les lignes de métro : collection complète !")
+                         : tr("Encore %@ ligne%@ de métro à découvrir.", metro.all.count - metro.count, metro.all.count - metro.count > 1 ? "s" : ""))
         }
         return facts
     }

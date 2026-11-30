@@ -13,7 +13,7 @@ enum MonthlyStatement {
         let page = CGRect(x: 0, y: 0, width: 595.2, height: 841.8)
         let margin: CGFloat = 44
         let format = UIGraphicsPDFRendererFormat()
-        format.documentInfo = [kCGPDFContextTitle as String: "Relevé de transports \(title(month))",
+        format.documentInfo = [kCGPDFContextTitle as String: String(localized: "Relevé de transports \(title(month))"),
                                kCGPDFContextCreator as String: AppInfo.name]
         let renderer = UIGraphicsPDFRenderer(bounds: page, format: format)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Releve-transports-\(fileStamp(month)).pdf")
@@ -41,9 +41,9 @@ enum MonthlyStatement {
                 }
                 context.beginPage()
                 y = margin
-                draw("Relevé de transports · \(title(month))", x: margin, y: y, width: page.width - 2 * margin, attributes(20, .bold))
+                draw(String(localized: "Relevé de transports · \(title(month))"), x: margin, y: y, width: page.width - 2 * margin, attributes(20, .bold))
                 y += 30
-                var subtitle = "Titre : \(pass.title)\(reduced ? " (tarif réduit)" : "")"
+                var subtitle = String(localized: "Titre : \(pass.title)\(reduced ? " (tarif réduit)" : "")")
                 if let holder, !holder.isEmpty { subtitle = "\(holder) · " + subtitle }
                 draw(subtitle, x: margin, y: y, width: page.width - 2 * margin, attributes(11, .regular, .darkGray))
                 y += 16
@@ -58,7 +58,7 @@ enum MonthlyStatement {
                         tableHeader()
                     }
                     let price = Expenses.price(of: trip.fareKind, pass: pass, reduced: reduced).map(euros) ?? "inclus"
-                    let route = trip.destination.isEmpty ? "Entrée à \(LigneFormat.shortName(trip.origin))"
+                    let route = trip.destination.isEmpty ? String(localized: "Entrée à \(LigneFormat.shortName(trip.origin))")
                         : "\(LigneFormat.shortName(trip.origin)) → \(LigneFormat.shortName(trip.destination))"
                     let lines = trip.lines.map(\.displayName).joined(separator: ", ")
                     let values = [trip.start.formatted(.dateTime.day().month(.twoDigits).locale(Locale(identifier: "fr_FR"))),
@@ -71,16 +71,16 @@ enum MonthlyStatement {
                 UIRectFill(CGRect(x: margin, y: y - 6, width: page.width - 2 * margin, height: 0.8))
                 let total: String
                 if pass.isFlatRate, let perTrip = summary.costPerTrip {
-                    total = "\(pass.title) : \(euros(summary.spent)) pour le mois · \(summary.trips) trajets (\(euros(perTrip)) par trajet)"
+                    total = String(localized: "\(pass.title) : \(euros(summary.spent)) pour le mois · \(summary.trips) trajets (\(euros(perTrip)) par trajet)")
                 } else {
-                    total = "Total du mois : \(euros(summary.spent)) · \(summary.trips) trajet\(summary.trips > 1 ? "s" : "")"
-                        + (pass == .libertePlus ? " (plafond journalier appliqué)" : "")
+                    total = String(localized: "Total du mois : \(euros(summary.spent)) · \(summary.trips) trajet\(summary.trips > 1 ? "s" : "")")
+                        + (pass == .libertePlus ? String(localized: " (plafond journalier appliqué)") : "")
                 }
                 draw(total, x: margin, y: y, width: page.width - 2 * margin, attributes(12, .bold))
                 y += 34
-                let note = "Estimation établie d'après les trajets enregistrés dans l'app, aux tarifs Île-de-France Mobilités 2026. "
-                    + "Pour un remboursement par l'employeur, le justificatif officiel est l'attestation ou la facture disponible "
-                    + "dans votre espace personnel Île-de-France Mobilités."
+                let note = String(localized: "Estimation établie d'après les trajets enregistrés dans l'app, aux tarifs Île-de-France Mobilités 2026. ")
+                    + String(localized: "Pour un remboursement par l'employeur, le justificatif officiel est l'attestation ou la facture disponible ")
+                    + String(localized: "dans votre espace personnel Île-de-France Mobilités.")
                 (note as NSString).draw(in: CGRect(x: margin, y: y, width: page.width - 2 * margin, height: 60),
                                         withAttributes: [.font: UIFont.systemFont(ofSize: 8.5), .foregroundColor: UIColor.gray])
             }
@@ -127,8 +127,8 @@ enum PassAdviceReminder {
         components.minute = 40
         guard let date = Expenses.calendar.date(from: components), date > Date() else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Votre titre de transport"
-        content.body = "Avec vos trajets de ce mois, \(advice.pass.title) vous aurait coûté \(MonthlyStatement.euros(advice.amount)) de moins."
+        content.title = String(localized: "Votre titre de transport")
+        content.body = String(localized: "Avec vos trajets de ce mois, \(advice.pass.title) vous aurait coûté \(MonthlyStatement.euros(advice.amount)) de moins.")
         content.sound = .default
         let trigger = UNCalendarNotificationTrigger(dateMatching: Expenses.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date), repeats: false)
         try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))

@@ -50,7 +50,7 @@ struct JourneyDetailView: View {
             }
             .scrollIndicators(.hidden)
             .background(Theme.background.ignoresSafeArea())
-            .navigationTitle(isFinished ? "Bilan du trajet" : "Détail du trajet")
+            .navigationTitle(isFinished ? String(localized: "Bilan du trajet") : String(localized: "Détail du trajet"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Theme.background, for: .navigationBar)
             .toolbar {
@@ -79,7 +79,7 @@ struct JourneyDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(isFinished ? "Arrivé à" : "Arrivée prévue à")
+                Text(isFinished ? String(localized: "Arrivé à") : String(localized: "Arrivée prévue à"))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.muted)
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -109,17 +109,17 @@ struct JourneyDetailView: View {
 
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {
                 GridRow {
-                    fact("Durée", LigneFormat.duration(journey.duration))
+                    fact(String(localized: "Durée"), LigneFormat.duration(journey.duration))
                     fact("Changements", journey.transitLegs.count <= 1 ? "Direct" : "\(journey.transitLegs.count - 1)")
                 }
                 GridRow {
-                    fact("À pied", "\(LigneFormat.duration(walkingTime)) · \(LigneFormat.distance(journey.walkingDistance))")
+                    fact(String(localized: "À pied"), "\(LigneFormat.duration(walkingTime)) · \(LigneFormat.distance(journey.walkingDistance))")
                     fact("Attente", journey.waitingDuration >= 60 ? LigneFormat.duration(journey.waitingDuration) : "Aucune")
                 }
                 GridRow {
-                    fact("En transport", "\(LigneFormat.duration(transitTime)) · \(LigneFormat.distance(journey.transitDistance))")
+                    fact(String(localized: "En transport"), "\(LigneFormat.duration(transitTime)) · \(LigneFormat.distance(journey.transitDistance))")
                     fact(journey.fareCents == nil ? "Horaires" : "Tarif",
-                         journey.fareCents.map(LigneFormat.fare(cents:)) ?? (journey.legs.contains(where: \.isRealtime) ? "Temps réel" : "Prévus"))
+                         journey.fareCents.map(LigneFormat.fare(cents:)) ?? (journey.legs.contains(where: \.isRealtime) ? String(localized: "Temps réel") : String(localized: "Prévus")))
                 }
             }
         }
@@ -245,10 +245,10 @@ private struct StepRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let leg, step.kind == .ride, !leg.intermediateStops.isEmpty {
-                    disclosure("\(isExpanded ? "Masquer" : "Voir") les \(leg.intermediateStops.count) arrêts intermédiaires")
+                    disclosure(String(localized: "\(isExpanded ? "Masquer" : "Voir") les \(leg.intermediateStops.count) arrêts intermédiaires"))
                     if isExpanded { stopList(leg) }
                 } else if let leg, step.kind != .ride, !leg.instructions.isEmpty {
-                    disclosure("\(isExpanded ? "Masquer" : "Voir") le chemin à pied")
+                    disclosure(String(localized: "\(isExpanded ? "Masquer" : "Voir") le chemin à pied"))
                     if isExpanded { instructions(leg) }
                 }
             }

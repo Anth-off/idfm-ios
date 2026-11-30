@@ -422,7 +422,7 @@ final class GuidanceSession: Identifiable {
         guard !isDemo, !sensorsStarted, !isStopped, !finished else { return }
         guard GuidanceLifetime.sensorsNeeded(now: now, departure: journey.departure) else {
             if notice == nil {
-                let text = "Départ à \(LigneFormat.time(journey.departure)) : le suivi de votre position démarrera 20 minutes avant."
+                let text = String(localized: "Départ à \(LigneFormat.time(journey.departure)) : le suivi de votre position démarrera 20 minutes avant.")
                 waitingNotice = text
                 notice = text
                 noticeIsInfo = true
@@ -442,8 +442,8 @@ final class GuidanceSession: Identifiable {
     /// Guidage lancé longtemps à l'avance : « C'est bientôt l'heure de partir » 5 minutes avant le départ.
     private func scheduleStartReminderIfNeeded() async {
         guard !sensorsStarted, !isStopped, var reminder = TripAlerts.leaveNow(for: journey, lead: 300) else { return }
-        reminder.title = "C'est bientôt l'heure de partir"
-        reminder.body += " Touchez pour lancer le guidage."
+        reminder.title = String(localized: "C'est bientôt l'heure de partir")
+        reminder.body += String(localized: " Touchez pour lancer le guidage.")
         startReminderID = reminder.id
         await NotificationService.shared.schedule([reminder], prefix: reminder.id)
     }
@@ -472,9 +472,9 @@ final class GuidanceSession: Identifiable {
             : "guidage arrêté de lui-même : arrivée dépassée depuis longtemps")
         stop(record: !boardedLegs.isEmpty)
         let body = verdict == .notFollowed
-            ? "Vous ne semblez pas suivre le trajet vers \(destination) : le guidage et la localisation sont coupés."
-            : "Le trajet vers \(destination) est terminé depuis longtemps : le guidage et la localisation sont coupés."
-        Task { await NotificationService.shared.notifyNow(id: "ligne.guidance.ended", title: "Guidage arrêté", body: body, minimumInterval: 0) }
+            ? String(localized: "Vous ne semblez pas suivre le trajet vers \(destination) : le guidage et la localisation sont coupés.")
+            : String(localized: "Le trajet vers \(destination) est terminé depuis longtemps : le guidage et la localisation sont coupés.")
+        Task { await NotificationService.shared.notifyNow(id: "ligne.guidance.ended", title: String(localized: "Guidage arrêté"), body: body, minimumInterval: 0) }
         onEnded?()
         return true
     }
@@ -587,7 +587,7 @@ final class GuidanceSession: Identifiable {
             voice.say(VoiceScript.arrivalChanged(journey, by: journey.arrival.timeIntervalSince(previous)))
         }
         if let suggestion {
-            say("\(VoiceScript.spoken(suggestion.reason)). Un nouvel itinéraire vous est proposé.", key: "suggestion-\(suggestion.reason)")
+            say(String(localized: "\(VoiceScript.spoken(suggestion.reason)). Un nouvel itinéraire vous est proposé."), key: "suggestion-\(suggestion.reason)")
         } else if let notice, notice != spokenNotice {
             spokenNotice = notice
             voice.say(VoiceScript.spoken(notice))
@@ -735,12 +735,12 @@ final class GuidanceSession: Identifiable {
             guard isNearEndOfRide else { return }
             if let stop = journey.legs[index].alightingStop { TripHistory.shared.name(validationAt: at, station: stop.name) }
             alight(legIndex: index, at: at.addingTimeInterval(-30))
-            showBriefly("Passe validé : vous êtes descendu.")
+            showBriefly(String(localized: "Passe validé : vous êtes descendu."))
         } else if progress.phase != .arrived, let leg = upcomingTransit {
             validatedAt[leg.id] = at
             if let stop = leg.boardingStop { TripHistory.shared.name(validationAt: at, station: stop.name) }
             departuresKey = nil   // la rame qu'on prendra se recalcule tout de suite
-            if let line = leg.line { showBriefly("Passe validé : direction le quai du \(line.displayName).") }
+            if let line = leg.line { showBriefly(String(localized: "Passe validé : direction le quai du \(line.displayName).")) }
         }
     }
 
@@ -804,7 +804,7 @@ final class GuidanceSession: Identifiable {
         let anchor = stationFixes.observe(fix: fix.coordinate, accuracy: fix.accuracy, at: fix.at,
                                           journey: journey, legIndex: index, now: now)
         guard let k = stationFixes.station, k != known, leg.stops.indices.contains(k) else { return }
-        undergroundFix = ("Wi-Fi de la station \(LigneFormat.shortName(leg.stops[k].name))", Date())
+        undergroundFix = (String(localized: "Wi-Fi de la station \(LigneFormat.shortName(leg.stops[k].name))"), Date())
         TripJournal.shared.log("station repérée (Wi-Fi/antennes) \(k) \(leg.stops[k].name)\(anchor == nil ? " · à l'heure" : " · recalage")")
         // Une station plus loin sur la ligne : on est dans la rame.
         boardedLegs.insert(leg.id)
@@ -834,7 +834,7 @@ final class GuidanceSession: Identifiable {
             guard case .cycle(let open, let close) = event,
                   let k = journey.stopIndex(dockedAt: open, legIndex: index), k < leg.stops.count - 1 else { continue }
             let stop = journey.legs[index].stops[k]
-            undergroundFix = ("portes ouvertes à \(LigneFormat.shortName(stop.name))", Date())
+            undergroundFix = (String(localized: "portes ouvertes à \(LigneFormat.shortName(stop.name))"), Date())
             boardedLegs.insert(leg.id)
             // Déjà à l'heure (capteurs, Wi-Fi) : rien à recaler.
             let arrivalGap = abs(stop.arrival.timeIntervalSince(open.addingTimeInterval(-3)))
@@ -855,7 +855,7 @@ final class GuidanceSession: Identifiable {
         guard updated != journey else { return }
         TripJournal.shared.log("capteurs → \(observation)")
         if boarding, case .departed(let legIndex, 0, _) = observation, let line = updated.legs[legIndex].line {
-            showBriefly("Départ détecté : vous êtes dans le \(line.displayName), le trajet suit votre rame.")
+            showBriefly(String(localized: "Départ détecté : vous êtes dans le \(line.displayName), le trajet suit votre rame."))
         }
         if case .departed(let legIndex, 0, _) = observation {
             boardedLegs.insert(updated.legs[legIndex].id)
@@ -903,7 +903,7 @@ final class GuidanceSession: Identifiable {
             update()
         }
         refreshSuggestionAfterBoarding(leg)
-        if let line = leg.line { showBriefly("C'est noté : le trajet suit votre \(line.displayName).") }
+        if let line = leg.line { showBriefly(String(localized: "C'est noté : le trajet suit votre \(line.displayName).")) }
         needsSync = true
         voice?.say(VoiceScript.step(progress: progress, journey: journey, boarding: nil, now: now) ?? "")
     }
@@ -940,8 +940,8 @@ final class GuidanceSession: Identifiable {
             journey = updated
             update()
         }
-        undergroundFix = ("recalé à \(LigneFormat.shortName(stop.name))", Date())
-        showBriefly("C'est noté : vous êtes à \(LigneFormat.shortName(stop.name)).")
+        undergroundFix = (String(localized: "recalé à \(LigneFormat.shortName(stop.name))"), Date())
+        showBriefly(String(localized: "C'est noté : vous êtes à \(LigneFormat.shortName(stop.name))."))
         needsSync = true
         realtimeFetchedAt = .distantPast
     }
@@ -1097,7 +1097,7 @@ final class GuidanceSession: Identifiable {
             update()
             needsSync = true
             if let line = leg.line {
-                showBriefly("Vous êtes dans le \(line.displayName) : le trajet suit votre \(line.mode == .bus ? "bus" : "rame").")
+                showBriefly(String(localized: "Vous êtes dans le \(line.displayName) : le trajet suit votre \(line.mode == .bus ? "bus" : "rame")."))
             }
         case .wrongWay:
             if mayWarn { await suspectWrongWay(leg) }
@@ -1112,13 +1112,13 @@ final class GuidanceSession: Identifiable {
         wrongWaySince[leg.id] = since
         guard Date().timeIntervalSince(since) >= 20, !wrongWayWarned.contains(leg.id), let line = leg.line else { return }
         wrongWayWarned.insert(leg.id)
-        let text = "Vous semblez aller dans le mauvais sens, ou dans une autre ligne : le \(line.displayName) à prendre va vers \(LigneFormat.shortName(line.shortDirection)). Descendez au prochain arrêt."
+        let text = String(localized: "Vous semblez aller dans le mauvais sens, ou dans une autre ligne : le \(line.displayName) à prendre va vers \(LigneFormat.shortName(line.shortDirection)). Descendez au prochain arrêt.")
         notice = text
         noticeIsInfo = false
         wrongWayNotice = text
-        voice?.say("Attention. Vous semblez aller dans le mauvais sens. Descendez au prochain arrêt.", interrupt: true)
-        await NotificationService.shared.notifyNow(id: "ligne.wrongway", title: "Mauvais sens ?", body: text, minimumInterval: 60)
-        await replan(reason: "Mauvais sens : nouvel itinéraire depuis votre position", fromHere: true)
+        voice?.say(String(localized: "Attention. Vous semblez aller dans le mauvais sens. Descendez au prochain arrêt."), interrupt: true)
+        await NotificationService.shared.notifyNow(id: "ligne.wrongway", title: String(localized: "Mauvais sens ?"), body: text, minimumInterval: 60)
+        await replan(reason: String(localized: "Mauvais sens : nouvel itinéraire depuis votre position"), fromHere: true)
     }
 
     /// Une mesure dit « bon sens » : on oublie le doute, et on retire une alerte donnée à tort.
@@ -1305,7 +1305,7 @@ final class GuidanceSession: Identifiable {
         // Déjà recalé sur ce train : seulement un écart d'au moins 30 s (le GPS voit la rame rouler).
         guard abs(match.delta) >= 30 || (!alreadyThere && onBoardLegID != legID) else { return }
         if !alreadyThere, onBoardLegID != legID, let line = journey.legs[match.legIndex].line {
-            showBriefly("Vous êtes dans le \(line.displayName) : le trajet suit votre train.")
+            showBriefly(String(localized: "Vous êtes dans le \(line.displayName) : le trajet suit votre train."))
         }
         onBoardLegID = legID
         realtimeFetchedAt = Date()
@@ -1520,7 +1520,7 @@ final class GuidanceSession: Identifiable {
         if let blocked = affected.first(where: { $0.1.level == .blocked }) {
             text = "\(blocked.0.displayName) : \(blocked.1.messages.first ?? "trafic interrompu")"
         } else if let disrupted = affected.first {
-            text = "\(disrupted.0.displayName) perturbé\(disrupted.1.messages.first.map { " : \($0)" } ?? "")"
+            text = String(localized: "\(disrupted.0.displayName) perturbé\(disrupted.1.messages.first.map { " : \($0)" } ?? "")")
         }
         if let text, !dismissedNotices.contains(text) {
             // Ne pas recouvrir une alerte plus urgente (mauvais sens, recalcul).
@@ -1535,7 +1535,7 @@ final class GuidanceSession: Identifiable {
             statusNotice = nil
         }
         if let blocked = affected.first(where: { $0.1.level == .blocked }) {
-            await replan(reason: "\(blocked.0.displayName) : trafic interrompu")
+            await replan(reason: String(localized: "\(blocked.0.displayName) : trafic interrompu"))
         }
     }
 
@@ -1650,7 +1650,7 @@ final class GuidanceSession: Identifiable {
         let next = nextTransitLine(after: leg)
         tipPrompt = TipPrompt(line: line, stop: stop, direction: line.direction,
                               purpose: BoardingTip.purpose(next: next),
-                              label: next.map { "la correspondance \($0.displayName)" } ?? "la sortie")
+                              label: next.map { String(localized: "la correspondance \($0.displayName)") } ?? "la sortie")
     }
 
     func answerTip(_ position: BoardingPosition) {
@@ -1668,10 +1668,10 @@ final class GuidanceSession: Identifiable {
     private func checkConnections() async {
         guard !isDemo, suggestion == nil, !isReplanning, progress.phase != .arrived,
               let broken = journey.firstBrokenConnection(after: now), let line = journey.legs[broken].line else { return }
-        let stop = journey.legs[broken].boardingStop.map { " à \(LigneFormat.shortName($0.name))" } ?? ""
+        let stop = journey.legs[broken].boardingStop.map { String(localized: " à \(LigneFormat.shortName($0.name))") } ?? ""
         // Qui est en retard : la ligne d'avant, quand il y en a une.
         let late = journey.legs[..<broken].last { $0.kind == .transit }?.line
-        let reason = late.map { "\($0.displayName) en retard : correspondance avec le \(line.displayName)\(stop) compromise" }
+        let reason = late.map { String(localized: "\($0.displayName) en retard : correspondance avec le \(line.displayName)\(stop) compromise") }
             ?? "Correspondance avec le \(line.displayName)\(stop) compromise"
         await replan(reason: reason, automatic: true)
     }
@@ -1702,7 +1702,7 @@ final class GuidanceSession: Identifiable {
             from = .currentLocation(here)
             date = now
         } else if let position = progress.position {
-            from = Place(id: position.navitiaValue, name: "Position estimée", kind: .address, coordinate: position)
+            from = Place(id: position.navitiaValue, name: String(localized: "Position estimée"), kind: .address, coordinate: position)
             date = now
         } else {
             return
@@ -1727,7 +1727,7 @@ final class GuidanceSession: Identifiable {
             // Jamais de changement d'itinéraire sans accord : on propose, le guidage continue sur le
             // trajet en cours tant qu'on n'a pas touché « Suivre ». Seul « Recalculer » change tout de suite.
             if force && worse {
-                suggestion = Suggestion(journey: proposal, reason: "Votre trajet actuel reste le plus rapide (arrivée à \(LigneFormat.time(journey.arrival)))", isInfo: true)
+                suggestion = Suggestion(journey: proposal, reason: String(localized: "Votre trajet actuel reste le plus rapide (arrivée à \(LigneFormat.time(journey.arrival)))"), isInfo: true)
             } else if force {
                 let same = proposal.isSameRoute(as: journey)
                 suggestion = nil
@@ -1735,26 +1735,26 @@ final class GuidanceSession: Identifiable {
                 await apply(proposal, routeChanged: true)
                 noteFollowing()
                 notice = same
-                    ? "Itinéraire à jour : arrivée à \(LigneFormat.time(proposal.arrival))."
-                    : "Nouvel itinéraire depuis votre position : arrivée à \(LigneFormat.time(proposal.arrival))."
+                    ? String(localized: "Itinéraire à jour : arrivée à \(LigneFormat.time(proposal.arrival)).")
+                    : String(localized: "Nouvel itinéraire depuis votre position : arrivée à \(LigneFormat.time(proposal.arrival)).")
                 noticeIsInfo = true
                 await pushShare(status: .active)
                 await proposeFollowerMessage(.rerouted)
                 await NotificationService.shared.notifyNow(
                     id: "ligne.replan",
-                    title: "Itinéraire recalculé",
-                    body: "\(reason). Arrivée à \(LigneFormat.time(proposal.arrival))."
+                    title: String(localized: "Itinéraire recalculé"),
+                    body: String(localized: "\(reason). Arrivée à \(LigneFormat.time(proposal.arrival)).")
                 )
             } else {
                 suggestion = Suggestion(journey: proposal, reason: reason)
                 await NotificationService.shared.notifyNow(
                     id: "ligne.replan",
-                    title: automatic ? "Votre trajet est compromis" : "Nouvel itinéraire proposé",
-                    body: "\(reason). Autre itinéraire : arrivée à \(LigneFormat.time(proposal.arrival)). Ouvrez Mon Réseau IDF pour choisir."
+                    title: automatic ? String(localized: "Votre trajet est compromis") : String(localized: "Nouvel itinéraire proposé"),
+                    body: String(localized: "\(reason). Autre itinéraire : arrivée à \(LigneFormat.time(proposal.arrival)). Ouvrez Mon Réseau IDF pour choisir.")
                 )
             }
         } catch {
-            notice = "Recalcul impossible : \(error.localizedDescription)"
+            notice = String(localized: "Recalcul impossible : \(error.localizedDescription)")
             noticeIsInfo = false
         }
     }
@@ -1806,11 +1806,11 @@ final class GuidanceSession: Identifiable {
             // Au troisième train raté d'affilée sans monter, le trajet n'est plus suivi : le guidage s'arrête
             // au passage suivant (`checkAbandoned`) au lieu de se décaler encore sur le train d'après.
             guard missedInARow < GuidanceLifetime.maxMissedInARow else { return }
-            await replan(reason: "Vous avez raté le \(line.displayName)", automatic: true)
+            await replan(reason: String(localized: "Vous avez raté le \(line.displayName)"), automatic: true)
         } else {
             // Les capteurs peuvent se tromper : on propose, sans changer d'itinéraire tout seul.
             missedSuggestedFor = leg.id
-            await replan(reason: "Vous avez peut-être raté le \(line.displayName)")
+            await replan(reason: String(localized: "Vous avez peut-être raté le \(line.displayName)"))
         }
     }
 
@@ -1824,7 +1824,7 @@ final class GuidanceSession: Identifiable {
               Missed.walkingRisk(from: here, to: quay, tolerance: mode.atStopTolerance, departure: leg.departure, now: now)
         else { return }
         riskSuggestedFor = leg.id
-        await replan(reason: "Vous risquez de rater le \(line.displayName) de \(LigneFormat.time(leg.departure))")
+        await replan(reason: String(localized: "Vous risquez de rater le \(line.displayName) de \(LigneFormat.time(leg.departure))"))
     }
 
     func acceptSuggestion() async {
@@ -1974,8 +1974,8 @@ final class GuidanceSession: Identifiable {
         let names = followers.map(\.firstName).joined(separator: ", ")
         await NotificationService.shared.notifyNow(
             id: "ligne.follow",
-            title: "Prévenir \(names)",
-            body: "\(FollowPolicy.summary(for: update, journey: journey)). Touchez pour envoyer le SMS."
+            title: String(localized: "Prévenir \(names)"),
+            body: String(localized: "\(FollowPolicy.summary(for: update, journey: journey)). Touchez pour envoyer le SMS.")
         )
     }
 

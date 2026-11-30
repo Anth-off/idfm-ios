@@ -80,8 +80,8 @@ struct ReportSheet: View {
     }
 
     private var placeText: String {
-        [target.direction.flatMap { $0.isEmpty ? nil : "vers \(LigneFormat.shortName($0))" },
-         target.stop.map { "à \(LigneFormat.shortName($0))" }].compactMap { $0 }.joined(separator: " · ")
+        [target.direction.flatMap { $0.isEmpty ? nil : String(localized: "vers \(LigneFormat.shortName($0))") },
+         target.stop.map { String(localized: "à \(LigneFormat.shortName($0))") }].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var kindPicker: some View {
@@ -111,7 +111,7 @@ struct ReportSheet: View {
             Text("Retard estimé").eyebrowStyle()
             HStack(spacing: 8) {
                 ForEach([5, 10, 15, 30], id: \.self) { value in
-                    Button(value == 30 ? "30 min et +" : "\(value) min") { minutes = value }
+                    Button(value == 30 ? String(localized: "30 min et +") : String(localized: "\(value) min")) { minutes = value }
                         .buttonStyle(ChipButtonStyle(isOn: minutes == value))
                 }
             }
@@ -130,7 +130,7 @@ struct ReportSheet: View {
             } label: {
                 HStack(spacing: 8) {
                     if sending { ProgressView().tint(Theme.background) }
-                    Text(sent ? "Merci, c'est signalé" : "Signaler")
+                    Text(sent ? String(localized: "Merci, c'est signalé") : String(localized: "Signaler"))
                 }
             }
             .buttonStyle(PrimaryButtonStyle())

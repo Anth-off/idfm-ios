@@ -57,8 +57,8 @@ extension LastDeparture {
             return PlannedAlert(
                 id: "\(reminderPrefix)\(minutes)",
                 date: date,
-                title: "Dernier départ pour rentrer dans \(minutes) min",
-                body: "\(line.displayName) à \(LigneFormat.time(first.departure)) depuis \(from), arrivée \(LigneFormat.time(journey.arrival)). Après, plus rien jusqu'au matin."
+                title: tr("Dernier départ pour rentrer dans %@ min", minutes),
+                body: tr("%@ à %@ depuis %@, arrivée %@. Après, plus rien jusqu'au matin.", line.displayName, LigneFormat.time(first.departure), from, LigneFormat.time(journey.arrival))
             )
         }
     }
@@ -67,7 +67,7 @@ extension LastDeparture {
 /// Le bus le soir : depuis 22 h, on peut demander au conducteur de descendre entre deux arrêts, partout en
 /// Île-de-France.
 public enum NightBus {
-    public static let advice = "Après 22 h, vous pouvez demander au conducteur de vous laisser entre deux arrêts, sur le trajet de la ligne : prévenez-le au moins un arrêt avant. Il choisit l'endroit le plus sûr."
+    public static var advice: String { tr("Après 22 h, vous pouvez demander au conducteur de vous laisser entre deux arrêts, sur le trajet de la ligne : prévenez-le au moins un arrêt avant. Il choisit l'endroit le plus sûr.") }
 
     /// Une section en bus entre 22 h et 6 h (heure de Paris).
     public static func offersStopOnRequest(_ leg: Leg, calendar: Calendar = Expenses.calendar) -> Bool {

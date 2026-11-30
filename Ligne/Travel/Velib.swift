@@ -70,9 +70,9 @@ struct VelibRow: View {
     }
 
     private func detail(_ station: Velib.Station) -> String {
-        var parts = ["\(station.bikes) vélo\(station.bikes > 1 ? "s" : "")"]
-        if station.ebikes > 0 { parts[0] += " dont \(station.ebikes) électrique\(station.ebikes > 1 ? "s" : "")" }
-        parts.append("\(station.docks) place\(station.docks > 1 ? "s" : "") libre\(station.docks > 1 ? "s" : "")")
+        var parts = [String(localized: "\(station.bikes) vélo\(station.bikes > 1 ? "s" : "")")]
+        if station.ebikes > 0 { parts[0] += String(localized: " dont \(station.ebikes) électrique\(station.ebikes > 1 ? "s" : "")") }
+        parts.append(String(localized: "\(station.docks) place\(station.docks > 1 ? "s" : "") libre\(station.docks > 1 ? "s" : "")"))
         return parts.joined(separator: " · ")
     }
 }

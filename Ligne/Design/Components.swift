@@ -121,7 +121,7 @@ struct LegChain: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(journey.lines.map(\.displayName).joined(separator: ", puis "))
+        .accessibilityLabel(journey.lines.map(\.displayName).joined(separator: String(localized: ", puis ")))
     }
 }
 

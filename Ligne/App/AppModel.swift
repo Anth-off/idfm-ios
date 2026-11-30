@@ -232,13 +232,13 @@ final class AppModel {
     /// « Pars maintenant » : rappel 2 minutes avant l'heure de départ du trajet.
     func scheduleLeaveReminder(for journey: Journey) async -> String {
         guard let alert = TripAlerts.leaveNow(for: journey), alert.date.timeIntervalSinceNow > 30 else {
-            return "Départ trop proche pour un rappel."
+            return String(localized: "Départ trop proche pour un rappel.")
         }
         guard await NotificationService.shared.requestAuthorization() else {
-            return "Autorisez les notifications de Mon Réseau IDF dans Réglages iOS."
+            return String(localized: "Autorisez les notifications de Mon Réseau IDF dans Réglages iOS.")
         }
         await NotificationService.shared.schedule([alert], prefix: TripAlerts.leavePrefix)
-        return "Rappel à \(LigneFormat.time(alert.date))"
+        return String(localized: "Rappel à \(LigneFormat.time(alert.date))")
     }
 
     /// Le départ réel : le lieu choisi, sinon la position GPS ; sous terre, sans GPS, la gare
@@ -260,11 +260,11 @@ final class AppModel {
 
     var originLabel: String {
         if let origin { return origin.label }
-        if isDemo && location.coordinate == nil { return "Ma position · Oberkampf (démo)" }
+        if isDemo && location.coordinate == nil { return String(localized: "Ma position · Oberkampf (démo)") }
         if location.coordinate == nil, let estimated = estimatedOrigin {
-            return "Ma position · \(LigneFormat.shortName(estimated.name))"
+            return String(localized: "Ma position · \(LigneFormat.shortName(estimated.name))")
         }
-        return location.isDenied ? "Choisir un point de départ" : "Ma position"
+        return location.isDenied ? String(localized: "Choisir un point de départ") : String(localized: "Ma position")
     }
 
     var sortedJourneys: [Journey] {
@@ -296,7 +296,7 @@ final class AppModel {
 
     func searchJourneys() async {
         guard let destination else {
-            journeyLoad = .failed("Choisissez une destination.")
+            journeyLoad = .failed(String(localized: "Choisissez une destination."))
             return
         }
         journeyLoad = .loading
@@ -307,8 +307,8 @@ final class AppModel {
         }
         guard let from = start else {
             journeyLoad = .failed(location.isAuthorized
-                ? "Position introuvable pour l'instant (sous terre ?). Choisissez un point de départ, par exemple votre station."
-                : "Activez la localisation ou choisissez un point de départ.")
+                ? String(localized: "Position introuvable pour l'instant (sous terre ?). Choisissez un point de départ, par exemple votre station.")
+                : String(localized: "Activez la localisation ou choisissez un point de départ."))
             return
         }
         do {
@@ -362,7 +362,7 @@ final class AppModel {
         timeMode = .departure
         avoidedLines = plan.avoid.map { id in
             statuses.first { $0.line.id == id }?.line
-                ?? LineInfo(id: id, code: "", mode: .other, modeName: "ligne perturbée", colorHex: "8A93A3", textColorHex: "FFFFFF", direction: "")
+                ?? LineInfo(id: id, code: "", mode: .other, modeName: String(localized: "ligne perturbée"), colorHex: "8A93A3", textColorHex: "FFFFFF", direction: "")
         }
         resultsRequest &+= 1
         await searchJourneys()

@@ -104,7 +104,7 @@ struct ShareTripSheet: View {
             Button {
                 pickContact = true
             } label: {
-                Label(session.followers.isEmpty ? "Choisir un contact" : "Ajouter un contact", systemImage: "person.crop.circle.badge.plus")
+                Label(session.followers.isEmpty ? String(localized: "Choisir un contact") : String(localized: "Ajouter un contact"), systemImage: "person.crop.circle.badge.plus")
             }
             .buttonStyle(PrimaryButtonStyle())
             Text("Un SMS prêt à partir au départ, si l'arrivée change de 5 minutes ou plus, et à l'arrivée. iOS ne laisse aucune app envoyer un SMS seule : une notification vous propose chaque message, il suffit de toucher Envoyer.")
@@ -116,9 +116,9 @@ struct ShareTripSheet: View {
 
     private var intro: String {
         if session.canShareLive {
-            return "Ton contact reçoit un lien vers une page web qui montre où tu en es, en direct, sur n'importe quel téléphone. Le lien expire tout seul après le trajet."
+            return String(localized: "Ton contact reçoit un lien vers une page web qui montre où tu en es, en direct, sur n'importe quel téléphone. Le lien expire tout seul après le trajet.")
         }
-        return "Envoie un résumé du trajet par SMS. Pour un suivi en direct sur une page web, il faut activer le relais (voir le README)."
+        return String(localized: "Envoie un résumé du trajet par SMS. Pour un suivi en direct sur une page web, il faut activer le relais (voir le README).")
     }
 
     @ViewBuilder
@@ -141,7 +141,7 @@ struct ShareTripSheet: View {
                         .foregroundStyle(copied ? Theme.live : Theme.text)
                         .frame(width: 36, height: 36)
                 }
-                .accessibilityLabel(copied ? "Lien copié" : "Copier le lien")
+                .accessibilityLabel(copied ? String(localized: "Lien copié") : String(localized: "Copier le lien"))
             }
             .padding(.leading, 14)
             .padding(.trailing, 4)

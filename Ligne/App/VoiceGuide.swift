@@ -33,17 +33,23 @@ final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     /// La voix utilisée : la meilleure voix française disponible sur l'iPhone.
+    /// La langue des annonces : celle de l'app (anglais si l'iPhone est en anglais, français sinon).
+    static var language: String {
+        Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true ? "en-GB" : "fr-FR"
+    }
+
     var voice: AVSpeechSynthesisVoice? {
-        let french = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "fr-FR" }
-        return french.max { rank($0) < rank($1) } ?? AVSpeechSynthesisVoice(language: "fr-FR")
+        let language = Self.language
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == language }
+        return voices.max { rank($0) < rank($1) } ?? AVSpeechSynthesisVoice(language: language)
     }
 
     var voiceDescription: String {
-        guard let voice else { return "Voix française" }
+        guard let voice else { return String(localized: "Voix française") }
         switch voice.quality {
-        case .premium: return "\(voice.name) · premium"
-        case .enhanced: return "\(voice.name) · améliorée"
-        default: return "\(voice.name) · standard"
+        case .premium: return String(localized: "\(voice.name) · premium")
+        case .enhanced: return String(localized: "\(voice.name) · améliorée")
+        default: return String(localized: "\(voice.name) · standard")
         }
     }
 

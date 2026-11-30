@@ -15,23 +15,23 @@ public enum VoiceScript {
     /// « 1 minute », « 5 minutes », « moins d'une minute ».
     public static func minutes(_ seconds: TimeInterval) -> String {
         let n = LigneFormat.minutes(seconds)
-        if seconds < 45 || n < 1 { return "moins d'une minute" }
-        return n == 1 ? "1 minute" : "\(n) minutes"
+        if seconds < 45 || n < 1 { return tr("moins d'une minute") }
+        return n == 1 ? tr("1 minute") : tr("%@ minutes", n)
     }
 
     /// « 1 arrêt », « 3 arrêts ».
     public static func stops(_ n: Int) -> String {
-        n <= 1 ? "1 arrêt" : "\(n) arrêts"
+        n <= 1 ? tr("1 arrêt") : tr("%@ arrêts", n)
     }
 
     /// « le RER B », « le métro 9 », « le bus 20 », « le tram T3a », « le Transilien L ».
     public static func line(_ line: LineInfo) -> String {
         switch line.mode {
-        case .metro: return "le métro \(line.code)"
-        case .rer: return "le RER \(line.code)"
-        case .tram: return "le \(line.displayName.replacingOccurrences(of: "Tram", with: "tram"))"
-        case .bus: return line.modeName.localizedCaseInsensitiveContains("noctilien") ? "le Noctilien \(line.code)" : "le bus \(line.code)"
-        default: return "le \(line.displayName)"
+        case .metro: return tr("le métro %@", line.code)
+        case .rer: return tr("le RER %@", line.code)
+        case .tram: return tr("le %@", line.displayName.replacingOccurrences(of: "Tram", with: "tram"))
+        case .bus: return line.modeName.localizedCaseInsensitiveContains("noctilien") ? tr("le Noctilien %@", line.code) : tr("le bus %@", line.code)
+        default: return tr("le %@", line.displayName)
         }
     }
 
@@ -44,17 +44,17 @@ public enum VoiceScript {
     /// Où monter : « voie 2 » si elle est connue, sinon la direction.
     static func boarding(_ leg: Leg, info: BoardingInfo?) -> String {
         guard let line = leg.line else { return "" }
-        var text = "\(Self.line(line)) direction \(place(line.shortDirection))"
-        if let platform = info?.platform { text += ", voie \(platform)" }
+        var text = tr("%@ direction %@", Self.line(line), place(line.shortDirection))
+        if let platform = info?.platform { text += tr(", voie %@", platform) }
         return text
     }
 
     /// Au lancement du guidage.
     public static func start(journey: Journey, now: Date) -> String {
-        let destination = journey.destination.map { place($0.name) } ?? "votre destination"
-        var text = "C'est parti pour \(destination). Arrivée prévue à \(time(journey.arrival))."
+        let destination = journey.destination.map { place($0.name) } ?? tr("votre destination")
+        var text = tr("C'est parti pour %@. Arrivée prévue à %@.", destination, time(journey.arrival))
         if let first = journey.transitLegs.first, let line = first.line, let stop = first.boardingStop {
-            text += " Prenez \(Self.line(line)) à \(place(stop.name)), départ à \(time(first.departure))."
+            text += tr(" Prenez %@ à %@, départ à %@.", Self.line(line), place(stop.name), time(first.departure))
         }
         return text
     }
@@ -65,20 +65,20 @@ public enum VoiceScript {
         case .riding:
             guard let leg = p.leg, let line = leg.line, let alight = leg.alightingStop else { return nil }
             let remaining = p.stopsRemaining ?? 0
-            return "Vous êtes dans \(Self.line(line)). Descendez à \(place(alight.name)), dans \(stops(remaining))."
+            return tr("Vous êtes dans %@. Descendez à %@, dans %@.", Self.line(line), place(alight.name), stops(remaining))
         case .walking:
             guard let leg = p.leg else { return nil }
             if let next = p.nextTransitLeg, let stop = next.boardingStop {
-                return "Marchez jusqu'à \(place(stop.name)), \(minutes(leg.arrival.timeIntervalSince(now))). Puis \(boarding(next, info: info))."
+                return tr("Marchez jusqu'à %@, %@. Puis %@.", place(stop.name), minutes(leg.arrival.timeIntervalSince(now)), boarding(next, info: info))
             }
-            return "Marchez jusqu'à \(place(p.targetName)), \(minutes(leg.arrival.timeIntervalSince(now)))."
+            return tr("Marchez jusqu'à %@, %@.", place(p.targetName), minutes(leg.arrival.timeIntervalSince(now)))
         case .transfer:
             guard let next = p.nextTransitLeg else { return nil }
-            return "Correspondance : prenez \(boarding(next, info: info)), départ à \(time(next.departure))."
+            return tr("Correspondance : prenez %@, départ à %@.", boarding(next, info: info), time(next.departure))
         case .waiting:
             guard let next = p.nextTransitLeg, let line = next.line else { return nil }
             let wait = next.departure.timeIntervalSince(now)
-            return "Prochain départ : \(Self.line(line)) direction \(place(line.shortDirection)), dans \(minutes(wait))\(info?.platform.map { ", voie \($0)" } ?? "")."
+            return tr("Prochain départ : %@ direction %@, dans %@%@.", Self.line(line), place(line.shortDirection), minutes(wait), info?.platform.map { ", voie \($0)" } ?? "")
         case .notStarted:
             return nil
         case .arrived:
@@ -88,28 +88,28 @@ public enum VoiceScript {
 
     /// La rame s'arrête à une station.
     public static func docked(at stop: StopTime, remaining: Int, isAlighting: Bool) -> String? {
-        if isAlighting { return "\(place(stop.name)). Descendez ici." }
+        if isAlighting { return tr("%@. Descendez ici.", place(stop.name)) }
         guard remaining <= 3 else { return nil }
         return remaining == 1
-            ? "\(place(stop.name)). Vous descendez au prochain arrêt."
-            : "\(place(stop.name)). Encore \(stops(remaining))."
+            ? tr("%@. Vous descendez au prochain arrêt.", place(stop.name))
+            : tr("%@. Encore %@.", place(stop.name), stops(remaining))
     }
 
     /// La rame repart vers l'arrêt où l'on descend.
     public static func nextIsAlighting(_ stop: StopTime) -> String {
-        "Prochain arrêt : \(place(stop.name)). Préparez-vous à descendre."
+        tr("Prochain arrêt : %@. Préparez-vous à descendre.", place(stop.name))
     }
 
     /// Sur le quai, le bon : la rame à prendre.
     public static func onPlatform(leg: Leg, info: BoardingInfo?, now: Date) -> String? {
         guard let line = leg.line else { return nil }
-        return "\(line.mode.arrivedLabel). \(capitalized(Self.line(line))) direction \(place(line.shortDirection)) part dans \(minutes(leg.departure.timeIntervalSince(now)))."
+        return tr("%@. %@ direction %@ part dans %@.", line.mode.arrivedLabel, capitalized(Self.line(line)), place(line.shortDirection), minutes(leg.departure.timeIntervalSince(now)))
     }
 
     /// La rame à prendre entre en station.
     public static func trainArriving(_ leg: Leg) -> String? {
         guard let line = leg.line else { return nil }
-        return "\(capitalized(Self.line(line))) arrive. Montez."
+        return tr("%@ arrive. Montez.", capitalized(Self.line(line)))
     }
 
     /// L'heure d'arrivée a bougé.
@@ -117,12 +117,12 @@ public enum VoiceScript {
         let late = delay > 0
         let amount = minutes(abs(delay))
         return late
-            ? "Retard de \(amount). Arrivée prévue à \(time(journey.arrival))."
-            : "Vous avez \(amount) d'avance. Arrivée prévue à \(time(journey.arrival))."
+            ? tr("Retard de %@. Arrivée prévue à %@.", amount, time(journey.arrival))
+            : tr("Vous avez %@ d'avance. Arrivée prévue à %@.", amount, time(journey.arrival))
     }
 
     public static func arrived(_ journey: Journey) -> String {
-        "Vous êtes arrivé\(journey.destination.map { " à \(place($0.name))" } ?? ""). Bonne journée !"
+        tr("Vous êtes arrivé%@. Bonne journée !", journey.destination.map { " à \(place($0.name))" } ?? "")
     }
 
     /// Un message (info trafic, recalcul) dit sans ce qui ne se prononce pas bien.

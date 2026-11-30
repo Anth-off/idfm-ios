@@ -80,8 +80,8 @@ final class CalendarAssistant {
         let fireDate = leaveAt.addingTimeInterval(-5 * 60)
         guard fireDate.timeIntervalSinceNow > 30 else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Partez dans 5 min"
-        content.body = "Pour « \(meeting.title) » à \(LigneFormat.time(meeting.start)) : départ conseillé à \(LigneFormat.time(leaveAt))."
+        content.title = String(localized: "Partez dans 5 min")
+        content.body = String(localized: "Pour « \(meeting.title) » à \(LigneFormat.time(meeting.start)) : départ conseillé à \(LigneFormat.time(leaveAt)).")
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: fireDate.timeIntervalSinceNow, repeats: false)
         try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
