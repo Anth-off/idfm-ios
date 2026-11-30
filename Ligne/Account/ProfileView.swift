@@ -381,8 +381,11 @@ struct MonthBars: View {
     }
 
     private func label(_ month: String) -> String {
-        let names = ["janv.", String(localized: "févr."), "mars", "avr.", "mai", "juin", "juil.", String(localized: "août"), "sept.", "oct.", "nov.", String(localized: "déc.")]
-        guard let number = Int(month.suffix(2)), (1...12).contains(number) else { return month }
+        // Les mois abrégés dans la langue de l'app (« févr. », « Feb »).
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "fr")
+        let names = calendar.shortMonthSymbols
+        guard let number = Int(month.suffix(2)), (1...12).contains(number), names.count == 12 else { return month }
         return names[number - 1]
     }
 }
