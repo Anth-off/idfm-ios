@@ -127,7 +127,8 @@ private struct MeetingCard: View {
 
     private func plan(_ meeting: CalendarAssistant.Meeting) async {
         guard !model.isDemo, let from = model.resolvedOrigin else { return }
-        let request = JourneyRequest(from: from, to: meeting.place, date: meeting.start.addingTimeInterval(-5 * 60), timeMode: .arrival)
+        let request = JourneyRequest(from: from, to: meeting.place, date: meeting.start.addingTimeInterval(-5 * 60), timeMode: .arrival,
+                                     wheelchair: model.wheelchair)
         guard let journeys = try? await model.service.journeys(request),
               let best = journeys.filter({ $0.arrival <= meeting.start }).max(by: { $0.departure < $1.departure }) ?? journeys.first else { return }
         leaveAt = best.departure
@@ -136,11 +137,26 @@ private struct MeetingCard: View {
     }
 }
 
-/// Le soir : le dernier départ pour rentrer (métro, RER, puis Noctilien).
+/// Le soir : le dernier départ pour rentrer (métro, RER, puis Noctilien), et « Je rentre ce soir » : des rappels
+/// 30 et 10 min avant ce dernier départ (à heure fixe, sans localisation en arrière-plan).
 private struct LastTrainCard: View {
     @Environment(AppModel.self) private var model
     let onOpen: (Place, Date?) -> Void
     @State private var journey: Journey?
+    /// La soirée (« 2026-11-30 ») pour laquelle les rappels sont demandés.
+    @AppStorage("lastTrain.remindNight") private var remindNight = ""
+    @State private var message: String?
+
+    /// La soirée en cours : jusqu'à 3 h du matin, c'est encore celle de la veille.
+    private var tonight: String {
+        let calendar = Expenses.calendar
+        let now = Date()
+        let day = calendar.component(.hour, from: now) < 3 ? (calendar.date(byAdding: .day, value: -1, to: now) ?? now) : now
+        let parts = calendar.dateComponents([.year, .month, .day], from: day)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    private var reminding: Bool { remindNight == tonight }
 
     var body: some View {
         Group {
@@ -168,6 +184,25 @@ private struct LastTrainCard: View {
                     .card(padding: 14, radius: 20)
                 }
                 .buttonStyle(PressableStyle())
+                .overlay(alignment: .bottomTrailing) {
+                    Button {
+                        Task { await toggleReminders(for: journey) }
+                    } label: {
+                        Label(reminding ? "Je rentre ce soir · rappels activés" : "Je rentre ce soir : me prévenir",
+                              systemImage: reminding ? "bell.fill" : "bell")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .buttonStyle(ChipButtonStyle(isOn: reminding))
+                    .padding(.trailing, 10)
+                    .offset(y: 18)
+                    .accessibilityHint("Rappels 30 et 10 minutes avant le dernier départ")
+                }
+                .padding(.bottom, 22)
+                if let message {
+                    Text(message)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                }
             }
         }
         .task(id: model.home?.id) {
@@ -190,8 +225,33 @@ private struct LastTrainCard: View {
             journey = nil
             return
         }
-        let request = JourneyRequest(from: from, to: home, date: LastDeparture.nightLimit(after: Date()), timeMode: .arrival)
+        let request = JourneyRequest(from: from, to: home, date: LastDeparture.nightLimit(after: Date()), timeMode: .arrival,
+                                     wheelchair: model.wheelchair)
         let found = (try? await model.service.journeys(request)) ?? []
-        withAnimation(.snappy) { journey = LastDeparture.latest(found, after: Date()) }
+        let latest = LastDeparture.latest(found, after: Date())
+        withAnimation(.snappy) { journey = latest }
+        // Rappels demandés pour ce soir : recalés sur le dernier départ tel qu'il est maintenant (retards, travaux).
+        if reminding, let latest {
+            await NotificationService.shared.schedule(LastDeparture.reminders(for: latest, now: Date()), prefix: LastDeparture.reminderPrefix)
+        }
+    }
+
+    private func toggleReminders(for journey: Journey) async {
+        if reminding {
+            remindNight = ""
+            message = nil
+            await NotificationService.shared.cancel(prefix: LastDeparture.reminderPrefix)
+            return
+        }
+        guard await NotificationService.shared.requestAuthorization() else {
+            message = "Autorisez les notifications de Mon Réseau IDF dans Réglages iOS."
+            return
+        }
+        let reminders = LastDeparture.reminders(for: journey, now: Date())
+        remindNight = tonight
+        await NotificationService.shared.schedule(reminders, prefix: LastDeparture.reminderPrefix)
+        message = reminders.isEmpty
+            ? "Le dernier départ est imminent : partez maintenant."
+            : "Rappels à \(reminders.map { LigneFormat.time($0.date) }.joined(separator: " et ")) (mis à jour si l'horaire change)."
     }
 }

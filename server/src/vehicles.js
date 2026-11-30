@@ -320,6 +320,26 @@ function sampleTrack(part, points, now) {
   return { t0, p };
 }
 
+const slotFormat = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'short', hour: '2-digit', hourCycle: 'h23' });
+const slots = new Map();
+
+/**
+ * Le créneau d'une heure (heure de Paris) : type de jour (0 semaine, 1 samedi, 2 dimanche) et heure (0-23).
+ * Gardé par heure : des milliers de passages par réponse globale.
+ */
+export function parisSlot(ms) {
+  const hourKey = Math.floor(ms / 3_600_000);
+  let slot = slots.get(hourKey);
+  if (!slot) {
+    const parts = Object.fromEntries(slotFormat.formatToParts(new Date(hourKey * 3_600_000)).map((p) => [p.type, p.value]));
+    const day = parts.weekday.replace('.', '').slice(0, 3).toLowerCase();
+    slot = { daytype: day === 'sam' ? 1 : day === 'dim' ? 2 : 0, hour: Number(parts.hour) };
+    slots.set(hourKey, slot);
+    if (slots.size > 2000) slots.delete(slots.keys().next().value);
+  }
+  return slot;
+}
+
 /** Le numéro du train (RER, Transilien), le même que celui des itinéraires (trip_short_name de Navitia). */
 function tripName(journey) {
   const name = text(journey.VehicleJourneyName);
@@ -357,6 +377,27 @@ export class VehicleTracker {
     this.rides = new Map();
     /** Affluence signalée par les voyageurs à bord : niveau et heure, par véhicule. */
     this.crowding = new Map();
+    /** Retards mesurés aux arrêts passés depuis le dernier relevé, par ligne, arrêt et créneau d'une heure. */
+    this.punctuality = new Map();
+  }
+
+  /** Un passage mesuré : l'heure prévue (aimed) et la dernière heure estimée avant que l'arrêt ne disparaisse. */
+  recordPassage(code, key, aimed, expected) {
+    const delay = Math.max(-300, Math.min(3600, (expected - aimed) / 1000));
+    const { daytype, hour } = parisSlot(aimed);
+    const id = `${code}|${key}|${daytype}|${hour}`;
+    const entry = this.punctuality.get(id) ?? { line: code, stop: key, daytype, hour, n: 0, sum: 0, late: 0 };
+    entry.n += 1;
+    entry.sum += Math.max(0, delay);
+    if (delay >= 300) entry.late += 1;
+    this.punctuality.set(id, entry);
+  }
+
+  /** Les passages mesurés depuis le dernier relevé (et la mémoire vidée). */
+  drainPunctuality() {
+    const rows = [...this.punctuality.values()];
+    this.punctuality = new Map();
+    return rows;
   }
 
   setNetwork(network) {
@@ -414,7 +455,10 @@ export class VehicleTracker {
       // Les arrêts de la réponse précédente qui ont disparu sont passés : le plus récent sert de départ.
       const current = new Set(calls.map((c) => c.key));
       for (const old of memory.calls) {
-        if (!current.has(old.key) && old.t <= now + 30_000 && (!memory.last || old.t >= memory.last.t)) memory.last = { key: old.key, t: Math.min(old.t, now) };
+        if (current.has(old.key) || old.t > now + 30_000) continue;
+        if (!memory.last || old.t >= memory.last.t) memory.last = { key: old.key, t: Math.min(old.t, now) };
+        // Passé : son retard compte pour la ponctualité de la ligne à cet arrêt (quand l'heure prévue est connue).
+        if (old.aimed) this.recordPassage(code, old.key, old.aimed, old.t);
       }
       memory.calls = calls;
       memory.at = now;

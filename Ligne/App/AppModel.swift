@@ -47,10 +47,20 @@ final class AppModel {
 
     // Recherche
     var origin: Place?          // nil : position actuelle
-    var destination: Place?
+    var destination: Place? {
+        // Nouvelle destination : on repart sans ligne évitée.
+        didSet { if destination?.id != oldValue?.id { avoidedLines = [] } }
+    }
     var date: Date?             // nil : maintenant
     var timeMode: JourneyRequest.TimeMode = .departure
-    var wheelchair = false
+    /// Itinéraires sans escaliers (fauteuil, poussette, valise) : mémorisé, respecté dans tous les calculs.
+    var wheelchair = UserDefaults.standard.bool(forKey: "search.wheelchair") {
+        didSet { UserDefaults.standard.set(wheelchair, forKey: "search.wheelchair") }
+    }
+    /// Plan B : lignes évitées dans la recherche en cours (interrompues ou perturbées).
+    var avoidedLines: [LineInfo] = []
+    /// Demande d'ouvrir l'onglet Trajet sur ses résultats (plan B depuis une notification).
+    private(set) var resultsRequest = 0
 
     // Résultats
     private(set) var journeys: [Journey] = []
@@ -122,6 +132,10 @@ final class AppModel {
         }
         AppDelegate.onBackgroundRefresh = { [weak self] in
             await self?.account.relayAlerts()
+        }
+        // Une alerte de perturbation touchée : son plan B s'ouvre, déjà calculé.
+        NotificationService.shared.onPlanB = { [weak self] plan in
+            Task { await self?.openPlanB(plan) }
         }
         ScreenshotMode.prepare(self)
         // Le trajet en cours ne reprend que quand on ouvre l'app (voir `resumeActiveTripIfNeeded`), jamais
@@ -298,7 +312,10 @@ final class AppModel {
             return
         }
         do {
-            let request = JourneyRequest(from: from, to: destination, date: date, timeMode: timeMode, wheelchair: wheelchair)
+            let request = JourneyRequest(from: from, to: destination, date: date, timeMode: timeMode, wheelchair: wheelchair,
+                                         avoidLines: avoidedLines.compactMap(\.id))
+            // L'info trafic sert au plan B (« éviter cette ligne ») : relue si elle date.
+            if Date().timeIntervalSince(trafficUpdated ?? .distantPast) > 600 { Task { await refreshTraffic() } }
             // Un lieu de Plans (commerce, centre commercial…) garde son nom jusqu'au guidage.
             let found = try await service.journeys(request).map { $0.naming(origin: from, destination: destination) }
             journeys = found
@@ -309,6 +326,56 @@ final class AppModel {
             journeys = []
             journeyLoad = .failed(error.localizedDescription)
         }
+    }
+
+    // MARK: Plan B
+
+    static func sameLine(_ a: LineInfo, _ b: LineInfo) -> Bool {
+        (a.id != nil && a.id == b.id) || (a.mode == b.mode && a.code == b.code && !a.code.isEmpty)
+    }
+
+    /// Les lignes des itinéraires proposés qui sont interrompues ou perturbées en ce moment, pas encore évitées.
+    var disruptedLinesInResults: [LineStatus] {
+        let lines = journeys.flatMap(\.lines)
+        return worstStatuses.filter { status in
+            lines.contains { Self.sameLine($0, status.line) } && !avoidedLines.contains { Self.sameLine($0, status.line) }
+        }
+    }
+
+    func avoid(_ line: LineInfo) async {
+        if !avoidedLines.contains(where: { Self.sameLine($0, line) }) { avoidedLines.append(line) }
+        await searchJourneys()
+    }
+
+    func stopAvoiding(_ line: LineInfo) async {
+        avoidedLines.removeAll { Self.sameLine($0, line) }
+        await searchJourneys()
+    }
+
+    /// Le plan B d'une alerte de perturbation : du trajet habituel (noms de gares) à l'itinéraire sans la ligne.
+    func openPlanB(_ plan: NotificationService.PlanB) async {
+        guard !isDemo, let to = await resolvePlace(named: plan.destination) else { return }
+        let from = await resolvePlace(named: plan.origin)
+        origin = from
+        destination = to
+        date = nil
+        timeMode = .departure
+        avoidedLines = plan.avoid.map { id in
+            statuses.first { $0.line.id == id }?.line
+                ?? LineInfo(id: id, code: "", mode: .other, modeName: "ligne perturbée", colorHex: "8A93A3", textColorHex: "FFFFFF", direction: "")
+        }
+        resultsRequest &+= 1
+        await searchJourneys()
+    }
+
+    /// Un lieu d'après son nom : un favori ou un lieu récent du même nom, sinon la première gare trouvée.
+    private func resolvePlace(named name: String) async -> Place? {
+        let key = LigneFormat.shortName(name).lowercased()
+        guard !key.isEmpty else { return nil }
+        let known = [home, work].compactMap { $0 } + favorites.map(\.place) + recents
+        if let match = known.first(where: { LigneFormat.shortName($0.name).lowercased() == key }) { return match }
+        let found = (try? await service.places(matching: name, near: nil)) ?? []
+        return found.first { $0.kind == .stopArea } ?? found.first
     }
 
     func refreshTraffic() async {

@@ -17,6 +17,8 @@ struct GuidanceView: View {
     @Namespace private var mapScope
     @State private var showTransfer = false
     @State private var showShare = false
+    /// « Besoin d'aide ? » : 3117, SMS au 31177 prérempli.
+    @State private var showSafety = false
     @State private var celebrate = false
     @State private var showSensorDetails = false
     @State private var showDetail = false
@@ -120,6 +122,13 @@ struct GuidanceView: View {
                         .padding(.horizontal, 12)
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
+                    if session.showsNightBusTip {
+                        InfoCard(symbol: "moon.stars.fill", title: "Descente à la demande", text: NightBus.advice) {
+                            withAnimation { session.dismissNightBusTip() }
+                        }
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                     if let prompt = session.tipPrompt {
                         TipPromptCard(
                             prompt: prompt,
@@ -139,6 +148,7 @@ struct GuidanceView: View {
                         Spacer()
                         // Visible seulement quand la carte est tournée ; un toucher la remet au nord.
                         MapCompass(scope: mapScope)
+                        safetyButton
                         voiceButton
                         if !following {
                             Button {
@@ -209,6 +219,12 @@ struct GuidanceView: View {
                 }
             }
         }
+        .sheet(isPresented: $showSafety) {
+            let p = session.progress
+            SafetySheet(message: SafetyAlert.message(leg: p.phase == .riding ? p.leg : nil, nextStop: p.phase == .riding ? p.nextStop : nil))
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $showShare) {
             ShareTripSheet(session: session)
                 .presentationDetents([.medium, .large])
@@ -277,6 +293,21 @@ struct GuidanceView: View {
     }
 
     /// Couper ou remettre les annonces vocales, d'un geste, comme dans un GPS.
+    /// Alerte sécurité à bord : toujours à portée de pouce pendant le trajet.
+    private var safetyButton: some View {
+        Button {
+            showSafety = true
+        } label: {
+            Image(systemName: "shield.lefthalf.filled")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.warning)
+                .frame(width: 44, height: 44)
+                .background(Theme.surface.opacity(0.94), in: Circle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("Besoin d'aide : alerte 3117")
+    }
+
     private var voiceButton: some View {
         let voice = model.voice
         return Button {

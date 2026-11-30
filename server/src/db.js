@@ -89,6 +89,18 @@ function migrate(db) {
         updated_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS devices_user ON devices(user_id);
+      -- Ponctualité mesurée : par ligne, arrêt, type de jour (0 semaine, 1 samedi, 2 dimanche) et heure, le nombre de
+      -- passages, la somme des retards (s) et les retards de 5 min ou plus. Chaque nuit, tout pèse 3 % de moins.
+      CREATE TABLE IF NOT EXISTS punctuality (
+        line TEXT NOT NULL,
+        stop TEXT NOT NULL,
+        daytype INTEGER NOT NULL,
+        hour INTEGER NOT NULL,
+        n REAL NOT NULL,
+        sum REAL NOT NULL,
+        late REAL NOT NULL,
+        PRIMARY KEY (line, stop, daytype, hour)
+      );
       -- Alertes envoyées (une seule fois chacune).
       CREATE TABLE IF NOT EXISTS alerts (
         id TEXT PRIMARY KEY,
@@ -395,6 +407,34 @@ export class Store {
                                     VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .run(id, userId, alert.key, alert.kind, alert.title, alert.body, now);
     return Number(result.changes) === 1 ? { id, ...alert, createdAt: now } : null;
+  }
+
+  /** Ajoute des passages mesurés (relevé du fil de calcul de la carte). */
+  addPunctuality(rows) {
+    const statement = this.sql(`INSERT INTO punctuality (line, stop, daytype, hour, n, sum, late) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (line, stop, daytype, hour) DO UPDATE SET n = n + excluded.n, sum = sum + excluded.sum, late = late + excluded.late`);
+    for (const row of rows) statement.run(row.line, row.stop, row.daytype, row.hour, row.n, row.sum, row.late);
+  }
+
+  /** La ponctualité de lignes à des arrêts, chacune pour son créneau : [{ key, line, stop, daytype, hour }]. */
+  punctuality(entries) {
+    const statement = this.sql('SELECT n, sum, late FROM punctuality WHERE line = ? AND stop = ? AND daytype = ? AND hour = ?');
+    const result = {};
+    for (const { key, line, stop, daytype, hour } of entries) {
+      const row = statement.get(line, stop, daytype, hour);
+      if (row) result[key] = { n: row.n, sum: row.sum, late: row.late };
+    }
+    return result;
+  }
+
+  /** Chaque nuit : l'ancien pèse un peu moins (les travaux finis, les horaires changés s'effacent en quelques semaines). */
+  decayPunctuality(factor = 0.97) {
+    this.sql('UPDATE punctuality SET n = n * ?, sum = sum * ?, late = late * ?').run(factor, factor, factor);
+    this.sql('DELETE FROM punctuality WHERE n < 0.5').run();
+  }
+
+  alertExists(userId, key) {
+    return Boolean(this.sql('SELECT 1 FROM alerts WHERE user_id = ? AND key = ?').get(userId, key));
   }
 
   markDelivered(userId, ids, now) {

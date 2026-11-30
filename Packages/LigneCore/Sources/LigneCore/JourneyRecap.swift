@@ -139,7 +139,7 @@ public enum RouteSteps {
                                            details: ["Départ dans \(LigneFormat.duration(wait)), à \(LigneFormat.time(leg.departure))"],
                                            line: line, duration: wait))
                 }
-                steps.append(ride(leg, index: index))
+                steps.append(ride(leg, index: index, journey: journey))
 
             case .walk, .transfer:
                 guard leg.duration >= 30 else { continue }
@@ -147,15 +147,19 @@ public enum RouteSteps {
                     steps.append(change(at: legs[previous], walk: leg, next: legs[next], journey: journey, index: index))
                 } else if let next = nextTransit {
                     let target = place(legs[next].boardingStop?.name ?? leg.to?.name)
+                    var details = ["\(LigneFormat.duration(leg.duration)) à pied · \(LigneFormat.distance(leg.distance))"]
+                    if let access = leg.access { details.append("Entrez par l'\(access.label("accès"))") }
                     steps.append(RouteStep(id: "walk-\(index)", kind: .walk, legIndex: index, time: leg.departure, plannedTime: nil,
                                            title: "Marchez jusqu'à \(target)",
-                                           details: ["\(LigneFormat.duration(leg.duration)) à pied · \(LigneFormat.distance(leg.distance))"],
+                                           details: details,
                                            line: nil, duration: leg.duration))
                 } else {
                     let target = place(leg.to?.name ?? journey.destination?.name)
+                    var details = ["\(LigneFormat.duration(leg.duration)) à pied · \(LigneFormat.distance(leg.distance))"]
+                    if previousTransit != nil, let access = leg.access { details.insert("Prenez la \(access.label("sortie"))", at: 0) }
                     steps.append(RouteStep(id: "walk-\(index)", kind: .walk, legIndex: index, time: leg.departure, plannedTime: nil,
                                            title: "Marchez jusqu'à \(target)",
-                                           details: ["\(LigneFormat.duration(leg.duration)) à pied · \(LigneFormat.distance(leg.distance))"],
+                                           details: details,
                                            line: nil, duration: leg.duration))
                 }
 
@@ -173,12 +177,26 @@ public enum RouteSteps {
     /// « le RER B », « le métro 9 », « le bus 20 ».
     static func article(_ line: LineInfo) -> String { VoiceScript.line(line) }
 
-    static func ride(_ leg: Leg, index: Int) -> RouteStep {
+    static func ride(_ leg: Leg, index: Int, journey: Journey) -> RouteStep {
         let line = leg.line
         let first = leg.boardingStop, last = leg.alightingStop
         var details: [String] = []
         if let first { details.append("Montez à \(place(first.name)) · \(LigneFormat.time(first.departure))") }
         if let last { details.append("Descendez à \(place(last.name)) · \(LigneFormat.time(last.arrival))") }
+        // La ponctualité habituelle de cette ligne à cet arrêt, à cette heure.
+        if let reliability = leg.reliability { details.append(reliability.label) }
+        // Le bus le soir : descendre entre deux arrêts, sur demande.
+        if NightBus.offersStopOnRequest(leg) {
+            details.append("Après 22 h : descente à la demande entre deux arrêts, prévenez le conducteur")
+        }
+        // La sortie à prendre, et la voiture où monter pour en être au plus près.
+        if let exit = StationExits.exit(after: index, in: journey) {
+            var text = exit.label("Sortie")
+            if let position = StationExits.boardingPosition(for: leg, toward: exit), position != .partout {
+                text += " · \(position.advice.lowercased())"
+            }
+            details.append(text)
+        }
         var facts = ["\(LigneFormat.stops(leg.stopCount))", LigneFormat.duration(leg.duration)]
         if let mission = line?.headsign, (line?.mode == .rer || line?.mode == .train),
            mission.range(of: "^[A-Z]{4}$", options: .regularExpression) != nil {

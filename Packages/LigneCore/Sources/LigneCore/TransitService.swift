@@ -11,13 +11,16 @@ public struct JourneyRequest: Hashable, Sendable {
     public var date: Date?
     public var timeMode: TimeMode
     public var wheelchair: Bool
+    /// Plan B : lignes à éviter (identifiants Navitia « line:IDFM:C01384 »), interrompues ou perturbées.
+    public var avoidLines: [String]
 
-    public init(from: Place, to: Place, date: Date? = nil, timeMode: TimeMode = .departure, wheelchair: Bool = false) {
+    public init(from: Place, to: Place, date: Date? = nil, timeMode: TimeMode = .departure, wheelchair: Bool = false, avoidLines: [String] = []) {
         self.from = from
         self.to = to
         self.date = date
         self.timeMode = timeMode
         self.wheelchair = wheelchair
+        self.avoidLines = avoidLines
     }
 }
 
@@ -108,6 +111,7 @@ public final class PrimClient: TransitService, @unchecked Sendable {
         ]
         if let date = request.date { items.append(URLQueryItem(name: "datetime", value: NavitiaDate.format(date))) }
         if request.wheelchair { items.append(URLQueryItem(name: "wheelchair", value: "true")) }
+        for line in request.avoidLines.prefix(5) { items.append(URLQueryItem(name: "forbidden_uris[]", value: line)) }
         let response: NJourneysResponse = try await get("v2/navitia/journeys", items)
         if let error = response.error {
             if error.id == "no_solution" || error.id == "date_out_of_bounds" || error.id == "no_origin" || error.id == "no_destination" {

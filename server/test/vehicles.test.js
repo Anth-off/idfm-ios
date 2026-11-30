@@ -6,7 +6,7 @@ import { cleanCrowding, cleanProbe, createApp } from '../src/app.js';
 import { openStore } from '../src/db.js';
 import { vehicleService } from '../src/vehicles-service.js';
 import {
-  Network, VehicleTracker, decodeTrack, encodeTrack, lineCode, positionAt, queryObserved, queryVehicles, stopKeyFromId, stopKeyFromRef,
+  Network, VehicleTracker, decodeTrack, encodeTrack, lineCode, parisSlot, positionAt, queryObserved, queryVehicles, stopKeyFromId, stopKeyFromRef,
   vehicleDetail,
 } from '../src/vehicles.js';
 
@@ -319,4 +319,45 @@ test('affluence : nettoyage de ce qui est reçu', () => {
   assert.equal(cleanCrowding({ line: 'C00001', stop: 'gare', at: NOW / 1000, level: 2 }, NOW), null);
   assert.equal(cleanCrowding({ line: 'C00001', stop: 'Q:3', at: NOW / 1000, level: 0 }, NOW), null);
   assert.equal(cleanCrowding({ line: 'C00001', stop: 'Q:3', at: NOW / 1000 - 3600, level: 2 }, NOW), null, 'arrivée passée depuis une heure');
+});
+
+test('ponctualité : le retard mesuré à chaque arrêt passé, par créneau d\'une heure', () => {
+  assert.deepEqual(parisSlot(Date.parse('2026-11-30T08:10:00+01:00')), { daytype: 0, hour: 8 }, 'lundi 8 h');
+  assert.deepEqual(parisSlot(Date.parse('2026-12-05T23:30:00+01:00')), { daytype: 1, hour: 23 }, 'samedi');
+  assert.deepEqual(parisSlot(Date.parse('2026-12-06T00:30:00+01:00')), { daytype: 2, hour: 0 }, 'dimanche');
+  const tracker = new VehicleTracker(network());
+  // B prévu à +30 s, attendu à +60 s (30 s de retard) ; puis B disparaît : il est passé.
+  tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[2, 60, 30], [3, 240, 200]])]), NOW);
+  tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[3, 600, 200]])]), NOW + 90_000);
+  const rows = tracker.drainPunctuality();
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0], { line: 'C00001', stop: 'Q:2', daytype: 0, hour: 9, n: 1, sum: 30, late: 0 });
+  assert.equal(tracker.drainPunctuality().length, 0, 'relevé vidé');
+});
+
+test('API : ponctualité habituelle (au moins 20 passages)', async () => {
+  const store = openStore(':memory:');
+  const slot = parisSlot(NOW);
+  store.addPunctuality([{ line: 'C01742', stop: 'SP:45739', daytype: slot.daytype, hour: slot.hour, n: 30, sum: 30 * 240, late: 9 }]);
+  store.addPunctuality([{ line: 'C01742', stop: 'SP:45739', daytype: slot.daytype, hour: slot.hour, n: 10, sum: 0, late: 0 }]);
+  store.addPunctuality([{ line: 'C01384', stop: 'Q:22084', daytype: slot.daytype, hour: slot.hour, n: 5, sum: 600, late: 1 }]);
+  const server = createServer(createApp({ store, apple: null, config: { appToken: 'jeton-app' }, now: () => NOW }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const at = NOW / 1000;
+    const keys = encodeURIComponent(`C01742|SP:45739@${at},C01384|Q:22084@${at},C01742|SP:45739@${at + 7200},n'importe quoi`);
+    const response = await fetch(`${base}/v1/reliability?keys=${keys}`, { headers: { 'x-ligne-token': 'jeton-app' } });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.results[`C01742|SP:45739@${at}`], { n: 40, delay: 180, late: 0.23 });
+    assert.equal(body.results[`C01384|Q:22084@${at}`], undefined, 'trop peu de passages');
+    assert.equal(body.results[`C01742|SP:45739@${at + 7200}`], undefined, 'autre créneau');
+    store.decayPunctuality(0.5);
+    const [row] = Object.values(store.punctuality([{ key: 'k', line: 'C01742', stop: 'SP:45739', ...slot }]));
+    assert.equal(row.n, 20, 'l\'ancien pèse moins');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    store.close();
+  }
 });

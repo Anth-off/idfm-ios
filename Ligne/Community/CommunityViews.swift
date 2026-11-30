@@ -208,6 +208,44 @@ struct CrowdingPromptCard: View {
     }
 }
 
+/// Une information utile à ce moment du trajet, qu'on ferme d'un toucher (descente à la demande…).
+struct InfoCard: View {
+    let symbol: String
+    let title: String
+    let text: String
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Color(hex: "B48CFF"))
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                Text(text)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Fermer")
+        }
+        .padding(14)
+        .background(Theme.surfaceRaised.opacity(0.97), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+    }
+}
+
 /// L'affluence signalée à bord : « Bondé », en orange ; « Debout », « Places assises » plus discrets.
 struct CrowdBadge: View {
     let level: CrowdLevel

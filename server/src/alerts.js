@@ -79,11 +79,23 @@ export function computeAlerts({ now, habits, statuses, groups = [], settings = {
 
       if (options.alerts && until <= 60 && until >= -5) {
         for (const { line, disruption } of problems) {
+          const base = `${disruption.title ?? 'Trafic perturbé'} — ${capitalized(trip)}`;
           alerts.push({
             key: `perturbation:${here.date}:${routeKey}:${disruption.id}`,
             kind: 'disruption',
             title: `${shortLine(line)} ${disruption.level === 'blocked' ? 'interrompu' : 'perturbé'}`,
-            body: `${disruption.title ?? 'Trafic perturbé'} — ${capitalized(trip)} : pensez à partir plus tôt ou à passer par un autre chemin.`,
+            body: `${base} : pensez à partir plus tôt ou à passer par un autre chemin.`,
+            // Plan B : l'itinéraire qui évite cette ligne, calculé avant d'envoyer l'alerte (AlertEngine).
+            ...(line.id ? {
+              planB: {
+                origin: route.origin,
+                destination: route.destination,
+                avoid: [line.id],
+                at: Math.max(now, parisMidnight(here, 0).time + usual * 60_000),
+                usualDuration: route.averageMinutes ? route.averageMinutes * 60 : null,
+                base,
+              },
+            } : {}),
           });
         }
         const keys = new Set(route.lines.map(lineKey));
@@ -170,10 +182,11 @@ export function needsStatuses(profiles, now) {
 
 /** Calcule et envoie les alertes de tous les voyageurs, régulièrement. */
 export class AlertEngine {
-  constructor({ store, prim = null, push = null, now = () => Date.now(), log = () => {} }) {
+  constructor({ store, prim = null, push = null, planB = null, now = () => Date.now(), log = () => {} }) {
     this.store = store;
     this.prim = prim;
     this.push = push;
+    this.planB = planB;
     this.now = now;
     this.log = log;
     this.running = false;
@@ -242,6 +255,15 @@ export class AlertEngine {
       const sent = [];
       for (const profile of profiles) {
         for (const alert of computeAlerts({ now: time, habits: profile.habits, statuses, groups, settings: profile.settings })) {
+          // Plan B : seulement pour une alerte nouvelle (le Calculateur n'est pas sollicité toutes les 3 minutes).
+          if (alert.planB && this.planB?.configured && !this.store.alertExists(profile.id, alert.key)) {
+            const plan = await this.planB.compute(alert.planB);
+            if (plan) {
+              alert.body = `${alert.planB.base}. Plan B : ${plan.summary}.`;
+              alert.planB.summary = plan.summary;
+            }
+          }
+          if (alert.planB) delete alert.planB.base;
           const saved = this.store.addAlert(profile.id, alert, time);
           if (!saved) continue;
           sent.push({ userId: profile.id, ...saved });

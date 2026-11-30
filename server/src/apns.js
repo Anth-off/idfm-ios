@@ -52,6 +52,8 @@ export class APNs {
       aps: { alert: { title: alert.title, body: alert.body }, sound: 'default', 'thread-id': alert.kind },
       alertId: alert.id,
       kind: alert.kind,
+      // Plan B : de quoi ouvrir l'itinéraire de remplacement d'un toucher (gares de départ et d'arrivée, lignes évitées).
+      ...(alert.planB ? { planB: { origin: alert.planB.origin, destination: alert.planB.destination, avoid: alert.planB.avoid } } : {}),
     });
     return new Promise((resolve) => {
       let request;

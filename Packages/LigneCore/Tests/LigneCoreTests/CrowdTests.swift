@@ -162,6 +162,40 @@ final class CrowdTests: XCTestCase {
         XCTAssertEqual(asked, ["lines=C01100"], "une seule demande en 15 s, pour la seule ligne affichée")
     }
 
+    func testUsualDelayIsShownOnTheJourney() async throws {
+        let stops = [
+            StopTime(id: "stop_point:IDFM:monomodalStopPlace:45739", name: "Châtelet", coordinate: nil, arrival: t0, departure: t0, baseDeparture: t0),
+            StopTime(id: "stop_point:IDFM:2", name: "Gare de Lyon", coordinate: nil, arrival: t0.addingTimeInterval(300), departure: t0.addingTimeInterval(300)),
+        ]
+        let ride = Leg(id: "r", kind: .transit, departure: t0, arrival: t0.addingTimeInterval(300), from: nil, to: nil, line: rerA, stops: stops)
+        let key = try XCTUnwrap(Reliability.key(for: ride))
+        XCTAssertEqual(key, "C01742|SP:45739@\(Int(t0.timeIntervalSince1970))")
+        var asked: String?
+        StubURLProtocol.handler = { request in
+            if request.url?.path == "/v1/reliability" {
+                asked = request.url?.query
+                return (200, Data(#"{"results":{"\#(key)":{"n":40,"delay":240,"late":0.23}}}"#.utf8))
+            }
+            return (200, Data(#"{"at":1,"vehicles":[]}"#.utf8))
+        }
+        defer { StubURLProtocol.handler = nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let client = CrowdClient(baseURL: URL(string: "https://serveur.example")!, token: nil, session: URLSession(configuration: config))
+        let journey = Journey(id: "j", departure: t0, arrival: t0.addingTimeInterval(300), transfers: 0, walkingDuration: 0, fareCents: nil, status: nil, legs: [ride])
+        let service = CrowdCorrectedService(base: FixedJourneys(journeys: [journey]), client: client)
+        let place = Place(id: "p", name: "Ici", kind: .address, coordinate: nil)
+        let result = try await service.journeys(JourneyRequest(from: place, to: place))
+        let reliability = try XCTUnwrap(result[0].legs[0].reliability)
+        XCTAssertTrue(reliability.isOftenLate)
+        XCTAssertEqual(reliability.label, "D'habitude 4 min de retard à cette heure (23 % de retards de 5 min ou plus)")
+        XCTAssertNotNil(asked)
+        let step = try XCTUnwrap(RouteSteps.make(result[0]).first { $0.kind == .ride })
+        XCTAssertTrue(step.details.contains(reliability.label), "dans le détail de l'itinéraire")
+        XCTAssertEqual(Reliability(n: 30, delay: 20, late: 0.02).label, "D'habitude à l'heure à cette heure-ci")
+        XCTAssertTrue(Reliability(n: 30, delay: 20, late: 0.02).isDependable)
+    }
+
     func testClientSendsPositionsAndReadsObservedVehicles() async throws {
         var requests: [URLRequest] = []
         StubURLProtocol.handler = { request in
@@ -188,6 +222,18 @@ final class CrowdTests: XCTestCase {
         XCTAssertEqual(requests[0].value(forHTTPHeaderField: "X-Ligne-Token"), "jeton")
         XCTAssertTrue(requests[1].url?.absoluteString.contains("lines=C01100,C01742") == true)
     }
+}
+
+/// Un service qui donne toujours les mêmes itinéraires.
+private struct FixedJourneys: TransitService {
+    let journeys: [Journey]
+    var isDemo: Bool { false }
+    func places(matching query: String, near: Coordinate?) async throws -> [Place] { [] }
+    func journeys(_ request: JourneyRequest) async throws -> [Journey] { journeys }
+    func departures(stopPointID: String, lineID: String?, count: Int) async throws -> [Departure] { [] }
+    func arrivals(stopPointID: String, lineID: String, count: Int) async throws -> [Departure] { [] }
+    func platformHints(stopPointID: String) async throws -> [Departure] { [] }
+    func lineStatuses() async throws -> [LineStatus] { [] }
 }
 
 /// Un service qui donne toujours les mêmes passages.

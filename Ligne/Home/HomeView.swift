@@ -60,6 +60,8 @@ struct HomeView: View {
             .background(Theme.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showResults) { JourneyListView() }
+            // Plan B ouvert depuis une notification : directement les itinéraires.
+            .onChange(of: model.resultsRequest) { _, _ in showResults = true }
             .sheet(item: $picking) { field in
                 PlaceSearchView(field: field)
                     .presentationDragIndicator(.visible)

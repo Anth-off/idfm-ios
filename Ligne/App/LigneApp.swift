@@ -66,6 +66,8 @@ struct RootView: View {
                 .toolbarBackground(.visible, for: .tabBar)
         }
         .tint(Theme.text)
+        // Plan B ouvert depuis une notification : l'onglet Trajet.
+        .onChange(of: model.resultsRequest) { _, _ in tab = 0 }
         // Guidage en plein écran ; la croix le réduit sans arrêter le trajet.
         .fullScreenCover(isPresented: Binding(
             get: { model.guidance != nil && model.isGuidanceExpanded },

@@ -107,6 +107,24 @@ struct NSection: Decodable {
     let dataFreshness: String?
     let transferType: String?
     let links: [NLink]?
+    /// Marche : l'entrée ou la sortie de gare empruntée (nom, numéro, longueur du cheminement).
+    let vias: [NVia]?
+}
+
+struct NVia: Decodable {
+    let name: String?
+    let length: Int?
+    let traversalTime: Int?
+    let isEntrance: Bool?
+    let isExit: Bool?
+    let accessPoint: NAccessPoint?
+}
+
+struct NAccessPoint: Decodable {
+    let id: String?
+    let name: String?
+    let accessPointCode: String?
+    let coord: NCoord?
 }
 
 struct NDurations: Decodable {

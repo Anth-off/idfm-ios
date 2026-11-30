@@ -202,6 +202,29 @@ public struct LineInfo: Hashable, Codable, Sendable {
     }
 }
 
+/// Une entrée ou une sortie de gare : « Grande Arche », sortie 1, à 69 m du quai.
+public struct StationAccess: Hashable, Codable, Sendable {
+    public var name: String
+    /// Le numéro affiché dans la gare (« 1 »), s'il existe.
+    public var code: String?
+    public var coordinate: Coordinate?
+    /// Longueur du cheminement entre le quai et cet accès (m).
+    public var length: Double?
+
+    public init(name: String, code: String?, coordinate: Coordinate?, length: Double?) {
+        self.name = name
+        self.code = code
+        self.coordinate = coordinate
+        self.length = length
+    }
+
+    /// « sortie 1 « Grande Arche » », « sortie « Grande Arche » ».
+    public func label(_ noun: String) -> String {
+        let number = code.flatMap { $0.isEmpty ? nil : " \($0)" } ?? ""
+        return "\(noun)\(number) « \(name) »"
+    }
+}
+
 public struct StopTime: Hashable, Codable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -261,6 +284,10 @@ public struct Leg: Hashable, Codable, Identifiable, Sendable {
     public var observedAt: Date?
     /// Affluence à bord signalée par un voyageur (moins d'un quart d'heure), sinon nil.
     public var crowding: CrowdLevel?
+    /// Marche : l'entrée (avant une ligne) ou la sortie (après) de gare par où passe l'itinéraire.
+    public var access: StationAccess?
+    /// Ponctualité habituelle de cette ligne à l'arrêt de montée, à cette heure (mesurée par le serveur), sinon nil.
+    public var reliability: Reliability?
 
     public init(id: String, kind: Kind, departure: Date, arrival: Date, from: Place?, to: Place?, line: LineInfo? = nil, stops: [StopTime] = [], path: [Coordinate] = [], instructions: [String] = [], isRealtime: Bool = false, vehicleJourneyID: String? = nil, tripName: String? = nil) {
         self.id = id

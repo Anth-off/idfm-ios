@@ -81,6 +81,10 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
     public var distance: Double?
     /// La part de cette distance par mode (métro, RER, bus…), en mètres.
     public var distanceByMode: [String: Double]?
+    /// Arrivée prévue par l'horaire à la dernière descente (trajets guidés), pour le justificatif de retard.
+    public var plannedArrival: Date?
+    /// Retard à la dernière descente, en secondes (positif en retard).
+    public var arrivalDelay: TimeInterval?
 
     public init(id: String, start: Date, end: Date, origin: String, destination: String, lines: [LineInfo], source: Source,
                 isBusOnly: Bool = false, distance: Double? = nil, distanceByMode: [String: Double]? = nil) {
@@ -107,7 +111,10 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
             byMode[(leg.line?.mode ?? .other).rawValue, default: 0] += leg.rideDistance
         }
         let total = byMode.values.reduce(0, +)
-        return TripRecord(
+        // L'horaire prévu de la dernière descente, et le retard qu'on y a eu.
+        let alighting = last.alightingStop
+        let planned = alighting?.baseArrival ?? alighting?.baseDeparture
+        var record = TripRecord(
             id: "\(journey.id)-\(Int(first.departure.timeIntervalSince1970))",
             start: first.departure,
             end: min(end, journey.arrival),
@@ -119,6 +126,11 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
             distance: total > 0 ? total : nil,
             distanceByMode: total > 0 ? byMode : nil
         )
+        if finished, let planned, let actual = alighting?.arrival {
+            record.plannedArrival = planned
+            record.arrivalDelay = actual.timeIntervalSince(planned)
+        }
+        return record
     }
 
     public var fareKind: FareKind {

@@ -9,6 +9,7 @@ import { privacyPage } from './privacy.js';
 import { isRelayPath, sendWebResponse, toWebRequest } from './relay.js';
 import { supportPage } from './support.js';
 import { MODES as VEHICLE_MODES } from './vehicles-service.js';
+import { parisSlot } from './vehicles.js';
 import { createWeb } from './web.js';
 
 const DAY = 86400_000;
@@ -24,7 +25,7 @@ function publicUser(user) {
 }
 
 /** Requêtes fréquentes, comptées à l'heure plutôt qu'écrites une à une dans le journal. */
-const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding']);
+const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding', '/v1/reliability']);
 
 /**
  * L'affluence signalée à bord : la ligne, l'arrêt de descente (« Q:22084 » ou « SP:45739 ») et l'heure d'arrivée qui
@@ -489,6 +490,24 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       if (!report) throw new HTTPError(400, 'invalid_crowding', 'Affluence illisible');
       vehicles?.crowding(report);
       return { status: 202, body: { accepted: true } };
+    },
+
+    // Ponctualité mesurée : « d'habitude 4 min de retard à cette heure », d'après les passages relevés par la carte
+    // (heures prévues et réelles), au moins 20 passages pour le créneau d'une heure.
+    // Chaque clé : « ligne|arrêt@heure de passage (s) », par exemple « C01742|SP:45739@1796112000 ».
+    'GET /v1/reliability': (req, url) => {
+      requireAppToken(req);
+      const entries = [];
+      for (const key of (url.searchParams.get('keys') ?? '').split(',').slice(0, 30)) {
+        const match = /^(C\d{5})\|((?:Q|SP):\d{1,10})@(\d{9,11})$/.exec(key);
+        if (match) entries.push({ key, line: match[1], stop: match[2], ...parisSlot(Number(match[3]) * 1000) });
+      }
+      const results = {};
+      for (const [key, row] of Object.entries(store.punctuality(entries))) {
+        if (row.n < 20) continue;
+        results[key] = { n: Math.round(row.n), delay: Math.round(row.sum / row.n), late: Math.round((row.late / row.n) * 100) / 100 };
+      }
+      return { status: 200, body: { results } };
     },
 
     // Les véhicules recalés par les voyageurs, pour corriger les horaires affichés dans l'app.

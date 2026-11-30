@@ -9,6 +9,8 @@ struct HistoryView: View {
     @AppStorage("history.pass") private var passRaw = TransportPass.libertePlus.rawValue
     @AppStorage("history.reduced") private var reduced = false
     @State private var month = Date()
+    /// Le trajet dont on demande le justificatif de retard.
+    @State private var certificate: TripRecord?
     @State private var statement: SharedFile?
     @State private var showStats = ScreenshotMode.scene == .stats
     @Environment(AppModel.self) private var model
@@ -67,6 +69,15 @@ struct HistoryView: View {
                         TripHistoryRow(trip: trip, price: price(of: trip))
                             .swipeActions {
                                 Button(role: .destructive) { history.remove(trip) } label: { Label("Supprimer", systemImage: "trash") }
+                                if !trip.lines.isEmpty {
+                                    Button { certificate = trip } label: { Label("Justificatif", systemImage: "doc.badge.clock") }
+                                        .tint(Theme.position)
+                                }
+                            }
+                            .contextMenu {
+                                if !trip.lines.isEmpty {
+                                    Button { certificate = trip } label: { Label("Justificatif de retard", systemImage: "doc.badge.clock") }
+                                }
                             }
                     }
                 } header: {
@@ -110,6 +121,11 @@ struct HistoryView: View {
         }
         .navigationDestination(isPresented: $showStats) {
             StatsView(trips: trips, pass: pass, reduced: reduced)
+        }
+        .sheet(item: $certificate) { trip in
+            DelayCertificateSheet(trip: trip)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(item: $statement) { file in
             ActivityView(items: [file.url])

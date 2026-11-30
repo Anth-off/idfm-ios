@@ -90,6 +90,8 @@ final class GuidanceSession: Identifiable {
     private(set) var crowdAnswered = false
     /// Sections où l'affluence a été demandée (une fois par section).
     private(set) var crowdingAskedLegs: Set<String> = []
+    /// Sections où le rappel de la descente à la demande (bus le soir) a été lu.
+    private(set) var nightBusTipDismissed: Set<String> = []
     /// Signalements des voyageurs sur les lignes qui restent à prendre.
     private(set) var communityReports: [CommunityReport] = []
     /// Conseil de placement pour la prochaine ligne à prendre.
@@ -660,6 +662,43 @@ final class GuidanceSession: Identifiable {
         guard crowd != nil, !isDemo, !asksCrowdSharing, progress.phase == .riding, let leg = progress.leg,
               leg.kind == .transit, !crowdingAskedLegs.contains(leg.id) else { return false }
         return now >= leg.departure.addingTimeInterval(60) && now <= leg.arrival.addingTimeInterval(-30)
+    }
+
+    /// À l'arrivée, si le trajet a eu au moins 5 min de retard : de quoi demander un justificatif au transporteur.
+    var delayedTrip: TripRecord? {
+        guard !isDemo, let record = TripRecord.make(from: journey, endedAt: now), (record.arrivalDelay ?? 0) >= 300 else { return nil }
+        return record
+    }
+
+    /// La sortie à prendre en descendant de la section en cours (ou de la prochaine), et où monter dans la rame pour en
+    /// être au plus près (d'après la position de la sortie le long du quai).
+    var exitAdvice: (exit: StationAccess, position: BoardingPosition?)? {
+        let index: Int?
+        if progress.phase == .riding {
+            index = progress.legIndex
+        } else if let next = progress.nextTransitLeg {
+            index = journey.legs.firstIndex { $0.id == next.id }
+        } else {
+            index = nil
+        }
+        guard let index, let exit = StationExits.exit(after: index, in: journey) else { return nil }
+        return (exit, StationExits.boardingPosition(for: journey.legs[index], toward: exit))
+    }
+
+    /// Bus le soir (22 h – 6 h) : la descente à la demande entre deux arrêts, rappelée une fois par section.
+    private var nightBusLeg: Leg? {
+        let leg = progress.phase == .riding ? progress.leg : progress.nextTransitLeg
+        guard let leg, NightBus.offersStopOnRequest(leg) else { return nil }
+        return leg
+    }
+
+    var showsNightBusTip: Bool {
+        guard !isDemo, let leg = nightBusLeg else { return false }
+        return !nightBusTipDismissed.contains(leg.id) && !asksCrowdSharing && !asksCrowding
+    }
+
+    func dismissNightBusTip() {
+        if let leg = nightBusLeg { nightBusTipDismissed.insert(leg.id) }
     }
 
     /// L'affluence d'un toucher (nil : pas de réponse), rattachée par le serveur au véhicule où l'on est.
@@ -1670,7 +1709,9 @@ final class GuidanceSession: Identifiable {
         }
 
         do {
-            let options = try await service.journeys(JourneyRequest(from: from, to: destination, date: date))
+            // Recalcul : toujours sans escaliers si le voyageur l'a choisi.
+            let options = try await service.journeys(JourneyRequest(from: from, to: destination, date: date,
+                                                                    wheelchair: UserDefaults.standard.bool(forKey: "search.wheelchair")))
             let chosen = ride.flatMap { Journey.bestContinuation(options, ride: $0.leg, nextStop: $0.stop) }
                 ?? options.min(by: { $0.arrival < $1.arrival })
             guard let best = chosen else { return }

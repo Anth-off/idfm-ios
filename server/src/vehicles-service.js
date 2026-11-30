@@ -43,7 +43,7 @@ export function vehicleService({ snapshot = null, tracker = null, now = () => Da
 }
 
 /** Démarre le fil de calcul (redémarré une minute après un arrêt inattendu). */
-export function startVehicleService({ primKey, dir, interval = 90_000, log = () => {} }) {
+export function startVehicleService({ primKey, dir, interval = 90_000, log = () => {}, onPunctuality = () => {} }) {
   const service = vehicleService();
   let worker = null;
   let stopped = false;
@@ -58,6 +58,12 @@ export function startVehicleService({ primKey, dir, interval = 90_000, log = () 
         service.state.usage = message.usage;
       } else if (message.type === 'patch') {
         service.patch(message.vehicle);
+      } else if (message.type === 'punctuality') {
+        try {
+          onPunctuality(message.rows);
+        } catch (error) {
+          log(`ponctualité non enregistrée (${error.message})`);
+        }
       } else if (message.type === 'log') {
         log(message.line);
       }

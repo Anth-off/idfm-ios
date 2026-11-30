@@ -9,6 +9,7 @@ import { createApp } from './app.js';
 import { openStore } from './db.js';
 import { Prim } from './prim.js';
 import { createRelay } from './relay.js';
+import { PlanB } from './planb.js';
 import { startVehicleService } from './vehicles-service.js';
 
 function env(name, fallback = null) {
@@ -44,7 +45,8 @@ const push = new APNs({
   privateKey: env('APPLE_PUSH_KEY') ?? privateKey,
   topic: clientIds[0],
 });
-const engine = new AlertEngine({ store, prim, push, log });
+const planB = new PlanB({ prim, log });
+const engine = new AlertEngine({ store, prim, push, planB, log });
 engine.start(Number(env('ALERTS_INTERVAL_SECONDS', '300')) * 1000);
 
 // Carte en temps réel : la requête globale de PRIM (tout le réseau) toutes les 90 s, dans un fil à part.
@@ -54,6 +56,8 @@ const vehicles = env('PRIM_API_KEY') && env('VEHICLES') !== 'off'
     dir: join(dirname(databasePath), 'opendata'),
     interval: Number(env('VEHICLES_INTERVAL_SECONDS', '90')) * 1000,
     log,
+    // Ponctualité mesurée (passages aux arrêts), gardée en base pour « d'habitude +4 min à cette heure ».
+    onPunctuality: (rows) => store.addPunctuality(rows),
   })
   : null;
 
@@ -90,6 +94,7 @@ server.listen(port, () => {
   log(existsSync(new URL('../public/index.html', import.meta.url)) ? 'Site web : servi à la même adresse.' : 'Site web : pas encore construit (dossier public/ vide).');
 });
 
+let lastDecay = new Date().toISOString().slice(0, 10);
 // Les sessions expirées sont effacées toutes les heures.
 const cleanup = setInterval(() => {
   store.kvCleanup(Date.now());
@@ -101,6 +106,12 @@ const cleanup = setInterval(() => {
     map.served = 0;
     map.probes = 0;
     map.crowding = 0;
+  }
+  // Ponctualité : une fois par jour, l'ancien pèse 3 % de moins.
+  const day = new Date().toISOString().slice(0, 10);
+  if (day !== lastDecay) {
+    lastDecay = day;
+    store.decayPunctuality(0.97);
   }
   const removed = store.deleteExpiredSessions(Date.now());
   if (removed) log(`${removed} session(s) expirée(s) effacée(s)`);

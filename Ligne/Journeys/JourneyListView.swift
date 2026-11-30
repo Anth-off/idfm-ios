@@ -17,6 +17,7 @@ struct JourneyListView: View {
 
             ScrollView {
                 VStack(spacing: 12) {
+                    planB
                     SortPicker(selection: $model.sort)
                     content
                 }
@@ -98,6 +99,64 @@ struct JourneyListView: View {
             }
             Spacer()
             if model.isDemo { DemoBadge() }
+        }
+    }
+
+    /// Plan B : une ligne des itinéraires proposés est interrompue ou perturbée ? On propose de l'éviter ; les lignes
+    /// déjà évitées se remettent d'un toucher.
+    @ViewBuilder
+    private var planB: some View {
+        if model.journeyLoad == .loaded, let status = model.disruptedLinesInResults.first {
+            HStack(alignment: .top, spacing: 12) {
+                LineBadge(line: status.line, size: 28)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(status.line.displayName) \(status.level == .blocked ? "interrompu" : "perturbé")")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                    if let message = status.messages.first {
+                        Text(message)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.warningText)
+                            .lineLimit(3)
+                    }
+                    Button {
+                        Task { await model.avoid(status.line) }
+                    } label: {
+                        Label("Plan B : éviter \(status.line.displayName)", systemImage: "arrow.triangle.branch")
+                    }
+                    .buttonStyle(ChipButtonStyle())
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(Theme.warningBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .transition(.opacity)
+        }
+        if !model.avoidedLines.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Text("Plan B, sans :")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.muted)
+                    ForEach(model.avoidedLines, id: \.self) { line in
+                        Button {
+                            Task { await model.stopAvoiding(line) }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if line.code.isEmpty {
+                                    Text(line.modeName)
+                                } else {
+                                    LineBadge(line: line, size: 20)
+                                }
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 10, weight: .bold))
+                            }
+                        }
+                        .buttonStyle(ChipButtonStyle())
+                        .accessibilityLabel("Ne plus éviter \(line.code.isEmpty ? line.modeName : line.displayName)")
+                    }
+                }
+            }
         }
     }
 
@@ -191,6 +250,22 @@ struct JourneyCard: View {
     let isSelected: Bool
     var onShowDetail: (() -> Void)? = nil
 
+    /// Ponctualité mesurée à cette heure : « Souvent en retard » si une ligne l'est, « Fiable » si toutes le sont.
+    @ViewBuilder
+    private var reliabilityNote: some View {
+        let known = journey.transitLegs.compactMap(\.reliability)
+        if let worst = known.max(by: { $0.delay < $1.delay }), worst.isOftenLate {
+            Label("Souvent en retard à cette heure · \(max(1, Int((Double(worst.delay) / 60).rounded()))) min en moyenne",
+                  systemImage: "clock.badge.exclamationmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.warning)
+        } else if !known.isEmpty, known.count == journey.transitLegs.count, known.allSatisfy(\.isDependable) {
+            Label("Fiable à cette heure", systemImage: "checkmark.seal.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.live)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
@@ -223,6 +298,7 @@ struct JourneyCard: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            reliabilityNote
 
             if let first = journey.transitLegs.first, let line = first.line {
                 Rectangle().fill(Theme.divider).frame(height: 1)

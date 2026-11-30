@@ -4,6 +4,8 @@ import SwiftUI
 /// Panneau du bas : heure d'arrivée, progression du trajet, prochains arrêts et étape suivante.
 struct GuidanceSheet: View {
     let session: GuidanceSession
+    /// Le trajet en retard dont on demande le justificatif (à l'arrivée).
+    @State private var certificate: TripRecord?
     /// Replié : seulement l'heure d'arrivée et le lien vers le détail, pour laisser voir la carte.
     @Binding var isExpanded: Bool
     let onShowTransfer: () -> Void
@@ -194,6 +196,11 @@ struct GuidanceSheet: View {
         case .riding:
             VStack(alignment: .leading, spacing: 10) {
                 StopTimeline(stops: Array(p.upcomingStops.prefix(3)), alighting: p.leg?.alightingStop, now: session.now, color: Color(hex: p.leg?.line?.colorHex ?? "F2F4F7"))
+                if let advice = session.exitAdvice {
+                    Label("À la descente : \(advice.exit.label("sortie"))", systemImage: "door.right.hand.open")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                }
                 stationMenu
             }
         case .walking, .transfer, .waiting, .notStarted:
@@ -215,14 +222,35 @@ struct GuidanceSheet: View {
                         if let tip = session.boardingTip {
                             BoardingTipLabel(tip: tip)
                                 .padding(.top, 2)
+                        } else if let advice = session.exitAdvice, let position = advice.position, position != .partout {
+                            // Sans avis des voyageurs : d'après la position de la sortie le long du quai.
+                            Label("\(position.advice) pour la \(advice.exit.label("sortie"))", systemImage: position.symbol)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.live)
+                                .padding(.top, 2)
                         }
                     }
                 }
             }
         case .arrived:
-            Text("Bonne journée ! Le suivi s'arrête tout seul dans quelques minutes.")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textSecondary)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Bonne journée ! Le suivi s'arrête tout seul dans quelques minutes.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
+                if let trip = session.delayedTrip {
+                    Button {
+                        certificate = trip
+                    } label: {
+                        Label("\(Int(((trip.arrivalDelay ?? 0) / 60).rounded())) min de retard : justificatif", systemImage: "doc.badge.clock")
+                    }
+                    .buttonStyle(ChipButtonStyle())
+                }
+            }
+            .sheet(item: $certificate) { trip in
+                DelayCertificateSheet(trip: trip)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
         }
     }
 

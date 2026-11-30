@@ -73,4 +73,36 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     ) async -> UNNotificationPresentationOptions {
         [.banner, .sound, .list]
     }
+
+    /// Plan B d'une alerte de perturbation (envoyé par le serveur) : gares du trajet habituel et lignes à éviter.
+    struct PlanB: Sendable, Equatable {
+        let origin: String
+        let destination: String
+        let avoid: [String]
+    }
+
+    /// Ouvre le plan B (posé par AppModel) ; gardé s'il arrive avant (app lancée par la notification).
+    var onPlanB: ((PlanB) -> Void)? {
+        didSet {
+            if let onPlanB, let pendingPlanB {
+                self.pendingPlanB = nil
+                onPlanB(pendingPlanB)
+            }
+        }
+    }
+    private var pendingPlanB: PlanB?
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        guard let plan = info["planB"] as? [String: Any],
+              let origin = plan["origin"] as? String, let destination = plan["destination"] as? String else { return }
+        let request = PlanB(origin: origin, destination: destination, avoid: plan["avoid"] as? [String] ?? [])
+        await MainActor.run {
+            if let onPlanB = NotificationService.shared.onPlanB {
+                onPlanB(request)
+            } else {
+                NotificationService.shared.pendingPlanB = request
+            }
+        }
+    }
 }

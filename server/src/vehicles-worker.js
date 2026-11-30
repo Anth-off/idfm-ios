@@ -60,6 +60,11 @@ parentPort.on('message', (message) => {
 await refreshNetwork();
 await poll();
 setInterval(poll, interval);
+// Ponctualité : les passages mesurés partent au fil principal (qui les garde en base) toutes les 10 minutes.
+setInterval(() => {
+  const rows = tracker?.drainPunctuality() ?? [];
+  if (rows.length) parentPort.postMessage({ type: 'punctuality', rows });
+}, 600_000);
 // Les données ouvertes changent au plus une fois par jour : on regarde toutes les heures si elles ont un jour.
 setInterval(() => {
   if (Date.now() - networkAt > 86_400_000) refreshNetwork();

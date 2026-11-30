@@ -348,6 +348,43 @@ public struct CrowdRecorder: Sendable {
     }
 }
 
+/// La ponctualité habituelle d'une ligne à un arrêt, pour ce créneau d'une heure (jour de semaine, samedi ou
+/// dimanche), mesurée par le serveur sur les dernières semaines : retard moyen et part des passages en retard de
+/// 5 min ou plus. Seulement les lignes dont l'heure prévue est publiée (RER C, D, E, Transilien, une partie des bus).
+public struct Reliability: Codable, Hashable, Sendable {
+    /// Passages mesurés (pondérés : les plus récents comptent plus).
+    public var n: Int
+    /// Retard moyen (s).
+    public var delay: Int
+    /// Part des passages en retard de 5 min ou plus (0 à 1).
+    public var late: Double
+
+    public init(n: Int, delay: Int, late: Double) {
+        self.n = n
+        self.delay = delay
+        self.late = late
+    }
+
+    public var isOftenLate: Bool { delay >= 180 || late >= 0.25 }
+    public var isDependable: Bool { delay < 60 && late <= 0.05 }
+
+    /// « D'habitude 4 min de retard à cette heure (23 % de retards de 5 min ou plus) ».
+    public var label: String {
+        let minutes = Int((Double(delay) / 60).rounded())
+        let share = Int((late * 100).rounded())
+        if minutes == 0 { return share >= 5 ? "D'habitude à l'heure à cette heure-ci (\(share) % de retards de 5 min ou plus)" : "D'habitude à l'heure à cette heure-ci" }
+        return "D'habitude \(minutes) min de retard à cette heure (\(share) % de retards de 5 min ou plus)"
+    }
+
+    /// La clé d'une section : sa ligne, son arrêt de montée et l'heure de départ (« C01742|SP:45739@1796112000 »).
+    public static func key(for leg: Leg) -> String? {
+        guard leg.kind == .transit, let line = CrowdCorrection.lineCode(leg.line?.id), let boarding = leg.boardingStop,
+              let stop = CrowdCorrection.stopKey(boarding.id) else { return nil }
+        let time = boarding.baseDeparture ?? boarding.departure
+        return "\(line)|\(stop)@\(Int(time.timeIntervalSince1970))"
+    }
+}
+
 /// Client du partage à bord (serveur de l'app, jeton de l'app comme pour la carte).
 public final class CrowdClient: @unchecked Sendable {
     public let baseURL: URL
@@ -384,6 +421,22 @@ public final class CrowdClient: @unchecked Sendable {
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
             throw TransitError.server("Affluence non envoyée")
         }
+    }
+
+    /// La ponctualité habituelle de ces sections (clés de `Reliability.key`), au plus 30 ; celles qui n'ont pas assez de
+    /// passages mesurés n'y sont pas.
+    public func reliability(keys: Set<String>) async throws -> [String: Reliability] {
+        guard !keys.isEmpty,
+              var components = URLComponents(url: baseURL.appendingPathComponent("v1/reliability"), resolvingAgainstBaseURL: false) else { return [:] }
+        components.queryItems = [URLQueryItem(name: "keys", value: keys.sorted().prefix(30).joined(separator: ","))]
+        guard let url = components.url else { return [:] }
+        var request = URLRequest(url: url, timeoutInterval: 4)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token { request.setValue(token, forHTTPHeaderField: "X-Ligne-Token") }
+        let (data, response) = try await session.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else { return [:] }
+        struct Body: Decodable { let results: [String: Reliability]? }
+        return (try? JSONDecoder().decode(Body.self, from: data).results) ?? [:]
     }
 
     /// Les véhicules recalés de ces lignes (au plus 30).
@@ -423,6 +476,28 @@ actor ObservedCache {
     }
 }
 
+/// La ponctualité habituelle déjà demandée, gardée une heure (elle bouge à peine) ; après un échec, une minute de pause.
+actor ReliabilityCache {
+    private var entries: [String: (at: Date, value: Reliability?)] = [:]
+    private var pausedUntil = Date.distantPast
+
+    func values(keys: Set<String>, now: Date, fetch: @Sendable (Set<String>) async throws -> [String: Reliability]) async -> [String: Reliability] {
+        let missing = keys.filter { key in entries[key].map { now.timeIntervalSince($0.at) >= 3600 } ?? true }
+        if !missing.isEmpty, now >= pausedUntil {
+            do {
+                let found = try await fetch(Set(missing))
+                for key in missing { entries[key] = (now, found[key]) }
+                if entries.count > 2000 { entries = entries.filter { now.timeIntervalSince($0.value.at) < 3600 } }
+            } catch {
+                pausedUntil = now.addingTimeInterval(60)
+            }
+        }
+        var result: [String: Reliability] = [:]
+        for key in keys { if let value = entries[key]?.value { result[key] = value } }
+        return result
+    }
+}
+
 /// Un service de transport dont les horaires sont corrigés par les véhicules que des voyageurs à bord ont recalés :
 /// prochains passages, arrivées, itinéraires (et donc le guidage). Lire ces corrections n'envoie rien de personnel :
 /// seulement les lignes concernées.
@@ -430,6 +505,7 @@ public final class CrowdCorrectedService: TransitService, @unchecked Sendable {
     private let base: TransitService
     private let client: CrowdClient
     private let cache = ObservedCache()
+    private let reliabilityCache = ReliabilityCache()
 
     public init(base: TransitService, client: CrowdClient) {
         self.base = base
@@ -444,7 +520,24 @@ public final class CrowdCorrectedService: TransitService, @unchecked Sendable {
 
     public func journeys(_ request: JourneyRequest) async throws -> [Journey] {
         let journeys = try await base.journeys(request)
-        return CrowdCorrection.apply(await observed(CrowdCorrection.lines(of: journeys)), to: journeys)
+        let corrected = CrowdCorrection.apply(await observed(CrowdCorrection.lines(of: journeys)), to: journeys)
+        return await withReliability(corrected)
+    }
+
+    /// Chaque section en transport reçoit sa ponctualité habituelle (« d'habitude 4 min de retard à cette heure »).
+    private func withReliability(_ journeys: [Journey]) async -> [Journey] {
+        let keys = Set(journeys.flatMap(\.legs).compactMap(Reliability.key(for:)))
+        guard !keys.isEmpty else { return journeys }
+        let client = self.client
+        let found = await reliabilityCache.values(keys: keys, now: Date()) { keys in try await client.reliability(keys: keys) }
+        guard !found.isEmpty else { return journeys }
+        return journeys.map { journey in
+            var copy = journey
+            for index in copy.legs.indices {
+                if let key = Reliability.key(for: copy.legs[index]) { copy.legs[index].reliability = found[key] }
+            }
+            return copy
+        }
     }
 
     public func departures(stopPointID: String, lineID: String?, count: Int) async throws -> [Departure] {

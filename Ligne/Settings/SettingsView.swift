@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @AppStorage(GuidanceSession.senderKey) private var senderName = ""
     @AppStorage(CrowdSharing.enabledKey) private var crowdSharing = false
+    @State private var showSafety = false
     @AppStorage(WelcomeView.seenKey) private var welcomeSeen = true
     @State private var showProfile = false
     @AppStorage(AlertSettings.enabledKey) private var alertsEnabled = true
@@ -148,6 +149,26 @@ struct SettingsView: View {
                      : "Le guidage continue écran verrouillé ou dans une autre app (flèche bleue en haut de l'écran). Si iOS ferme l'app en route, le trajet reprend dès que vous la rouvrez. Fermée en la balayant, elle s'arrête vraiment : plus de GPS ni de flèche bleue.")
             }
 
+            Section {
+                Toggle("Itinéraires sans escaliers", isOn: Binding(get: { model.wheelchair }, set: { model.wheelchair = $0 }))
+            } header: {
+                Text("Accessibilité")
+            } footer: {
+                Text("Fauteuil roulant, poussette, valise : seuls les itinéraires accessibles sont proposés, y compris quand le trajet est recalculé en route. Les itinéraires indiquent aussi l'entrée et la sortie de gare à prendre, et où monter dans la rame pour sortir au plus près. L'état des ascenseurs en temps réel n'est pas encore pris en compte : vérifiez-le sur place en cas de doute.")
+            }
+
+            Section {
+                Button {
+                    showSafety = true
+                } label: {
+                    Label("Alerte 3117 et SMS au 31177", systemImage: "shield.lefthalf.filled")
+                }
+            } header: {
+                Text("Sécurité")
+            } footer: {
+                Text("Victime ou témoin d'une agression, d'un harcèlement ou d'une situation dangereuse : le 3117 (appel gratuit, 24 h/24) et le SMS au 31177 fonctionnent sur tout le réseau francilien. Pendant un trajet guidé, le bouton bouclier prépare le SMS avec la ligne, le train et les arrêts. En cas d'urgence vitale : 17, 15, 18 ou 112.")
+            }
+
             if model.crowdClient != nil {
                 Section {
                     Toggle("Partager la position de ma rame", isOn: $crowdSharing)
@@ -224,6 +245,11 @@ struct SettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background.ignoresSafeArea())
+        .sheet(isPresented: $showSafety) {
+            SafetySheet(message: SafetyAlert.message(leg: nil, nextStop: nil))
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $showProfile) {
             ProfileView()
                 .presentationDragIndicator(.visible)

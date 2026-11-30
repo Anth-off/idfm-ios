@@ -102,7 +102,7 @@ enum NavitiaMapper {
         } else {
             path = rawPath
         }
-        return Leg(
+        var leg = Leg(
             id: s.id ?? "section-\(index)",
             kind: kind,
             departure: departure,
@@ -117,6 +117,12 @@ enum NavitiaMapper {
             vehicleJourneyID: kind == .transit ? vehicleJourney(in: s.links) : nil,
             tripName: kind == .transit ? nonEmpty(s.displayInformations?.tripShortName) : nil
         )
+        // La marche passe par une entrée ou une sortie de gare précise : PRIM la choisit au plus près.
+        if kind == .walk, let via = s.vias?.first, let name = nonEmpty(via.accessPoint?.name ?? via.name) {
+            leg.access = StationAccess(name: name, code: nonEmpty(via.accessPoint?.accessPointCode),
+                                       coordinate: via.accessPoint?.coord?.coordinate, length: via.length.map(Double.init))
+        }
+        return leg
     }
 
     static func journey(_ j: NJourney, index: Int) -> Journey? {
