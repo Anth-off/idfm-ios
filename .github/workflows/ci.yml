@@ -114,6 +114,10 @@ jobs:
         env:
           PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
         run: python3 scripts/sonde_prim.py "$RUNNER_TEMP/sonde"
+      - name: Requête globale (tout le réseau)
+        env:
+          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+        run: python3 scripts/sonde_globale.py "$RUNNER_TEMP/sonde/globale"
       - name: Garder les réponses (artefact)
         uses: actions/upload-artifact@v4
         with:
