@@ -430,8 +430,8 @@ struct EntryRow: View {
             let name = setup.consumable(entry.consumableID, machineID: entry.machineID)?.name ?? "Consommable"
             return "\(name) · \(machine ?? "?")"
         case .pallet:
-            let name = setup.consumable(entry.consumableID, machineID: entry.machineID)?.name.lowercased() ?? ""
-            return "Palette \(name) · \(machine ?? "?")"
+            let name = setup.consumable(entry.consumableID, machineID: entry.machineID)?.name ?? "consommable"
+            return "Palette \(Fmt.ofNoun(name)) · \(machine ?? "?")"
         case .custom:
             return setup.action(entry.actionID)?.name ?? "Action"
         case .conveyor:

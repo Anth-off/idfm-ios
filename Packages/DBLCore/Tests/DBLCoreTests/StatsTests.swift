@@ -97,5 +97,8 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(Fmt.dayTitle(TestClock.at(5, 2), calendar: calendar), "Lundi 30 novembre")
         XCTAssertEqual(Fmt.mondayBasedWeekday(TestClock.at(5, 2), calendar: calendar), 1)
         XCTAssertEqual(Fmt.relativeDay(TestClock.at(5, 2), now: TestClock.at(18, 0), calendar: calendar), "Aujourd'hui")
+        XCTAssertEqual(Fmt.ofNoun("Papier"), "de papier")
+        XCTAssertEqual(Fmt.ofNoun("Étiquettes"), "d'étiquettes")
+        XCTAssertEqual(Fmt.lowercasedName("ID Pack"), "ID Pack")
     }
 }

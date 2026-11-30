@@ -34,7 +34,7 @@ struct MachineCard: View {
                                 title: palletTitle(consumable),
                                 tint: Palette.pallet,
                                 count: report.count(.pallet, machineID: machine.id, consumableID: consumable.id),
-                                retroTitle: "Palette \(consumable.name.lowercased()) · \(machine.name)",
+                                retroTitle: "Palette \(Fmt.ofNoun(consumable.name)) · \(machine.name)",
                                 action: { model.logPallet(machineID: machine.id, consumableID: consumable.id) },
                                 retro: { date in model.logPallet(machineID: machine.id, consumableID: consumable.id, at: date) }
                             )
@@ -62,7 +62,7 @@ struct MachineCard: View {
     /// « Palette », ou « Palette papier » quand la machine a plusieurs consommables sur palette.
     private func palletTitle(_ consumable: Consumable) -> String {
         let palletCount = machine.consumables.filter(\.usesPallets).count
-        return palletCount > 1 ? "Palette \(consumable.name.lowercased())" : "Palette"
+        return palletCount > 1 ? "Palette \(Fmt.lowercasedName(consumable.name))" : "Palette"
     }
 }
 

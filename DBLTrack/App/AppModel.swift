@@ -62,9 +62,9 @@ final class AppModel {
     private(set) var prefs: Preferences
     var problem: String?
 
-    @ObservationIgnored let calendar = Calendar.current
-    @ObservationIgnored private let store: JournalStore
-    @ObservationIgnored private let liveActivity = LiveActivityManager()
+    let calendar = Calendar.current
+    private let store: JournalStore
+    private let liveActivity = LiveActivityManager()
     @ObservationIgnored private var isActive = true
 
     private init() {
@@ -145,9 +145,9 @@ final class AppModel {
             haptic(.tap)
             var detail = startDetail(result, fallback: nil)
             if let closed = result.closed.first {
-                detail = "\(closed.kind == .toilet ? "Toilettes" : "Pause") terminée (\(Fmt.duration(closed.duration(now: Date()))))"
+                detail = "\(closed.kind == .toilet ? "Toilettes terminées" : "Pause terminée") (\(Fmt.duration(closed.duration(now: Date()))))"
             }
-            commit(Toast(symbol: kind.symbol, tint: tint, title: isToilet ? "Toilettes" : "Pause", detail: detail ?? "Touchez encore pour terminer", undo: result.undo))
+            commit(Toast(symbol: kind.symbol, tint: tint, title: isToilet ? "Toilettes" : "Pause", detail: detail ?? "Touche encore pour terminer", undo: result.undo))
         case .ended:
             haptic(.success)
             let duration = result.entry.map { $0.duration(now: Date()) } ?? 0
@@ -183,7 +183,7 @@ final class AppModel {
         commit(Toast(
             symbol: EntryKind.refill.symbol,
             tint: Palette.refill,
-            title: "\(consumable?.name ?? "Consommable") rempli · \(machineName(machineID))",
+            title: "Remplissage \(Fmt.lowercasedName(consumable?.name ?? "consommable")) · \(machineName(machineID))",
             detail: startDetail(result, fallback: "\(Fmt.ordinal(count)) remplissage aujourd'hui"),
             undo: result.undo
         ))
@@ -198,7 +198,7 @@ final class AppModel {
         commit(Toast(
             symbol: EntryKind.pallet.symbol,
             tint: Palette.pallet,
-            title: "Palette changée · \(consumable?.name ?? "") \(machineName(machineID))",
+            title: "Palette \(Fmt.ofNoun(consumable?.name ?? "consommable")) · \(machineName(machineID))",
             detail: startDetail(result, fallback: "\(Fmt.ordinal(count)) palette aujourd'hui"),
             undo: result.undo
         ))

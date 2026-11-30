@@ -73,6 +73,22 @@ public enum Fmt {
         "\(n) \(n > 1 ? plural : singular)"
     }
 
+    /// « coiffes » (minuscule, sauf sigles comme « ID Pack »).
+    public static func lowercasedName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let first = trimmed.first, trimmed.count > 1 else { return trimmed }
+        let second = trimmed[trimmed.index(after: trimmed.startIndex)]
+        if first.isUppercase && second.isUppercase { return trimmed }
+        return first.lowercased() + trimmed.dropFirst()
+    }
+
+    /// « de papier », « d'étiquettes ».
+    public static func ofNoun(_ name: String) -> String {
+        let noun = lowercasedName(name)
+        guard let first = noun.lowercased().first else { return "de \(noun)" }
+        return "aeiouyhàâéèêëîïôûü".contains(first) ? "d'\(noun)" : "de \(noun)"
+    }
+
     /// 1 = lundi … 7 = dimanche.
     public static func mondayBasedWeekday(_ date: Date, calendar: Calendar) -> Int {
         let weekday = calendar.component(.weekday, from: date) // 1 = dimanche
