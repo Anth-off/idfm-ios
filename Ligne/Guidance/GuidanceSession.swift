@@ -330,6 +330,9 @@ final class GuidanceSession: Identifiable {
     /// `resumed` : trajet repris au lancement de l'app (pas de « C'est parti » une seconde fois).
     func start(resumed: Bool = false) {
         expectedArrival = journey.arrival
+        // Trajet retiré de l'écran verrouillé (ou Live Activity fermée par iOS) : on ne le suit plus,
+        // la localisation s'arrête avec lui.
+        activity.onDismissed = { [weak self] in self?.dismissedFromLockScreen() }
         if !isDemo {
             // Les fonds de carte des lignes souterraines, tant que le réseau est bon.
             MapTilePrefetcher.shared.prefetch(journey)
@@ -465,6 +468,13 @@ final class GuidanceSession: Identifiable {
         Task { await NotificationService.shared.notifyNow(id: "ligne.guidance.ended", title: "Guidage arrêté", body: body, minimumInterval: 0) }
         onEnded?()
         return true
+    }
+
+    private func dismissedFromLockScreen() {
+        guard !isStopped, !finished else { return }
+        TripJournal.shared.log("trajet retiré de l'écran verrouillé : guidage arrêté")
+        stop(record: !boardedLegs.isEmpty)
+        onEnded?()
     }
 
     /// Le voyageur suit le trajet (montée constatée, itinéraire choisi par lui) : les compteurs repartent de zéro.

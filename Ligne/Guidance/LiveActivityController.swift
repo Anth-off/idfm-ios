@@ -5,9 +5,40 @@ import LigneCore
 /// Démarre, met à jour et termine la Live Activity du trajet (écran verrouillé et Dynamic Island).
 @MainActor
 final class LiveActivityController {
-    private var activity: Activity<TripActivityAttributes>?
+    private var activity: Activity<TripActivityAttributes>? {
+        didSet { if activity?.id != oldValue?.id { watch(activity) } }
+    }
+    /// Appelé quand la Live Activity disparaît sans que l'app l'ait terminée : balayée de l'écran
+    /// verrouillé, ou fermée par iOS (au bout de 8 heures). Le trajet n'est alors plus suivi.
+    var onDismissed: (() -> Void)?
+    private var watcher: Task<Void, Never>?
+    private var endingByApp = false
+
+    private func watch(_ activity: Activity<TripActivityAttributes>?) {
+        watcher?.cancel()
+        guard let activity else { return }
+        watcher = Task { [weak self] in
+            for await state in activity.activityStateUpdates {
+                guard !Task.isCancelled, let self else { return }
+                guard state == .dismissed || state == .ended else { continue }
+                guard !self.endingByApp, self.activity?.id == activity.id else { return }
+                self.activity = nil
+                self.onDismissed?()
+                return
+            }
+        }
+    }
+
+    /// Les Live Activities d'un trajet qui n'est plus guidé (app fermée par iOS en plein trajet) :
+    /// retirées tout de suite.
+    static func endOrphans() async {
+        for activity in Activity<TripActivityAttributes>.activities {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
 
     func start(destination: String, state: TripActivityAttributes.ContentState, staleDate: Date?) {
+        endingByApp = false
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         // Trajet repris (app relancée, parfois en arrière-plan où iOS interdit d'en créer une) :
         // on reprend la Live Activity déjà affichée au lieu de la fermer.
@@ -41,6 +72,8 @@ final class LiveActivityController {
 
     func end(state: TripActivityAttributes.ContentState?, dismissAfter seconds: TimeInterval) async {
         guard let activity else { return }
+        endingByApp = true
+        watcher?.cancel()
         let content = state.map { ActivityContent(state: $0, staleDate: nil) }
         let policy: ActivityUIDismissalPolicy = seconds > 0 ? .after(Date().addingTimeInterval(seconds)) : .immediate
         await activity.end(content, dismissalPolicy: policy)

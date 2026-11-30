@@ -197,6 +197,9 @@ struct SettingsView: View {
                 .padding(.vertical, 4)
                 Button("Revoir la présentation") { welcomeSeen = false }
                 LabeledContent("Position utilisée", value: model.location.isGuiding ? "oui, trajet guidé en cours" : "non")
+                if model.guidance != nil {
+                    Button("Arrêter le trajet en cours", role: .destructive) { model.stopGuidance() }
+                }
                 Text("Données : Île-de-France Mobilités, via la plateforme PRIM (API Navitia).")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
@@ -204,7 +207,7 @@ struct SettingsView: View {
             } header: {
                 Text("À propos")
             } footer: {
-                Text("\(AppInfo.name) est une application indépendante : elle n'est ni éditée ni approuvée par Île-de-France Mobilités, la RATP ou la SNCF.\n\nHors trajet guidé, l'app lit votre position une seule fois à l'ouverture. Une flèche en haut de l'écran qui reste après l'avoir fermée vient d'une autre app ou d'un service d'iOS : Réglages › Confidentialité et sécurité › Service de localisation montre, d'une flèche violette, qui l'a utilisée récemment.")
+                Text("\(AppInfo.name) est une application indépendante : elle n'est ni éditée ni approuvée par Île-de-France Mobilités, la RATP ou la SNCF.\n\nHors trajet guidé, l'app lit votre position une seule fois à l'ouverture. Pendant un trajet guidé, la flèche bleue d'iOS en haut de l'écran montre que le suivi continue écran verrouillé : elle disparaît à l'arrivée, quand vous arrêtez le trajet, ou si vous le retirez de l'écran verrouillé.")
             }
         }
         .scrollContentBackground(.hidden)

@@ -8,12 +8,15 @@ import UIKit
 /// Hors guidage : une position ponctuelle, précise à ~10 m, pour partir d'où l'on est.
 /// Pendant le guidage : GPS à la meilleure précision, mis à jour en continu (même à l'arrêt),
 /// avec la boussole pour orienter la flèche vers le quai. Le suivi continue écran verrouillé
-/// (mode « location » en arrière-plan) pour garder la Live Activity à jour.
+/// (mode « location » en arrière-plan) pour garder la Live Activity à jour : c'est la flèche bleue
+/// d'iOS, qui disparaît dès que le suivi s'arrête ou que l'app est fermée.
+///
+/// Pas de « session d'activité en arrière-plan » (CLBackgroundActivitySession) : iOS la garde ouverte
+/// quand l'app est fermée en plein trajet (mise à jour, mémoire) et affiche alors la flèche bleue dans la
+/// Dynamic Island en permanence. Le suivi classique, lancé app ouverte, continue très bien écran verrouillé.
 @Observable
 final class LocationService: NSObject, CLLocationManagerDelegate {
     private let manager: CLLocationManager
-    /// Garde le suivi actif écran verrouillé, même avec l'autorisation « Pendant l'utilisation » (iOS 17).
-    private var backgroundSession: CLBackgroundActivitySession?
 
     private(set) var authorization: CLAuthorizationStatus
     private(set) var location: CLLocation?
@@ -45,6 +48,25 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.stopMonitoringSignificantLocationChanges()
         manager.stopMonitoringVisits()
         for region in manager.monitoredRegions { manager.stopMonitoring(for: region) }
+        Self.closeLeftoverSession()
+    }
+
+    /// Ferme la session d'arrière-plan qu'une version précédente a pu laisser ouverte (flèche bleue
+    /// permanente dans la Dynamic Island) : on la reprend pour la fermer aussitôt.
+    private static func closeLeftoverSession() {
+        CLBackgroundActivitySession().invalidate()
+    }
+
+    /// Hors trajet guidé : plus aucun suivi, rien en arrière-plan (appelé à chaque retour au premier plan
+    /// et à chaque passage en arrière-plan quand aucun trajet n'est guidé). Au premier plan, on ferme
+    /// aussi une éventuelle session d'arrière-plan restée ouverte.
+    func releaseAll(foreground: Bool) {
+        guard !isGuiding else { return }
+        manager.stopUpdatingLocation()
+        manager.stopUpdatingHeading()
+        manager.allowsBackgroundLocationUpdates = false
+        manager.showsBackgroundLocationIndicator = false
+        if foreground { Self.closeLeftoverSession() }
     }
 
     var isAuthorized: Bool {
@@ -163,8 +185,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "Guidage")
         }
         manager.startUpdatingLocation()
-        // Le suivi continue en arrière-plan (indicateur bleu), sans dépendre de l'écran allumé.
-        if backgroundSession == nil { backgroundSession = CLBackgroundActivitySession() }
+        // Le suivi continue en arrière-plan (flèche bleue d'iOS) tant que le trajet dure, puis s'arrête.
         // Pas d'inscription aux « changements de position importants » : elle faisait relancer Ligne par iOS
         // en arrière-plan après qu'on l'avait fermée (flèche bleue toujours là). Fermée, Ligne reste fermée.
         if CLLocationManager.headingAvailable() {
@@ -204,8 +225,6 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         headingActive = false
         manager.stopUpdatingLocation()
         manager.stopMonitoringSignificantLocationChanges()
-        backgroundSession?.invalidate()
-        backgroundSession = nil
         manager.stopUpdatingHeading()
         manager.allowsBackgroundLocationUpdates = false
         manager.showsBackgroundLocationIndicator = false
