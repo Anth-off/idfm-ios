@@ -165,6 +165,18 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var isStepping = false
     /// Sections dont la montée est confirmée (GPS, capteurs ou bouton).
     @ObservationIgnored private var boardedLegs: Set<String> = []
+    /// Localisation et capteurs en marche : au plus tôt 20 minutes avant le départ (`GuidanceLifetime`).
+    @ObservationIgnored private(set) var sensorsStarted = false
+    /// Trains ratés d'affilée depuis le dernier signe que le voyageur suit le trajet.
+    @ObservationIgnored private var missedInARow = 0
+    /// Arrivée attendue au dernier signe de suivi (début du guidage, montée constatée, itinéraire choisi).
+    @ObservationIgnored private var expectedArrival = Date.distantFuture
+    @ObservationIgnored private var countedBoardings = 0
+    /// Message « le suivi démarrera 20 minutes avant », et rappel programmé pour ouvrir l'app à l'heure.
+    @ObservationIgnored private var waitingNotice: String?
+    @ObservationIgnored private var startReminderID: String?
+    /// Appelé quand le guidage s'arrête de lui-même (trajet non suivi) : l'app retire la barre du trajet.
+    @ObservationIgnored var onEnded: (() -> Void)?
     /// Depuis quand on retient le départ faute de preuve qu'on est à bord.
     @ObservationIgnored private var boardingHeldSince: [String: Date] = [:]
     @ObservationIgnored private var holdSyncedAt = Date.distantPast
@@ -317,12 +329,12 @@ final class GuidanceSession: Identifiable {
 
     /// `resumed` : trajet repris au lancement de l'app (pas de « C'est parti » une seconde fois).
     func start(resumed: Bool = false) {
+        expectedArrival = journey.arrival
         if !isDemo {
-            location.startGuidance()
-            motion.start()
             // Les fonds de carte des lignes souterraines, tant que le réseau est bon.
             MapTilePrefetcher.shared.prefetch(journey)
             TripJournal.shared.start(journey, resumed: resumed)
+            startSensorsIfNeeded()
         }
         update()
         activity.start(
@@ -351,6 +363,7 @@ final class GuidanceSession: Identifiable {
             Task {
                 if await NotificationService.shared.requestAuthorization() {
                     await rescheduleAlerts()
+                    await scheduleStartReminderIfNeeded()
                 }
             }
         }
@@ -363,11 +376,13 @@ final class GuidanceSession: Identifiable {
         }
     }
 
-    func stop() {
+    /// `record` : faux pour un trajet abandonné sans aucune montée constatée (rien à garder dans « Mes trajets »).
+    func stop(record: Bool = true) {
         isStopped = true
         TripJournal.shared.log("fin du guidage")
         TripJournal.shared.stop()
-        recordTrip()
+        if record { recordTrip() }
+        cancelStartReminder()
         loop?.cancel()
         loop = nil
         motionLoop?.cancel()
@@ -387,6 +402,75 @@ final class GuidanceSession: Identifiable {
             Task { await self.pushShare(status: arrived ? .arrived : .stopped) }
         }
         ActiveTripStore.clear()
+    }
+
+    /// Localisation et capteurs : seulement à partir de 20 minutes avant le départ. Lancé plus tôt, le guidage
+    /// attend sans rien faire tourner en arrière-plan, et un rappel invite à rouvrir l'app le moment venu.
+    private func startSensorsIfNeeded() {
+        guard !isDemo, !sensorsStarted, !isStopped, !finished else { return }
+        guard GuidanceLifetime.sensorsNeeded(now: now, departure: journey.departure) else {
+            if notice == nil {
+                let text = "Départ à \(LigneFormat.time(journey.departure)) : le suivi de votre position démarrera 20 minutes avant."
+                waitingNotice = text
+                notice = text
+                noticeIsInfo = true
+            }
+            return
+        }
+        sensorsStarted = true
+        if let waitingNotice, notice == waitingNotice { notice = nil }
+        waitingNotice = nil
+        TripJournal.shared.log("localisation et capteurs démarrés")
+        location.startGuidance()
+        motion.start()
+        updateMotion()
+        cancelStartReminder()
+    }
+
+    /// Guidage lancé longtemps à l'avance : « C'est bientôt l'heure de partir » 5 minutes avant le départ.
+    private func scheduleStartReminderIfNeeded() async {
+        guard !sensorsStarted, !isStopped, var reminder = TripAlerts.leaveNow(for: journey, lead: 300) else { return }
+        reminder.title = "C'est bientôt l'heure de partir"
+        reminder.body += " Touchez pour lancer le guidage."
+        startReminderID = reminder.id
+        await NotificationService.shared.schedule([reminder], prefix: reminder.id)
+    }
+
+    private func cancelStartReminder() {
+        guard let id = startReminderID else { return }
+        startReminderID = nil
+        Task { await NotificationService.shared.cancel(prefix: id) }
+    }
+
+    /// Le voyageur ne suit plus ce trajet (trains ratés à répétition, arrivée dépassée depuis longtemps) :
+    /// le guidage s'arrête de lui-même, la localisation avec, et une notification le dit. Avant, un trajet
+    /// abandonné se décalait sans fin sur le train suivant et gardait la localisation (flèche bleue).
+    private func checkAbandoned() -> Bool {
+        if boardedLegs.count != countedBoardings {
+            countedBoardings = boardedLegs.count
+            noteFollowing()
+        }
+        guard progress.phase != .arrived else { return false }
+        let verdict = GuidanceLifetime.verdict(now: now, expectedArrival: expectedArrival,
+                                               isRiding: progress.phase == .riding, missedInARow: missedInARow)
+        guard verdict != .keep else { return false }
+        let destination = journey.destination.map { LigneFormat.shortName($0.name) } ?? "votre destination"
+        TripJournal.shared.log(verdict == .notFollowed
+            ? "guidage arrêté de lui-même : trains ratés à répétition"
+            : "guidage arrêté de lui-même : arrivée dépassée depuis longtemps")
+        stop(record: !boardedLegs.isEmpty)
+        let body = verdict == .notFollowed
+            ? "Vous ne semblez pas suivre le trajet vers \(destination) : le guidage et la localisation sont coupés."
+            : "Le trajet vers \(destination) est terminé depuis longtemps : le guidage et la localisation sont coupés."
+        Task { await NotificationService.shared.notifyNow(id: "ligne.guidance.ended", title: "Guidage arrêté", body: body, minimumInterval: 0) }
+        onEnded?()
+        return true
+    }
+
+    /// Le voyageur suit le trajet (montée constatée, itinéraire choisi par lui) : les compteurs repartent de zéro.
+    private func noteFollowing() {
+        missedInARow = 0
+        expectedArrival = journey.arrival
     }
 
     private var activityState: TripActivityAttributes.ContentState {
@@ -1027,6 +1111,8 @@ final class GuidanceSession: Identifiable {
         defer { isStepping = false }
         update()
         if !isDemo {
+            startSensorsIfNeeded()
+            if checkAbandoned() { return }
             checkTipPrompt()
             managePower()
         }
@@ -1036,7 +1122,8 @@ final class GuidanceSession: Identifiable {
             await rescheduleAlerts()
             save()
         }
-        if !isDemo {
+        // Guidage lancé longtemps à l'avance : rien d'autre que l'état des lignes avant 20 min du départ.
+        if !isDemo, sensorsStarted {
             processValidation()
             detectAlightingByGPS()
             await checkRoadState()
@@ -1047,12 +1134,18 @@ final class GuidanceSession: Identifiable {
             await checkWalkingRisk()
             await refreshBoardingRealtime()
             await refreshRideRealtime()
+        }
+        if !isDemo {
             await refreshLineStatuses()
+        }
+        if !isDemo, sensorsStarted {
             await refreshCommunity()
             await refreshBoardingTip()
         }
-        await refreshDeparturesIfNeeded()
-        await checkConnections()
+        if isDemo || sensorsStarted {
+            await refreshDeparturesIfNeeded()
+            await checkConnections()
+        }
         // Arrêté pendant un appel réseau : on n'envoie ni ne dit plus rien.
         guard !isStopped else { return }
         if progress.milestone != lastMilestone {
@@ -1536,6 +1629,7 @@ final class GuidanceSession: Identifiable {
                 suggestion = nil
                 ignoredReason = nil
                 await apply(proposal, routeChanged: true)
+                noteFollowing()
                 notice = same
                     ? "Itinéraire à jour : arrivée à \(LigneFormat.time(proposal.arrival))."
                     : "Nouvel itinéraire depuis votre position : arrivée à \(LigneFormat.time(proposal.arrival))."
@@ -1596,6 +1690,10 @@ final class GuidanceSession: Identifiable {
         // ressemblerait sinon à un train raté toutes les 15 secondes.
         missedHandled.insert(leg.id)
         if certain {
+            missedInARow += 1
+            // Au troisième train raté d'affilée sans monter, le trajet n'est plus suivi : le guidage s'arrête
+            // au passage suivant (`checkAbandoned`) au lieu de se décaler encore sur le train d'après.
+            guard missedInARow < GuidanceLifetime.maxMissedInARow else { return }
             await replan(reason: "Vous avez raté le \(line.displayName)", automatic: true)
         } else {
             // Les capteurs peuvent se tromper : on propose, sans changer d'itinéraire tout seul.
@@ -1623,6 +1721,7 @@ final class GuidanceSession: Identifiable {
         ignoredReason = nil
         notice = nil
         await apply(suggestion.journey, routeChanged: true)
+        noteFollowing()
         await pushShare(status: .active)
         await proposeFollowerMessage(.rerouted)
     }

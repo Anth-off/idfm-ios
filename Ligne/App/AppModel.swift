@@ -155,7 +155,8 @@ final class AppModel {
     /// Reprend le guidage interrompu (mise à jour de l'app, redémarrage).
     /// App ouverte (au premier plan) : le trajet interrompu par iOS (mémoire, plantage) reprend.
     func resumeActiveTripIfNeeded() {
-        guard !didTryResume else { return }
+        // Jamais lors d'un lancement en arrière-plan (alertes, automatisation Navigo) : seulement app ouverte.
+        guard !didTryResume, UIApplication.shared.applicationState != .background else { return }
         didTryResume = true
         guard guidance == nil else { return }
         resumeActiveTrip()
@@ -178,6 +179,7 @@ final class AppModel {
             lastSentArrival: trip.lastSentArrival
         )
         session.community = communityHooks()
+        session.onEnded = endedHandler(for: session)
         guidance = session
         session.start(resumed: true)
     }
@@ -302,8 +304,17 @@ final class AppModel {
         guidance?.stop()
         let session = GuidanceSession(journey: journey, service: service, location: location, motion: motion, voice: voice, shareClient: shareClient)
         session.community = communityHooks()
+        session.onEnded = endedHandler(for: session)
         guidance = session
         session.start()
+    }
+
+    /// Guidage arrêté de lui-même (trajet non suivi) : la barre du trajet disparaît.
+    private func endedHandler(for session: GuidanceSession) -> () -> Void {
+        { [weak self, weak session] in
+            guard let self, let session, self.guidance === session else { return }
+            self.guidance = nil
+        }
     }
 
     func stopGuidance() {

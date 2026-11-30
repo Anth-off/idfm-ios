@@ -36,9 +36,15 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        // Au lancement, aucun guidage n'est en cours : rien ne doit rester actif d'un lancement précédent.
         // Les versions précédentes demandaient à iOS de relancer Ligne en arrière-plan après sa fermeture
-        // (« changements de position importants ») : on annule ces inscriptions restées actives.
+        // (« changements de position importants ») : on annule ces inscriptions et tout suivi resté actif.
+        manager.allowsBackgroundLocationUpdates = false
+        manager.stopUpdatingLocation()
+        manager.stopUpdatingHeading()
         manager.stopMonitoringSignificantLocationChanges()
+        manager.stopMonitoringVisits()
+        for region in manager.monitoredRegions { manager.stopMonitoring(for: region) }
     }
 
     var isAuthorized: Bool {
@@ -191,6 +197,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    /// Arrête tout suivi : fin du guidage, ou guidage arrêté de lui-même (trajet non suivi).
     func stopGuidance() {
         isGuiding = false
         isSavingPower = false
@@ -201,6 +208,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         backgroundSession = nil
         manager.stopUpdatingHeading()
         manager.allowsBackgroundLocationUpdates = false
+        manager.showsBackgroundLocationIndicator = false
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
         manager.distanceFilter = 10
         heading = nil
