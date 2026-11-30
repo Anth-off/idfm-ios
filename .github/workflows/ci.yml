@@ -26,10 +26,11 @@ jobs:
       - name: Tests du serveur des comptes
         run: npm test
         working-directory: server
-      - name: Tests des scripts (App Store Connect, clé SSH)
+      - name: Tests des scripts (App Store Connect, clé SSH, captures)
         run: |
           python3 scripts/test_asc.py
           python3 scripts/test_ssh_key.py
+          python3 scripts/test_captures.py
 
   app:
     name: Tests LigneCore et compilation de l'app
@@ -61,5 +62,14 @@ jobs:
             -project Ligne.xcodeproj \
             -scheme Ligne \
             -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Compiler le test des captures d'écran
+        run: |
+          xcodebuild build-for-testing \
+            -quiet \
+            -project Ligne.xcodeproj \
+            -scheme Captures \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO

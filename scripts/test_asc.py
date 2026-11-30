@@ -257,5 +257,66 @@ class StoreListingTests(unittest.TestCase):
         self.assertEqual(categories["primaryCategory"]["data"]["id"], "NAVIGATION")
         self.assertEqual(calls[("POST", "/appStoreReviewDetails")]["data"]["attributes"]["notes"], "Notes")
 
+
+class ScreenshotTests(unittest.TestCase):
+    def setUp(self):
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+        self.folder = tempfile.mkdtemp()
+        for name in ("2-itineraires.png", "1-accueil.png"):
+            with open(os.path.join(self.folder, name), "wb") as handle:
+                handle.write(b"PNG" + name.encode())
+
+    def test_screenshots_replace_the_set(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/appStoreVersions", {"data": [{"id": "v1", "attributes": {"appStoreState": "PREPARE_FOR_SUBMISSION"}}]}),
+            ("GET", "/appStoreVersions/v1/appStoreVersionLocalizations", {"data": [{"id": "l1", "attributes": {"locale": "fr-FR"}}]}),
+            ("GET", "/appStoreVersionLocalizations/l1/appScreenshotSets", {"data": [
+                {"id": "s1", "attributes": {"screenshotDisplayType": "APP_IPHONE_67"}}]}),
+            ("GET", "/appScreenshotSets/s1/appScreenshots", {"data": [{"id": "old1"}]}),
+            ("DELETE", "/appScreenshots/old1", {}),
+            ("POST", "/appScreenshots", {"data": {"id": "n1", "attributes": {"uploadOperations": [
+                {"method": "PUT", "url": "https://upload/1", "offset": 0, "length": 5, "requestHeaders": []}]}}}),
+            ("PATCH", "/appScreenshots/n1", {"data": {}}),
+            ("POST", "/appScreenshots", {"data": {"id": "n2", "attributes": {"uploadOperations": []}}}),
+            ("PATCH", "/appScreenshots/n2", {"data": {}}),
+            ("GET", "/appScreenshots/n1", processing("UPLOAD_COMPLETE")),
+            ("GET", "/appScreenshots/n2", processing("COMPLETE")),
+            ("GET", "/appScreenshots/n1", processing("COMPLETE")),
+        ])
+        sent, pauses = [], []
+        lines = asc.screenshots(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne"}, self.folder,
+                                sender=lambda operation, data: sent.append((operation["url"], data[:5])),
+                                sleep=pauses.append)
+        names = [c[2]["data"]["attributes"]["fileName"] for c in client.calls if c[0] == "POST"]
+        self.assertEqual(names, ["1-accueil.png", "2-itineraires.png"], "dans l'ordre des noms")
+        self.assertEqual(sent, [("https://upload/1", b"PNG1-")])
+        checksum = [c[2] for c in client.calls if c[0] == "PATCH"][0]["data"]["attributes"]
+        self.assertTrue(checksum["uploaded"])
+        self.assertEqual(len(checksum["sourceFileChecksum"]), 32)
+        self.assertIn("2 captures", lines[0])
+        self.assertEqual(len(pauses), 1, "une pause, le temps qu'Apple traite la première")
+        self.assertEqual(len(lines), 1)
+
+    def test_refused_screenshot_fails_with_reason(self):
+        client = FakeClient([
+            ("GET", "/appScreenshots/n1", processing("FAILED", [{"code": "IMAGE_INCORRECT_DIMENSIONS",
+                                                                  "description": "Dimensions incorrectes"}])),
+            ("GET", "/appScreenshots/n2", processing("COMPLETE")),
+        ])
+        pending, refused = asc.wait_processed(client, {"n1": "fr-FR/1-accueil.png", "n2": "fr-FR/2-itineraires.png"},
+                                              sleep=lambda _: None)
+        self.assertEqual(pending, [])
+        self.assertEqual(refused, ["fr-FR/1-accueil.png : Dimensions incorrectes"])
+
+    def test_still_processing_after_waiting(self):
+        client = FakeClient([("GET", "/appScreenshots/n1", processing("UPLOAD_COMPLETE")) for _ in range(3)])
+        pending, refused = asc.wait_processed(client, {"n1": "fr-FR/1-accueil.png"}, sleep=lambda _: None, attempts=3)
+        self.assertEqual((pending, refused), (["fr-FR/1-accueil.png"], []))
+
+
+def processing(state, errors=None):
+    return {"data": {"attributes": {"assetDeliveryState": {"state": state, "errors": errors or []}}}}
+
 if __name__ == "__main__":
     unittest.main()

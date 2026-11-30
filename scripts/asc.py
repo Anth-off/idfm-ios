@@ -494,9 +494,94 @@ def store_listing(client, env, fiche):
     return lines
 
 
+# --- screenshots ----------------------------------------------------------------
+
+SCREENSHOT_TYPE = "APP_IPHONE_67"  # 6,7 et 6,9 pouces (1290 × 2796, 1320 × 2868)
+
+
+def upload(operation, data):
+    """Une opération d'envoi donnée par App Store Connect (morceau du fichier, en-têtes)."""
+    offset, length = operation.get("offset", 0), operation.get("length", len(data))
+    request = urllib.request.Request(operation["url"], data=data[offset:offset + length], method=operation.get("method", "PUT"))
+    for header in operation.get("requestHeaders") or []:
+        request.add_header(header["name"], header["value"])
+    with urllib.request.urlopen(request, timeout=120) as response:
+        response.read()
+
+
+def wait_processed(client, shots, sleep=time.sleep, attempts=36):
+    """Attend qu'Apple ait traité les captures envoyées ; renvoie (en attente, refusées avec la raison)."""
+    pending, refused = dict(shots), []
+    for attempt in range(attempts):
+        for shot_id, name in list(pending.items()):
+            data = client.call("GET", f"/appScreenshots/{shot_id}")["data"]
+            delivery = data["attributes"].get("assetDeliveryState") or {}
+            if delivery.get("state") == "COMPLETE":
+                del pending[shot_id]
+            elif delivery.get("state") == "FAILED":
+                reasons = [e.get("description") or e.get("code") or "?" for e in delivery.get("errors") or []]
+                refused.append(f"{name} : {'; '.join(reasons) or 'refusée'}")
+                del pending[shot_id]
+        if not pending or attempt == attempts - 1:
+            break
+        sleep(5)
+    return sorted(pending.values()), refused
+
+
+def screenshots(client, env, folder, sender=upload, sleep=time.sleep):
+    """Remplace les captures iPhone 6,9 pouces de la version en préparation par celles du dossier."""
+    import hashlib
+
+    files = sorted(name for name in os.listdir(folder) if name.lower().endswith((".png", ".jpg", ".jpeg")))
+    if not files:
+        fail(f"Aucune capture dans {folder}.")
+    app_id = find_app(client, env["LIGNE_BUNDLE_ID"])
+    versions = client.call("GET", f"/apps/{app_id}/appStoreVersions?{query({'filter[platform]': 'IOS', 'limit': 10})}")["data"]
+    editable = [v for v in versions
+                if (v["attributes"].get("appStoreState") or v["attributes"].get("appVersionState")) in EDITABLE_VERSION_STATES]
+    if not editable:
+        fail("Aucune version en préparation dans App Store Connect : captures non envoyées.")
+    lines, sent = [], {}
+    for localization in client.call("GET", f"/appStoreVersions/{editable[0]['id']}/appStoreVersionLocalizations")["data"]:
+        locale = localization["attributes"].get("locale", "?")
+        sets = client.call("GET", f"/appStoreVersionLocalizations/{localization['id']}/appScreenshotSets")["data"]
+        target = next((s for s in sets if s["attributes"].get("screenshotDisplayType") == SCREENSHOT_TYPE), None)
+        if target is None:
+            target = client.call("POST", "/appScreenshotSets", {"data": {
+                "type": "appScreenshotSets", "attributes": {"screenshotDisplayType": SCREENSHOT_TYPE},
+                "relationships": {"appStoreVersionLocalization": {"data": {"type": "appStoreVersionLocalizations", "id": localization["id"]}}},
+            }})["data"]
+        for old in client.call("GET", f"/appScreenshotSets/{target['id']}/appScreenshots")["data"]:
+            client.call("DELETE", f"/appScreenshots/{old['id']}")
+        for name in files:
+            with open(os.path.join(folder, name), "rb") as handle:
+                data = handle.read()
+            created = client.call("POST", "/appScreenshots", {"data": {
+                "type": "appScreenshots", "attributes": {"fileName": name, "fileSize": len(data)},
+                "relationships": {"appScreenshotSet": {"data": {"type": "appScreenshotSets", "id": target["id"]}}},
+            }})["data"]
+            for operation in created["attributes"].get("uploadOperations") or []:
+                sender(operation, data)
+            client.call("PATCH", f"/appScreenshots/{created['id']}", {"data": {
+                "type": "appScreenshots", "id": created["id"],
+                "attributes": {"uploaded": True, "sourceFileChecksum": hashlib.md5(data).hexdigest()},
+            }})
+            sent[created["id"]] = f"{locale}/{name}"
+        lines.append(f"- {locale} : {len(files)} captures ({', '.join(files)})")
+    pending, refused = wait_processed(client, sent, sleep=sleep)
+    if pending:
+        lines.append(f"- Encore en traitement chez Apple : {', '.join(pending)}")
+    lines += [f"- Refusée : {reason}" for reason in refused]
+    summary(["### Captures d'écran (iPhone 6,9 pouces)", *lines])
+    if refused:
+        fail("App Store Connect a refusé des captures : " + " | ".join(refused))
+    return lines
+
+
 def main(argv):
-    if len(argv) != 2 or argv[1] not in ("prepare", "add-tester", "status", "invite", "app-info"):
-        sys.exit("usage : asc.py prepare | add-tester | status | invite | app-info")
+    if len(argv) < 2 or argv[1] not in ("prepare", "add-tester", "status", "invite", "app-info", "screenshots") \
+            or (argv[1] == "screenshots") != (len(argv) == 3):
+        sys.exit("usage : asc.py prepare | add-tester | status | invite | app-info | screenshots DOSSIER")
     env = {name: os.environ.get(name, "").strip() for name in
            ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID", "LIGNE_TEAM_ID", "TESTER_EMAIL",
             "APP_NAME", "ACCOUNT_HOST", "REVIEW_CONTACT_EMAIL", "REVIEW_CONTACT_PHONE",
@@ -513,6 +598,8 @@ def main(argv):
             add_testers(client, env)
         elif argv[1] == "status":
             status(client, env)
+        elif argv[1] == "screenshots":
+            screenshots(client, env, argv[2])
         elif argv[1] == "app-info":
             app_info(client, env)
             fiche_path = os.environ.get("FICHE_PATH", os.path.join(os.path.dirname(__file__), "..", "store", "fiche.json"))

@@ -17,10 +17,11 @@ final class CapturesTests: XCTestCase {
 
     private func capture(_ name: String, scene: String, wait seconds: TimeInterval) {
         let app = XCUIApplication()
-        app.launchArguments = ["-captures", scene]
+        app.launchArguments = ["-captures", scene, "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         app.launch()
         Thread.sleep(forTimeInterval: seconds)
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        // En PNG, la taille exacte de l'écran : ce qu'attend l'App Store.
+        let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
