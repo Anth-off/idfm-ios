@@ -1,23 +1,53 @@
 import Foundation
 
-/// Les textes de LigneCore dans la langue de l'iPhone. La clé est le texte français (langue de référence), avec %@ à
+/// Les textes de LigneCore dans la langue de l'app. La clé est le texte français (langue de référence), avec %@ à
 /// la place de chaque valeur insérée ; la traduction peut les réordonner (%1$@, %2$@). Sans traduction : le français.
 func tr(_ key: String, _ values: Any...) -> String {
-    let format = NSLocalizedString(key, tableName: nil, bundle: .module, value: key, comment: "")
+    let format = L10n.bundle?.localizedString(forKey: key, value: key, table: nil) ?? key
     return L10n.fill(format, values.map { "\($0)" })
 }
 
-enum L10n {
-    /// Les textes anglais de LigneCore (tests).
-    static var englishBundle: Bundle? {
-        Bundle.module.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:))
+/// La langue des textes de LigneCore. C'est l'app qui la donne, au lancement (`L10n.use(language:)` avec sa propre
+/// langue) : LigneCore parle ainsi toujours la langue du reste de l'écran, et pas celle que le système choisirait
+/// pour le seul paquet (un iPhone en espagnol puis français afficherait sinon l'app en français et ces textes en
+/// anglais). Tant que rien n'est dit : le français.
+public enum L10n {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var selected: (language: String, bundle: Bundle?) = ("fr", nil)
+
+    /// « fr » ou « en ».
+    public static var language: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return selected.language
     }
 
-    /// La traduction dans une langue donnée, quelle que soit celle de l'appareil (tests).
+    /// « en », « en-GB », « en_US »… : l'anglais ; toute langue sans traduction : le français.
+    public static func use(language: String) {
+        let code = String(language.prefix { $0 != "-" && $0 != "_" }).lowercased()
+        let bundle = code == "fr" ? nil : lproj(code)
+        lock.lock()
+        selected = (bundle == nil ? "fr" : code, bundle)
+        lock.unlock()
+    }
+
+    /// Les traductions de la langue choisie (nil : le français, les clés elles-mêmes).
+    static var bundle: Bundle? {
+        lock.lock()
+        defer { lock.unlock() }
+        return selected.bundle
+    }
+
+    static func lproj(_ code: String) -> Bundle? {
+        Bundle.module.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:))
+    }
+
+    /// Les textes anglais de LigneCore (tests).
+    static var englishBundle: Bundle? { lproj("en") }
+
+    /// La traduction dans une langue donnée, quelle que soit celle choisie (tests).
     static func translate(_ key: String, _ values: [String] = [], language: String) -> String {
-        guard let path = Bundle.module.path(forResource: language, ofType: "lproj"), let bundle = Bundle(path: path) else {
-            return fill(key, values)
-        }
+        guard let bundle = lproj(language) else { return fill(key, values) }
         return fill(bundle.localizedString(forKey: key, value: key, table: nil), values)
     }
 

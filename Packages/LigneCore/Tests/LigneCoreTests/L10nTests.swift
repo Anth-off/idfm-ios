@@ -21,6 +21,24 @@ final class L10nTests: XCTestCase {
         XCTAssertEqual(tr("Montez à %@ · %@", "Châtelet", "8:12"), "Montez à Châtelet · 8:12")
     }
 
+    /// LigneCore parle la langue que l'app lui donne, quelle que soit celle du système (le Mac de la CI est en
+    /// anglais) : le français tant que rien n'est dit, l'anglais pour toute variante d'anglais, le français pour une
+    /// langue sans traduction.
+    func testTextsFollowTheAppLanguage() {
+        defer { L10n.use(language: "fr") }
+        XCTAssertEqual(L10n.language, "fr")
+        L10n.use(language: "en-GB")
+        XCTAssertEqual(L10n.language, "en")
+        XCTAssertEqual(tr("Montez à %@ · %@", "Châtelet", "8:12"), "Board at Châtelet · 8:12")
+        L10n.use(language: "en_US")
+        XCTAssertEqual(tr("Descendez à"), "Get off at")
+        L10n.use(language: "de")
+        XCTAssertEqual(L10n.language, "fr")
+        XCTAssertEqual(tr("Descendez à"), "Descendez à")
+        L10n.use(language: "fr")
+        XCTAssertEqual(tr("Montez à %@ · %@", "Châtelet", "8:12"), "Montez à Châtelet · 8:12")
+    }
+
     /// Tout texte de LigneCore passé par tr() doit avoir sa traduction anglaise (sinon il resterait en français).
     func testEveryTextHasAnEnglishTranslation() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

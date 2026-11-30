@@ -1,0 +1,2 @@
+/* Textes de l'app en français : vide exprès. Le français est la langue des clés (le texte affiché tel qu'écrit dans
+   le code) ; ce fichier garantit qu'un iPhone en français trouve sa table ici, et jamais celle de l'anglais. */

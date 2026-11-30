@@ -5,9 +5,12 @@ import UIKit
 @main
 struct LigneApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var model = AppModel()
+    @State private var model: AppModel
 
     init() {
+        // Les textes de LigneCore dans la langue de l'app (français ou anglais), avant tout le reste.
+        L10n.use(language: Bundle.main.preferredLocalizations.first ?? "fr")
+        _model = State(wrappedValue: AppModel())
         NotificationService.shared.configure()
     }
 

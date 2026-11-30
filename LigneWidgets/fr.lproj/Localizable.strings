@@ -1,0 +1,6 @@
+/* Widgets et Live Activity, en français (la langue de référence : les clés elles-mêmes). Ce dossier déclare le
+   français pour l'extension : sans lui, iOS ne lui connaîtrait que l'anglais et l'afficherait même en français. */
+"%@%@" = "%@%@";
+"Arrivée " = "Arrivée ";
+"Arrivée %@" = "Arrivée %@";
+"✓" = "✓";
