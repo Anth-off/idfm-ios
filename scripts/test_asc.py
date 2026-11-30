@@ -244,8 +244,16 @@ class StoreListingTests(unittest.TestCase):
             ("PATCH", "/ageRatingDeclarations/a1", {"data": {}}),
             ("GET", "/appStoreVersions/v1/appStoreReviewDetail", {"data": None}),
             ("POST", "/appStoreReviewDetails", {"data": {}}),
+            # Prix, disponibilité et build déjà réglés : rien n'est modifié.
+            ("GET", "/apps/app1/appPriceSchedule", {"data": {"id": "app1"}}),
+            ("GET", "/appPriceSchedules/app1/manualPrices", {"data": [{"id": "prix1"}]}),
+            ("GET", "/apps/app1/appAvailabilityV2", {"data": {"id": "dispo1"}}),
+            ("GET", "/builds?", {"data": [{"id": "b34", "attributes": {"version": "34"}}]}),
+            ("GET", "/appStoreVersions/v1/build", {"data": {"id": "b34"}}),
         ])
         lines = asc.store_listing(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne", "ACCOUNT_HOST": "h.sslip.io"}, fiche)
+        self.assertIn("- Prix : déjà choisi", lines)
+        self.assertIn("- Build : 34 (le plus récent)", lines)
         calls = {(c[0], c[1].split("?")[0]): c[2] for c in client.calls}
         texts = calls[("PATCH", "/appStoreVersionLocalizations/l1")]["data"]["attributes"]
         self.assertEqual(texts, {"description": "Desc", "promotionalText": "Promo", "supportUrl": "https://h.sslip.io/support"},
@@ -256,6 +264,52 @@ class StoreListingTests(unittest.TestCase):
         categories = calls[("PATCH", "/appInfos/i1")]["data"]["relationships"]
         self.assertEqual(categories["primaryCategory"]["data"]["id"], "NAVIGATION")
         self.assertEqual(calls[("POST", "/appStoreReviewDetails")]["data"]["attributes"]["notes"], "Notes")
+
+
+class ReleaseSetupTests(unittest.TestCase):
+    def test_free_worldwide_and_newest_build(self):
+        version = {"id": "v1", "attributes": {"versionString": "1.0"}}
+        client = FakeClient([
+            ("GET", "/apps/app1/appPriceSchedule", asc.ApiError(404, "{}")),
+            ("GET", "/apps/app1/appPricePoints", {"data": [
+                {"id": "pp-0", "attributes": {"customerPrice": "0.0"}},
+                {"id": "pp-1", "attributes": {"customerPrice": "0.29"}}]}),
+            ("POST", "/appPriceSchedules", {"data": {}}),
+            ("GET", "/apps/app1/appAvailabilityV2", asc.ApiError(404, "{}")),
+            ("GET", "/territories?", {"data": [{"id": "FRA"}, {"id": "CHN"}, {"id": "USA"}]}),
+            ("POST", "https://api.appstoreconnect.apple.com/v2/appAvailabilities", {"data": {}}),
+            ("GET", "/builds?", {"data": [{"id": "b35", "attributes": {"version": "35"}}]}),
+            ("GET", "/appStoreVersions/v1/build", {"data": {"id": "b34"}}),
+            ("PATCH", "/appStoreVersions/v1/relationships/build", {}),
+        ])
+        lines = []
+        asc.release_setup(client, "app1", version, lines)
+        posts = {c[1]: c[2] for c in client.calls if c[0] in ("POST", "PATCH")}
+        price = posts["/appPriceSchedules"]
+        self.assertEqual(price["data"]["relationships"]["baseTerritory"]["data"]["id"], "FRA")
+        self.assertEqual(price["included"][0]["relationships"]["appPricePoint"]["data"]["id"], "pp-0", "le palier gratuit")
+        places = posts["https://api.appstoreconnect.apple.com/v2/appAvailabilities"]
+        self.assertEqual([i["relationships"]["territory"]["data"]["id"] for i in places["included"]], ["FRA", "USA"])
+        self.assertTrue(places["data"]["attributes"]["availableInNewTerritories"])
+        self.assertEqual(len(places["data"]["relationships"]["territoryAvailabilities"]["data"]), 2)
+        self.assertEqual(posts["/appStoreVersions/v1/relationships/build"], {"data": {"type": "builds", "id": "b35"}})
+        builds_query = next(c[1] for c in client.calls if c[1].startswith("/builds?"))
+        self.assertIn("preReleaseVersion.version%5D=1.0", builds_query)
+        self.assertEqual(lines, ["- Prix : gratuite", "- Disponibilité : 2 pays et régions (tous sauf la Chine continentale)",
+                                 "- Build : 35 choisi pour l'examen"])
+
+    def test_an_error_does_not_stop_the_other_steps(self):
+        version = {"id": "v1", "attributes": {"versionString": "1.0"}}
+        client = FakeClient([
+            ("GET", "/apps/app1/appPriceSchedule", asc.ApiError(403, "interdit")),
+            ("GET", "/apps/app1/appAvailabilityV2", {"data": {"id": "d1"}}),
+            ("GET", "/builds?", {"data": []}),
+        ])
+        lines = []
+        asc.release_setup(client, "app1", version, lines)
+        self.assertEqual(lines[0], "- Prix : à régler dans App Store Connect (403)")
+        self.assertEqual(lines[1], "- Disponibilité : déjà choisie")
+        self.assertIn("aucun build valide", lines[2])
 
 
 class ScreenshotTests(unittest.TestCase):

@@ -490,8 +490,112 @@ def store_listing(client, env, fiche):
             lines.append("- Notes pour l'examen : créées")
         except ApiError as error:
             print(f"::warning::Notes pour l'examen non créées ({error.status}) : {error.body[:300]}")
+    release_setup(client, app_id, version, lines)
     summary(["### Fiche de la version", *lines])
     return lines
+
+
+# --- prix, disponibilité, build ----------------------------------------------------
+
+API_V2 = API.rsplit("/v1", 1)[0] + "/v2"
+BASE_TERRITORY = "FRA"
+# Chine continentale : Apple y exige un numéro de licence ICP ; sans lui, la soumission serait bloquée.
+EXCLUDED_TERRITORIES = {"CHN"}
+
+
+def missing(client, path):
+    """Vrai si la ressource n'existe pas encore (404 ou réponse vide)."""
+    try:
+        return not client.call("GET", path).get("data")
+    except ApiError as error:
+        if error.status == 404:
+            return True
+        raise
+
+
+def free_price(client, app_id, lines):
+    """Gratuite, si aucun prix n'a encore été choisi (modifiable ensuite dans « Prix et disponibilité »)."""
+    try:
+        schedule = client.call("GET", f"/apps/{app_id}/appPriceSchedule").get("data")
+    except ApiError as error:
+        if error.status != 404:
+            raise
+        schedule = None
+    if schedule and not missing(client, f"/appPriceSchedules/{schedule['id']}/manualPrices"):
+        lines.append("- Prix : déjà choisi")
+        return False
+    points = client.call("GET", f"/apps/{app_id}/appPricePoints?{query({'filter[territory]': BASE_TERRITORY, 'limit': 200})}")["data"]
+    free = next((p for p in points if float(p["attributes"].get("customerPrice") or "nan") == 0), None)
+    if free is None:
+        print("::warning::Palier gratuit introuvable : prix à choisir dans App Store Connect.")
+        lines.append("- Prix : à choisir dans App Store Connect")
+        return False
+    client.call("POST", "/appPriceSchedules", {
+        "data": {"type": "appPriceSchedules", "relationships": {
+            "app": {"data": {"type": "apps", "id": app_id}},
+            "baseTerritory": {"data": {"type": "territories", "id": BASE_TERRITORY}},
+            "manualPrices": {"data": [{"type": "appPrices", "id": "${gratuit}"}]},
+        }},
+        "included": [{"type": "appPrices", "id": "${gratuit}", "attributes": {"startDate": None},
+                      "relationships": {"appPricePoint": {"data": {"type": "appPricePoints", "id": free["id"]}}}}],
+    })
+    lines.append("- Prix : gratuite")
+    return True
+
+
+def availability(client, app_id, lines):
+    """Disponible dans tous les pays (sauf la Chine continentale), si rien n'a encore été choisi."""
+    if not missing(client, f"/apps/{app_id}/appAvailabilityV2"):
+        lines.append("- Disponibilité : déjà choisie")
+        return False
+    territories = [t["id"] for t in client.call("GET", f"/territories?{query({'limit': 200})}")["data"]
+                   if t["id"] not in EXCLUDED_TERRITORIES]
+    client.call("POST", f"{API_V2}/appAvailabilities", {
+        "data": {"type": "appAvailabilities", "attributes": {"availableInNewTerritories": True}, "relationships": {
+            "app": {"data": {"type": "apps", "id": app_id}},
+            "territoryAvailabilities": {"data": [{"type": "territoryAvailabilities", "id": f"${{{t}}}"} for t in territories]},
+        }},
+        "included": [{"type": "territoryAvailabilities", "id": f"${{{t}}}", "attributes": {"available": True},
+                      "relationships": {"territory": {"data": {"type": "territories", "id": t}}}} for t in territories],
+    })
+    lines.append(f"- Disponibilité : {len(territories)} pays et régions (tous sauf la Chine continentale)")
+    return True
+
+
+def latest_build(client, app_id, version, lines):
+    """Le build le plus récent et valide de cette version (ex. 1.0) est celui proposé à l'examen."""
+    params = {"filter[app]": app_id, "filter[preReleaseVersion.version]": version["attributes"].get("versionString", ""),
+              "filter[processingState]": "VALID", "filter[expired]": "false", "sort": "-uploadedDate", "limit": 1}
+    builds = client.call("GET", f"/builds?{query(params)}")["data"]
+    if not builds:
+        lines.append("- Build : aucun build valide pour cette version (encore en traitement ?)")
+        return None
+    newest = builds[0]
+    try:
+        current = client.call("GET", f"/appStoreVersions/{version['id']}/build").get("data")
+    except ApiError as error:
+        if error.status != 404:
+            raise
+        current = None
+    number = newest["attributes"].get("version", "?")
+    if current and current["id"] == newest["id"]:
+        lines.append(f"- Build : {number} (le plus récent)")
+        return newest["id"]
+    client.call("PATCH", f"/appStoreVersions/{version['id']}/relationships/build", {"data": {"type": "builds", "id": newest["id"]}})
+    lines.append(f"- Build : {number} choisi pour l'examen")
+    return newest["id"]
+
+
+def release_setup(client, app_id, version, lines):
+    """Prix, disponibilité et build : chaque étape est indépendante, une erreur n'arrête pas les autres."""
+    for label, step in (("Prix", lambda: free_price(client, app_id, lines)),
+                        ("Disponibilité", lambda: availability(client, app_id, lines)),
+                        ("Build", lambda: latest_build(client, app_id, version, lines))):
+        try:
+            step()
+        except ApiError as error:
+            print(f"::warning::{label} non réglé ({error.status}) : {error.body[:300]}")
+            lines.append(f"- {label} : à régler dans App Store Connect ({error.status})")
 
 
 # --- screenshots ----------------------------------------------------------------
