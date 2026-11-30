@@ -1,0 +1,340 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+// Carte en temps réel : les véhicules d'une zone, tels que les place le serveur (positions estimées d'après les
+// heures de passage, pas le GPS des véhicules), avec une trajectoire pour les minutes à venir que l'app suit
+// en douceur entre deux réponses.
+
+public struct LiveLine: Codable, Hashable, Sendable {
+    public var code: String
+    public var mode: String
+    public var color: String
+    public var text: String
+
+    public init(code: String, mode: String, color: String, text: String) {
+        self.code = code
+        self.mode = mode
+        self.color = color
+        self.text = text
+    }
+
+    /// Une ligne sans couleur (rare dans les données ouvertes) reste lisible : gris et blanc.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        code = (try? container.decode(String.self, forKey: .code)) ?? ""
+        mode = (try? container.decode(String.self, forKey: .mode)) ?? ""
+        let color = (try? container.decode(String.self, forKey: .color)) ?? ""
+        let text = (try? container.decode(String.self, forKey: .text)) ?? ""
+        self.color = color.isEmpty ? "8A93A3" : color
+        self.text = text.isEmpty ? "FFFFFF" : text
+    }
+
+    public var transitMode: TransitMode {
+        switch mode {
+        case "metro": return .metro
+        case "rer": return .rer
+        case "train": return .train
+        case "tram": return .tram
+        case "bus": return .bus
+        case "cable": return .cable
+        default: return .other
+        }
+    }
+
+    /// Pour les pastilles de l'app (« Métro 1 », « RER A », « Train H », « Bus 38 »).
+    public var info: LineInfo {
+        let modeName: String
+        switch transitMode {
+        case .metro: modeName = "Métro"
+        case .rer: modeName = "RER"
+        case .train: modeName = "Train"
+        case .tram: modeName = "Tram"
+        case .bus: modeName = "Bus"
+        case .cable: modeName = "Câble"
+        case .other: modeName = ""
+        }
+        return LineInfo(id: nil, code: code, mode: transitMode, modeName: modeName, colorHex: color, textColorHex: text, direction: "")
+    }
+}
+
+public struct LiveVehicle: Codable, Identifiable, Hashable, Sendable {
+    public var id: String
+    public var line: String
+    public var dest: String
+    public var next: String
+    public var nextAt: Int
+    public var delay: Int?
+    public var t0: Int
+    public var p: [Int]
+
+    public init(id: String, line: String, dest: String, next: String, nextAt: Int, delay: Int?, t0: Int, p: [Int]) {
+        self.id = id
+        self.line = line
+        self.dest = dest
+        self.next = next
+        self.nextAt = nextAt
+        self.delay = delay
+        self.t0 = t0
+        self.p = p
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        line = try container.decode(String.self, forKey: .line)
+        dest = (try? container.decode(String.self, forKey: .dest)) ?? ""
+        next = (try? container.decode(String.self, forKey: .next)) ?? ""
+        nextAt = (try? container.decode(Int.self, forKey: .nextAt)) ?? 0
+        delay = try? container.decode(Int.self, forKey: .delay)
+        t0 = try container.decode(Int.self, forKey: .t0)
+        p = try container.decode([Int].self, forKey: .p)
+    }
+
+    /// Les points de la trajectoire (un toutes les `step` secondes à partir de `t0`).
+    public func track() -> [Coordinate] {
+        var points: [Coordinate] = []
+        points.reserveCapacity(p.count / 2)
+        var lon = 0
+        var lat = 0
+        var index = 0
+        while index + 1 < p.count {
+            lon += p[index]
+            lat += p[index + 1]
+            points.append(Coordinate(latitude: Double(lat) / 1e5, longitude: Double(lon) / 1e5))
+            index += 2
+        }
+        return points
+    }
+}
+
+public struct LiveVehicles: Codable, Sendable {
+    public var at: Int
+    public var step: Int
+    public var truncated: Bool
+    public var lines: [String: LiveLine]
+    public var vehicles: [LiveVehicle]
+
+    public init(at: Int, step: Int, truncated: Bool, lines: [String: LiveLine], vehicles: [LiveVehicle]) {
+        self.at = at
+        self.step = step
+        self.truncated = truncated
+        self.lines = lines
+        self.vehicles = vehicles
+    }
+
+    /// Un véhicule illisible est ignoré, pas toute la carte.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        at = try container.decode(Int.self, forKey: .at)
+        step = (try? container.decode(Int.self, forKey: .step)) ?? 10
+        truncated = (try? container.decode(Bool.self, forKey: .truncated)) ?? false
+        lines = (try? container.decode([String: LiveLine].self, forKey: .lines)) ?? [:]
+        vehicles = try container.decode([Lossy<LiveVehicle>].self, forKey: .vehicles).compactMap(\.value)
+    }
+
+    public static let empty = LiveVehicles(at: 0, step: 10, truncated: false, lines: [:], vehicles: [])
+}
+
+/// Un élément de liste qui ne se décode pas devient nil au lieu de faire échouer toute la liste.
+struct Lossy<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) throws {
+        value = try? Value(from: decoder)
+    }
+}
+
+public struct LiveVehicleDetail: Codable, Sendable {
+    public struct Call: Codable, Hashable, Sendable {
+        public var name: String
+        public var at: Int
+        public var delay: Int?
+
+        public init(name: String, at: Int, delay: Int?) {
+            self.name = name
+            self.at = at
+            self.delay = delay
+        }
+    }
+
+    public struct Line: Codable, Hashable, Sendable {
+        public var id: String
+        public var code: String?
+        public var mode: String?
+        public var color: String?
+        public var text: String?
+    }
+
+    public var id: String
+    public var line: Line
+    public var dest: String
+    public var delay: Int?
+    public var calls: [Call]
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        line = try container.decode(Line.self, forKey: .line)
+        dest = (try? container.decode(String.self, forKey: .dest)) ?? ""
+        delay = try? container.decode(Int.self, forKey: .delay)
+        calls = ((try? container.decode([Lossy<Call>].self, forKey: .calls)) ?? []).compactMap(\.value).filter { !$0.name.isEmpty }
+    }
+}
+
+/// La position d'un véhicule à un instant, d'après sa trajectoire déjà décodée.
+public struct LiveTrack: Sendable {
+    public let points: [Coordinate]
+    public let t0: TimeInterval
+    public let step: TimeInterval
+
+    public init(vehicle: LiveVehicle, step: Int) {
+        points = vehicle.track()
+        t0 = TimeInterval(vehicle.t0)
+        self.step = TimeInterval(max(1, step))
+    }
+
+    /// Position à `date` ; la trajectoire tient au plus 2 minutes après son dernier point, ensuite nil.
+    public func position(at date: Date) -> Coordinate? {
+        guard let first = points.first else { return nil }
+        let index = (date.timeIntervalSince1970 - t0) / step
+        let lastIndex = Double(points.count - 1)
+        if index > lastIndex + 120 / step { return nil }
+        guard index > 0 else { return first }
+        guard index < lastIndex else { return points[points.count - 1] }
+        let low = Int(index)
+        let fraction = index - Double(low)
+        let a = points[low]
+        let b = points[low + 1]
+        return Coordinate(latitude: a.latitude + (b.latitude - a.latitude) * fraction,
+                          longitude: a.longitude + (b.longitude - a.longitude) * fraction)
+    }
+
+    /// Cap (degrés, 0 = nord) du déplacement à `date`, nil à l'arrêt.
+    public func heading(at date: Date) -> Double? {
+        guard points.count >= 2 else { return nil }
+        let index = max(0, min(Double(points.count - 2), (date.timeIntervalSince1970 - t0) / step))
+        let low = Int(index)
+        // Le premier segment qui bouge à partir de maintenant (un véhicule à quai garde son cap).
+        for i in low..<(points.count - 1) {
+            let a = points[i]
+            let b = points[i + 1]
+            let dx = (b.longitude - a.longitude) * cos(a.latitude * .pi / 180)
+            let dy = b.latitude - a.latitude
+            if abs(dx) + abs(dy) > 2e-5 { return (atan2(dx, dy) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360) }
+        }
+        return nil
+    }
+}
+
+/// Une zone de la carte, en degrés.
+public struct LiveBox: Equatable, Sendable {
+    public var west: Double
+    public var south: Double
+    public var east: Double
+    public var north: Double
+
+    public init(west: Double, south: Double, east: Double, north: Double) {
+        self.west = west
+        self.south = south
+        self.east = east
+        self.north = north
+    }
+
+    public func contains(_ other: LiveBox) -> Bool {
+        other.west >= west && other.east <= east && other.south >= south && other.north <= north
+    }
+}
+
+public enum LiveMapPolicy {
+    /// Les bus seulement de près (plus de 5 000 véhicules sinon) : zone de moins de ~6 km de large.
+    public static let busMaxSpan = 0.08
+    /// En deçà, chaque véhicule porte le numéro de sa ligne et une flèche ; au-delà, un simple point coloré.
+    public static let badgeMaxSpan = 0.045
+    /// Rafraîchissement pendant que la carte est à l'écran (le serveur recalcule toutes les 90 s).
+    public static let refreshInterval: TimeInterval = 30
+
+    public static func modes(selected: Set<String>, longitudeSpan: Double) -> Set<String> {
+        var modes = selected
+        if longitudeSpan > busMaxSpan { modes.remove("bus") }
+        if modes.contains("rer") { modes.insert("train") }
+        if modes.contains("tram") { modes.insert("cable") }
+        return modes
+    }
+
+    /// Les bus sont nombreux : plus de véhicules par réponse quand ils sont affichés.
+    public static func limit(for modes: Set<String>) -> Int {
+        modes.contains("bus") ? 600 : 400
+    }
+
+    /// La zone demandée au serveur : la partie visible et une marge, pour que les véhicules qui y entrent en
+    /// glissant la carte soient déjà là ; au plus 1,4° × 0,95° (le serveur refuse au-delà de 1,5° × 1°).
+    public static func box(latitude: Double, longitude: Double, latitudeSpan: Double, longitudeSpan: Double,
+                           margin: Double = 0.15) -> LiveBox {
+        let lonSpan = min(1.4, max(0.002, longitudeSpan * (1 + 2 * margin)))
+        let latSpan = min(0.95, max(0.002, latitudeSpan * (1 + 2 * margin)))
+        return LiveBox(west: longitude - lonSpan / 2, south: latitude - latSpan / 2,
+                       east: longitude + lonSpan / 2, north: latitude + latSpan / 2)
+    }
+}
+
+/// Client de la carte en temps réel (serveur de l'app, jeton de l'app comme pour le relais PRIM).
+public final class VehicleClient: @unchecked Sendable {
+    public let baseURL: URL
+    private let token: String?
+    private let session: URLSession
+
+    public init(baseURL: URL, token: String?, session: URLSession = .shared) {
+        self.baseURL = baseURL
+        self.token = token?.isEmpty == true ? nil : token
+        self.session = session
+    }
+
+    /// Les véhicules de la zone [ouest, sud, est, nord].
+    public func vehicles(west: Double, south: Double, east: Double, north: Double, modes: Set<String>, limit: Int = 400) async throws -> LiveVehicles {
+        try await vehicles(in: LiveBox(west: west, south: south, east: east, north: north), modes: modes, limit: limit)
+    }
+
+    public func vehicles(in box: LiveBox, modes: Set<String>, limit: Int = 400) async throws -> LiveVehicles {
+        let bbox = [box.west, box.south, box.east, box.north].map { String(format: "%.4f", $0) }.joined(separator: ",")
+        return try await get("v1/vehicles", [
+            URLQueryItem(name: "bbox", value: bbox),
+            URLQueryItem(name: "modes", value: modes.sorted().joined(separator: ",")),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+    }
+
+    public func detail(id: String) async throws -> LiveVehicleDetail {
+        try await get("v1/vehicle", [URLQueryItem(name: "id", value: id)])
+    }
+
+    private func get<T: Decodable>(_ path: String, _ items: [URLQueryItem]) async throws -> T {
+        guard var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
+            throw TransitError.notConfigured
+        }
+        components.queryItems = items
+        guard let url = components.url else { throw TransitError.notConfigured }
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token { request.setValue(token, forHTTPHeaderField: "X-Ligne-Token") }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw TransitError.network
+        }
+        switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+        case 200..<300: break
+        case 401: throw TransitError.unauthorized
+        case 503: throw TransitError.server("La carte en temps réel se prépare : réessayez dans une minute.")
+        default: throw TransitError.server("La carte en temps réel est indisponible pour le moment.")
+        }
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw TransitError.decoding
+        }
+    }
+}

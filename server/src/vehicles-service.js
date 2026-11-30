@@ -6,7 +6,7 @@ export const MODES = new Set(['metro', 'rer', 'train', 'tram', 'bus', 'cable']);
 
 /** Un service sans fil de calcul (tests, ou instantané fourni directement). */
 export function vehicleService({ snapshot = null } = {}) {
-  const state = { snapshot, usage: null };
+  const state = { snapshot, usage: null, served: 0 };
   return {
     state,
     ready: () => Boolean(state.snapshot),

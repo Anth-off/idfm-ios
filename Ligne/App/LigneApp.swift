@@ -30,8 +30,16 @@ struct RootView: View {
         TabView(selection: $tab) {
             HomeView()
                 .guidanceMiniBar()
-                .tabItem { Label("Trajet", systemImage: "map.fill") }
+                .tabItem { Label("Trajet", systemImage: "arrow.triangle.turn.up.right.diamond.fill") }
                 .tag(0)
+                .toolbarBackground(Theme.background, for: .tabBar)
+                .toolbarBackground(.visible, for: .tabBar)
+
+            // Les véhicules en direct sur la carte.
+            LiveMapView()
+                .guidanceMiniBar()
+                .tabItem { Label("Carte", systemImage: "map.fill") }
+                .tag(4)
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
 

@@ -414,6 +414,7 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       const wanted = (url.searchParams.get('modes') ?? '').split(',').filter((m) => VEHICLE_MODES.has(m));
       const limit = Math.max(1, Math.min(600, Number(url.searchParams.get('limit')) || 400));
       const body = vehicles.query({ bbox, modes: wanted.length ? new Set(wanted) : null, limit, nowSec: Math.round(now() / 1000) });
+      vehicles.state.served = (vehicles.state.served ?? 0) + 1;
       return { status: 200, body };
     },
 
@@ -497,8 +498,9 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
         res.end(JSON.stringify({ error: { code: known ? error.code : 'server_error', message: known ? error.message : 'Erreur du serveur' } }));
       }
     } finally {
-      // Le contrôle de santé (toutes les 30 s) n'encombre pas le journal.
-      if (!quiet && (url.pathname !== '/health' || status !== 200)) log(`${req.method} ${url.pathname} ${status} ${now() - started} ms`);
+      // Le contrôle de santé (toutes les 30 s) et la carte (toutes les 30 s par app ouverte, comptée à l'heure)
+      // n'encombrent pas le journal.
+      if (!quiet && ((url.pathname !== '/health' && url.pathname !== '/v1/vehicles') || status !== 200)) log(`${req.method} ${url.pathname} ${status} ${now() - started} ms`);
     }
   };
 }

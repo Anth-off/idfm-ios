@@ -1,0 +1,171 @@
+import LigneCore
+import SwiftUI
+
+/// La fiche d'un véhicule touché sur la carte : sa ligne, sa destination, son retard et ses prochains arrêts.
+struct LiveVehicleSheet: View {
+    let selection: LiveMapSelection
+    let client: VehicleClient?
+    var onCenter: () -> Void
+
+    @State private var detail: LiveVehicleDetail?
+    @State private var failed = false
+
+    private var line: LineInfo { selection.line.info }
+    private var destination: String {
+        let text = detail?.dest ?? selection.vehicle.dest
+        return text.isEmpty ? selection.vehicle.dest : text
+    }
+    private var delay: Int? { detail?.delay ?? selection.vehicle.delay }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                header
+                punctuality
+                stops
+                Text("Position estimée d'après les horaires en temps réel d'Île-de-France Mobilités : les véhicules ne transmettent pas leur position GPS.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 20)
+        }
+        .background(Theme.background)
+        .task(id: selection.id) {
+            // La fiche se met à jour tant qu'elle est ouverte.
+            while !Task.isCancelled {
+                await load()
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+            }
+        }
+    }
+
+    private func load() async {
+        guard let client else { return }
+        do {
+            detail = try await client.detail(id: selection.id)
+            failed = false
+        } catch {
+            if !Task.isCancelled { failed = detail == nil }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 14) {
+            LineBadge(line: line, size: 38)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(line.displayName)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                Text(destination.isEmpty ? "Destination inconnue" : "vers \(destination)")
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 8)
+            Button(action: onCenter) {
+                Image(systemName: "scope")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 42, height: 42)
+                    .background(Theme.surfaceRaised, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Montrer sur la carte")
+        }
+    }
+
+    @ViewBuilder
+    private var punctuality: some View {
+        if let delay {
+            let style = Self.punctuality(delay)
+            Label(style.text, systemImage: style.icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(style.color)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(style.color.opacity(0.14), in: Capsule())
+        }
+    }
+
+    private static func punctuality(_ delay: Int) -> (text: String, color: Color, icon: String) {
+        let minutes = Int((Double(abs(delay)) / 60).rounded())
+        if minutes == 0 { return ("À l'heure", Theme.live, "checkmark.circle.fill") }
+        if delay > 0 { return ("Retard de \(minutes) min", Theme.warning, "clock.fill") }
+        return ("En avance de \(minutes) min", Theme.live, "clock.fill")
+    }
+
+    private var stops: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Prochains arrêts")
+                .eyebrowStyle()
+                .padding(.bottom, 10)
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                VStack(alignment: .leading, spacing: 0) {
+                    let calls = upcoming(at: context.date)
+                    if calls.isEmpty {
+                        Text(failed ? "Arrêts indisponibles pour le moment." : "Chargement…")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    ForEach(Array(calls.enumerated()), id: \.offset) { index, call in
+                        row(call, first: index == 0, last: index == calls.count - 1, now: context.date)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Les arrêts encore à venir (le serveur en donne jusqu'à 12) ; sans réponse, le prochain arrêt connu.
+    private func upcoming(at now: Date) -> [LiveVehicleDetail.Call] {
+        let calls = detail?.calls ?? []
+        if !calls.isEmpty {
+            return calls.filter { Date(timeIntervalSince1970: TimeInterval($0.at)) > now.addingTimeInterval(-30) }
+        }
+        guard !selection.vehicle.next.isEmpty else { return [] }
+        return [LiveVehicleDetail.Call(name: selection.vehicle.next, at: selection.vehicle.nextAt, delay: selection.vehicle.delay)]
+    }
+
+    private func row(_ call: LiveVehicleDetail.Call, first: Bool, last: Bool, now: Date) -> some View {
+        let date = Date(timeIntervalSince1970: TimeInterval(call.at))
+        let color = Color(hex: line.colorHex)
+        return HStack(alignment: .center, spacing: 12) {
+            ZStack {
+                VStack(spacing: 0) {
+                    Rectangle().fill(first ? Color.clear : color).frame(width: 4)
+                    Rectangle().fill(last ? Color.clear : color).frame(width: 4)
+                }
+                Circle()
+                    .fill(first ? color : Theme.background)
+                    .frame(width: 12, height: 12)
+                    .overlay(Circle().stroke(color, lineWidth: 3))
+            }
+            .frame(width: 16)
+            Text(call.name)
+                .font(.system(size: 15, weight: first ? .semibold : .regular))
+                .foregroundStyle(first ? Theme.text : Theme.textSecondary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(LigneFormat.time(date))
+                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Theme.text)
+                Text(relative(date, now: now))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(call.name), \(LigneFormat.time(date)), \(relative(date, now: now))")
+    }
+
+    private func relative(_ date: Date, now: Date) -> String {
+        let seconds = date.timeIntervalSince(now)
+        if seconds < 60 { return "à l'approche" }
+        return "dans \(Int((seconds / 60).rounded())) min"
+    }
+}

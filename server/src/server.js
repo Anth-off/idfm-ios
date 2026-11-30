@@ -95,7 +95,10 @@ const cleanup = setInterval(() => {
   store.kvCleanup(Date.now());
   if (relay) log(`PRIM aujourd'hui (${relay.usage.day}) : ${relay.usage.upstream} requêtes envoyées pour ${relay.usage.served} servies (le reste vient du cache)`);
   const map = vehicles?.state;
-  if (map?.usage) log(`Carte : ${map.usage.requests} requêtes globales aujourd'hui (${map.usage.failures} en échec), ${map.snapshot?.vehicles.length ?? 0} véhicules placés`);
+  if (map?.usage) {
+    log(`Carte : ${map.usage.requests} requêtes globales aujourd'hui (${map.usage.failures} en échec), ${map.snapshot?.vehicles.length ?? 0} véhicules placés, ${map.served} vues servies dans l'heure`);
+    map.served = 0;
+  }
   const removed = store.deleteExpiredSessions(Date.now());
   if (removed) log(`${removed} session(s) expirée(s) effacée(s)`);
   store.optimize();

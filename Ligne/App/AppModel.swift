@@ -200,6 +200,12 @@ final class AppModel {
         return TripShareClient(baseURL: url, token: token)
     }
 
+    /// Carte en temps réel : servie par le serveur de l'app, avec le même jeton que le relais PRIM.
+    var vehicleClient: VehicleClient? {
+        guard let host = config.accountHost, let url = URL(string: "https://\(host)") else { return nil }
+        return VehicleClient(baseURL: url, token: config.proxyToken)
+    }
+
     /// « Pars maintenant » : rappel 2 minutes avant l'heure de départ du trajet.
     func scheduleLeaveReminder(for journey: Journey) async -> String {
         guard let alert = TripAlerts.leaveNow(for: journey), alert.date.timeIntervalSinceNow > 30 else {
