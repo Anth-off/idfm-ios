@@ -1,8 +1,11 @@
-name: TestFlight
+name: DBLTrack TestFlight
 
-# Lancement manuel (onglet Actions › TestFlight › Run workflow) ou en poussant un tag v1.0, v1.1…
+# Lancement manuel (onglet Actions › DBLTrack TestFlight › Run workflow), en poussant un tag v1.0, v1.1…,
+# ou en poussant la branche dbltrack-testflight.
 #
 # Seuls 3 secrets sont obligatoires : ASC_KEY_ID, ASC_ISSUER_ID et ASC_KEY_P8 (clé API App Store Connect, rôle Admin).
+# Ce sont les mêmes que pour Ligne : tant qu'ils ne sont pas dans ce dépôt, les envois partent de la branche
+# dbltrack-testflight du dépôt Anth-off/idfm-ios, qui les a déjà (même compte Apple, même clé).
 # Le Team ID est retrouvé automatiquement, les identifiants de l'app sont déclarés automatiquement,
 # et le titulaire du compte est ajouté comme testeur interne.
 on:
@@ -13,9 +16,10 @@ on:
         default: "30"
   push:
     tags: ["v*"]
+    branches: [dbltrack-testflight]
 
 concurrency:
-  group: testflight
+  group: dbltrack-testflight
   cancel-in-progress: false
 
 env:

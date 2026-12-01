@@ -36,7 +36,8 @@ Le projet Xcode n'est pas dans git : il est généré par [XcodeGen](https://git
 Même clé API App Store Connect que pour les autres apps (rôle **Admin**).
 
 1. **Secrets GitHub** du dépôt : Settings › Secrets and variables › Actions › New repository secret : `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (tout le contenu du fichier `.p8`).
-2. **Actions › TestFlight › Run workflow**. Le workflow déclare `com.anthoff.dbltrack` et `com.anthoff.dbltrack.widgets` chez Apple, puis, si la fiche de l'app n'existe pas, **attend 30 min** qu'elle soit créée : App Store Connect › Apps › « + » › Nouvelle app (iOS, nom « DBLTrack », langue Français, identifiant `com.anthoff.dbltrack`, SKU au choix). Il reprend tout seul dès qu'elle existe.
+   En attendant, les envois partent de la branche `dbltrack-testflight` du dépôt de Ligne (`Anth-off/idfm-ios`), qui a déjà ces secrets : pousser `main` sur cette branche lance un envoi.
+2. **Actions › DBLTrack TestFlight › Run workflow**. Le workflow déclare `com.anthoff.dbltrack` et `com.anthoff.dbltrack.widgets` chez Apple, puis, si la fiche de l'app n'existe pas, **attend 30 min** qu'elle soit créée : App Store Connect › Apps › « + » › Nouvelle app (iOS, nom « DBLTrack », langue Français, identifiant `com.anthoff.dbltrack`, SKU au choix). Il reprend tout seul dès qu'elle existe.
 3. Il compile, signe, envoie, crée le groupe interne « Équipe DBLTrack » et y ajoute le titulaire du compte. L'invitation TestFlight arrive par e-mail une fois le build traité par Apple (10 à 30 min).
 
 **Invitation TestFlight** (onglet Actions) renvoie l'invitation et affiche l'état des derniers builds. Pousser un tag `v1.1` lance aussi un envoi.

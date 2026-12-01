@@ -27,8 +27,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 scripts/test_asc.py
 
+  # Dépôt privé : les minutes macOS comptent ×10. Chaque envoi TestFlight compile déjà l'app,
+  # donc ce job ne tourne qu'à la demande et sur les pull requests.
   app:
     name: Compilation de l'app iPhone
+    if: github.event_name != 'push'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
