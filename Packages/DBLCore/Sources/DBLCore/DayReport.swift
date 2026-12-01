@@ -183,7 +183,10 @@ struct StopAnalysis {
             let remaining = max(0, total - union)
             if remaining > 0 {
                 let fallback = machineStops.first.flatMap { first in first.machineID.map { MachineCause(machine: $0, kind: first.kind) } }
-                if let top = overlapByCause.max(by: { $0.value < $1.value })?.key ?? fallback {
+                if let reason = stop.reason {
+                    // La cause choisie passe avant ce que l'app a lié tout seule.
+                    others[reason, default: 0] += remaining
+                } else if let top = overlapByCause.max(by: { $0.value < $1.value })?.key ?? fallback {
                     attributed[top, default: 0] += remaining
                 } else {
                     others[Self.cause(of: stop, linked: linked, setup: setup), default: 0] += remaining
@@ -208,13 +211,13 @@ struct StopAnalysis {
         causes = totals.values.sorted { ($0.duration, $1.cause) > ($1.duration, $0.cause) }
     }
 
-    /// Cause d'un arrêt sans panne : ce qui a été noté pendant l'arrêt, sinon la cause choisie.
+    /// Cause d'un arrêt sans panne ni cause choisie : ce qui a été noté pendant l'arrêt (les remplissages,
+    /// gestes courants, ne comptent pas).
     static func cause(of stop: Entry, linked: [Entry], setup: Setup) -> String {
-        let events = linked.filter { !$0.kind.isDuration && $0.kind != .note }.sorted { $0.start < $1.start }
+        let events = linked.filter { Journal.stopCauseKinds.contains($0.kind) }.sorted { $0.start < $1.start }
         if let first = events.first {
             switch first.kind {
             case .pallet: return setup.consumable(first.consumableID, machineID: first.machineID)?.supplyUnit.change ?? "Changement de palette"
-            case .refill: return "Remplissage"
             case .conveyor: return "Convoyeur"
             case .jam: return "Bourrage"
             case .custom: return setup.action(first.actionID)?.name ?? "Action"

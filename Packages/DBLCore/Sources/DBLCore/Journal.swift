@@ -241,7 +241,8 @@ public struct Journal: Equatable, Sendable {
         )
         insertSorted(entry)
         undo.inserted.append(entry.id)
-        if kind != .note {
+        // Un remplissage est un geste courant : il n'est pas la cause d'un arrêt de prod.
+        if Self.stopCauseKinds.contains(kind) {
             linkToOpenStop(entry.id, undo: &undo)
         }
         return ActionResult(change: .logged, entry: entry, undo: undo, autoStartedShift: auto)
@@ -370,6 +371,9 @@ public struct Journal: Equatable, Sendable {
         guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed
     }
+
+    /// Les événements notés pendant un arrêt de prod qui peuvent en être la cause.
+    public static let stopCauseKinds: Set<EntryKind> = [.pallet, .conveyor, .jam, .custom]
 
     /// Ce qui arrive pendant un arrêt de prod lui est lié : c'en est sans doute la cause.
     private mutating func linkToOpenStop(_ id: UUID, undo: inout UndoRecord) {

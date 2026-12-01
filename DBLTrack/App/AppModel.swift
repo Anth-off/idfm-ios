@@ -257,7 +257,8 @@ final class AppModel {
         let setup = journal.setup
         var names: [String] = []
         for id in entry?.linkedIDs ?? [] {
-            guard let linked = journal.entry(id: id) else { continue }
+            // Un remplissage (lié par une ancienne version) n'est pas une cause d'arrêt.
+            guard let linked = journal.entry(id: id), linked.kind != .refill else { continue }
             let name: String
             switch linked.kind {
             case .cleaning:

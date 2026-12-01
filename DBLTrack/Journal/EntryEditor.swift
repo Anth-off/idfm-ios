@@ -44,15 +44,12 @@ struct EntryEditor: View {
                                 Text(reason).tag(reason)
                             }
                         }
-                        let linked = model.linkedSummary(draft)
-                        if !linked.isEmpty {
-                            LabeledContent("Lié à", value: linked)
-                        }
                     } header: {
                         Text("Cause")
                     } footer: {
-                        Text("Les pannes en cours et ce qui est noté pendant l'arrêt (palette, carton, poubelles…) y sont liés tout seuls.")
+                        Text("La cause choisie ici passe avant ce que l'app a lié toute seule.")
                     }
+                    linkedSection
                 }
                 if draft.kind == .breakdown {
                     Section("Cause") {
@@ -115,6 +112,58 @@ struct EntryEditor: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Ce que l'app a lié à l'arrêt ; chaque lien peut être retiré.
+    @ViewBuilder
+    private var linkedSection: some View {
+        if let links = draft.linkedIDs, !links.isEmpty {
+            Section {
+                ForEach(links, id: \.self) { id in
+                    HStack {
+                        Text(linkLabel(id))
+                            .font(.subheadline)
+                        Spacer()
+                        Button {
+                            let remaining = links.filter { $0 != id }
+                            draft.linkedIDs = remaining.isEmpty ? nil : remaining
+                        } label: {
+                            Image(systemName: "minus.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(Palette.down)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text("Retirer"))
+                    }
+                }
+            } header: {
+                Text("Lié à")
+            } footer: {
+                Text("Pannes, nettoyages, palettes, poubelles, convoyeur… notés pendant l'arrêt s'y lient tout seuls. Retire ce qui n'a pas causé l'arrêt.")
+            }
+        }
+    }
+
+    private func linkLabel(_ id: UUID) -> String {
+        guard let linked = model.journal.entry(id: id) else { return "Entrée supprimée" }
+        let setup = model.journal.setup
+        let time = Fmt.clock(linked.start, calendar: model.calendar)
+        let consumable = setup.consumable(linked.consumableID, machineID: linked.machineID)
+        let machine = setup.machine(linked.machineID)?.name ?? ""
+        switch linked.kind {
+        case .breakdown:
+            return "Panne \(machine) · \(time)"
+        case .cleaning:
+            return "Nettoyage \(machine) · \(time)"
+        case .pallet:
+            return "\(consumable?.supplyUnit.label ?? "Palette") \(Fmt.ofNoun(consumable?.name ?? "consommable")) · \(time)"
+        case .refill:
+            return "Remplissage \(Fmt.lowercasedName(consumable?.name ?? "")) · \(time)"
+        case .custom:
+            return "\(setup.action(linked.actionID)?.name ?? "Action") · \(time)"
+        default:
+            return "\(linked.kind.label) · \(time)"
         }
     }
 

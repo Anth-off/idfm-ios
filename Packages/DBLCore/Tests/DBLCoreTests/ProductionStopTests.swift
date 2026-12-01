@@ -55,6 +55,37 @@ final class ProductionStopTests: XCTestCase {
         XCTAssertTrue(ended.closed.contains { $0.kind == .stop }, "fin de poste : l'arrêt se termine")
     }
 
+    func testRefillIsNeverACauseAndChosenCauseWins() {
+        var journal = Journal(setup: setup)
+        let coiffes = jivaro.consumables[0]
+        _ = journal.startShift(at: TestClock.at(5, 0))
+        let stop = journal.toggleProductionStop(at: TestClock.at(11, 13), autoShift: true)
+        _ = journal.log(.refill, machineID: jivaro.id, consumableID: coiffes.id, at: TestClock.at(11, 15), autoShift: true)
+        XCTAssertNil(journal.openStop?.linkedIDs, "un remplissage n'est pas lié")
+        _ = journal.toggleProductionStop(at: TestClock.at(11, 20), autoShift: true)
+
+        // Ancienne donnée : un remplissage lié, puis la cause choisie à la main.
+        var edited = journal.entry(id: stop.entry!.id)!
+        edited.linkedIDs = [journal.entries.first { $0.kind == .refill }!.id]
+        edited.reason = "Convoyeur"
+        journal.upsert(edited)
+        _ = journal.endShift(at: TestClock.at(12, 0), closeBreakdowns: true)
+        let report = journal.dayReport(TestClock.at(0, 0), now: TestClock.at(13, 0), calendar: calendar)
+        XCTAssertEqual(report.stopCauses.map(\.cause), ["Convoyeur"])
+        XCTAssertEqual(report.stopCauses.first?.duration, 7 * 60)
+    }
+
+    func testChosenCauseWinsOverLinkedEvent() {
+        var journal = Journal(setup: setup)
+        _ = journal.startShift(at: TestClock.at(5, 0))
+        let stop = journal.toggleProductionStop(at: TestClock.at(9, 0), autoShift: true)
+        _ = journal.log(.pallet, machineID: jivaro.id, consumableID: jivaro.consumables[0].id, at: TestClock.at(9, 1), autoShift: true)
+        journal.setReason("Manque de cartons", for: stop.entry!.id)
+        _ = journal.toggleProductionStop(at: TestClock.at(9, 10), autoShift: true)
+        let report = journal.dayReport(TestClock.at(0, 0), now: TestClock.at(10, 0), calendar: calendar)
+        XCTAssertEqual(report.stopCauses.map(\.cause), ["Manque de cartons"])
+    }
+
     func testLostProductionIsAttributedByCause() {
         var journal = Journal(setup: setup)
         let trash = setup.customActions.first { $0.name == Defaults.trashActionName }!
