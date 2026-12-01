@@ -7,6 +7,8 @@ enum QuickCommand: Sendable, Equatable {
     case toggleToilet
     case togglePause
     case conveyor
+    case toggleProductionStop
+    case trash
     case startShift
     case endShift
 }
@@ -50,6 +52,32 @@ struct LogConveyorIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         await QuickCommandRunner.run(.conveyor)
+        return .result()
+    }
+}
+
+struct ToggleProductionStopIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Prod stoppée ou relancée"
+    static let description = IntentDescription("Note que la prod s'arrête, ou qu'elle repart. L'arrêt est lié aux pannes en cours.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await QuickCommandRunner.run(.toggleProductionStop)
+        return .result()
+    }
+}
+
+struct LogTrashIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Vider les poubelles"
+    static let description = IntentDescription("Note que tu vides les poubelles.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await QuickCommandRunner.run(.trash)
         return .result()
     }
 }

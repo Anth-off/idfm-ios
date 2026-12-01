@@ -34,6 +34,18 @@ struct DBLShortcuts: AppShortcutsProvider {
             systemImageName: "hand.raised.fill"
         )
         AppShortcut(
+            intent: ToggleProductionStopIntent(),
+            phrases: ["Prod stoppée dans \(.applicationName)", "Prod relancée dans \(.applicationName)"],
+            shortTitle: "Prod stoppée / relancée",
+            systemImageName: "stop.circle.fill"
+        )
+        AppShortcut(
+            intent: LogTrashIntent(),
+            phrases: ["Vider les poubelles dans \(.applicationName)", "Poubelles avec \(.applicationName)"],
+            shortTitle: "Poubelles",
+            systemImageName: "trash.fill"
+        )
+        AppShortcut(
             intent: StartShiftIntent(),
             phrases: ["Début de poste dans \(.applicationName)", "Commencer mon poste avec \(.applicationName)"],
             shortTitle: "Début de poste",

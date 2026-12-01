@@ -13,6 +13,17 @@ public enum Defaults {
         "Autre",
     ]
 
+    public static let trashActionName = "Vider les poubelles"
+
+    /// Causes proposées pour un arrêt de prod sans panne liée.
+    public static let stopReasons = [
+        "Changement de palette",
+        trashActionName,
+        "Convoyeur",
+        "Manque de cartons",
+        "Autre",
+    ]
+
     public static func consumables(for kind: MachineKind) -> [Consumable] {
         switch kind {
         case .printer:
@@ -39,6 +50,7 @@ public enum Defaults {
                 Machine(name: "ID Pack", kind: .separator, consumables: consumables(for: .separator)),
             ],
             customActions: [
+                CustomAction(name: trashActionName, symbol: "trash.fill"),
                 CustomAction(name: "Appel maintenance", symbol: "wrench.and.screwdriver.fill"),
                 CustomAction(name: "Nettoyage", symbol: "sparkles"),
             ],

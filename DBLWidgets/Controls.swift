@@ -5,6 +5,32 @@ import WidgetKit
 // Commandes du centre de contrôle et du bouton Action (iOS 18).
 
 @available(iOS 18.0, *)
+struct ProductionControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.anthoff.dbltrack.control.prod") {
+            ControlWidgetButton(action: ToggleProductionStopIntent()) {
+                Label("Prod stoppée", systemImage: "stop.circle.fill")
+            }
+        }
+        .displayName("Prod stoppée / relancée")
+        .description("Note que la prod s'arrête ou repart dans DBLTrack.")
+    }
+}
+
+@available(iOS 18.0, *)
+struct TrashControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.anthoff.dbltrack.control.poubelles") {
+            ControlWidgetButton(action: LogTrashIntent()) {
+                Label("Poubelles", systemImage: "trash.fill")
+            }
+        }
+        .displayName("Vider les poubelles")
+        .description("Note que tu vides les poubelles dans DBLTrack.")
+    }
+}
+
+@available(iOS 18.0, *)
 struct ToiletControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.anthoff.dbltrack.control.toilettes") {

@@ -84,6 +84,7 @@ struct StatsContent: View {
         VStack(spacing: 16) {
             StatsKPIs(report: report)
             InsightsSection(report: report)
+            ProductionPeriodCard(report: report)
             AvailabilityChartCard(report: report)
             DowntimeChartCard(report: report)
             MachinesPeriodCard(report: report)
@@ -115,16 +116,65 @@ struct StatsKPIs: View {
 
     var body: some View {
         KPIGrid {
-            KPITile(title: "Dispo moyenne", value: report.availability.map(Fmt.percent) ?? "—", tint: Theme.availabilityColor(report.availability))
-            KPITile(title: "Temps d'arrêt", value: Fmt.duration(report.totalDowntime), tint: Palette.down)
+            KPITile(title: "Dispo machines", value: report.availability.map(Fmt.percent) ?? "—", tint: Theme.availabilityColor(report.availability))
+            KPITile(title: "Prod en marche", value: report.productionAvailability.map(Fmt.percent) ?? "—", tint: Theme.availabilityColor(report.productionAvailability))
+            KPITile(title: "Prod perdue", value: Fmt.duration(report.stopDuration), tint: Palette.stop)
+            KPITile(title: "Arrêt machines", value: Fmt.duration(report.totalDowntime), tint: Palette.down)
             KPITile(title: "Pannes", value: "\(report.breakdownCount)", tint: Palette.down)
             KPITile(title: "Bourrages", value: "\(report.jamCount)", tint: Palette.jam)
             KPITile(title: "Convoyeur", value: "\(report.conveyorCount)", tint: Palette.conveyor)
             KPITile(title: "Remplissages", value: "\(report.refillCount)", tint: Palette.refill)
             KPITile(title: "Palettes", value: "\(report.palletCount)", tint: Palette.pallet)
-            KPITile(title: "Postes", value: "\(report.dayCount)", tint: Theme.text)
             KPITile(title: "Temps de poste", value: Fmt.duration(report.activeDuration), tint: Theme.text)
         }
+    }
+}
+
+// MARK: - Arrêts de prod
+
+struct ProductionPeriodCard: View {
+    let report: PeriodReport
+
+    var body: some View {
+        let values = report.days.map { DayValue(day: $0.day, series: "Prod perdue", value: Fmt.minutes($0.stopDuration)) }
+        let share = report.breakdownCount > 0
+            ? Fmt.percent(Double(report.breakdownsStoppingProd) / Double(report.breakdownCount))
+            : "—"
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle("Arrêts de prod", trailing: Fmt.duration(report.stopDuration))
+            if report.stopCount == 0 {
+                Text("Aucun arrêt de prod noté. Sur l'écran Poste, touche « Prod en marche » quand la ligne s'arrête : l'arrêt se lie tout seul aux pannes en cours.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+            } else {
+                KPIGrid {
+                    KPITile(title: "Prod en marche", value: report.productionAvailability.map(Fmt.percent) ?? "—", tint: Theme.availabilityColor(report.productionAvailability))
+                    KPITile(title: "Arrêts", value: "\(report.stopCount)", tint: Palette.stop)
+                    KPITile(title: "Pannes qui stoppent", value: share, tint: Palette.down)
+                }
+                Chart(values) { value in
+                    BarMark(
+                        x: .value("Jour", value.day, unit: .day),
+                        y: .value("Minutes", value.value)
+                    )
+                    .foregroundStyle(Palette.stop.gradient)
+                    .cornerRadius(3)
+                }
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 6)) { _ in
+                        AxisGridLine().foregroundStyle(Theme.stroke)
+                        AxisValueLabel(format: .dateTime.day().month(.defaultDigits))
+                    }
+                }
+                .frame(height: 150)
+                SectionTitle("Prod perdue par cause")
+                    .padding(.top, 4)
+                ForEach(report.stopCauses) { cause in
+                    StopCauseRow(cause: cause, total: report.stopDuration)
+                }
+            }
+        }
+        .card()
     }
 }
 
@@ -291,6 +341,7 @@ struct MachinePeriodRow: View {
     private var detail: String {
         var parts = [Fmt.plural(stats.breakdowns, "panne", "pannes")]
         if stats.downtime > 0 { parts.append("\(Fmt.duration(stats.downtime)) d'arrêt") }
+        if stats.productionLost > 0 { parts.append("prod perdue \(Fmt.duration(stats.productionLost))") }
         if let mttr = stats.mttr { parts.append("moy. \(Fmt.duration(mttr))") }
         if stats.longest > 0 { parts.append("max \(Fmt.duration(stats.longest))") }
         if stats.jams > 0 { parts.append(Fmt.plural(stats.jams, "bourrage", "bourrages")) }

@@ -194,6 +194,8 @@ public struct Setup: Codable, Equatable, Sendable {
 public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case shift
     case breakdown
+    /// Arrêt de la production (la ligne ne tourne plus), lié aux pannes en cours.
+    case stop
     case toilet
     case pause
     case refill
@@ -208,7 +210,7 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Les entrées qui ont un début et une fin.
     public var isDuration: Bool {
         switch self {
-        case .shift, .breakdown, .toilet, .pause: return true
+        case .shift, .breakdown, .stop, .toilet, .pause: return true
         default: return false
         }
     }
@@ -224,6 +226,7 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .shift: return "Poste"
         case .breakdown: return "Panne"
+        case .stop: return "Arrêt de prod"
         case .toilet: return "Toilettes"
         case .pause: return "Pause"
         case .refill: return "Remplissage"
@@ -239,6 +242,7 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .shift: return "clock.fill"
         case .breakdown: return "exclamationmark.triangle.fill"
+        case .stop: return "stop.circle.fill"
         case .toilet: return "toilet.fill"
         case .pause: return "cup.and.saucer.fill"
         case .refill: return "arrow.triangle.2.circlepath"
@@ -270,6 +274,8 @@ public struct Entry: Codable, Hashable, Identifiable, Sendable {
     public var note: String?
     /// Données d'exemple, effaçables d'un coup.
     public var demo: Bool?
+    /// Arrêt de prod : les pannes pendant lesquelles la ligne était arrêtée.
+    public var linkedIDs: [UUID]?
 
     public init(
         id: UUID = UUID(),
@@ -281,7 +287,8 @@ public struct Entry: Codable, Hashable, Identifiable, Sendable {
         actionID: UUID? = nil,
         reason: String? = nil,
         note: String? = nil,
-        demo: Bool? = nil
+        demo: Bool? = nil,
+        linkedIDs: [UUID]? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -293,6 +300,7 @@ public struct Entry: Codable, Hashable, Identifiable, Sendable {
         self.reason = reason
         self.note = note
         self.demo = demo
+        self.linkedIDs = linkedIDs
     }
 
     public var isOpen: Bool { kind.isDuration && end == nil }

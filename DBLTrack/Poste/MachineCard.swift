@@ -13,6 +13,7 @@ struct MachineCard: View {
         VStack(alignment: .leading, spacing: 12) {
             MachineHeader(machine: machine, open: open, stats: stats)
             if let open {
+                ProdStopChip(breakdown: open)
                 CausePicker(entry: open, reasons: model.journal.setup.breakdownReasons)
             }
             BreakdownButton(machine: machine, isDown: open != nil)
@@ -150,6 +151,34 @@ struct BreakdownButton: View {
                 model.toggleBreakdown(machine.id, at: date)
             }
         }
+    }
+}
+
+/// Sur une machine en panne : la prod est-elle stoppée ? Un appui crée l'arrêt, lié à cette panne.
+struct ProdStopChip: View {
+    @Environment(AppModel.self) private var model
+    let breakdown: Entry
+
+    var body: some View {
+        let stop = model.journal.openStop
+        let isLinked = stop?.linkedIDs?.contains(breakdown.id) == true
+        Button {
+            model.toggleProductionStop()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "stop.circle.fill")
+                Text(stop == nil ? "La prod est stoppée ?" : (isLinked ? "Prod stoppée (liée à cette panne)" : "Prod stoppée"))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .font(.system(size: 14, weight: .bold))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 40)
+            .background(stop == nil ? Theme.raised : Palette.stop, in: Capsule())
+            .overlay(Capsule().strokeBorder(stop == nil ? Palette.stop.opacity(0.6) : Color.clear))
+            .foregroundStyle(stop == nil ? Palette.stop : Color.white)
+        }
+        .buttonStyle(PressableStyle())
     }
 }
 

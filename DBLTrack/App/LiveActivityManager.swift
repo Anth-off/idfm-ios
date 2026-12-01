@@ -66,7 +66,8 @@ extension ShiftActivityAttributes.ContentState {
             personal: personal?.kind.rawValue,
             personalSince: personal?.start,
             conveyorCount: report.conveyorCount,
-            breakdownCount: report.breakdownCount
+            breakdownCount: report.breakdownCount,
+            prodStoppedSince: journal.openStop?.start
         )
     }
 }

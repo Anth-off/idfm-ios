@@ -16,6 +16,10 @@ public struct MachineDayStats: Identifiable, Sendable {
     public var refills: Int
     public var pallets: Int
     public var openBreakdown: Entry?
+    /// Arrêts de prod pendant une panne de cette machine.
+    public var productionStops: Int
+    /// Temps de prod perdu attribué à cette machine.
+    public var productionLost: TimeInterval
 
     public var id: UUID { machine.id }
     public var isDown: Bool { openBreakdown != nil }
@@ -97,6 +101,111 @@ public struct HourBucket: Identifiable, Sendable {
 }
 
 public let noReasonLabel = "Non renseignée"
+
+/// Temps de prod perdu attribué à une cause : la panne d'une machine, une palette, les poubelles…
+public struct StopCauseStats: Identifiable, Sendable {
+    public var cause: String
+    /// La machine en panne, quand la cause est une panne.
+    public var machineID: UUID?
+    public var count: Int
+    public var duration: TimeInterval
+
+    public var id: String { cause }
+}
+
+/// Analyse des arrêts de prod d'une journée.
+///
+/// Le temps d'arrêt qui chevauche des pannes liées est attribué à ces machines (au prorata quand
+/// plusieurs sont en panne en même temps) ; le reste va à la machine la plus en cause, sinon à ce qui
+/// a été noté pendant l'arrêt (palette, poubelles, convoyeur…), sinon à la cause choisie.
+struct StopAnalysis {
+    var stops: [Entry] = []
+    var duration: TimeInterval = 0
+    var segments: [DateInterval] = []
+    var lostByMachine: [UUID: TimeInterval] = [:]
+    var stopsByMachine: [UUID: Int] = [:]
+    var linkedBreakdowns = Set<UUID>()
+    var causes: [StopCauseStats] = []
+
+    init(entries: [Entry], candidates: [Entry], windows: [DateInterval], setup: Setup, now: Date) {
+        stops = entries.filter { $0.kind == .stop }
+        guard !stops.isEmpty else { return }
+        var byID: [UUID: Entry] = [:]
+        for entry in candidates { byID[entry.id] = entry }
+        for entry in entries { byID[entry.id] = entry }
+        var totals: [String: StopCauseStats] = [:]
+        for stop in stops {
+            let interval = stop.interval(now: now)
+            let pieces = windows.compactMap { window -> DateInterval? in
+                guard let overlap = interval.intersection(with: window), overlap.duration > 0 else { return nil }
+                return overlap
+            }
+            let total = pieces.reduce(0) { $0 + $1.duration }
+            duration += total
+            segments += pieces
+            let linked = (stop.linkedIDs ?? []).compactMap { byID[$0] }
+            let breakdowns = linked.filter { $0.kind == .breakdown }
+            var overlapByMachine: [UUID: TimeInterval] = [:]
+            var overlaps: [DateInterval] = []
+            for breakdown in breakdowns {
+                linkedBreakdowns.insert(breakdown.id)
+                let span = breakdown.interval(now: now)
+                for piece in pieces {
+                    guard let overlap = piece.intersection(with: span), overlap.duration > 0 else { continue }
+                    overlaps.append(overlap)
+                    if let machine = breakdown.machineID { overlapByMachine[machine, default: 0] += overlap.duration }
+                }
+            }
+            for machine in Set(breakdowns.compactMap(\.machineID)) { stopsByMachine[machine, default: 0] += 1 }
+
+            let union = WorkDay.merge(overlaps).reduce(0) { $0 + $1.duration }
+            let rawSum = overlapByMachine.values.reduce(0, +)
+            let scale = rawSum > 0 ? union / rawSum : 0
+            var attributed = overlapByMachine.mapValues { $0 * scale }
+            var others: [String: TimeInterval] = [:]
+            let remaining = max(0, total - union)
+            if remaining > 0 {
+                if let top = overlapByMachine.max(by: { $0.value < $1.value })?.key ?? breakdowns.compactMap(\.machineID).first {
+                    attributed[top, default: 0] += remaining
+                } else {
+                    others[Self.cause(of: stop, linked: linked, setup: setup), default: 0] += remaining
+                }
+            }
+            for (machine, seconds) in attributed where seconds > 0 {
+                lostByMachine[machine, default: 0] += seconds
+                let name = "Panne · \(setup.machine(machine)?.name ?? "machine supprimée")"
+                var stats = totals[name] ?? StopCauseStats(cause: name, machineID: machine, count: 0, duration: 0)
+                stats.count += 1
+                stats.duration += seconds
+                totals[name] = stats
+            }
+            for (name, seconds) in others {
+                var stats = totals[name] ?? StopCauseStats(cause: name, machineID: nil, count: 0, duration: 0)
+                stats.count += 1
+                stats.duration += seconds
+                totals[name] = stats
+            }
+        }
+        causes = totals.values.sorted { ($0.duration, $1.cause) > ($1.duration, $0.cause) }
+    }
+
+    /// Cause d'un arrêt sans panne : ce qui a été noté pendant l'arrêt, sinon la cause choisie.
+    static func cause(of stop: Entry, linked: [Entry], setup: Setup) -> String {
+        let events = linked.filter { !$0.kind.isDuration && $0.kind != .note }.sorted { $0.start < $1.start }
+        if let first = events.first {
+            switch first.kind {
+            case .pallet: return "Changement de palette"
+            case .refill: return "Remplissage"
+            case .conveyor: return "Convoyeur"
+            case .jam: return "Bourrage"
+            case .custom: return setup.action(first.actionID)?.name ?? "Action"
+            default: break
+            }
+        }
+        if let personal = linked.first(where: { $0.kind.isPersonal }) { return personal.kind.label }
+        return stop.reason ?? noReasonLabel
+    }
+}
 public let noZoneLabel = "Non précisée"
 
 /// Bilan d'une journée de travail.
@@ -120,8 +229,23 @@ public struct DayReport: Identifiable, Sendable {
     public var pause: PersonalStats
     public var conveyorCount: Int
     public var notes: [Entry]
+    /// Arrêts de prod de la journée.
+    public var stops: [Entry]
+    /// Temps de prod perdu pendant les plages de travail.
+    public var stopDuration: TimeInterval
+    public var stopSegments: [DateInterval]
+    public var stopCauses: [StopCauseStats]
+    /// Pannes de la journée pendant lesquelles la prod était stoppée.
+    public var breakdownsStoppingProd: Int
 
     public var id: Date { day }
+    public var stopCount: Int { stops.count }
+    public var openStop: Entry? { stops.last { $0.end == nil } }
+
+    /// Taux de marche de la prod : 1 − temps de prod perdu / temps de poste.
+    public var productionAvailability: Double? {
+        activeDuration > 0 ? max(0, 1 - stopDuration / activeDuration) : nil
+    }
 
     public var hasActivity: Bool { !entries.isEmpty || !shifts.isEmpty }
     public var breakdownCount: Int { machines.reduce(0) { $0 + $1.breakdowns.count } }
@@ -184,6 +308,7 @@ public struct DayReport: Identifiable, Sendable {
             candidates = []
         }
 
+        let stopAnalysis = StopAnalysis(entries: entries, candidates: candidates, windows: windows, setup: setup, now: now)
         var machines: [MachineDayStats] = []
         var consumables: [ConsumableStats] = []
         var reasonCounts: [String: (count: Int, downtime: TimeInterval)] = [:]
@@ -220,7 +345,9 @@ public struct DayReport: Identifiable, Sendable {
                 jams: machineEntries.filter { $0.kind == .jam }.count,
                 refills: machineEntries.filter { $0.kind == .refill }.count,
                 pallets: machineEntries.filter { $0.kind == .pallet }.count,
-                openBreakdown: workDay.isOngoing || workDay.day == calendar.startOfDay(for: now) ? openBreakdown : nil
+                openBreakdown: workDay.isOngoing || workDay.day == calendar.startOfDay(for: now) ? openBreakdown : nil,
+                productionStops: stopAnalysis.stopsByMachine[machine.id] ?? 0,
+                productionLost: stopAnalysis.lostByMachine[machine.id] ?? 0
             ))
             for consumable in machine.consumables {
                 let refills = machineEntries.filter { $0.kind == .refill && $0.consumableID == consumable.id }
@@ -240,6 +367,11 @@ public struct DayReport: Identifiable, Sendable {
         }
         self.machines = machines
         self.consumables = consumables
+        stops = stopAnalysis.stops
+        stopDuration = stopAnalysis.duration
+        stopSegments = stopAnalysis.segments
+        stopCauses = stopAnalysis.causes
+        breakdownsStoppingProd = entries.filter { $0.kind == .breakdown && stopAnalysis.linkedBreakdowns.contains($0.id) }.count
         reasons = reasonCounts
             .map { ReasonStats(reason: $0.key, count: $0.value.count, downtime: $0.value.downtime) }
             .sorted { ($0.count, $0.downtime, $1.reason) > ($1.count, $1.downtime, $0.reason) }

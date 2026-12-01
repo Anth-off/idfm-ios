@@ -6,6 +6,8 @@ public enum CSVExport {
 
     public static func make(entries: [Entry], setup: Setup, calendar: Calendar, now: Date) -> String {
         var lines = [header.joined(separator: ";")]
+        var byID: [UUID: Entry] = [:]
+        for entry in entries { byID[entry.id] = entry }
         for entry in entries.sorted(by: { $0.start < $1.start }) {
             let machine = setup.machine(entry.machineID)
             let consumable = setup.consumable(entry.consumableID, machineID: entry.machineID)
@@ -17,8 +19,19 @@ public enum CSVExport {
             }
             let detail: String
             switch entry.kind {
-            case .custom: detail = setup.action(entry.actionID)?.name ?? "Action supprimée"
-            default: detail = entry.reason ?? ""
+            case .custom:
+                detail = setup.action(entry.actionID)?.name ?? "Action supprimée"
+            case .stop:
+                let causes = (entry.linkedIDs ?? []).compactMap { byID[$0] }.map { linked -> String in
+                    switch linked.kind {
+                    case .breakdown: return "panne \(setup.machine(linked.machineID)?.name ?? "?")"
+                    case .custom: return setup.action(linked.actionID)?.name.lowercased() ?? "action"
+                    default: return linked.kind.label.lowercased()
+                    }
+                }
+                detail = ([entry.reason].compactMap { $0 } + causes).joined(separator: ", ")
+            default:
+                detail = entry.reason ?? ""
             }
             let fields = [
                 Fmt.numericDay(entry.start, calendar: calendar),
@@ -70,6 +83,12 @@ public enum ShiftReport {
                 if m.isDown { line += " — toujours en panne" }
                 lines.append(line)
             }
+        }
+        if r.stopCount > 0 {
+            var line = "Prod stoppée : \(Fmt.plural(r.stopCount, "fois", "fois")) · \(Fmt.duration(r.stopDuration))"
+            let causes = r.stopCauses.prefix(4).map { "\($0.cause.replacingOccurrences(of: "Panne · ", with: "")) \(Fmt.duration($0.duration))" }
+            if !causes.isEmpty { line += " (" + causes.joined(separator: ", ") + ")" }
+            lines.append(line)
         }
         if r.jamCount > 0 { lines.append("Bourrages : \(r.jamCount)") }
         if r.conveyorCount > 0 {

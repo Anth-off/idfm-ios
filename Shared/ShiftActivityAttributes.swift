@@ -20,6 +20,8 @@ struct ShiftActivityAttributes: ActivityAttributes {
         var personalSince: Date?
         var conveyorCount: Int
         var breakdownCount: Int
+        /// Début de l'arrêt de prod en cours.
+        var prodStoppedSince: Date?
     }
 
     /// Début de cette Live Activity (iOS l'arrête au bout de 8 h : l'app la relance avant).

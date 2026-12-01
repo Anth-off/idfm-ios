@@ -14,6 +14,10 @@ struct Preferences: Codable, Equatable {
     var liveActivity = true
     var autoShift = true
     var onboardingDone = false
+    /// Réparer la dernière panne liée relance la prod.
+    var autoResumeProduction = true
+    /// Le bouton « Vider les poubelles » a été ajouté aux réglages existants.
+    var addedTrashAction = false
 
     init() {}
 
@@ -25,6 +29,8 @@ struct Preferences: Codable, Equatable {
         liveActivity = try c.decodeIfPresent(Bool.self, forKey: .liveActivity) ?? defaults.liveActivity
         autoShift = try c.decodeIfPresent(Bool.self, forKey: .autoShift) ?? defaults.autoShift
         onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? defaults.onboardingDone
+        autoResumeProduction = try c.decodeIfPresent(Bool.self, forKey: .autoResumeProduction) ?? defaults.autoResumeProduction
+        addedTrashAction = try c.decodeIfPresent(Bool.self, forKey: .addedTrashAction) ?? defaults.addedTrashAction
     }
 }
 
@@ -91,6 +97,7 @@ final class AppModel {
         if setup == nil {
             try? store.save(setup: journal.setup)
         }
+        addTrashActionOnce()
     }
 
     // MARK: - Lecture
@@ -112,7 +119,12 @@ final class AppModel {
     func toggleBreakdown(_ machineID: UUID, at date: Date? = nil) {
         closeStaleShift()
         let name = machineName(machineID)
-        let result = journal.toggleBreakdown(machineID: machineID, at: date ?? Date(), autoShift: prefs.autoShift)
+        let result = journal.toggleBreakdown(
+            machineID: machineID,
+            at: date ?? Date(),
+            autoShift: prefs.autoShift,
+            autoResume: prefs.autoResumeProduction
+        )
         switch result.change {
         case .started:
             haptic(.warning)
@@ -126,7 +138,17 @@ final class AppModel {
         case .ended:
             haptic(.success)
             let duration = result.entry.map { $0.duration(now: Date()) } ?? 0
-            commit(Toast(symbol: "checkmark.circle.fill", tint: Palette.running, title: "\(name) remise en route", detail: "Arrêt de \(Fmt.duration(duration))", undo: result.undo))
+            if let stop = result.closed.first(where: { $0.kind == .stop }) {
+                commit(Toast(
+                    symbol: "play.circle.fill",
+                    tint: Palette.running,
+                    title: "\(name) remise en route · prod relancée",
+                    detail: "Panne \(Fmt.duration(duration)) · prod arrêtée \(Fmt.duration(stop.duration(now: Date())))",
+                    undo: result.undo
+                ))
+            } else {
+                commit(Toast(symbol: "checkmark.circle.fill", tint: Palette.running, title: "\(name) remise en route", detail: "Arrêt de \(Fmt.duration(duration))", undo: result.undo))
+            }
         case .cancelled:
             haptic(.light)
             commit(Toast(symbol: "arrow.uturn.backward", tint: Palette.muted, title: "Panne annulée", detail: "Deux appuis en moins de 10 s", undo: result.undo))
@@ -157,6 +179,67 @@ final class AppModel {
             commit(Toast(symbol: "arrow.uturn.backward", tint: Palette.muted, title: isToilet ? "Toilettes annulées" : "Pause annulée", detail: "Deux appuis en moins de 10 s", undo: result.undo))
         default:
             break
+        }
+    }
+
+    /// Prod stoppée ↔ relancée ; l'arrêt se lie tout seul aux pannes et à ce qui est noté pendant.
+    func toggleProductionStop(at date: Date? = nil) {
+        closeStaleShift()
+        let result = journal.toggleProductionStop(at: date ?? Date(), autoShift: prefs.autoShift)
+        switch result.change {
+        case .started:
+            haptic(.warning)
+            let linked = linkedSummary(result.entry)
+            commit(Toast(
+                symbol: EntryKind.stop.symbol,
+                tint: Palette.stop,
+                title: "Prod stoppée",
+                detail: startDetail(result, fallback: linked.isEmpty ? "Choisis une cause sur la carte (facultatif)" : "Liée à : \(linked)"),
+                undo: result.undo
+            ))
+        case .ended:
+            haptic(.success)
+            let duration = result.entry.map { $0.duration(now: Date()) } ?? 0
+            commit(Toast(symbol: "play.circle.fill", tint: Palette.running, title: "Prod relancée", detail: "Arrêt de \(Fmt.duration(duration))", undo: result.undo))
+        case .cancelled:
+            haptic(.light)
+            commit(Toast(symbol: "arrow.uturn.backward", tint: Palette.muted, title: "Arrêt de prod annulé", detail: "Deux appuis en moins de 10 s", undo: result.undo))
+        default:
+            break
+        }
+    }
+
+    /// « Jivaro, palette de coiffes » : ce à quoi un arrêt de prod est lié.
+    func linkedSummary(_ entry: Entry?) -> String {
+        let setup = journal.setup
+        var names: [String] = []
+        for id in entry?.linkedIDs ?? [] {
+            guard let linked = journal.entry(id: id) else { continue }
+            let name: String
+            switch linked.kind {
+            case .breakdown:
+                name = setup.machine(linked.machineID)?.name ?? "panne"
+            case .custom:
+                name = Fmt.lowercasedName(setup.action(linked.actionID)?.name ?? "action")
+            case .pallet:
+                name = "palette \(Fmt.ofNoun(setup.consumable(linked.consumableID, machineID: linked.machineID)?.name ?? "consommable"))"
+            case .refill:
+                name = "remplissage \(Fmt.lowercasedName(setup.consumable(linked.consumableID, machineID: linked.machineID)?.name ?? ""))"
+            default:
+                name = linked.kind.label.lowercased()
+            }
+            if !names.contains(name) { names.append(name) }
+        }
+        return names.joined(separator: ", ")
+    }
+
+    func logTrash(at date: Date? = nil) {
+        if let action = journal.setup.customActions.first(where: { $0.name == Defaults.trashActionName }) {
+            logCustom(action.id, at: date)
+        } else {
+            let action = CustomAction(name: Defaults.trashActionName, symbol: "trash.fill")
+            updateSetup { $0.customActions.insert(action, at: 0) }
+            logCustom(action.id, at: date)
         }
     }
 
@@ -386,6 +469,10 @@ final class AppModel {
             togglePersonal(.pause)
         case .conveyor:
             logConveyor()
+        case .toggleProductionStop:
+            toggleProductionStop()
+        case .trash:
+            logTrash()
         case .startShift:
             startShift()
         case .endShift:
@@ -437,8 +524,29 @@ final class AppModel {
     }
 
     private func startDetail(_ result: ActionResult, fallback: String?) -> String? {
-        guard result.autoStartedShift, let entry = result.entry else { return fallback }
-        return "Poste démarré à \(Fmt.clock(entry.start, calendar: calendar))"
+        guard let entry = result.entry else { return fallback }
+        if result.autoStartedShift {
+            return "Poste démarré à \(Fmt.clock(entry.start, calendar: calendar))"
+        }
+        if entry.kind != .stop, journal.openStop?.linkedIDs?.contains(entry.id) == true {
+            return "Lié à l'arrêt de prod en cours"
+        }
+        return fallback
+    }
+
+    /// Ajoute une fois le bouton « Vider les poubelles » aux réglages d'avant sa création.
+    private func addTrashActionOnce() {
+        guard !prefs.addedTrashAction else { return }
+        if !journal.setup.customActions.contains(where: { $0.name == Defaults.trashActionName }) {
+            var setup = journal.setup
+            setup.customActions.insert(CustomAction(name: Defaults.trashActionName, symbol: "trash.fill"), at: 0)
+            journal.setup = setup
+            try? store.save(setup: setup)
+        }
+        prefs.addedTrashAction = true
+        if let data = try? JSONEncoder().encode(prefs) {
+            UserDefaults.standard.set(data, forKey: Self.prefsKey)
+        }
     }
 
     private func todayCount(_ kind: EntryKind, machineID: UUID? = nil, consumableID: UUID? = nil, actionID: UUID? = nil) -> Int {

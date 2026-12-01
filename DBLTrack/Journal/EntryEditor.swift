@@ -36,6 +36,24 @@ struct EntryEditor: View {
                     }
                 }
                 timeSection
+                if draft.kind == .stop {
+                    Section {
+                        Picker("Cause", selection: reasonBinding) {
+                            Text(noReasonLabel).tag("")
+                            ForEach(stopReasons, id: \.self) { reason in
+                                Text(reason).tag(reason)
+                            }
+                        }
+                        let linked = model.linkedSummary(draft)
+                        if !linked.isEmpty {
+                            LabeledContent("Lié à", value: linked)
+                        }
+                    } header: {
+                        Text("Cause")
+                    } footer: {
+                        Text("Les pannes en cours et ce qui est noté pendant l'arrêt (palette, poubelles…) y sont liés tout seuls.")
+                    }
+                }
                 if draft.kind == .breakdown {
                     Section("Cause") {
                         Picker("Cause", selection: reasonBinding) {
@@ -131,6 +149,13 @@ struct EntryEditor: View {
                 }
             }
         )
+    }
+
+    /// Causes proposées, plus celle déjà choisie si elle n'est plus dans la liste.
+    private var stopReasons: [String] {
+        var reasons = Defaults.stopReasons
+        if let reason = draft.reason, !reasons.contains(reason) { reasons.append(reason) }
+        return reasons
     }
 
     private var endBinding: Binding<Date> {

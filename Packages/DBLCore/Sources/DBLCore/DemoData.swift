@@ -61,7 +61,7 @@ public enum DemoData {
                 let duration = min(2400, 90 + Double.random(in: 0...1, using: &rng) * Double.random(in: 0...1, using: &rng) * 1800)
                 let reason = Bool.random(using: &rng) || index == 3 ? setup.breakdownReasons.randomElement(using: &rng) : nil
                 entries.append(Entry(kind: .breakdown, start: at(t), end: at(t + duration), machineID: machine.id, reason: reason, demo: true))
-                if duration > 900, let call = setup.customActions.first {
+                if duration > 900, let call = setup.customActions.first(where: { $0.name != Defaults.trashActionName }) {
                     entries.append(Entry(kind: .custom, start: at(t + 120), actionID: call.id, demo: true))
                 }
                 busyUntil = t + duration
@@ -89,8 +89,37 @@ public enum DemoData {
             }
         }
 
+        // Arrêts de prod : pendant une partie des pannes, et parfois sans panne (palette, poubelles…).
+        var stopBusyUntil = Date.distantPast
+        for breakdown in entries.filter({ $0.kind == .breakdown }).sorted(by: { $0.start < $1.start }) {
+            guard let end = breakdown.end, breakdown.start > stopBusyUntil,
+                  Double.random(in: 0...1, using: &rng) < 0.45 else { continue }
+            let stopStart = breakdown.start.addingTimeInterval(Double(Int.random(in: 20...90, using: &rng)))
+            let stopEnd = end.addingTimeInterval(Double(Int.random(in: 0...60, using: &rng)))
+            guard stopEnd > stopStart.addingTimeInterval(30) else { continue }
+            entries.append(Entry(kind: .stop, start: stopStart, end: stopEnd, demo: true, linkedIDs: [breakdown.id]))
+            stopBusyUntil = stopEnd
+        }
+        if Double.random(in: 0...1, using: &rng) < 0.5 {
+            let t = Double.random(in: 1800...(length - 2400), using: &rng)
+            let stopStart = at(t)
+            if stopStart > stopBusyUntil {
+                let causes = Defaults.stopReasons.filter { $0 != "Autre" }
+                let cause = causes.randomElement(using: &rng) ?? "Manque de cartons"
+                var linked: [UUID]?
+                if cause == Defaults.trashActionName, let trash = setup.customActions.first(where: { $0.name == Defaults.trashActionName }) {
+                    let event = Entry(kind: .custom, start: at(t + 30), actionID: trash.id, demo: true)
+                    entries.append(event)
+                    linked = [event.id]
+                }
+                entries.append(Entry(kind: .stop, start: stopStart, end: at(t + Double(Int.random(in: 240...900, using: &rng))),
+                                     reason: linked == nil ? cause : nil, demo: true, linkedIDs: linked))
+            }
+        }
+
         if setup.customActions.count > 1, Double.random(in: 0...1, using: &rng) < 0.6 {
-            entries.append(Entry(kind: .custom, start: at(length - 900), actionID: setup.customActions[1].id, demo: true))
+            let cleaning = setup.customActions.last { $0.name != Defaults.trashActionName } ?? setup.customActions[1]
+            entries.append(Entry(kind: .custom, start: at(length - 900), actionID: cleaning.id, demo: true))
         }
         if Double.random(in: 0...1, using: &rng) < 0.25 {
             entries.append(Entry(kind: .note, start: at(Double.random(in: 1800...(length - 1800), using: &rng)), note: "Changement de format cartons", demo: true))

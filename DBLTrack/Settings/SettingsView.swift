@@ -31,12 +31,13 @@ struct SettingsView: View {
                 }
                 Section {
                     Toggle("Démarrer le poste à la 1re action", isOn: model.prefBinding(\.autoShift))
+                    Toggle("Relancer la prod à la réparation", isOn: model.prefBinding(\.autoResumeProduction))
                     Toggle("Vibrations", isOn: model.prefBinding(\.haptics))
                     Toggle("Garder l'écran allumé", isOn: model.prefBinding(\.keepScreenOn))
                 } header: {
                     Text("Poste")
                 } footer: {
-                    Text("Écran allumé : pratique si l'iPhone est posé au poste. Un poste oublié est clos tout seul après 14 h.")
+                    Text("Prod stoppée : l'arrêt se lie aux pannes en cours ; quand la dernière est réparée, la prod repart toute seule (si l'option est active). Écran allumé : pratique si l'iPhone est posé au poste. Un poste oublié est clos tout seul après 14 h.")
                 }
                 Section {
                     Toggle("Écran verrouillé et Dynamic Island", isOn: model.prefBinding(\.liveActivity))

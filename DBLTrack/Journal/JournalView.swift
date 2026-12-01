@@ -35,7 +35,7 @@ struct AddEntryMenu: View {
     @Environment(AppModel.self) private var model
     let onPick: (Entry) -> Void
 
-    private static let kinds: [EntryKind] = [.breakdown, .jam, .refill, .pallet, .conveyor, .toilet, .pause, .custom, .note, .shift]
+    private static let kinds: [EntryKind] = [.breakdown, .stop, .jam, .refill, .pallet, .conveyor, .toilet, .pause, .custom, .note, .shift]
 
     var body: some View {
         Menu {
@@ -108,6 +108,7 @@ struct DayDetailContent: View {
                     if !insights.isEmpty {
                         InsightsCard(lines: insights)
                     }
+                    ProductionDayCard(report: report)
                     DayTimelineCard(report: report, now: now)
                     MachinesDayCard(report: report)
                     ConsumablesDayCard(report: report, now: now)
@@ -148,15 +149,15 @@ struct DayHeader: View {
             }
             if report.hasActivity {
                 KPIGrid {
-                    KPITile(title: "Dispo", value: report.availability.map(Fmt.percent) ?? "—", tint: Theme.availabilityColor(report.availability))
+                    KPITile(title: "Dispo machines", value: report.availability.map(Fmt.percent) ?? "—", tint: Theme.availabilityColor(report.availability))
+                    KPITile(title: "Prod en marche", value: report.productionAvailability.map(Fmt.percent) ?? "—", tint: Theme.availabilityColor(report.productionAvailability))
+                    KPITile(title: "Prod perdue", value: Fmt.duration(report.stopDuration), tint: report.stopDuration > 0 ? Palette.stop : Theme.text)
                     KPITile(title: "Pannes", value: "\(report.breakdownCount)", tint: report.breakdownCount > 0 ? Palette.down : Theme.text)
-                    KPITile(title: "Arrêt", value: Fmt.duration(report.totalDowntime), tint: report.totalDowntime > 0 ? Palette.down : Theme.text)
+                    KPITile(title: "Arrêt machines", value: Fmt.duration(report.totalDowntime), tint: report.totalDowntime > 0 ? Palette.down : Theme.text)
                     KPITile(title: "Bourrages", value: "\(report.jamCount)", tint: Palette.jam)
                     KPITile(title: "Convoyeur", value: "\(report.conveyorCount)", tint: Palette.conveyor)
                     KPITile(title: "Remplissages", value: "\(report.refillCount)", tint: Palette.refill)
                     KPITile(title: "Palettes", value: "\(report.palletCount)", tint: Palette.pallet)
-                    KPITile(title: "Toilettes", value: "\(report.toilet.count)", tint: Palette.toilet)
-                    KPITile(title: "Pauses", value: "\(report.pause.count)", tint: Palette.pause)
                 }
             }
         }
@@ -189,6 +190,65 @@ struct InsightsCard: View {
             }
         }
         .card()
+    }
+}
+
+/// Temps de prod perdu dans la journée, par cause.
+struct ProductionDayCard: View {
+    let report: DayReport
+
+    var body: some View {
+        if report.stopCount > 0 {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle("Arrêts de prod", trailing: Fmt.plural(report.stopCount, "arrêt", "arrêts"))
+                HStack(spacing: 8) {
+                    KPITile(title: "Prod perdue", value: Fmt.duration(report.stopDuration), tint: Palette.stop)
+                    KPITile(title: "Prod en marche", value: report.productionAvailability.map(Fmt.percent) ?? "—", tint: Theme.availabilityColor(report.productionAvailability))
+                }
+                ForEach(report.stopCauses) { cause in
+                    StopCauseRow(cause: cause, total: report.stopDuration)
+                }
+                if report.breakdownCount > 0 {
+                    Text("\(report.breakdownsStoppingProd) panne\(report.breakdownsStoppingProd > 1 ? "s" : "") sur \(report.breakdownCount) \(report.breakdownsStoppingProd > 1 ? "ont" : "a") stoppé la prod.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                }
+            }
+            .card()
+        }
+    }
+}
+
+struct StopCauseRow: View {
+    let cause: StopCauseStats
+    let total: TimeInterval
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(cause.cause)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Spacer()
+                Text(Fmt.duration(cause.duration))
+                    .font(.system(size: 14, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.stop)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.raised)
+                    Capsule()
+                        .fill(Palette.stop)
+                        .frame(width: proxy.size.width * CGFloat(total > 0 ? min(1, cause.duration / total) : 0))
+                }
+            }
+            .frame(height: 6)
+            Text(Fmt.plural(cause.count, "arrêt", "arrêts"))
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.muted)
+        }
     }
 }
 
@@ -436,6 +496,10 @@ struct EntryRow: View {
             return setup.action(entry.actionID)?.name ?? "Action"
         case .conveyor:
             return entry.reason.map { "Convoyeur · \($0)" } ?? entry.kind.label
+        case .stop:
+            let linked = model.linkedSummary(entry)
+            if !linked.isEmpty { return "Arrêt de prod · \(linked)" }
+            return entry.reason.map { "Arrêt de prod · \($0)" } ?? entry.kind.label
         default:
             return entry.kind.label
         }

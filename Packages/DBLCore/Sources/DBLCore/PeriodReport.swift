@@ -10,6 +10,8 @@ public struct MachinePeriodStats: Identifiable, Sendable {
     public var jams: Int
     public var refills: Int
     public var pallets: Int
+    public var productionStops: Int
+    public var productionLost: TimeInterval
 
     public var id: UUID { machine.id }
     public var mttr: TimeInterval? { repairDurations.average }
@@ -69,6 +71,16 @@ public struct PeriodReport: Sendable {
     public var longest: LongestBreakdown?
     /// Disponibilité de la période précédente de même longueur (pour la tendance).
     public var previousAvailability: Double?
+    public var stopCauses: [StopCauseStats]
+
+    public var stopCount: Int { days.reduce(0) { $0 + $1.stopCount } }
+    public var stopDuration: TimeInterval { days.reduce(0) { $0 + $1.stopDuration } }
+    public var breakdownsStoppingProd: Int { days.reduce(0) { $0 + $1.breakdownsStoppingProd } }
+
+    /// Taux de marche de la prod sur la période.
+    public var productionAvailability: Double? {
+        activeDuration > 0 ? max(0, 1 - stopDuration / activeDuration) : nil
+    }
 
     public var breakdownCount: Int { machines.reduce(0) { $0 + $1.breakdowns } }
     public var totalDowntime: TimeInterval { machines.reduce(0) { $0 + $1.downtime } }
@@ -124,13 +136,15 @@ public struct PeriodReport: Sendable {
         var conveyors = 0
         var repairs: [TimeInterval] = []
         var longest: LongestBreakdown?
+        var causeTotals: [String: StopCauseStats] = [:]
 
         for day in days {
             for m in day.machines {
                 if machineStats[m.machine.id] == nil { machineOrder.append(m.machine.id) }
                 var stats = machineStats[m.machine.id] ?? MachinePeriodStats(
                     machine: m.machine, breakdowns: 0, downtime: 0, activeDuration: 0,
-                    repairDurations: [], longest: 0, jams: 0, refills: 0, pallets: 0
+                    repairDurations: [], longest: 0, jams: 0, refills: 0, pallets: 0,
+                    productionStops: 0, productionLost: 0
                 )
                 stats.breakdowns += m.breakdowns.count
                 stats.downtime += m.downtime
@@ -138,6 +152,8 @@ public struct PeriodReport: Sendable {
                 stats.jams += m.jams
                 stats.refills += m.refills
                 stats.pallets += m.pallets
+                stats.productionStops += m.productionStops
+                stats.productionLost += m.productionLost
                 for breakdown in m.breakdowns {
                     guard let end = breakdown.end else { continue }
                     let duration = end.timeIntervalSince(breakdown.start)
@@ -169,6 +185,12 @@ public struct PeriodReport: Sendable {
                 reasonTotals[r.reason] = total
             }
             for z in day.zones { zoneTotals[z.zone, default: 0] += z.count }
+            for cause in day.stopCauses {
+                var total = causeTotals[cause.cause] ?? StopCauseStats(cause: cause.cause, machineID: cause.machineID, count: 0, duration: 0)
+                total.count += cause.count
+                total.duration += cause.duration
+                causeTotals[cause.cause] = total
+            }
             for a in day.actions {
                 var total = actionTotals[a.id] ?? ActionStats(actionID: a.actionID, name: a.name, symbol: a.symbol, count: 0)
                 total.count += a.count
@@ -196,6 +218,7 @@ public struct PeriodReport: Sendable {
         conveyorCount = conveyors
         repairDurations = repairs
         self.longest = longest
+        stopCauses = causeTotals.values.sorted { ($0.duration, $1.cause) > ($1.duration, $0.cause) }
     }
 }
 

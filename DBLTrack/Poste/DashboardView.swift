@@ -13,6 +13,7 @@ struct DashboardView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     ShiftCard()
+                    ProductionCard(report: report)
                     PersonalRow(report: report)
                     ConveyorButton(report: report)
                     if !model.journal.setup.customActions.isEmpty {
@@ -163,11 +164,123 @@ struct KPIStrip: View {
                 value: report.availability.map(Fmt.percent) ?? "—",
                 tint: Theme.availabilityColor(report.availability)
             )
+            KPITile(title: "Prod perdue", value: Fmt.duration(report.stopDuration), tint: report.stopDuration > 0 ? Palette.stop : Theme.text)
             KPITile(title: "Pannes", value: "\(report.breakdownCount)", tint: report.breakdownCount > 0 ? Palette.down : Theme.text)
-            KPITile(title: "Arrêt", value: Fmt.duration(report.totalDowntime), tint: report.totalDowntime > 0 ? Palette.down : Theme.text)
+            KPITile(title: "Arrêt machines", value: Fmt.duration(report.totalDowntime), tint: report.totalDowntime > 0 ? Palette.down : Theme.text)
             KPITile(title: "Convoyeur", value: "\(report.conveyorCount)", tint: Palette.conveyor)
-            KPITile(title: "Remplissages", value: "\(report.refillCount)", tint: Palette.refill)
             KPITile(title: "Palettes", value: "\(report.palletCount)", tint: Palette.pallet)
+        }
+    }
+}
+
+// MARK: - Production
+
+/// La ligne tourne-t-elle ? Un appui : prod stoppée ↔ prod relancée.
+struct ProductionCard: View {
+    @Environment(AppModel.self) private var model
+    let report: DayReport
+
+    var body: some View {
+        let stop = model.journal.openStop
+        let isStopped = stop != nil
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                model.toggleProductionStop()
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: isStopped ? "stop.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(isStopped ? Color.white : Palette.running)
+                        .frame(width: 50, height: 50)
+                        .background((isStopped ? Color.white : Palette.running).opacity(0.16), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(isStopped ? "PROD STOPPÉE" : "Prod en marche")
+                            .font(.system(size: 18, weight: .heavy))
+                        Text(subtitle(stop))
+                            .font(.system(size: 13))
+                            .opacity(0.8)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 6)
+                    if let stop {
+                        Text(stop.start, style: .timer)
+                            .font(Theme.display(30))
+                            .monospacedDigit()
+                    } else {
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text(Fmt.duration(report.stopDuration))
+                                .font(Theme.display(24))
+                                .foregroundStyle(report.stopDuration > 0 ? Palette.stop : Theme.text)
+                            Text("perdue")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.muted)
+                        }
+                    }
+                }
+                .foregroundStyle(isStopped ? Color.white : Theme.text)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle())
+            .contextMenu {
+                RetroMenuItems(title: isStopped ? "Prod relancée" : "Prod stoppée") { date in
+                    model.toggleProductionStop(at: date)
+                }
+            }
+            if let stop, (stop.linkedIDs ?? []).isEmpty {
+                StopReasonPicker(stop: stop)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(isStopped ? Palette.stop : Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(isStopped ? Color.clear : Palette.stop.opacity(0.45), lineWidth: 1)
+        )
+        .animation(.snappy, value: isStopped)
+    }
+
+    private func subtitle(_ stop: Entry?) -> String {
+        if let stop {
+            let linked = model.linkedSummary(stop)
+            return linked.isEmpty ? "Touche quand la prod repart" : "Liée à : \(linked) · touche quand elle repart"
+        }
+        if report.stopCount > 0 {
+            return "\(Fmt.plural(report.stopCount, "arrêt", "arrêts")) aujourd'hui · touche si la ligne s'arrête"
+        }
+        return "Touche si la ligne s'arrête"
+    }
+}
+
+/// Cause d'un arrêt de prod sans panne liée : un appui, facultatif.
+struct StopReasonPicker: View {
+    @Environment(AppModel.self) private var model
+    let stop: Entry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(stop.reason == nil ? "Cause ? (facultatif)" : "Cause")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.8))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Defaults.stopReasons, id: \.self) { reason in
+                        let isSelected = stop.reason == reason
+                        Button {
+                            model.setReason(isSelected ? nil : reason, for: stop.id)
+                        } label: {
+                            Text(reason)
+                                .font(.system(size: 14, weight: .semibold))
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 36)
+                                .background(isSelected ? Color.white : Color.white.opacity(0.18), in: Capsule())
+                                .foregroundStyle(isSelected ? Palette.stop : Color.white)
+                        }
+                        .buttonStyle(PressableStyle())
+                    }
+                }
+            }
         }
     }
 }

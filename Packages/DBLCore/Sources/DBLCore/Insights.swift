@@ -6,6 +6,15 @@ public enum Insights {
         var lines: [String] = []
         guard r.hasActivity else { return lines }
 
+        if r.stopCount > 0, r.stopDuration > 0 {
+            var line = "Prod stoppée \(Fmt.duration(r.stopDuration))"
+            if r.activeDuration > 0 { line += " (\(Fmt.percent(r.stopDuration / r.activeDuration)) du poste)" }
+            if let cause = r.stopCauses.first {
+                line += " ; 1re cause : \(cause.cause.replacingOccurrences(of: "Panne · ", with: "panne ")) (\(Fmt.duration(cause.duration)))"
+            }
+            lines.append(line + ".")
+        }
+
         if r.breakdownCount == 0 {
             if r.activeDuration >= 1800 { lines.append("Aucune panne sur ce poste.") }
         } else {
@@ -65,6 +74,19 @@ public enum Insights {
                 }
             }
             lines.append(line + ".")
+        }
+
+        if r.stopCount > 0, r.stopDuration > 0 {
+            var line = "Prod perdue : \(Fmt.duration(r.stopDuration))"
+            if let running = r.productionAvailability { line += " (prod en marche \(Fmt.percent(running)) du temps)" }
+            if let cause = r.stopCauses.first {
+                line += " ; 1re cause : \(cause.cause.replacingOccurrences(of: "Panne · ", with: "panne ")), \(Fmt.duration(cause.duration))"
+            }
+            lines.append(line + ".")
+            if r.breakdownCount > 0 {
+                let share = Double(r.breakdownsStoppingProd) / Double(r.breakdownCount)
+                lines.append("\(Fmt.percent(share)) des pannes ont stoppé la prod.")
+            }
         }
 
         let ranked = r.machines.filter { $0.downtime > 0 }.sorted { $0.downtime > $1.downtime }

@@ -26,7 +26,7 @@ struct DayTimelineCard: View {
     var body: some View {
         let setup = model.journal.setup
         let machineRows = report.machines.map(\.machine.displayShortName)
-        let rows = machineRows + ["Convoyeur", "Perso", "Autres"]
+        let rows = ["Prod"] + machineRows + ["Convoyeur", "Perso", "Autres"]
         let segments = makeSegments()
         let points = makePoints(setup: setup)
         VStack(alignment: .leading, spacing: 12) {
@@ -62,7 +62,7 @@ struct DayTimelineCard: View {
                 }
                 .frame(height: CGFloat(rows.count) * 28 + 34)
                 Legend(items: [
-                    LegendItem("Panne", Palette.down), LegendItem("Bourrage", Palette.jam), LegendItem("Remplissage", Palette.refill),
+                    LegendItem("Prod stoppée", Palette.stop), LegendItem("Panne", Palette.down), LegendItem("Bourrage", Palette.jam), LegendItem("Remplissage", Palette.refill),
                     LegendItem("Palette", Palette.pallet), LegendItem("Convoyeur", Palette.conveyor),
                     LegendItem("Toilettes", Palette.toilet), LegendItem("Pause", Palette.pause),
                 ])
@@ -79,6 +79,9 @@ struct DayTimelineCard: View {
 
     private func makeSegments() -> [TimelineSegment] {
         var segments: [TimelineSegment] = []
+        for piece in report.stopSegments {
+            segments.append(TimelineSegment(row: "Prod", start: piece.start, end: piece.end, color: Palette.stop))
+        }
         for stats in report.machines {
             for piece in stats.segments {
                 segments.append(TimelineSegment(row: stats.machine.displayShortName, start: piece.start, end: piece.end, color: Palette.down))

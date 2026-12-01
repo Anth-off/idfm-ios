@@ -35,7 +35,7 @@ struct ShiftLiveActivity: Widget {
             } minimal: {
                 CompactLeading(state: state)
             }
-            .keylineTint(state.downCount > 0 ? Palette.down : Palette.running)
+            .keylineTint(state.prodStoppedSince != nil ? Palette.stop : (state.downCount > 0 ? Palette.down : Palette.running))
         }
     }
 }
@@ -81,14 +81,28 @@ struct StatusBadge: View {
     let state: ShiftActivityAttributes.ContentState
 
     var body: some View {
-        let down = state.downCount
-        let tint = down == 0 ? Palette.running : Palette.down
-        Text(down == 0 ? "Tout tourne" : (down == 1 ? "1 en panne" : "\(down) en panne"))
+        if let since = state.prodStoppedSince {
+            HStack(spacing: 4) {
+                Text("Prod stoppée")
+                Text(since, style: .timer)
+                    .monospacedDigit()
+                    .frame(maxWidth: 52)
+            }
             .font(.system(size: 12, weight: .heavy))
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(tint.opacity(0.2), in: Capsule())
-            .foregroundStyle(tint)
+            .background(Palette.stop, in: Capsule())
+            .foregroundStyle(Color.white)
+        } else {
+            let down = state.downCount
+            let tint = down == 0 ? Palette.running : Palette.down
+            Text(down == 0 ? "Tout tourne" : (down == 1 ? "1 en panne" : "\(down) en panne"))
+                .font(.system(size: 12, weight: .heavy))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(tint.opacity(0.2), in: Capsule())
+                .foregroundStyle(tint)
+        }
     }
 }
 
@@ -144,6 +158,17 @@ struct QuickButtonsRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            Button(intent: ToggleProductionStopIntent()) {
+                QuickPill(
+                    symbol: "stop.circle.fill",
+                    title: "Prod",
+                    since: state.prodStoppedSince,
+                    tint: Palette.stop,
+                    compact: compact,
+                    activeForeground: .white
+                )
+            }
+            .buttonStyle(.plain)
             Button(intent: ToggleToiletIntent()) {
                 QuickPill(
                     symbol: "toilet.fill",
@@ -167,7 +192,7 @@ struct QuickButtonsRow: View {
             Button(intent: LogConveyorIntent()) {
                 QuickPill(
                     symbol: "hand.raised.fill",
-                    title: "Convoyeur \(state.conveyorCount)",
+                    title: "Conv. \(state.conveyorCount)",
                     since: nil,
                     tint: Palette.conveyor,
                     compact: compact
@@ -184,6 +209,7 @@ struct QuickPill: View {
     let since: Date?
     let tint: Color
     let compact: Bool
+    var activeForeground: Color = Palette.ink
 
     var body: some View {
         HStack(spacing: 5) {
@@ -202,7 +228,7 @@ struct QuickPill: View {
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: compact ? 30 : 36)
         .background(since == nil ? tint.opacity(0.16) : tint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .foregroundStyle(since == nil ? tint : Palette.ink)
+        .foregroundStyle(since == nil ? tint : activeForeground)
     }
 }
 
@@ -210,7 +236,10 @@ struct CompactLeading: View {
     let state: ShiftActivityAttributes.ContentState
 
     var body: some View {
-        if state.downCount > 0 {
+        if state.prodStoppedSince != nil {
+            Image(systemName: "stop.circle.fill")
+                .foregroundStyle(Palette.stop)
+        } else if state.downCount > 0 {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(Palette.down)
         } else if state.personal == "toilet" {
@@ -230,7 +259,12 @@ struct CompactTrailing: View {
     let state: ShiftActivityAttributes.ContentState
 
     var body: some View {
-        if let since = state.personalSince {
+        if let since = state.prodStoppedSince {
+            Text(since, style: .timer)
+                .monospacedDigit()
+                .foregroundStyle(Palette.stop)
+                .frame(maxWidth: 48)
+        } else if let since = state.personalSince {
             Text(since, style: .timer)
                 .monospacedDigit()
                 .foregroundStyle(state.personal == "toilet" ? Palette.toilet : Palette.pause)

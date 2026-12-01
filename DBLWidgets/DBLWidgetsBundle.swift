@@ -6,9 +6,11 @@ struct DBLWidgetsBundle: WidgetBundle {
     var body: some Widget {
         ShiftLiveActivity()
         if #available(iOS 18.0, *) {
+            ProductionControl()
             ToiletControl()
             PauseControl()
             ConveyorControl()
+            TrashControl()
         }
     }
 }
