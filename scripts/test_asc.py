@@ -90,6 +90,20 @@ class PrepareTests(unittest.TestCase):
         with open(self.env_file.name, encoding="utf-8") as handle:
             self.assertIn("APP_TEAM_ID=T", handle.read())
 
+    def test_waiting_survives_temporary_errors(self):
+        existing = {"data": [{"attributes": {"identifier": "com.exemple.dbl", "seedId": "T"}}]}
+        widgets = {"data": [{"attributes": {"identifier": "com.exemple.dbl.widgets", "seedId": "T"}}]}
+        client = FakeClient([
+            ("GET", "/bundleIds?", existing),
+            ("GET", "/bundleIds?", widgets),
+            ("GET", "/apps?", {"data": []}),
+            ("GET", "/apps?", asc.ApiError(503, "maintenance")),
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+        ])
+        naps = []
+        asc.prepare(client, {"APP_BUNDLE_ID": "com.exemple.dbl", "APP_TEAM_ID": "", "APP_WAIT_MINUTES": "5"}, sleep=naps.append)
+        self.assertEqual(naps, [30, 30])
+
 class TesterTests(unittest.TestCase):
     def test_adds_account_holder_to_new_internal_group(self):
         client = FakeClient([

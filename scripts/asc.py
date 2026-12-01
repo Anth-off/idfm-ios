@@ -138,7 +138,16 @@ def wait_for_app(client, bundle_id, minutes, sleep=time.sleep):
     deadline = time.time() + minutes * 60
     while time.time() < deadline:
         sleep(30)
-        app_id = find_app(client, bundle_id)
+        try:
+            app_id = find_app(client, bundle_id)
+        except ApiError as error:
+            if error.status not in (429,) and error.status < 500:
+                raise
+            print(f"App Store Connect indisponible ({error.status}), nouvel essai dans 30 s.")
+            continue
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            print(f"Réseau indisponible ({error}), nouvel essai dans 30 s.")
+            continue
         if app_id:
             print("Fiche de l'app trouvée, on continue.")
             return app_id

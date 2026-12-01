@@ -13,7 +13,7 @@ on:
     inputs:
       wait_minutes:
         description: "Minutes d'attente si la fiche de l'app n'existe pas encore dans App Store Connect"
-        default: "30"
+        default: "330"
   push:
     tags: ["v*"]
     branches: [dbltrack-testflight]
@@ -29,14 +29,14 @@ jobs:
   prepare:
     name: Préparer App Store Connect
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 350
     outputs:
       team_id: ${{ steps.asc.outputs.team_id }}
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       APP_TEAM_ID: ${{ vars.APP_TEAM_ID }}
-      APP_WAIT_MINUTES: ${{ inputs.wait_minutes || '30' }}
+      APP_WAIT_MINUTES: ${{ inputs.wait_minutes || '330' }}
     steps:
       - uses: actions/checkout@v4
 
