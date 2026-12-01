@@ -1,0 +1,113 @@
+name: DBLTrack compilation et envoi
+
+# Appelé par « DBLTrack TestFlight » : archive, signe et envoie l'app, puis ajoute le testeur interne.
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+      team_id:
+        type: string
+        required: true
+
+jobs:
+  build:
+    name: Archiver et envoyer sur TestFlight
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      APP_BUNDLE_ID: ${{ vars.APP_BUNDLE_ID || 'com.anthoff.dbltrack' }}
+      APP_TEAM_ID: ${{ inputs.team_id }}
+      VENV: ${{ github.workspace }}/.venv-asc
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choisir le dernier Xcode (SDK iOS récent exigé par Apple)
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Version d'Xcode
+        run: xcodebuild -version
+
+      - name: Installer la clé API App Store Connect
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          python3 -m venv "$VENV"
+          "$VENV/bin/pip" install --quiet pyjwt cryptography
+          mkdir -p "$RUNNER_TEMP/asc"
+          key="$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          "$VENV/bin/python" scripts/normalize_p8.py "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Écrire Config/Secrets.xcconfig
+        run: |
+          {
+            echo "DBL_BUNDLE_ID = $APP_BUNDLE_ID"
+            echo "DBL_TEAM_ID = $APP_TEAM_ID"
+          } > Config/Secrets.xcconfig
+
+      - name: Générer le projet Xcode
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+          xcodegen generate
+
+      # Archive non signée : la signature App Store (sans appareil enregistré) est faite à l'export.
+      - name: Archiver
+        run: |
+          xcodebuild archive \
+            -quiet \
+            -project DBLTrack.xcodeproj \
+            -scheme DBLTrack \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/DBLTrack.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }}.${{ github.run_attempt }}
+
+      - name: Exporter et envoyer sur TestFlight
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${APP_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/DBLTrack.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Ajouter le testeur interne
+        env:
+          TESTER_EMAIL: ${{ vars.TESTER_EMAIL }}
+        run: '"$VENV/bin/python" scripts/asc.py add-tester'
+
+      - name: Résumé
+        run: |
+          {
+            echo "### Build ${{ github.run_number }}.${{ github.run_attempt }} envoyé sur TestFlight"
+            echo "- App : \`$APP_BUNDLE_ID\`"
+            echo "- Groupe de test interne « Équipe DBLTrack » : reçoit ce build dès qu'Apple a fini de le traiter (souvent 10 à 30 minutes)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Nettoyer la clé
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc" Config/Secrets.xcconfig "$VENV"
