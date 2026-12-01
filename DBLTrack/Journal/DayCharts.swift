@@ -63,7 +63,7 @@ struct DayTimelineCard: View {
                 .frame(height: CGFloat(rows.count) * 28 + 34)
                 Legend(items: [
                     LegendItem("Prod stoppée", Palette.stop), LegendItem("Panne", Palette.down), LegendItem("Nettoyage", Palette.cleaning), LegendItem("Bourrage", Palette.jam), LegendItem("Remplissage", Palette.refill),
-                    LegendItem("Palette", Palette.pallet), LegendItem("Convoyeur", Palette.conveyor),
+                    LegendItem("Palette/carton", Palette.pallet), LegendItem("Convoyeur", Palette.conveyor),
                     LegendItem("Toilettes", Palette.toilet), LegendItem("Pause", Palette.pause),
                 ])
             }

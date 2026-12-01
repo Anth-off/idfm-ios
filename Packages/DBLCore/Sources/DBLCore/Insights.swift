@@ -127,7 +127,8 @@ public enum Insights {
 
         if let pallet = r.consumables.filter({ $0.palletIntervals.count >= 1 }).max(by: { $0.pallets < $1.pallets }),
            let average = pallet.averagePalletInterval {
-            lines.append("Une palette de \(pallet.consumable.name.lowercased()) (\(pallet.machineName)) tient en moyenne \(Fmt.duration(average)).")
+            let unit = pallet.consumable.supplyUnit
+            lines.append("\(Fmt.capitalized(unit.indefinite)) \(Fmt.ofNoun(pallet.consumable.name)) (\(pallet.machineName)) tient en moyenne \(Fmt.duration(average)).")
         }
 
         if r.cleaningCount > 0, r.totalCleaningTime > 0 {

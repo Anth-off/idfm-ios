@@ -38,11 +38,11 @@ struct MachineCard: View {
                         )
                         if consumable.usesPallets {
                             ActionChip(
-                                symbol: EntryKind.pallet.symbol,
+                                symbol: consumable.supplyUnit.symbol,
                                 title: palletTitle(consumable),
                                 tint: Palette.pallet,
                                 count: report.count(.pallet, machineID: machine.id, consumableID: consumable.id),
-                                retroTitle: "Palette \(Fmt.ofNoun(consumable.name)) · \(machine.name)",
+                                retroTitle: "\(consumable.supplyUnit.label) \(Fmt.ofNoun(consumable.name)) · \(machine.name)",
                                 action: { model.logPallet(machineID: machine.id, consumableID: consumable.id) },
                                 retro: { date in model.logPallet(machineID: machine.id, consumableID: consumable.id, at: date) }
                             )
@@ -79,10 +79,11 @@ struct MachineCard: View {
         .animation(.snappy, value: cleaning?.id)
     }
 
-    /// « Palette », ou « Palette papier » quand la machine a plusieurs consommables sur palette.
+    /// « Palette », « Carton », ou « Carton de papier » quand la machine en a plusieurs.
     private func palletTitle(_ consumable: Consumable) -> String {
-        let palletCount = machine.consumables.filter(\.usesPallets).count
-        return palletCount > 1 ? "Palette \(Fmt.lowercasedName(consumable.name))" : "Palette"
+        let count = machine.consumables.filter(\.usesPallets).count
+        let unit = consumable.supplyUnit
+        return count > 1 ? "\(unit.label) \(Fmt.ofNoun(consumable.name))" : unit.label
     }
 }
 

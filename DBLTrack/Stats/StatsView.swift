@@ -124,7 +124,7 @@ struct StatsKPIs: View {
             KPITile(title: "Bourrages", value: "\(report.jamCount)", tint: Palette.jam)
             KPITile(title: "Convoyeur", value: "\(report.conveyorCount)", tint: Palette.conveyor)
             KPITile(title: "Remplissages", value: "\(report.refillCount)", tint: Palette.refill)
-            KPITile(title: "Palettes", value: "\(report.palletCount)", tint: Palette.pallet)
+            KPITile(title: "Palettes/cartons", value: "\(report.palletCount)", tint: Palette.pallet)
             KPITile(title: "Temps de poste", value: Fmt.duration(report.activeDuration), tint: Theme.text)
         }
     }
@@ -422,7 +422,7 @@ struct ConsumablesPeriodCard: View {
         }
         let active = report.consumables.filter { $0.refills > 0 || $0.pallets > 0 }
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Consommables", trailing: "\(report.refillCount) remplissages · \(report.palletCount) palettes")
+            SectionTitle("Consommables", trailing: "\(report.refillCount) remplissages · \(report.palletCount) palettes/cartons")
             if values.isEmpty {
                 Text("Aucun remplissage sur la période.")
                     .font(.subheadline)
@@ -468,8 +468,9 @@ struct ConsumablesPeriodCard: View {
     private func detail(_ stats: ConsumablePeriodStats) -> String {
         var parts: [String] = []
         if let refill = stats.averageRefillInterval { parts.append("remplissage toutes les \(Fmt.duration(refill))") }
-        if stats.pallets > 0 { parts.append(Fmt.plural(stats.pallets, "palette", "palettes")) }
-        if let pallet = stats.averagePalletInterval { parts.append("une palette tient \(Fmt.duration(pallet))") }
+        let unit = stats.consumable.supplyUnit
+        if stats.pallets > 0 { parts.append(Fmt.plural(stats.pallets, unit.noun, unit.plural)) }
+        if let pallet = stats.averagePalletInterval { parts.append("\(unit.indefinite) tient \(Fmt.duration(pallet))") }
         return parts.isEmpty ? "—" : parts.joined(separator: " · ")
     }
 }

@@ -267,7 +267,8 @@ final class AppModel {
             case .custom:
                 name = Fmt.lowercasedName(setup.action(linked.actionID)?.name ?? "action")
             case .pallet:
-                name = "palette \(Fmt.ofNoun(setup.consumable(linked.consumableID, machineID: linked.machineID)?.name ?? "consommable"))"
+                let consumable = setup.consumable(linked.consumableID, machineID: linked.machineID)
+                name = "\(consumable?.supplyUnit.noun ?? "palette") \(Fmt.ofNoun(consumable?.name ?? "consommable"))"
             case .refill:
                 name = "remplissage \(Fmt.lowercasedName(setup.consumable(linked.consumableID, machineID: linked.machineID)?.name ?? ""))"
             default:
@@ -323,11 +324,12 @@ final class AppModel {
         let result = journal.log(.pallet, machineID: machineID, consumableID: consumableID, at: date ?? Date(), autoShift: prefs.autoShift)
         haptic(.tap)
         let count = todayCount(.pallet, machineID: machineID, consumableID: consumableID)
+        let unit = consumable?.supplyUnit ?? .pallet
         commit(Toast(
-            symbol: EntryKind.pallet.symbol,
+            symbol: unit.symbol,
             tint: Palette.pallet,
-            title: "Palette \(Fmt.ofNoun(consumable?.name ?? "consommable")) · \(machineName(machineID))",
-            detail: startDetail(result, fallback: "\(Fmt.ordinal(count)) palette aujourd'hui"),
+            title: "\(unit.label) \(Fmt.ofNoun(consumable?.name ?? "consommable")) · \(machineName(machineID))",
+            detail: startDetail(result, fallback: "\(Fmt.ordinal(count)) \(unit.noun) aujourd'hui"),
             undo: result.undo
         ))
     }

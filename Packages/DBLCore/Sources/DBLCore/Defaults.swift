@@ -18,6 +18,7 @@ public enum Defaults {
     /// Causes proposées pour un arrêt de prod sans panne liée.
     public static let stopReasons = [
         "Changement de palette",
+        "Changement de carton",
         trashActionName,
         "Convoyeur",
         "Manque de cartons",
@@ -28,7 +29,7 @@ public enum Defaults {
         switch kind {
         case .printer:
             return [
-                Consumable(name: "Papier", symbol: "doc.text.fill", usesPallets: true),
+                Consumable(name: "Papier", symbol: "doc.text.fill", usesPallets: true, supplyUnit: .box),
                 Consumable(name: "Toner", symbol: "drop.fill", usesPallets: false),
             ]
         case .lidder:

@@ -51,7 +51,7 @@ struct EntryEditor: View {
                     } header: {
                         Text("Cause")
                     } footer: {
-                        Text("Les pannes en cours et ce qui est noté pendant l'arrêt (palette, poubelles…) y sont liés tout seuls.")
+                        Text("Les pannes en cours et ce qui est noté pendant l'arrêt (palette, carton, poubelles…) y sont liés tout seuls.")
                     }
                 }
                 if draft.kind == .breakdown {

@@ -157,7 +157,7 @@ struct DayHeader: View {
                     KPITile(title: "Bourrages", value: "\(report.jamCount)", tint: Palette.jam)
                     KPITile(title: "Convoyeur", value: "\(report.conveyorCount)", tint: Palette.conveyor)
                     KPITile(title: "Remplissages", value: "\(report.refillCount)", tint: Palette.refill)
-                    KPITile(title: "Palettes", value: "\(report.palletCount)", tint: Palette.pallet)
+                    KPITile(title: "Palettes/cartons", value: "\(report.palletCount)", tint: Palette.pallet)
                 }
             }
         }
@@ -350,7 +350,7 @@ struct ConsumablesDayCard: View {
                             .font(.system(size: 16, weight: .heavy))
                             .foregroundStyle(Palette.refill)
                         if stats.pallets > 0 {
-                            Text("\(stats.pallets) pal.")
+                            Text(Fmt.plural(stats.pallets, stats.consumable.supplyUnit.noun, stats.consumable.supplyUnit.plural))
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(Palette.pallet)
                         }
@@ -478,6 +478,9 @@ struct EntryRow: View {
 
     private var symbol: String {
         if entry.kind == .custom, let action = model.journal.setup.action(entry.actionID) { return action.symbol }
+        if entry.kind == .pallet, let consumable = model.journal.setup.consumable(entry.consumableID, machineID: entry.machineID) {
+            return consumable.supplyUnit.symbol
+        }
         return entry.kind.symbol
     }
 
@@ -491,8 +494,9 @@ struct EntryRow: View {
             let name = setup.consumable(entry.consumableID, machineID: entry.machineID)?.name ?? "Consommable"
             return "\(name) · \(machine ?? "?")"
         case .pallet:
-            let name = setup.consumable(entry.consumableID, machineID: entry.machineID)?.name ?? "consommable"
-            return "Palette \(Fmt.ofNoun(name)) · \(machine ?? "?")"
+            let consumable = setup.consumable(entry.consumableID, machineID: entry.machineID)
+            let unit = consumable?.supplyUnit ?? .pallet
+            return "\(unit.label) \(Fmt.ofNoun(consumable?.name ?? "consommable")) · \(machine ?? "?")"
         case .custom:
             return setup.action(entry.actionID)?.name ?? "Action"
         case .conveyor:

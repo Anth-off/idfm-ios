@@ -213,7 +213,7 @@ struct StopAnalysis {
         let events = linked.filter { !$0.kind.isDuration && $0.kind != .note }.sorted { $0.start < $1.start }
         if let first = events.first {
             switch first.kind {
-            case .pallet: return "Changement de palette"
+            case .pallet: return setup.consumable(first.consumableID, machineID: first.machineID)?.supplyUnit.change ?? "Changement de palette"
             case .refill: return "Remplissage"
             case .conveyor: return "Convoyeur"
             case .jam: return "Bourrage"

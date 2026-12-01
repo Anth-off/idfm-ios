@@ -35,23 +35,49 @@ public enum MachineKind: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Comment arrive un consommable : sur palette (coiffes, séparateurs) ou en carton (feuilles de papier).
+public enum SupplyUnit: String, Codable, CaseIterable, Identifiable, Sendable {
+    case pallet
+    case box
+
+    public var id: String { rawValue }
+
+    /// « Palette », « Carton ».
+    public var label: String { self == .pallet ? "Palette" : "Carton" }
+    public var noun: String { self == .pallet ? "palette" : "carton" }
+    public var plural: String { noun + "s" }
+    /// « une palette », « un carton ».
+    public var indefinite: String { self == .pallet ? "une palette" : "un carton" }
+    /// « Changement de palette », « Changement de carton ».
+    public var change: String { "Changement de \(noun)" }
+    public var symbol: String { self == .pallet ? "square.stack.3d.up.fill" : "shippingbox.fill" }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = SupplyUnit(rawValue: raw) ?? .pallet
+    }
+}
+
 /// Un consommable d'une machine (papier, coiffes, séparateurs…).
 public struct Consumable: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     public var symbol: String
-    /// Le consommable arrive sur palette : un bouton « Palette » est proposé.
+    /// Un bouton de changement (de palette ou de carton) est proposé.
     public var usesPallets: Bool
+    /// Palette ou carton.
+    public var supplyUnit: SupplyUnit
 
-    public init(id: UUID = UUID(), name: String, symbol: String, usesPallets: Bool) {
+    public init(id: UUID = UUID(), name: String, symbol: String, usesPallets: Bool, supplyUnit: SupplyUnit = .pallet) {
         self.id = id
         self.name = name
         self.symbol = symbol
         self.usesPallets = usesPallets
+        self.supplyUnit = supplyUnit
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, symbol, usesPallets
+        case id, name, symbol, usesPallets, supplyUnit
     }
 
     public init(from decoder: Decoder) throws {
@@ -60,6 +86,13 @@ public struct Consumable: Codable, Hashable, Identifiable, Sendable {
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Consommable"
         symbol = try c.decodeIfPresent(String.self, forKey: .symbol) ?? "shippingbox.fill"
         usesPallets = try c.decodeIfPresent(Bool.self, forKey: .usesPallets) ?? true
+        // Avant ce réglage, tout était « sur palette » : le papier arrive en fait en cartons de feuilles.
+        supplyUnit = try c.decodeIfPresent(SupplyUnit.self, forKey: .supplyUnit) ?? Self.guessedUnit(for: name)
+    }
+
+    static func guessedUnit(for name: String) -> SupplyUnit {
+        let lower = name.lowercased()
+        return lower.contains("papier") || lower.contains("feuille") ? .box : .pallet
     }
 }
 
@@ -241,7 +274,7 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .toilet: return "Toilettes"
         case .pause: return "Pause"
         case .refill: return "Remplissage"
-        case .pallet: return "Changement de palette"
+        case .pallet: return "Palette ou carton"
         case .conveyor: return "Déblocage convoyeur"
         case .jam: return "Bourrage"
         case .custom: return "Action"

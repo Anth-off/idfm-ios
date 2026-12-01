@@ -39,7 +39,7 @@ struct MachineEditor: View {
             } header: {
                 Text("Consommables")
             } footer: {
-                Text("Chaque consommable a son bouton « remplir ». « Sur palette » ajoute le bouton de changement de palette.")
+                Text("Chaque consommable a son bouton « remplir ». « Bouton de changement » ajoute un bouton pour noter une nouvelle palette ou un nouveau carton (le papier arrive en cartons de feuilles).")
             }
             Section {
                 Toggle("Retirée du poste", isOn: $draft.isArchived)
@@ -91,8 +91,16 @@ struct ConsumableRow: View {
                 TextField("Nom", text: $consumable.name)
                     .font(.body.weight(.semibold))
             }
-            Toggle("Sur palette", isOn: $consumable.usesPallets)
+            Toggle("Bouton de changement", isOn: $consumable.usesPallets)
                 .font(.subheadline)
+            if consumable.usesPallets {
+                Picker("Arrive en", selection: $consumable.supplyUnit) {
+                    ForEach(SupplyUnit.allCases) { unit in
+                        Text(unit.plural.capitalized).tag(unit)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
         }
         .padding(.vertical, 2)
     }
@@ -226,7 +234,7 @@ struct OnboardingView: View {
                             .foregroundStyle(Palette.running)
                         Text("Ton poste DBL")
                             .font(Theme.display(30))
-                        Text("Pannes, remises en route, toilettes, consommables, palettes, convoyeurs : tout se note en un appui, et les statistiques se font toutes seules.")
+                        Text("Pannes, remises en route, toilettes, consommables, palettes et cartons, convoyeurs : tout se note en un appui, et les statistiques se font toutes seules.")
                             .font(.subheadline)
                             .foregroundStyle(Theme.muted)
                     }

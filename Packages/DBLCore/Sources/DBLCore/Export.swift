@@ -39,7 +39,7 @@ public enum CSVExport {
                 Fmt.clock(entry.start, calendar: calendar),
                 end,
                 minutes,
-                entry.kind.label,
+                entry.kind == .pallet ? (consumable?.supplyUnit.change ?? entry.kind.label) : entry.kind.label,
                 machine?.name ?? "",
                 consumable?.name ?? "",
                 detail,
@@ -104,8 +104,8 @@ public enum ShiftReport {
         }
         let refills = grouped(r.consumables, \.refills)
         if !refills.isEmpty { lines.append("Remplissages : " + refills) }
-        let pallets = grouped(r.consumables, \.pallets)
-        if !pallets.isEmpty { lines.append("Palettes changées : " + pallets) }
+        let changes = supplyChanges(r.consumables)
+        if !changes.isEmpty { lines.append("Changements : " + changes) }
         for action in r.actions { lines.append("\(action.name) : \(action.count)") }
         var personal: [String] = []
         if r.toilet.count > 0 { personal.append("toilettes \(r.toilet.count) (\(Fmt.duration(r.toilet.total)))") }
@@ -115,6 +115,23 @@ public enum ShiftReport {
             lines.append("Note \(Fmt.clock(note.start, calendar: calendar)) : \(note.note ?? "")")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// « 2 cartons de papier · 4 palettes de coiffes », cumulé par consommable.
+    static func supplyChanges(_ stats: [ConsumableStats]) -> String {
+        var order: [String] = []
+        var totals: [String: (unit: SupplyUnit, name: String, count: Int)] = [:]
+        for s in stats where s.pallets > 0 {
+            let key = "\(s.consumable.supplyUnit.rawValue)|\(s.consumable.name)"
+            if totals[key] == nil {
+                order.append(key)
+                totals[key] = (s.consumable.supplyUnit, s.consumable.name, 0)
+            }
+            totals[key]?.count += s.pallets
+        }
+        return order.compactMap { totals[$0] }.map { total in
+            "\(Fmt.plural(total.count, total.unit.noun, total.unit.plural)) \(Fmt.ofNoun(total.name))"
+        }.joined(separator: " · ")
     }
 
     /// « Coiffes ×12 · Papier ×6 », cumulé par nom de consommable.
