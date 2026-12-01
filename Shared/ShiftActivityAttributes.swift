@@ -10,6 +10,8 @@ struct ShiftActivityAttributes: ActivityAttributes {
         var name: String
         var isDown: Bool
         var since: Date?
+        /// Début du nettoyage en cours (la machine est à l'arrêt).
+        var cleaningSince: Date?
     }
 
     struct ContentState: Codable, Hashable {
@@ -30,5 +32,6 @@ struct ShiftActivityAttributes: ActivityAttributes {
 
 extension ShiftActivityAttributes.ContentState {
     var downCount: Int { machines.filter(\.isDown).count }
+    var cleaningCount: Int { machines.filter { $0.cleaningSince != nil }.count }
     var earliestDown: Date? { machines.compactMap(\.since).min() }
 }

@@ -119,7 +119,7 @@ struct StatsKPIs: View {
             KPITile(title: "Dispo machines", value: report.availability.map(Fmt.percent) ?? "—", tint: Theme.availabilityColor(report.availability))
             KPITile(title: "Prod en marche", value: report.productionAvailability.map(Fmt.percent) ?? "—", tint: Theme.availabilityColor(report.productionAvailability))
             KPITile(title: "Prod perdue", value: Fmt.duration(report.stopDuration), tint: Palette.stop)
-            KPITile(title: "Arrêt machines", value: Fmt.duration(report.totalDowntime), tint: Palette.down)
+            KPITile(title: "Arrêt machines", value: Fmt.duration(report.totalStoppedTime), tint: Palette.down)
             KPITile(title: "Pannes", value: "\(report.breakdownCount)", tint: Palette.down)
             KPITile(title: "Bourrages", value: "\(report.jamCount)", tint: Palette.jam)
             KPITile(title: "Convoyeur", value: "\(report.conveyorCount)", tint: Palette.conveyor)
@@ -246,7 +246,7 @@ struct DowntimeChartCard: View {
         let names = report.machines.map(\.machine.name)
         let colors = names.indices.map { Theme.machineColor($0) }
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Temps d'arrêt par jour (min)", trailing: Fmt.duration(report.totalDowntime))
+            SectionTitle("Temps de panne par jour (min)", trailing: Fmt.duration(report.totalDowntime))
             if values.isEmpty {
                 Text("Aucune panne sur la période.")
                     .font(.subheadline)
@@ -340,7 +340,8 @@ struct MachinePeriodRow: View {
 
     private var detail: String {
         var parts = [Fmt.plural(stats.breakdowns, "panne", "pannes")]
-        if stats.downtime > 0 { parts.append("\(Fmt.duration(stats.downtime)) d'arrêt") }
+        if stats.downtime > 0 { parts.append("\(Fmt.duration(stats.downtime)) de panne") }
+        if stats.cleaningTime > 0 { parts.append("nettoyage \(Fmt.duration(stats.cleaningTime))") }
         if stats.productionLost > 0 { parts.append("prod perdue \(Fmt.duration(stats.productionLost))") }
         if let mttr = stats.mttr { parts.append("moy. \(Fmt.duration(mttr))") }
         if stats.longest > 0 { parts.append("max \(Fmt.duration(stats.longest))") }

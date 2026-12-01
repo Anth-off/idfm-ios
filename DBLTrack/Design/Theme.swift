@@ -48,6 +48,7 @@ extension EntryKind {
         case .shift: return Palette.running
         case .breakdown: return Palette.down
         case .stop: return Palette.stop
+        case .cleaning: return Palette.cleaning
         case .toilet: return Palette.toilet
         case .pause: return Palette.pause
         case .refill: return Palette.refill

@@ -51,6 +51,11 @@ public enum Insights {
             lines.append("\(top.consumable.name) (\(top.machineName)) : \(top.refills) remplissages, un toutes les \(Fmt.duration(average)).")
         }
 
+        if r.cleaningCount > 0, r.totalCleaningTime > 0 {
+            let machines = r.machines.filter { $0.cleaningTime > 0 }.map(\.machine.name)
+            lines.append("Nettoyage : \(Fmt.duration(r.totalCleaningTime)) de machine à l'arrêt (\(machines.joined(separator: ", "))).")
+        }
+
         if r.toilet.count > 0 {
             lines.append("Toilettes : \(r.toilet.count) fois, \(Fmt.duration(r.toilet.total)) au total.")
         }
@@ -123,6 +128,11 @@ public enum Insights {
         if let pallet = r.consumables.filter({ $0.palletIntervals.count >= 1 }).max(by: { $0.pallets < $1.pallets }),
            let average = pallet.averagePalletInterval {
             lines.append("Une palette de \(pallet.consumable.name.lowercased()) (\(pallet.machineName)) tient en moyenne \(Fmt.duration(average)).")
+        }
+
+        if r.cleaningCount > 0, r.totalCleaningTime > 0 {
+            let average = r.totalCleaningTime / Double(r.cleaningCount)
+            lines.append("Nettoyages : \(r.cleaningCount), \(Fmt.duration(average)) de machine à l'arrêt en moyenne.")
         }
 
         if r.conveyorCount > 0 {

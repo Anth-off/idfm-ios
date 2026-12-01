@@ -35,7 +35,7 @@ struct AddEntryMenu: View {
     @Environment(AppModel.self) private var model
     let onPick: (Entry) -> Void
 
-    private static let kinds: [EntryKind] = [.breakdown, .stop, .jam, .refill, .pallet, .conveyor, .toilet, .pause, .custom, .note, .shift]
+    private static let kinds: [EntryKind] = [.breakdown, .stop, .cleaning, .jam, .refill, .pallet, .conveyor, .toilet, .pause, .custom, .note, .shift]
 
     var body: some View {
         Menu {
@@ -153,7 +153,7 @@ struct DayHeader: View {
                     KPITile(title: "Prod en marche", value: report.productionAvailability.map(Fmt.percent) ?? "—", tint: Theme.availabilityColor(report.productionAvailability))
                     KPITile(title: "Prod perdue", value: Fmt.duration(report.stopDuration), tint: report.stopDuration > 0 ? Palette.stop : Theme.text)
                     KPITile(title: "Pannes", value: "\(report.breakdownCount)", tint: report.breakdownCount > 0 ? Palette.down : Theme.text)
-                    KPITile(title: "Arrêt machines", value: Fmt.duration(report.totalDowntime), tint: report.totalDowntime > 0 ? Palette.down : Theme.text)
+                    KPITile(title: "Arrêt machines", value: Fmt.duration(report.totalStoppedTime), tint: report.totalStoppedTime > 0 ? Palette.down : Theme.text)
                     KPITile(title: "Bourrages", value: "\(report.jamCount)", tint: Palette.jam)
                     KPITile(title: "Convoyeur", value: "\(report.conveyorCount)", tint: Palette.conveyor)
                     KPITile(title: "Remplissages", value: "\(report.refillCount)", tint: Palette.refill)
@@ -257,7 +257,7 @@ struct MachinesDayCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Machines", trailing: report.totalDowntime > 0 ? "\(Fmt.duration(report.totalDowntime)) d'arrêt" : nil)
+            SectionTitle("Machines", trailing: report.totalStoppedTime > 0 ? "\(Fmt.duration(report.totalStoppedTime)) à l'arrêt" : nil)
             ForEach(report.machines) { stats in
                 MachineDayRow(stats: stats, active: report.activeDuration)
             }
@@ -308,7 +308,8 @@ struct MachineDayRow: View {
 
     private var detail: String {
         var parts = [Fmt.plural(stats.breakdowns.count, "panne", "pannes")]
-        if stats.downtime > 0 { parts.append("\(Fmt.duration(stats.downtime)) d'arrêt") }
+        if stats.downtime > 0 { parts.append("\(Fmt.duration(stats.downtime)) de panne") }
+        if stats.cleaningTime > 0 { parts.append("nettoyage \(Fmt.duration(stats.cleaningTime))") }
         if let mttr = stats.mttr { parts.append("moy. \(Fmt.duration(mttr))") }
         if stats.jams > 0 { parts.append(Fmt.plural(stats.jams, "bourrage", "bourrages")) }
         return parts.joined(separator: " · ")
@@ -484,7 +485,7 @@ struct EntryRow: View {
         let setup = model.journal.setup
         let machine = setup.machine(entry.machineID)?.name
         switch entry.kind {
-        case .breakdown, .jam:
+        case .breakdown, .jam, .cleaning:
             return "\(entry.kind.label) · \(machine ?? "?")"
         case .refill:
             let name = setup.consumable(entry.consumableID, machineID: entry.machineID)?.name ?? "Consommable"

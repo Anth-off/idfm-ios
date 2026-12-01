@@ -12,11 +12,14 @@ public struct MachinePeriodStats: Identifiable, Sendable {
     public var pallets: Int
     public var productionStops: Int
     public var productionLost: TimeInterval
+    public var cleanings: Int
+    public var cleaningTime: TimeInterval
 
     public var id: UUID { machine.id }
     public var mttr: TimeInterval? { repairDurations.average }
+    /// Part du temps où la machine tournait (pannes et nettoyages exclus).
     public var availability: Double? {
-        activeDuration > 0 ? max(0, 1 - downtime / activeDuration) : nil
+        activeDuration > 0 ? max(0, 1 - (downtime + cleaningTime) / activeDuration) : nil
     }
 }
 
@@ -84,6 +87,9 @@ public struct PeriodReport: Sendable {
 
     public var breakdownCount: Int { machines.reduce(0) { $0 + $1.breakdowns } }
     public var totalDowntime: TimeInterval { machines.reduce(0) { $0 + $1.downtime } }
+    public var totalCleaningTime: TimeInterval { machines.reduce(0) { $0 + $1.cleaningTime } }
+    public var totalStoppedTime: TimeInterval { totalDowntime + totalCleaningTime }
+    public var cleaningCount: Int { machines.reduce(0) { $0 + $1.cleanings } }
     public var jamCount: Int { machines.reduce(0) { $0 + $1.jams } }
     public var refillCount: Int { days.reduce(0) { $0 + $1.refillCount } }
     public var palletCount: Int { days.reduce(0) { $0 + $1.palletCount } }
@@ -112,7 +118,7 @@ public struct PeriodReport: Sendable {
         var downtime: TimeInterval = 0
         for day in days {
             capacity += day.activeDuration * Double(day.machines.count)
-            downtime += day.totalDowntime
+            downtime += day.totalStoppedTime
         }
         return capacity > 0 ? max(0, 1 - downtime / capacity) : nil
     }
@@ -144,7 +150,7 @@ public struct PeriodReport: Sendable {
                 var stats = machineStats[m.machine.id] ?? MachinePeriodStats(
                     machine: m.machine, breakdowns: 0, downtime: 0, activeDuration: 0,
                     repairDurations: [], longest: 0, jams: 0, refills: 0, pallets: 0,
-                    productionStops: 0, productionLost: 0
+                    productionStops: 0, productionLost: 0, cleanings: 0, cleaningTime: 0
                 )
                 stats.breakdowns += m.breakdowns.count
                 stats.downtime += m.downtime
@@ -154,6 +160,8 @@ public struct PeriodReport: Sendable {
                 stats.pallets += m.pallets
                 stats.productionStops += m.productionStops
                 stats.productionLost += m.productionLost
+                stats.cleanings += m.cleanings.count
+                stats.cleaningTime += m.cleaningTime
                 for breakdown in m.breakdowns {
                     guard let end = breakdown.end else { continue }
                     let duration = end.timeIntervalSince(breakdown.start)

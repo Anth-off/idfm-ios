@@ -66,6 +66,13 @@ public enum DemoData {
                 }
                 busyUntil = t + duration
             }
+            if machine.showsCleaning, Double.random(in: 0...1, using: &rng) < 0.6 {
+                let t = length - Double.random(in: 1500...4200, using: &rng)
+                let duration = Double(Int.random(in: 6...18, using: &rng) * 60)
+                if t > busyUntil + 120 {
+                    entries.append(Entry(kind: .cleaning, start: at(t), end: at(t + duration), machineID: machine.id, demo: true))
+                }
+            }
             if machine.showsJam {
                 for _ in 0..<Int.random(in: 0...(machine.kind == .printer ? 4 : 2), using: &rng) {
                     entries.append(Entry(kind: .jam, start: at(Double.random(in: 600...(length - 600), using: &rng)), machineID: machine.id, demo: true))
@@ -117,9 +124,9 @@ public enum DemoData {
             }
         }
 
-        if setup.customActions.count > 1, Double.random(in: 0...1, using: &rng) < 0.6 {
-            let cleaning = setup.customActions.last { $0.name != Defaults.trashActionName } ?? setup.customActions[1]
-            entries.append(Entry(kind: .custom, start: at(length - 900), actionID: cleaning.id, demo: true))
+        if let trash = setup.customActions.first(where: { $0.name == Defaults.trashActionName }),
+           Double.random(in: 0...1, using: &rng) < 0.7 {
+            entries.append(Entry(kind: .custom, start: at(Double.random(in: 3600...(length - 1200), using: &rng)), actionID: trash.id, demo: true))
         }
         if Double.random(in: 0...1, using: &rng) < 0.25 {
             entries.append(Entry(kind: .note, start: at(Double.random(in: 1800...(length - 1800), using: &rng)), note: "Changement de format cartons", demo: true))

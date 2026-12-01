@@ -25,6 +25,7 @@ public enum CSVExport {
                 let causes = (entry.linkedIDs ?? []).compactMap { byID[$0] }.map { linked -> String in
                     switch linked.kind {
                     case .breakdown: return "panne \(setup.machine(linked.machineID)?.name ?? "?")"
+                    case .cleaning: return "nettoyage \(setup.machine(linked.machineID)?.name ?? "?")"
                     case .custom: return setup.action(linked.actionID)?.name.lowercased() ?? "action"
                     default: return linked.kind.label.lowercased()
                     }
@@ -89,6 +90,10 @@ public enum ShiftReport {
             let causes = r.stopCauses.prefix(4).map { "\($0.cause.replacingOccurrences(of: "Panne · ", with: "")) \(Fmt.duration($0.duration))" }
             if !causes.isEmpty { line += " (" + causes.joined(separator: ", ") + ")" }
             lines.append(line)
+        }
+        let cleaned = r.machines.filter { $0.cleaningTime > 0 }
+        if !cleaned.isEmpty {
+            lines.append("Nettoyages : " + cleaned.map { "\($0.machine.name) \(Fmt.duration($0.cleaningTime))" }.joined(separator: ", "))
         }
         if r.jamCount > 0 { lines.append("Bourrages : \(r.jamCount)") }
         if r.conveyorCount > 0 {

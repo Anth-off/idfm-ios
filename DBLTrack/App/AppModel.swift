@@ -18,6 +18,8 @@ struct Preferences: Codable, Equatable {
     var autoResumeProduction = true
     /// Le bouton « Vider les poubelles » a été ajouté aux réglages existants.
     var addedTrashAction = false
+    /// Le nettoyage se fait sur chaque machine : l'ancien bouton global, jamais utilisé, a été retiré.
+    var migratedCleaning = false
 
     init() {}
 
@@ -31,6 +33,7 @@ struct Preferences: Codable, Equatable {
         onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? defaults.onboardingDone
         autoResumeProduction = try c.decodeIfPresent(Bool.self, forKey: .autoResumeProduction) ?? defaults.autoResumeProduction
         addedTrashAction = try c.decodeIfPresent(Bool.self, forKey: .addedTrashAction) ?? defaults.addedTrashAction
+        migratedCleaning = try c.decodeIfPresent(Bool.self, forKey: .migratedCleaning) ?? defaults.migratedCleaning
     }
 }
 
@@ -98,6 +101,7 @@ final class AppModel {
             try? store.save(setup: journal.setup)
         }
         addTrashActionOnce()
+        removeUnusedCleaningActionOnce()
     }
 
     // MARK: - Lecture
@@ -182,6 +186,45 @@ final class AppModel {
         }
     }
 
+    /// Nettoyage d'une machine : début ↔ fin. La machine est à l'arrêt pendant ce temps.
+    func toggleCleaning(_ machineID: UUID, at date: Date? = nil) {
+        closeStaleShift()
+        let name = machineName(machineID)
+        let result = journal.toggleCleaning(
+            machineID: machineID,
+            at: date ?? Date(),
+            autoShift: prefs.autoShift,
+            autoResume: prefs.autoResumeProduction
+        )
+        switch result.change {
+        case .started:
+            haptic(.tap)
+            commit(Toast(
+                symbol: EntryKind.cleaning.symbol,
+                tint: Palette.cleaning,
+                title: "Nettoyage · \(name)",
+                detail: startDetail(result, fallback: "Machine à l'arrêt · touche « Nettoyage terminé » à la fin"),
+                undo: result.undo
+            ))
+        case .ended:
+            haptic(.success)
+            let duration = result.entry.map { $0.duration(now: Date()) } ?? 0
+            let resumed = result.closed.contains { $0.kind == .stop }
+            commit(Toast(
+                symbol: resumed ? "play.circle.fill" : "checkmark.circle.fill",
+                tint: Palette.running,
+                title: resumed ? "Nettoyage terminé · prod relancée" : "Nettoyage terminé · \(name)",
+                detail: "\(name) à l'arrêt \(Fmt.duration(duration))",
+                undo: result.undo
+            ))
+        case .cancelled:
+            haptic(.light)
+            commit(Toast(symbol: "arrow.uturn.backward", tint: Palette.muted, title: "Nettoyage annulé", detail: "Deux appuis en moins de 10 s", undo: result.undo))
+        default:
+            break
+        }
+    }
+
     /// Prod stoppée ↔ relancée ; l'arrêt se lie tout seul aux pannes et à ce qui est noté pendant.
     func toggleProductionStop(at date: Date? = nil) {
         closeStaleShift()
@@ -217,6 +260,8 @@ final class AppModel {
             guard let linked = journal.entry(id: id) else { continue }
             let name: String
             switch linked.kind {
+            case .cleaning:
+                name = "nettoyage \(setup.machine(linked.machineID)?.name ?? "")"
             case .breakdown:
                 name = setup.machine(linked.machineID)?.name ?? "panne"
             case .custom:
@@ -462,7 +507,14 @@ final class AppModel {
     func perform(_ command: QuickCommand) async {
         switch command {
         case .toggleBreakdown(let id):
-            if let uuid = UUID(uuidString: id) { toggleBreakdown(uuid) }
+            // Sur l'écran verrouillé, toucher une machine en nettoyage termine le nettoyage.
+            if let uuid = UUID(uuidString: id) {
+                if journal.openCleaning(machineID: uuid) != nil {
+                    toggleCleaning(uuid)
+                } else {
+                    toggleBreakdown(uuid)
+                }
+            }
         case .toggleToilet:
             togglePersonal(.toilet)
         case .togglePause:
@@ -532,6 +584,22 @@ final class AppModel {
             return "Lié à l'arrêt de prod en cours"
         }
         return fallback
+    }
+
+    /// Le nettoyage se note désormais sur chaque machine : retire une fois l'ancien bouton global s'il n'a jamais servi.
+    private func removeUnusedCleaningActionOnce() {
+        guard !prefs.migratedCleaning else { return }
+        if let action = journal.setup.customActions.first(where: { $0.name == "Nettoyage" }),
+           !journal.entries.contains(where: { $0.actionID == action.id }) {
+            var setup = journal.setup
+            setup.customActions.removeAll { $0.id == action.id }
+            journal.setup = setup
+            try? store.save(setup: setup)
+        }
+        prefs.migratedCleaning = true
+        if let data = try? JSONEncoder().encode(prefs) {
+            UserDefaults.standard.set(data, forKey: Self.prefsKey)
+        }
     }
 
     /// Ajoute une fois le bouton « Vider les poubelles » aux réglages d'avant sa création.

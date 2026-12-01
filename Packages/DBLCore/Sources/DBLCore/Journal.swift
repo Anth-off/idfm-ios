@@ -92,6 +92,14 @@ public struct Journal: Equatable, Sendable {
         entries.filter { $0.kind == .breakdown && $0.end == nil }
     }
 
+    public var openCleanings: [Entry] {
+        entries.filter { $0.kind == .cleaning && $0.end == nil }
+    }
+
+    public func openCleaning(machineID: UUID) -> Entry? {
+        entries.last { $0.kind == .cleaning && $0.end == nil && $0.machineID == machineID }
+    }
+
     public func openBreakdown(machineID: UUID) -> Entry? {
         entries.last { $0.kind == .breakdown && $0.end == nil && $0.machineID == machineID }
     }
@@ -120,22 +128,36 @@ public struct Journal: Equatable, Sendable {
                 return ActionResult(change: .cancelled, entry: open, undo: undo)
             }
             put(open)
-            var closed: [Entry] = []
-            if autoResume, var stop = openStop, let links = stop.linkedIDs, links.contains(open.id),
-               links.allSatisfy({ id in self.entry(id: id).map { !$0.isOpen } ?? true }) {
-                undo.remember(stop)
-                stop.end = max(date, stop.start)
-                if stop.duration(now: date) < Self.misTapThreshold {
-                    removeEntry(id: stop.id)
-                } else {
-                    put(stop)
-                    closed.append(stop)
-                }
-            }
-            return ActionResult(change: .ended, entry: open, undo: undo, closed: closed)
+            let resumed = autoResume ? resumeStopIfDone(after: open.id, at: date, undo: &undo) : nil
+            return ActionResult(change: .ended, entry: open, undo: undo, closed: resumed.map { [$0] } ?? [])
         }
         let auto = ensureShift(at: date, autoShift: autoShift, undo: &undo)
         let entry = Entry(kind: .breakdown, start: date, machineID: machineID)
+        insertSorted(entry)
+        undo.inserted.append(entry.id)
+        linkToOpenStop(entry.id, undo: &undo)
+        return ActionResult(change: .started, entry: entry, undo: undo, autoStartedShift: auto)
+    }
+
+    /// Nettoyage d'une machine : début ↔ fin. La machine est à l'arrêt pendant ce temps ; comme une panne,
+    /// le nettoyage se lie à l'arrêt de prod en cours et sa fin peut relancer la prod.
+    public mutating func toggleCleaning(machineID: UUID, at date: Date, autoShift: Bool, autoResume: Bool = true) -> ActionResult {
+        let date = Self.normalize(date)
+        var undo = UndoRecord()
+        if var open = openCleaning(machineID: machineID) {
+            undo.remember(open)
+            open.end = max(date, open.start)
+            if open.duration(now: date) < Self.misTapThreshold {
+                removeEntry(id: open.id)
+                unlinkFromOpenStop(open.id, undo: &undo)
+                return ActionResult(change: .cancelled, entry: open, undo: undo)
+            }
+            put(open)
+            let resumed = autoResume ? resumeStopIfDone(after: open.id, at: date, undo: &undo) : nil
+            return ActionResult(change: .ended, entry: open, undo: undo, closed: resumed.map { [$0] } ?? [])
+        }
+        let auto = ensureShift(at: date, autoShift: autoShift, undo: &undo)
+        let entry = Entry(kind: .cleaning, start: date, machineID: machineID)
         insertSorted(entry)
         undo.inserted.append(entry.id)
         linkToOpenStop(entry.id, undo: &undo)
@@ -158,7 +180,7 @@ public struct Journal: Equatable, Sendable {
             return ActionResult(change: .ended, entry: open, undo: undo)
         }
         let auto = ensureShift(at: date, autoShift: autoShift, undo: &undo)
-        let links = openBreakdowns.map(\.id) + (openPersonal.map { [$0.id] } ?? [])
+        let links = openBreakdowns.map(\.id) + openCleanings.map(\.id) + (openPersonal.map { [$0.id] } ?? [])
         let entry = Entry(kind: .stop, start: date, linkedIDs: links.isEmpty ? nil : links)
         insertSorted(entry)
         undo.inserted.append(entry.id)
@@ -250,6 +272,7 @@ public struct Journal: Equatable, Sendable {
         var toClose: [Entry] = []
         if let personal = openPersonal { toClose.append(personal) }
         if let stop = openStop { toClose.append(stop) }
+        toClose.append(contentsOf: openCleanings)
         if closeBreakdowns { toClose.append(contentsOf: openBreakdowns) }
         for var entry in toClose {
             undo.remember(entry)
@@ -275,7 +298,7 @@ public struct Journal: Equatable, Sendable {
         shift.end = last
         put(shift)
         var closed: [Entry] = []
-        for var open in [openPersonal, openStop].compactMap({ $0 }) {
+        for var open in [openPersonal, openStop].compactMap({ $0 }) + openCleanings {
             undo.remember(open)
             open.end = max(open.start, last)
             put(open)
@@ -354,6 +377,20 @@ public struct Journal: Equatable, Sendable {
         undo.remember(stop)
         stop.linkedIDs = (stop.linkedIDs ?? []) + [id]
         put(stop)
+    }
+
+    /// Relance la prod quand plus rien de ce qui lui était lié n'est en cours (pannes, nettoyages, absence).
+    private mutating func resumeStopIfDone(after id: UUID, at date: Date, undo: inout UndoRecord) -> Entry? {
+        guard var stop = openStop, let links = stop.linkedIDs, links.contains(id),
+              links.allSatisfy({ linkID in self.entry(id: linkID).map { !$0.isOpen } ?? true }) else { return nil }
+        undo.remember(stop)
+        stop.end = max(date, stop.start)
+        if stop.duration(now: date) < Self.misTapThreshold {
+            removeEntry(id: stop.id)
+            return nil
+        }
+        put(stop)
+        return stop
     }
 
     /// Une panne effacée (double appui) ne reste pas liée à l'arrêt de prod en cours.

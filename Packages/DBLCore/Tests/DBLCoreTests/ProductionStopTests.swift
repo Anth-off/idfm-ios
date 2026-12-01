@@ -129,3 +129,61 @@ final class ProductionStopTests: XCTestCase {
         XCTAssertFalse(period.stopCauses.isEmpty)
     }
 }
+
+final class CleaningTests: XCTestCase {
+    private let calendar = TestClock.calendar
+    private var setup = Defaults.setup()
+    private var jivaro: Machine { setup.machines[2] }
+
+    func testCleaningStopsTheMachineAndCountsInAvailability() {
+        var journal = Journal(setup: setup)
+        _ = journal.startShift(at: TestClock.at(5, 0))
+        let start = journal.toggleCleaning(machineID: jivaro.id, at: TestClock.at(11, 0), autoShift: true)
+        XCTAssertEqual(start.change, .started)
+        XCTAssertNotNil(journal.openCleaning(machineID: jivaro.id))
+        let end = journal.toggleCleaning(machineID: jivaro.id, at: TestClock.at(11, 15), autoShift: true)
+        XCTAssertEqual(end.change, .ended)
+        _ = journal.toggleBreakdown(machineID: jivaro.id, at: TestClock.at(12, 0), autoShift: true)
+        _ = journal.toggleBreakdown(machineID: jivaro.id, at: TestClock.at(12, 5), autoShift: true)
+        _ = journal.endShift(at: TestClock.at(13, 0), closeBreakdowns: true)
+
+        let report = journal.dayReport(TestClock.at(0, 0), now: TestClock.at(14, 0), calendar: calendar)
+        let stats = report.stats(for: jivaro.id)!
+        XCTAssertEqual(stats.cleaningTime, 15 * 60)
+        XCTAssertEqual(stats.downtime, 5 * 60, "le nettoyage n'est pas une panne")
+        XCTAssertEqual(stats.breakdowns.count, 1)
+        XCTAssertEqual(stats.availability!, 1 - 1200.0 / (8 * 3600), accuracy: 0.0001)
+        XCTAssertEqual(report.cleaningCount, 1)
+        XCTAssertEqual(report.totalStoppedTime, 20 * 60)
+        XCTAssertTrue(Insights.day(report).contains { $0.hasPrefix("Nettoyage : 15") })
+        XCTAssertTrue(ShiftReport.text(report, calendar: calendar, now: TestClock.at(14, 0)).contains("Nettoyages : Jivaro 15"))
+    }
+
+    func testCleaningIsLinkedToProductionStopAndResumesIt() {
+        var journal = Journal(setup: setup)
+        _ = journal.startShift(at: TestClock.at(5, 0))
+        _ = journal.toggleCleaning(machineID: jivaro.id, at: TestClock.at(9, 0), autoShift: true)
+        _ = journal.toggleProductionStop(at: TestClock.at(9, 0, 30), autoShift: true)
+        XCTAssertEqual(journal.openStop?.linkedIDs?.count, 1)
+        let done = journal.toggleCleaning(machineID: jivaro.id, at: TestClock.at(9, 10, 30), autoShift: true)
+        XCTAssertEqual(done.closed.map(\.kind), [.stop], "fin du nettoyage : prod relancée")
+        let report = journal.dayReport(TestClock.at(0, 0), now: TestClock.at(10, 0), calendar: calendar)
+        XCTAssertEqual(report.stopCauses.first?.cause, "Nettoyage · Jivaro")
+        XCTAssertEqual(report.stopCauses.first?.duration, 10 * 60)
+        XCTAssertEqual(report.breakdownsStoppingProd, 0)
+    }
+
+    func testEndOfShiftClosesCleaning() {
+        var journal = Journal(setup: setup)
+        _ = journal.toggleCleaning(machineID: jivaro.id, at: TestClock.at(12, 40), autoShift: true)
+        _ = journal.endShift(at: TestClock.at(13, 0), closeBreakdowns: false)
+        XCTAssertTrue(journal.openCleanings.isEmpty)
+    }
+
+    func testDefaultsHaveBinsButNoGlobalCleaningButton() {
+        let names = Defaults.setup().customActions.map(\.name)
+        XCTAssertTrue(names.contains(Defaults.trashActionName))
+        XCTAssertFalse(names.contains("Nettoyage"))
+        XCTAssertTrue(Defaults.setup().machines.allSatisfy(\.showsCleaning))
+    }
+}

@@ -95,8 +95,8 @@ struct StatusBadge: View {
             .foregroundStyle(Color.white)
         } else {
             let down = state.downCount
-            let tint = down == 0 ? Palette.running : Palette.down
-            Text(down == 0 ? "Tout tourne" : (down == 1 ? "1 en panne" : "\(down) en panne"))
+            let tint = down == 0 ? (state.cleaningCount > 0 ? Palette.cleaning : Palette.running) : Palette.down
+            Text(down == 0 ? (state.cleaningCount > 0 ? "Nettoyage en cours" : "Tout tourne") : (down == 1 ? "1 en panne" : "\(down) en panne"))
                 .font(.system(size: 12, weight: .heavy))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -139,6 +139,12 @@ struct MachinePill: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .multilineTextAlignment(.center)
+            } else if let since = machine.cleaningSince {
+                Text(since, style: .timer)
+                    .font(.system(size: compact ? 10 : 11, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
             } else {
                 Text("OK")
                     .font(.system(size: compact ? 10 : 11, weight: .semibold))
@@ -146,8 +152,14 @@ struct MachinePill: View {
         }
         .padding(.horizontal, 2)
         .frame(maxWidth: .infinity, minHeight: compact ? 34 : 42)
-        .background(machine.isDown ? Palette.down : Palette.running.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .foregroundStyle(machine.isDown ? Color.white : Palette.running)
+        .background(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .foregroundStyle(machine.isDown ? Color.white : (machine.cleaningSince != nil ? Palette.ink : Palette.running))
+    }
+
+    private var background: Color {
+        if machine.isDown { return Palette.down }
+        if machine.cleaningSince != nil { return Palette.cleaning }
+        return Palette.running.opacity(0.16)
     }
 }
 

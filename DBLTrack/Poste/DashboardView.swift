@@ -166,7 +166,7 @@ struct KPIStrip: View {
             )
             KPITile(title: "Prod perdue", value: Fmt.duration(report.stopDuration), tint: report.stopDuration > 0 ? Palette.stop : Theme.text)
             KPITile(title: "Pannes", value: "\(report.breakdownCount)", tint: report.breakdownCount > 0 ? Palette.down : Theme.text)
-            KPITile(title: "Arrêt machines", value: Fmt.duration(report.totalDowntime), tint: report.totalDowntime > 0 ? Palette.down : Theme.text)
+            KPITile(title: "Arrêt machines", value: Fmt.duration(report.totalStoppedTime), tint: report.totalStoppedTime > 0 ? Palette.down : Theme.text)
             KPITile(title: "Convoyeur", value: "\(report.conveyorCount)", tint: Palette.conveyor)
             KPITile(title: "Palettes", value: "\(report.palletCount)", tint: Palette.pallet)
         }

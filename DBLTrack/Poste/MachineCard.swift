@@ -9,14 +9,21 @@ struct MachineCard: View {
 
     var body: some View {
         let open = model.journal.openBreakdown(machineID: machine.id)
+        let cleaning = model.journal.openCleaning(machineID: machine.id)
         let stats = report.stats(for: machine.id)
         VStack(alignment: .leading, spacing: 12) {
-            MachineHeader(machine: machine, open: open, stats: stats)
+            MachineHeader(machine: machine, open: open, cleaning: cleaning, stats: stats)
             if let open {
                 ProdStopChip(breakdown: open)
                 CausePicker(entry: open, reasons: model.journal.setup.breakdownReasons)
+            } else if let cleaning {
+                ProdStopChip(breakdown: cleaning)
             }
-            BreakdownButton(machine: machine, isDown: open != nil)
+            if cleaning != nil, open == nil {
+                CleaningDoneButton(machine: machine)
+            } else {
+                BreakdownButton(machine: machine, isDown: open != nil)
+            }
             if !machine.consumables.isEmpty || machine.showsJam {
                 FlowLayout(spacing: 8, lineSpacing: 8) {
                     ForEach(machine.consumables) { consumable in
@@ -41,6 +48,17 @@ struct MachineCard: View {
                             )
                         }
                     }
+                    if machine.showsCleaning, open == nil, cleaning == nil {
+                        ActionChip(
+                            symbol: EntryKind.cleaning.symbol,
+                            title: "Nettoyage",
+                            tint: Palette.cleaning,
+                            count: report.count(.cleaning, machineID: machine.id),
+                            retroTitle: "Nettoyage · \(machine.name)",
+                            action: { model.toggleCleaning(machine.id) },
+                            retro: { date in model.toggleCleaning(machine.id, at: date) }
+                        )
+                    }
                     if machine.showsJam {
                         ActionChip(
                             symbol: EntryKind.jam.symbol,
@@ -56,8 +74,9 @@ struct MachineCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .card(padding: 14, tint: open == nil ? nil : Palette.down)
+        .card(padding: 14, tint: open != nil ? Palette.down : (cleaning != nil ? Palette.cleaning : nil))
         .animation(.snappy, value: open?.id)
+        .animation(.snappy, value: cleaning?.id)
     }
 
     /// « Palette », ou « Palette papier » quand la machine a plusieurs consommables sur palette.
@@ -71,10 +90,11 @@ struct MachineHeader: View {
     @Environment(AppModel.self) private var model
     let machine: Machine
     let open: Entry?
+    var cleaning: Entry? = nil
     let stats: MachineDayStats?
 
     var body: some View {
-        let tint = open == nil ? Palette.running : Palette.down
+        let tint = open != nil ? Palette.down : (cleaning != nil ? Palette.cleaning : Palette.running)
         HStack(spacing: 12) {
             Image(systemName: machine.kind.symbol)
                 .font(.system(size: 18, weight: .bold))
@@ -102,6 +122,16 @@ struct MachineHeader: View {
                         .monospacedDigit()
                         .foregroundStyle(Palette.down)
                 }
+            } else if let cleaning {
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text("NETTOYAGE")
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(Palette.cleaning)
+                    Text(cleaning.start, style: .timer)
+                        .font(Theme.display(22))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.cleaning)
+                }
             } else {
                 HStack(spacing: 6) {
                     Circle().fill(Palette.running).frame(width: 8, height: 8)
@@ -117,8 +147,15 @@ struct MachineHeader: View {
         if let open {
             return "depuis \(Fmt.clock(open.start, calendar: model.calendar))"
         }
-        guard let stats, !stats.breakdowns.isEmpty else { return machine.kind.label }
-        return "\(Fmt.plural(stats.breakdowns.count, "panne", "pannes")) · \(Fmt.duration(stats.downtime)) d'arrêt"
+        if let cleaning {
+            return "à l'arrêt depuis \(Fmt.clock(cleaning.start, calendar: model.calendar))"
+        }
+        guard let stats, stats.stoppedTime > 0 || !stats.breakdowns.isEmpty else { return machine.kind.label }
+        var parts: [String] = []
+        if !stats.breakdowns.isEmpty { parts.append(Fmt.plural(stats.breakdowns.count, "panne", "pannes")) }
+        if stats.cleaningTime > 0 { parts.append("nettoyage \(Fmt.duration(stats.cleaningTime))") }
+        parts.append("\(Fmt.duration(stats.stoppedTime)) à l'arrêt")
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -167,7 +204,7 @@ struct ProdStopChip: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "stop.circle.fill")
-                Text(stop == nil ? "La prod est stoppée ?" : (isLinked ? "Prod stoppée (liée à cette panne)" : "Prod stoppée"))
+                Text(stop == nil ? "La prod est stoppée ?" : (isLinked ? "Prod stoppée (liée)" : "Prod stoppée"))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -179,6 +216,33 @@ struct ProdStopChip: View {
             .foregroundStyle(stop == nil ? Palette.stop : Color.white)
         }
         .buttonStyle(PressableStyle())
+    }
+}
+
+/// Fin du nettoyage : la machine repart.
+struct CleaningDoneButton: View {
+    @Environment(AppModel.self) private var model
+    let machine: Machine
+
+    var body: some View {
+        Button {
+            model.toggleCleaning(machine.id)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                Text("Nettoyage terminé")
+            }
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(Palette.ink)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(Palette.cleaning, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        }
+        .buttonStyle(PressableStyle())
+        .contextMenu {
+            RetroMenuItems(title: "Fin du nettoyage · \(machine.name)") { date in
+                model.toggleCleaning(machine.id, at: date)
+            }
+        }
     }
 }
 

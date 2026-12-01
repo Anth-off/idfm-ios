@@ -72,6 +72,8 @@ public struct Machine: Codable, Hashable, Identifiable, Sendable {
     public var consumables: [Consumable]
     /// Affiche un bouton « Bourrage » (micro-arrêt) sur la carte de la machine.
     public var showsJam: Bool
+    /// Affiche un bouton « Nettoyage » (la machine est arrêtée pendant le nettoyage).
+    public var showsCleaning: Bool
     /// Machine retirée du poste : masquée, mais son historique reste dans les stats.
     public var isArchived: Bool
 
@@ -82,6 +84,7 @@ public struct Machine: Codable, Hashable, Identifiable, Sendable {
         kind: MachineKind,
         consumables: [Consumable],
         showsJam: Bool = true,
+        showsCleaning: Bool = true,
         isArchived: Bool = false
     ) {
         self.id = id
@@ -90,6 +93,7 @@ public struct Machine: Codable, Hashable, Identifiable, Sendable {
         self.kind = kind
         self.consumables = consumables
         self.showsJam = showsJam
+        self.showsCleaning = showsCleaning
         self.isArchived = isArchived
     }
 
@@ -115,7 +119,7 @@ public struct Machine: Codable, Hashable, Identifiable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, shortName, kind, consumables, showsJam, isArchived
+        case id, name, shortName, kind, consumables, showsJam, showsCleaning, isArchived
     }
 
     public init(from decoder: Decoder) throws {
@@ -126,6 +130,7 @@ public struct Machine: Codable, Hashable, Identifiable, Sendable {
         kind = try c.decodeIfPresent(MachineKind.self, forKey: .kind) ?? .other
         consumables = try c.decodeIfPresent([Consumable].self, forKey: .consumables) ?? []
         showsJam = try c.decodeIfPresent(Bool.self, forKey: .showsJam) ?? true
+        showsCleaning = try c.decodeIfPresent(Bool.self, forKey: .showsCleaning) ?? true
         isArchived = try c.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
     }
 }
@@ -196,6 +201,8 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case breakdown
     /// Arrêt de la production (la ligne ne tourne plus), lié aux pannes en cours.
     case stop
+    /// Nettoyage d'une machine : elle est à l'arrêt pendant ce temps (arrêt prévu, pas une panne).
+    case cleaning
     case toilet
     case pause
     case refill
@@ -210,7 +217,7 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Les entrées qui ont un début et une fin.
     public var isDuration: Bool {
         switch self {
-        case .shift, .breakdown, .stop, .toilet, .pause: return true
+        case .shift, .breakdown, .stop, .cleaning, .toilet, .pause: return true
         default: return false
         }
     }
@@ -220,13 +227,17 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Ce qui arrête ou gêne la production.
     public var isIncident: Bool { self == .breakdown || self == .jam || self == .conveyor }
 
-    public var needsMachine: Bool { self == .breakdown || self == .refill || self == .pallet || self == .jam }
+    public var needsMachine: Bool { self == .breakdown || self == .cleaning || self == .refill || self == .pallet || self == .jam }
+
+    /// Ce qui met une machine à l'arrêt.
+    public var stopsMachine: Bool { self == .breakdown || self == .cleaning }
 
     public var label: String {
         switch self {
         case .shift: return "Poste"
         case .breakdown: return "Panne"
         case .stop: return "Arrêt de prod"
+        case .cleaning: return "Nettoyage"
         case .toilet: return "Toilettes"
         case .pause: return "Pause"
         case .refill: return "Remplissage"
@@ -243,6 +254,7 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .shift: return "clock.fill"
         case .breakdown: return "exclamationmark.triangle.fill"
         case .stop: return "stop.circle.fill"
+        case .cleaning: return "sparkles"
         case .toilet: return "toilet.fill"
         case .pause: return "cup.and.saucer.fill"
         case .refill: return "arrow.triangle.2.circlepath"

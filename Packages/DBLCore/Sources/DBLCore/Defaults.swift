@@ -52,7 +52,6 @@ public enum Defaults {
             customActions: [
                 CustomAction(name: trashActionName, symbol: "trash.fill"),
                 CustomAction(name: "Appel maintenance", symbol: "wrench.and.screwdriver.fill"),
-                CustomAction(name: "Nettoyage", symbol: "sparkles"),
             ],
             breakdownReasons: breakdownReasons
         )

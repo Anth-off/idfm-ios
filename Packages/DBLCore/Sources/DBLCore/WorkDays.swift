@@ -87,13 +87,13 @@ public enum WorkDayBuilder {
     }
 }
 
-/// Les pannes triées par début, pour retrouver vite celles qui chevauchent une journée.
+/// Les arrêts de machine (pannes, nettoyages) triés par début, pour retrouver vite ceux qui chevauchent une journée.
 struct BreakdownIndex {
     let sorted: [Entry]
     let open: [Entry]
 
     init(entries: [Entry]) {
-        sorted = entries.filter { $0.kind == .breakdown }.sorted { $0.start < $1.start }
+        sorted = entries.filter { $0.kind.stopsMachine }.sorted { $0.start < $1.start }
         open = sorted.filter { $0.end == nil }
     }
 

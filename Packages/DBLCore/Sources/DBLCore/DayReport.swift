@@ -20,9 +20,24 @@ public struct MachineDayStats: Identifiable, Sendable {
     public var productionStops: Int
     /// Temps de prod perdu attribué à cette machine.
     public var productionLost: TimeInterval
+    /// Nettoyages commencés pendant la journée.
+    public var cleanings: [Entry]
+    /// Temps passé à l'arrêt pour nettoyage pendant les plages de travail.
+    public var cleaningTime: TimeInterval
+    public var cleaningSegments: [DateInterval]
+    public var openCleaning: Entry?
 
     public var id: UUID { machine.id }
     public var isDown: Bool { openBreakdown != nil }
+    public var isCleaning: Bool { openCleaning != nil }
+    /// Temps à l'arrêt, pannes et nettoyages compris.
+    public var stoppedTime: TimeInterval { downtime + cleaningTime }
+}
+
+/// Une cause d'arrêt de prod liée à une machine : sa panne ou son nettoyage.
+struct MachineCause: Hashable {
+    var machine: UUID
+    var kind: EntryKind
 }
 
 public struct ConsumableStats: Identifiable, Sendable {
@@ -144,37 +159,41 @@ struct StopAnalysis {
             duration += total
             segments += pieces
             let linked = (stop.linkedIDs ?? []).compactMap { byID[$0] }
-            let breakdowns = linked.filter { $0.kind == .breakdown }
-            var overlapByMachine: [UUID: TimeInterval] = [:]
+            let machineStops = linked.filter { $0.kind.stopsMachine }
+            var overlapByCause: [MachineCause: TimeInterval] = [:]
             var overlaps: [DateInterval] = []
-            for breakdown in breakdowns {
-                linkedBreakdowns.insert(breakdown.id)
-                let span = breakdown.interval(now: now)
+            for machineStop in machineStops {
+                if machineStop.kind == .breakdown { linkedBreakdowns.insert(machineStop.id) }
+                let span = machineStop.interval(now: now)
                 for piece in pieces {
                     guard let overlap = piece.intersection(with: span), overlap.duration > 0 else { continue }
                     overlaps.append(overlap)
-                    if let machine = breakdown.machineID { overlapByMachine[machine, default: 0] += overlap.duration }
+                    if let machine = machineStop.machineID {
+                        overlapByCause[MachineCause(machine: machine, kind: machineStop.kind), default: 0] += overlap.duration
+                    }
                 }
             }
-            for machine in Set(breakdowns.compactMap(\.machineID)) { stopsByMachine[machine, default: 0] += 1 }
+            for machine in Set(machineStops.compactMap(\.machineID)) { stopsByMachine[machine, default: 0] += 1 }
 
             let union = WorkDay.merge(overlaps).reduce(0) { $0 + $1.duration }
-            let rawSum = overlapByMachine.values.reduce(0, +)
+            let rawSum = overlapByCause.values.reduce(0, +)
             let scale = rawSum > 0 ? union / rawSum : 0
-            var attributed = overlapByMachine.mapValues { $0 * scale }
+            var attributed = overlapByCause.mapValues { $0 * scale }
             var others: [String: TimeInterval] = [:]
             let remaining = max(0, total - union)
             if remaining > 0 {
-                if let top = overlapByMachine.max(by: { $0.value < $1.value })?.key ?? breakdowns.compactMap(\.machineID).first {
+                let fallback = machineStops.first.flatMap { first in first.machineID.map { MachineCause(machine: $0, kind: first.kind) } }
+                if let top = overlapByCause.max(by: { $0.value < $1.value })?.key ?? fallback {
                     attributed[top, default: 0] += remaining
                 } else {
                     others[Self.cause(of: stop, linked: linked, setup: setup), default: 0] += remaining
                 }
             }
-            for (machine, seconds) in attributed where seconds > 0 {
-                lostByMachine[machine, default: 0] += seconds
-                let name = "Panne · \(setup.machine(machine)?.name ?? "machine supprimée")"
-                var stats = totals[name] ?? StopCauseStats(cause: name, machineID: machine, count: 0, duration: 0)
+            for (cause, seconds) in attributed where seconds > 0 {
+                lostByMachine[cause.machine, default: 0] += seconds
+                let machineName = setup.machine(cause.machine)?.name ?? "machine supprimée"
+                let name = cause.kind == .cleaning ? "Nettoyage · \(machineName)" : "Panne · \(machineName)"
+                var stats = totals[name] ?? StopCauseStats(cause: name, machineID: cause.machine, count: 0, duration: 0)
                 stats.count += 1
                 stats.duration += seconds
                 totals[name] = stats
@@ -249,17 +268,22 @@ public struct DayReport: Identifiable, Sendable {
 
     public var hasActivity: Bool { !entries.isEmpty || !shifts.isEmpty }
     public var breakdownCount: Int { machines.reduce(0) { $0 + $1.breakdowns.count } }
+    /// Temps de panne des machines.
     public var totalDowntime: TimeInterval { machines.reduce(0) { $0 + $1.downtime } }
+    public var totalCleaningTime: TimeInterval { machines.reduce(0) { $0 + $1.cleaningTime } }
+    /// Temps à l'arrêt des machines, pannes et nettoyages compris.
+    public var totalStoppedTime: TimeInterval { totalDowntime + totalCleaningTime }
+    public var cleaningCount: Int { machines.reduce(0) { $0 + $1.cleanings.count } }
     public var jamCount: Int { machines.reduce(0) { $0 + $1.jams } }
     public var refillCount: Int { entries.filter { $0.kind == .refill }.count }
     public var palletCount: Int { entries.filter { $0.kind == .pallet }.count }
     public var incidentCount: Int { hours.reduce(0) { $0 + $1.incidents } }
 
-    /// Disponibilité de l'ensemble des machines : 1 − arrêts / (machines × temps de poste).
+    /// Disponibilité de l'ensemble des machines : 1 − arrêts (pannes et nettoyages) / (machines × temps de poste).
     public var availability: Double? {
         guard activeDuration > 0, !machines.isEmpty else { return nil }
         let capacity = activeDuration * Double(machines.count)
-        return max(0, 1 - totalDowntime / capacity)
+        return max(0, 1 - totalStoppedTime / capacity)
     }
 
     public func stats(for machineID: UUID) -> MachineDayStats? {
@@ -316,7 +340,7 @@ public struct DayReport: Identifiable, Sendable {
             let started = entries.filter { $0.kind == .breakdown && $0.machineID == machine.id }
             var downtime: TimeInterval = 0
             var segments: [DateInterval] = []
-            for breakdown in candidates where breakdown.machineID == machine.id {
+            for breakdown in candidates where breakdown.kind == .breakdown && breakdown.machineID == machine.id {
                 let interval = breakdown.interval(now: now)
                 for window in windows {
                     if let overlap = interval.intersection(with: window), overlap.duration > 0 {
@@ -332,8 +356,21 @@ public struct DayReport: Identifiable, Sendable {
                 reasonCounts[key] = (current.count + 1, current.downtime + breakdown.duration(now: now))
             }
             let machineEntries = entries.filter { $0.machineID == machine.id }
-            let availability: Double? = activeDuration > 0 ? max(0, 1 - downtime / activeDuration) : nil
-            let openBreakdown = candidates.last { $0.machineID == machine.id && $0.end == nil }
+            var cleaningTime: TimeInterval = 0
+            var cleaningSegments: [DateInterval] = []
+            for cleaning in candidates where cleaning.kind == .cleaning && cleaning.machineID == machine.id {
+                let interval = cleaning.interval(now: now)
+                for window in windows {
+                    if let overlap = interval.intersection(with: window), overlap.duration > 0 {
+                        cleaningTime += overlap.duration
+                        cleaningSegments.append(overlap)
+                    }
+                }
+            }
+            let availability: Double? = activeDuration > 0 ? max(0, 1 - (downtime + cleaningTime) / activeDuration) : nil
+            let isCurrent = workDay.isOngoing || workDay.day == calendar.startOfDay(for: now)
+            let openBreakdown = candidates.last { $0.kind == .breakdown && $0.machineID == machine.id && $0.end == nil }
+            let openCleaning = candidates.last { $0.kind == .cleaning && $0.machineID == machine.id && $0.end == nil }
             machines.append(MachineDayStats(
                 machine: machine,
                 breakdowns: started,
@@ -345,9 +382,13 @@ public struct DayReport: Identifiable, Sendable {
                 jams: machineEntries.filter { $0.kind == .jam }.count,
                 refills: machineEntries.filter { $0.kind == .refill }.count,
                 pallets: machineEntries.filter { $0.kind == .pallet }.count,
-                openBreakdown: workDay.isOngoing || workDay.day == calendar.startOfDay(for: now) ? openBreakdown : nil,
+                openBreakdown: isCurrent ? openBreakdown : nil,
                 productionStops: stopAnalysis.stopsByMachine[machine.id] ?? 0,
-                productionLost: stopAnalysis.lostByMachine[machine.id] ?? 0
+                productionLost: stopAnalysis.lostByMachine[machine.id] ?? 0,
+                cleanings: entries.filter { $0.kind == .cleaning && $0.machineID == machine.id },
+                cleaningTime: cleaningTime,
+                cleaningSegments: cleaningSegments,
+                openCleaning: isCurrent ? openCleaning : nil
             ))
             for consumable in machine.consumables {
                 let refills = machineEntries.filter { $0.kind == .refill && $0.consumableID == consumable.id }

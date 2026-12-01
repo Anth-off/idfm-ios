@@ -6,6 +6,8 @@ enum Palette {
     static let down = Color(hex: "FF5A5F")
     /// Prod stoppée : la ligne ne tourne plus.
     static let stop = Color(hex: "E11D48")
+    /// Machine arrêtée pour nettoyage.
+    static let cleaning = Color(hex: "A3E635")
     static let toilet = Color(hex: "FFB020")
     static let pause = Color(hex: "4C8DFF")
     static let conveyor = Color(hex: "A78BFA")

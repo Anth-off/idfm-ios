@@ -23,6 +23,7 @@ struct MachineEditor: View {
                     }
                 }
                 Toggle("Bouton « Bourrage »", isOn: $draft.showsJam)
+                Toggle("Bouton « Nettoyage »", isOn: $draft.showsCleaning)
             }
             Section {
                 ForEach($draft.consumables) { $consumable in

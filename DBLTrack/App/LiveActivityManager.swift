@@ -56,7 +56,8 @@ extension ShiftActivityAttributes.ContentState {
                 id: machine.id.uuidString,
                 name: machine.displayShortName,
                 isDown: open != nil,
-                since: open?.start
+                since: open?.start,
+                cleaningSince: journal.openCleaning(machineID: machine.id)?.start
             )
         }
         let personal = journal.openPersonal
