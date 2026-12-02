@@ -12,6 +12,11 @@ Une vidéo verticale de 22,5 s (1080 × 1920, 30 images par seconde), faite à p
 
 La vidéo n'a pas de musique : on l'ajoute dans TikTok (voir plus bas).
 
+**Version courte (13 s, `VERSION_PUB=courte`)**, faite après les premiers chiffres de la promotion (seuls 7,5 % des
+gens regardaient plus de 2 secondes : la première image de la version longue est noire, et l'app n'arrive qu'à
+3 s) : l'app et l'accroche « Si tu prends le métro à Paris, regarde ça 👀 » sont à l'écran dès la première image,
+puis guidage, sous terre, les plus (carte en direct, plan B, dernier train) et « Appuie sur « Télécharger » 👇 ».
+
 ## Refaire la vidéo
 
 Les textes, les durées et les zooms sont dans `pub.html` (tableau `SCENES`). Il faut les captures du test des captures
@@ -19,6 +24,7 @@ de l'App Store (artefact `captures-app-store` du workflow TestFlight, lancé ave
 
 ```sh
 node marketing/tiktok/rendre.js DOSSIER_DES_CAPTURES Ligne/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png pub.mp4
+VERSION_PUB=courte node marketing/tiktok/rendre.js DOSSIER_DES_CAPTURES Ligne/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png pub-courte.mp4
 # aperçus PNG à quelques instants, pour régler sans tout refaire :
 node marketing/tiktok/rendre.js DOSSIER_DES_CAPTURES Ligne/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png apercus --images 1.5,4.5,8
 ```

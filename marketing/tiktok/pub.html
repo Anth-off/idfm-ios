@@ -12,7 +12,8 @@
   body { font-family: "Inter Display", "Inter", "Noto Color Emoji", sans-serif; color: var(--texte); -webkit-font-smoothing: antialiased; }
   #reseau { position: absolute; inset: 0; }
   .scene { position: absolute; inset: 0; opacity: 0; }
-  .titre { position: absolute; left: 90px; width: 920px; top: 250px; font-weight: 900; font-size: 84px; line-height: 1.04; letter-spacing: -2px; }
+  .titre { position: absolute; left: 90px; width: 920px; top: 250px; font-weight: 900; font-size: 84px; line-height: 1.04; letter-spacing: -2px; transform-origin: left top; }
+  .titre.grand { font-size: 100px; letter-spacing: -2.5px; }
   .mot { display: inline-block; white-space: pre; }
   .j { color: var(--jaune); text-shadow: 0 0 30px rgba(242, 230, 0, .45); }
   .sous { position: absolute; left: 90px; width: 860px; top: 465px; font-weight: 600; font-size: 44px; line-height: 1.2; color: var(--second); }
@@ -51,12 +52,14 @@
 <div id="scenes"></div>
 
 <script>
-// Une pub de 22,5 s pour TikTok (1080 × 1920). rendre(t) dessine l'image à l'instant t (secondes) : le résultat ne
-// dépend que de t, rendre.js filme la page image par image. Les captures viennent du test des captures de l'App Store.
+// Une pub pour TikTok (1080 × 1920), en deux versions : « longue » (22,5 s) et « courte » (13 s, l'app visible dès
+// la première image, pour ne pas perdre les gens qui décident en une seconde). rendre(t) dessine l'image à l'instant
+// t (secondes) : le résultat ne dépend que de t, rendre.js filme la page image par image. Les captures viennent du
+// test des captures de l'App Store.
 const params = new URLSearchParams(location.search);
 const CAPTURES = params.get('captures') || '.';
 const ICONE = params.get('icone') || 'AppIcon-1024.png';
-const DUREE = 22.5;
+const VERSION = params.get('version') === 'courte' ? 'courte' : 'longue';
 const L = 800;  // largeur de la carte qui montre l'app (sa hauteur suit le titre)
 
 // Le plan stylisé du réseau, aux couleurs des lignes (métro 1, 2, 14, 13, 6, 5, 7, RER A).
@@ -72,8 +75,9 @@ const LIGNES = [
 ];
 
 // Les scènes. « de » et « a » : le morceau de la capture montré au début et à la fin ([x, y, largeur], en pixels de la
-// capture 1320 × 2868), la hauteur suit la carte. Les *mots* entre astérisques sont en jaune.
-const SCENES = [
+// capture 1320 × 2868), la hauteur suit la carte. Les *mots* entre astérisques sont en jaune. « immediat » : déjà à
+// l'écran dès la première image (pas d'apparition).
+const LONGUE = [
   { id: 'accroche', debut: 0, fin: 2.8 },
   { id: 'gps', debut: 2.8, fin: 6.2, titre: 'Il te guide *comme\u00a0un\u00a0GPS* 📍', sous: "Quel quai, combien d'arrêts, où descendre.",
     image: '3-guidage.png', de: [0, 150, 1320], a: [70, 170, 1180] },
@@ -86,8 +90,24 @@ const SCENES = [
             ['🛡️', 'Alerte 3117 en cas de danger']] },
   { id: 'budget', debut: 16.0, fin: 19.0, titre: 'Ton *budget Navigo* et\u00a0tes\u00a0stats 📊', sous: 'Et le titre le moins cher pour toi.',
     image: '6-statistiques.png', de: [0, 330, 1320], a: [40, 360, 1240] },
-  { id: 'fin', debut: 19.0, fin: DUREE },
+  { id: 'fin', debut: 19.0, fin: 22.5 },
 ];
+const COURTE = [
+  { id: 'appel', debut: 0, fin: 2.6, immediat: true, grand: true, titre: 'Si tu prends le métro à Paris, *regarde\u00a0ça* 👀',
+    image: '2-itineraires.png', de: [0, 440, 1320], a: [60, 500, 1200] },
+  { id: 'gps', debut: 2.6, fin: 5.2, titre: 'Il te dit *quel\u00a0quai* et *où\u00a0descendre* 📍', sous: 'Comme un GPS, arrêt par arrêt.',
+    image: '3-guidage.png', de: [0, 150, 1320], a: [70, 170, 1180] },
+  { id: 'sousterre', debut: 5.2, fin: 7.8, titre: 'Même *sous terre*, sans\u00a0GPS 🚇', sous: "Il suit ta rame avec les capteurs de l'iPhone.",
+    image: '3-guidage.png', de: [130, 1000, 1000], a: [300, 1200, 640], cible: [579, 1551] },
+  { id: 'bonus', debut: 7.8, fin: 10.2, titre: 'Et en *plus*… 🎁', rapide: true,
+    puces: [['🗺️', 'Les métros en direct sur la carte'], ['🔀', 'Un plan B quand ça galère'], ['🌙', 'Ton dernier train pour rentrer']] },
+  { id: 'fin', debut: 10.2, fin: 13.0 },
+];
+const SCENES = VERSION === 'courte' ? COURTE : LONGUE;
+const DUREE = SCENES[SCENES.length - 1].fin;
+const FIN = SCENES[SCENES.length - 1].debut;
+// La version courte finit sur le bouton « Télécharger » de la promotion TikTok ; la longue, sur la recherche.
+const APPEL_FINAL = VERSION === 'courte' ? 'Appuie sur « Télécharger » 👇' : 'Cherche « Mon Réseau IDF » 🔎';
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = {
@@ -155,9 +175,9 @@ function construire() {
       s.nom = el('div', 'nom', g, 'Mon Réseau IDF');
       s.slogan = el('div', 'slogan', g, 'Guidage métro, RER, tram et bus');
       s.gratuit = el('div', 'gratuit', g); el('span', '', s.gratuit, "Gratuit sur l'App Store");
-      s.cherche = el('div', 'cherche', g, 'Cherche « Mon Réseau IDF » 🔎');
+      s.cherche = el('div', 'cherche', g, APPEL_FINAL);
     } else {
-      s.titreEl = el('div', 'titre', g);
+      s.titreEl = el('div', s.grand ? 'titre grand' : 'titre', g);
       s.mots = mots(s.titre, s.titreEl);
       if (s.sous) s.sousEl = el('div', 'sous', g, s.sous);
       if (s.image) {
@@ -177,13 +197,16 @@ function construire() {
 const LIGNES_DOM = [];
 
 function reseau(t) {
-  // Les lignes se tracent pendant l'accroche, puis restent en fond, plus discrètes sur les scènes de l'app.
-  const opacite = t < 19
-    ? 0.95 + (0.16 - 0.95) * ease.inOut(prog(t, 2.8, 0.5))
-    : 0.16 + (0.5 - 0.16) * ease.inOut(prog(t, 19, 0.6));
+  // Version longue : les lignes se tracent pendant l'accroche, puis restent en fond, plus discrètes sur les scènes de
+  // l'app. Version courte : déjà tracées dès la première image, discrètes.
+  const longue = VERSION === 'longue';
+  const debutApp = longue ? SCENES[0].fin : 0, fondApp = longue ? 0.16 : 0.22;
+  const opacite = t < FIN
+    ? (longue ? 0.95 + (fondApp - 0.95) * ease.inOut(prog(t, debutApp, 0.5)) : fondApp)
+    : fondApp + (0.5 - fondApp) * ease.inOut(prog(t, FIN, 0.6));
   document.getElementById('reseau').style.opacity = opacite;
   LIGNES_DOM.forEach(({ p, rame, longueur }, i) => {
-    const trace = ease.out(prog(t, i * 0.09, 1.3));
+    const trace = longue ? ease.out(prog(t, i * 0.09, 1.3)) : 1;
     p.style.strokeDashoffset = `${longueur * (1 - trace)}`;
     const vitesse = LIGNES[i][2] * 120;  // pixels par seconde
     const point = p.getPointAtLength(((t * vitesse + i * 260) % longueur));
@@ -232,16 +255,28 @@ function rendre(t) {
       s.gratuit.firstChild.style.transform = `scale(${souffle})`;
       return;
     }
-    entreeMots(s.mots, local, 0.0);
+    // Déjà à l'écran dès la première image : pas d'apparition, juste un léger « coup de zoom » pour le mouvement.
+    const coup = s.immediat ? ease.out(prog(local, 0, 0.45)) : 1;
+    if (s.immediat) {
+      s.mots.forEach(m => { m.style.opacity = 1; m.style.transform = ''; });
+      s.titreEl.style.transform = `scale(${1.04 - 0.04 * coup})`;
+    } else {
+      entreeMots(s.mots, local, 0.0);
+    }
     if (s.sousEl) {
       const x = ease.out(prog(local, 0.35, 0.4));
       s.sousEl.style.opacity = x;
       s.sousEl.style.transform = `translateY(${(1 - x) * 24}px)`;
     }
     if (s.carte) {
-      const e = ease.back(prog(local, 0.18, 0.55));
-      s.carte.style.opacity = clamp(prog(local, 0.18, 0.3));
-      s.carte.style.transform = `translateY(${(1 - e) * 120}px) scale(${0.9 + 0.1 * e})`;
+      if (s.immediat) {
+        s.carte.style.opacity = 1;
+        s.carte.style.transform = `scale(${1.04 - 0.04 * coup})`;
+      } else {
+        const e = ease.back(prog(local, 0.18, 0.55));
+        s.carte.style.opacity = clamp(prog(local, 0.18, 0.3));
+        s.carte.style.transform = `translateY(${(1 - e) * 120}px) scale(${0.9 + 0.1 * e})`;
+      }
       // Le zoom lent dans la capture (de → a).
       const z = ease.inOut(clamp(local / (s.fin - s.debut)));
       const [x0, y0, w0] = s.de, [x1, y1, w1] = s.a;
@@ -258,7 +293,7 @@ function rendre(t) {
       }
     }
     if (s.pucesEl) s.pucesEl.forEach((p, i) => {
-      const d = 0.45 + i * 0.42;
+      const d = s.rapide ? 0.25 + i * 0.3 : 0.45 + i * 0.42;
       const x = ease.back(prog(local, d, 0.45));
       p.style.opacity = clamp(prog(local, d, 0.2));
       p.style.transform = `translateX(${(1 - x) * -140}px) scale(${0.9 + 0.1 * x})`;
@@ -275,7 +310,7 @@ function disposer() {
     let bas = basTitre;
     if (s.sousEl) { s.sousEl.style.top = `${basTitre + 22}px`; bas = basTitre + 22 + s.sousEl.offsetHeight; }
     if (s.carte) {
-      const haut = bas + 46;
+      const haut = bas + (s.grand ? 66 : 46);
       s.carte.style.top = `${haut}px`;
       s.carte.style.height = `${Math.min(900, 1480 - haut)}px`;
     }

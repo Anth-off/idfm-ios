@@ -3,6 +3,7 @@
 //
 //   node marketing/tiktok/rendre.js DOSSIER_DES_CAPTURES ICONE.png SORTIE.mp4
 //   node marketing/tiktok/rendre.js DOSSIER_DES_CAPTURES ICONE.png DOSSIER --images 1.5,4.5,8   (aperçus PNG)
+//   VERSION_PUB=courte node marketing/tiktok/rendre.js …   (la version de 13 s)
 //
 // Les captures sont celles du test des captures de l'App Store (artefact « captures-app-store » du workflow
 // TestFlight, avec « captures » coché) ; l'icône : Ligne/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png.
@@ -22,7 +23,9 @@ const fichier = p => 'file://' + path.resolve(p);
 (async () => {
   const navigateur = await chromium.launch();
   const page = await navigateur.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
-  const url = `${fichier(path.join(__dirname, 'pub.html'))}?captures=${encodeURIComponent(fichier(captures))}&icone=${encodeURIComponent(fichier(icone))}`;
+  // VERSION_PUB=courte : la version de 13 s (l'app visible dès la première image).
+  const version = process.env.VERSION_PUB === 'courte' ? 'courte' : 'longue';
+  const url = `${fichier(path.join(__dirname, 'pub.html'))}?captures=${encodeURIComponent(fichier(captures))}&icone=${encodeURIComponent(fichier(icone))}&version=${version}`;
   await page.goto(url);
   await page.waitForFunction(() => window.pret === true || window.erreur, null, { timeout: 30000 });
   const erreur = await page.evaluate(() => window.erreur);
