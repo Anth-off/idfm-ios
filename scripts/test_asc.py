@@ -614,6 +614,19 @@ class ReviewStatusTests(unittest.TestCase):
                                    "(publication automatique dès l'acceptation)")
         self.assertEqual(lines[1], "- Envoi à Apple du 2026-11-30 20:05 (UTC) : en cours de vérification")
         self.assertFalse([c for c in client.calls if c[0] != "GET"], "lecture seule")
+        self.assertFalse([line for line in lines if "apps.apple.com" in line], "pas encore en ligne : pas de lien")
+
+    def test_live_app_gets_its_store_link(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "6700000000"}]}),
+            ("GET", "/apps/6700000000/appStoreVersions", {"data": [{"id": "v1", "attributes": {
+                "versionString": "1.0", "appStoreState": "READY_FOR_SALE"}}]}),
+            ("GET", "/appStoreVersions/v1/build", {"data": {"attributes": {"version": "55"}}}),
+            ("GET", "/reviewSubmissions?", {"data": []}),
+        ])
+        lines = asc.review_status(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne"})
+        self.assertEqual(lines[0], "- Version 1.0 · build 55 : EN LIGNE sur l'App Store")
+        self.assertEqual(lines[-1], "- Page de l'App Store : https://apps.apple.com/fr/app/id6700000000")
 
 
 class TokenRenewalTests(unittest.TestCase):

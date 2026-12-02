@@ -890,6 +890,9 @@ def review_status(client, env):
         state = attributes.get("state") or "?"
         when = (attributes.get("submittedDate") or "")[:16].replace("T", " ")
         lines.append(f"- Envoi à Apple{f' du {when} (UTC)' if when else ''} : {SUBMISSION_STATES_FR.get(state, state)}")
+    if any(version_state(v) in ("READY_FOR_SALE", "READY_FOR_DISTRIBUTION") for v in versions):
+        # L'identifiant de l'app dans l'API est son identifiant Apple, celui de sa page sur l'App Store.
+        lines.append(f"- Page de l'App Store : https://apps.apple.com/fr/app/id{app_id}")
     summary(["### Version App Store", *(lines or ["- Aucune version"])])
     return lines
 
