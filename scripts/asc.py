@@ -865,6 +865,54 @@ SUBMISSION_STATES_FR = {
 }
 
 
+# Pourquoi une app n'est pas proposée dans un pays (contentStatuses d'Apple), et quoi faire.
+CONTENT_STATUSES_FR = {
+    "AVAILABLE": "disponible",
+    "PROCESSING_TO_AVAILABLE": "mise en ligne en cours (quelques heures)",
+    "PROCESSING_TO_NOT_AVAILABLE": "retrait en cours",
+    "TRADER_STATUS_NOT_PROVIDED": "statut de commerçant (DSA, Union européenne) non déclaré : App Store Connect › Business",
+    "TRADER_STATUS_VERIFICATION_FAILED": "statut de commerçant (DSA) refusé par Apple : App Store Connect › Business",
+    "TRADER_STATUS_VERIFICATION_STATUS_MISSING": "statut de commerçant (DSA) pas encore vérifié par Apple",
+    "MISSING_RATING": "classification par âge manquante",
+    "CANNOT_SELL": "vente impossible dans ce pays",
+    "ICP_NUMBER_MISSING": "licence ICP manquante (Chine)",
+    "BRAZIL_REQUIRED_TAX_ID": "numéro fiscal brésilien manquant",
+}
+
+
+def territory_lines(client, app_id):
+    """La disponibilité pays par pays, avec la raison d'Apple quand l'app n'est pas proposée ; la France d'abord."""
+    try:
+        availability_id = (client.call("GET", f"/apps/{app_id}/appAvailabilityV2").get("data") or {}).get("id")
+    except ApiError as error:
+        return [f"- Disponibilité : illisible ({error.status})"]
+    if not availability_id:
+        return ["- Disponibilité : aucun pays choisi (Prix et disponibilité)"]
+    path = f"{API_V2}/appAvailabilities/{availability_id}/territoryAvailabilities?{query({'limit': 200, 'include': 'territory'})}"
+    try:
+        items = client.call("GET", path).get("data") or []
+    except ApiError as error:
+        return [f"- Disponibilité : illisible ({error.status}) : {brief(error.body)}"]
+    groups, france = {}, None
+    for item in items:
+        attributes = item.get("attributes") or {}
+        territory = (((item.get("relationships") or {}).get("territory") or {}).get("data") or {}).get("id", "?")
+        statuses = tuple(attributes.get("contentStatuses") or (["AVAILABLE"] if attributes.get("available") else ["CANNOT_SELL"]))
+        key = (bool(attributes.get("available")), statuses)
+        groups.setdefault(key, []).append(territory)
+        if territory == "FRA":
+            france = key
+    def describe(key):
+        available, statuses = key
+        reasons = ", ".join(CONTENT_STATUSES_FR.get(status, status) for status in statuses)
+        return f"{'choisie' if available else 'non choisie'} · {reasons}"
+    lines = [f"- France : {describe(france) if france else 'absente de la liste'}"]
+    for key, territories in sorted(groups.items(), key=lambda pair: -len(pair[1])):
+        lines.append(f"- {len(territories)} pays ({', '.join(sorted(territories)[:12])}{'…' if len(territories) > 12 else ''}) : "
+                     f"{describe(key)}")
+    return lines
+
+
 def review_status(client, env):
     """L'état de chaque version App Store (avec son build) et des envois à Apple : rien n'est modifié, et rien de
     personnel n'est affiché (le dépôt est public)."""
@@ -893,6 +941,7 @@ def review_status(client, env):
     if any(version_state(v) in ("READY_FOR_SALE", "READY_FOR_DISTRIBUTION") for v in versions):
         # L'identifiant de l'app dans l'API est son identifiant Apple, celui de sa page sur l'App Store.
         lines.append(f"- Page de l'App Store : https://apps.apple.com/fr/app/id{app_id}")
+        lines += territory_lines(client, app_id)
     summary(["### Version App Store", *(lines or ["- Aucune version"])])
     return lines
 

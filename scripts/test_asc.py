@@ -623,10 +623,24 @@ class ReviewStatusTests(unittest.TestCase):
                 "versionString": "1.0", "appStoreState": "READY_FOR_SALE"}}]}),
             ("GET", "/appStoreVersions/v1/build", {"data": {"attributes": {"version": "55"}}}),
             ("GET", "/reviewSubmissions?", {"data": []}),
+            ("GET", "/apps/6700000000/appAvailabilityV2", {"data": {"id": "dispo1"}}),
+            ("GET", "https://api.appstoreconnect.apple.com/v2/appAvailabilities/dispo1/territoryAvailabilities", {"data": [
+                {"attributes": {"available": True, "contentStatuses": ["TRADER_STATUS_NOT_PROVIDED"]},
+                 "relationships": {"territory": {"data": {"id": "FRA"}}}},
+                {"attributes": {"available": True, "contentStatuses": ["TRADER_STATUS_NOT_PROVIDED"]},
+                 "relationships": {"territory": {"data": {"id": "DEU"}}}},
+                {"attributes": {"available": True, "contentStatuses": ["AVAILABLE"]},
+                 "relationships": {"territory": {"data": {"id": "USA"}}}},
+            ]}),
         ])
         lines = asc.review_status(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne"})
         self.assertEqual(lines[0], "- Version 1.0 · build 55 : EN LIGNE sur l'App Store")
-        self.assertEqual(lines[-1], "- Page de l'App Store : https://apps.apple.com/fr/app/id6700000000")
+        self.assertIn("- Page de l'App Store : https://apps.apple.com/fr/app/id6700000000", lines)
+        self.assertIn("- France : choisie · statut de commerçant (DSA, Union européenne) non déclaré : "
+                      "App Store Connect › Business", lines)
+        self.assertIn("- 2 pays (DEU, FRA) : choisie · statut de commerçant (DSA, Union européenne) non déclaré : "
+                      "App Store Connect › Business", lines)
+        self.assertIn("- 1 pays (USA) : choisie · disponible", lines)
 
 
 class TokenRenewalTests(unittest.TestCase):
