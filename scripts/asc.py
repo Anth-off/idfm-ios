@@ -831,6 +831,69 @@ def submit_version(client, env):
     summary(["### Envoi à Apple", *lines])
 
 
+# --- review-status : où en est la version App Store ------------------------------------
+
+VERSION_STATES_FR = {
+    "PREPARE_FOR_SUBMISSION": "en préparation (pas encore envoyée à Apple)",
+    "READY_FOR_REVIEW": "prête, en cours d'envoi à Apple",
+    "WAITING_FOR_REVIEW": "en attente de vérification chez Apple",
+    "IN_REVIEW": "en cours de vérification par Apple",
+    "PENDING_CONTRACT": "acceptée, en attente d'un contrat (App Store Connect › Accords)",
+    "WAITING_FOR_EXPORT_COMPLIANCE": "en attente de la conformité à l'export",
+    "PENDING_DEVELOPER_RELEASE": "ACCEPTÉE par Apple : en attente de ta publication (bouton « Publier cette version »)",
+    "PENDING_APPLE_RELEASE": "ACCEPTÉE par Apple : publication en cours",
+    "ACCEPTED": "ACCEPTÉE par Apple",
+    "PROCESSING_FOR_APP_STORE": "ACCEPTÉE par Apple : mise en ligne en cours",
+    "PROCESSING_FOR_DISTRIBUTION": "ACCEPTÉE par Apple : mise en ligne en cours",
+    "READY_FOR_SALE": "EN LIGNE sur l'App Store",
+    "READY_FOR_DISTRIBUTION": "EN LIGNE sur l'App Store",
+    "REJECTED": "REFUSÉE par Apple (le motif est dans App Store Connect › Centre de résolution)",
+    "METADATA_REJECTED": "fiche REFUSÉE par Apple (le motif est dans App Store Connect › Centre de résolution)",
+    "INVALID_BINARY": "build refusé par Apple (invalide)",
+    "DEVELOPER_REJECTED": "retirée de la vérification par le développeur",
+    "DEVELOPER_REMOVED_FROM_SALE": "retirée de la vente par le développeur",
+    "REMOVED_FROM_SALE": "retirée de la vente",
+}
+SUBMISSION_STATES_FR = {
+    "READY_FOR_REVIEW": "préparé, pas encore envoyé",
+    "WAITING_FOR_REVIEW": "en attente de vérification",
+    "IN_REVIEW": "en cours de vérification",
+    "UNRESOLVED_ISSUES": "problème signalé par Apple (Centre de résolution)",
+    "CANCELING": "en cours d'annulation",
+    "COMPLETING": "en cours de finalisation",
+    "COMPLETE": "terminé",
+}
+
+
+def review_status(client, env):
+    """L'état de chaque version App Store (avec son build) et des envois à Apple : rien n'est modifié, et rien de
+    personnel n'est affiché (le dépôt est public)."""
+    app_id = find_app(client, env["LIGNE_BUNDLE_ID"])
+    if not app_id:
+        fail(f"Aucune app {env['LIGNE_BUNDLE_ID']} dans App Store Connect.")
+    lines = []
+    versions = client.call("GET", f"/apps/{app_id}/appStoreVersions?{query({'filter[platform]': 'IOS', 'limit': 5})}")["data"]
+    for version in versions:
+        attributes = version["attributes"]
+        state = version_state(version) or "?"
+        try:
+            build = (client.call("GET", f"/appStoreVersions/{version['id']}/build").get("data") or {}).get("attributes") or {}
+        except ApiError:
+            build = {}
+        release = {"MANUAL": "publication manuelle", "AFTER_APPROVAL": "publication automatique dès l'acceptation",
+                   "SCHEDULED": "publication à une date choisie"}.get(attributes.get("releaseType"), "")
+        lines.append(f"- Version {attributes.get('versionString', '?')} · build {build.get('version', 'aucun')} : "
+                     f"{VERSION_STATES_FR.get(state, state)}" + (f" ({release})" if release else ""))
+    submissions = client.call("GET", f"/reviewSubmissions?{query({'filter[app]': app_id, 'filter[platform]': 'IOS', 'limit': 10})}")["data"]
+    for submission in submissions:
+        attributes = submission["attributes"]
+        state = attributes.get("state") or "?"
+        when = (attributes.get("submittedDate") or "")[:16].replace("T", " ")
+        lines.append(f"- Envoi à Apple{f' du {when} (UTC)' if when else ''} : {SUBMISSION_STATES_FR.get(state, state)}")
+    summary(["### Version App Store", *(lines or ["- Aucune version"])])
+    return lines
+
+
 # --- feedback : commentaires envoyés depuis TestFlight -------------------------------
 
 def fetch_file(url):
@@ -1020,10 +1083,10 @@ WITH_ARGUMENT = {"screenshots": "DOSSIER", "build-ready": "NUMÉRO_DU_BUILD", "f
 
 def main(argv):
     commands = ("prepare", "add-tester", "status", "invite", "app-info", "screenshots", "build-ready", "submit",
-                "feedback")
+                "feedback", "review-status")
     if len(argv) < 2 or argv[1] not in commands or (argv[1] in WITH_ARGUMENT) != (len(argv) == 3):
         sys.exit("usage : asc.py prepare | add-tester | status | invite | app-info | screenshots DOSSIER"
-                 " | build-ready NUMÉRO_DU_BUILD | submit | feedback DOSSIER")
+                 " | build-ready NUMÉRO_DU_BUILD | submit | feedback DOSSIER | review-status")
     env = {name: os.environ.get(name, "").strip() for name in
            ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID", "LIGNE_TEAM_ID", "TESTER_EMAIL",
             "APP_NAME", "ACCOUNT_HOST", "REVIEW_CONTACT_EMAIL", "REVIEW_CONTACT_PHONE",
@@ -1051,6 +1114,8 @@ def main(argv):
             submit_version(client, env)
         elif argv[1] == "feedback":
             feedback(client, env, argv[2])
+        elif argv[1] == "review-status":
+            review_status(client, env)
         elif argv[1] == "app-info":
             app_info(client, env)
             fiche = load_fiche()

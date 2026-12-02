@@ -595,6 +595,27 @@ class FeedbackTests(unittest.TestCase):
         self.assertNotIn("La carte reste grise", printed, "dépôt public : le journal ne montre rien de personnel")
 
 
+class ReviewStatusTests(unittest.TestCase):
+    def setUp(self):
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+    def test_states_are_told_in_french_without_changing_anything(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/appStoreVersions", {"data": [{"id": "v1", "attributes": {
+                "versionString": "1.0", "appStoreState": "IN_REVIEW", "releaseType": "AFTER_APPROVAL"}}]}),
+            ("GET", "/appStoreVersions/v1/build", {"data": {"attributes": {"version": "55"}}}),
+            ("GET", "/reviewSubmissions?", {"data": [
+                {"id": "s55", "attributes": {"state": "IN_REVIEW", "submittedDate": "2026-11-30T20:05:12Z"}},
+                {"id": "s53", "attributes": {"state": "COMPLETE", "submittedDate": "2026-11-30T19:00:00Z"}}]}),
+        ])
+        lines = asc.review_status(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne"})
+        self.assertEqual(lines[0], "- Version 1.0 · build 55 : en cours de vérification par Apple "
+                                   "(publication automatique dès l'acceptation)")
+        self.assertEqual(lines[1], "- Envoi à Apple du 2026-11-30 20:05 (UTC) : en cours de vérification")
+        self.assertFalse([c for c in client.calls if c[0] != "GET"], "lecture seule")
+
+
 class TokenRenewalTests(unittest.TestCase):
     def test_new_session_key_after_ten_minutes(self):
         now = [0.0]
