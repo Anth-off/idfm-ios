@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Pub TikTok</title>
+<style>
+  :root {
+    --fond: #0E1116; --surface: #171B23; --bord: #2C3340;
+    --texte: #F2F4F7; --second: #C9D0DA; --jaune: #F2E600; --vert: #3DDC97;
+  }
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: var(--fond); }
+  body { font-family: "Inter Display", "Inter", "Noto Color Emoji", sans-serif; color: var(--texte); -webkit-font-smoothing: antialiased; }
+  #reseau { position: absolute; inset: 0; }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+  .titre { position: absolute; left: 90px; width: 920px; top: 250px; font-weight: 900; font-size: 84px; line-height: 1.04; letter-spacing: -2px; }
+  .mot { display: inline-block; white-space: pre; }
+  .j { color: var(--jaune); text-shadow: 0 0 30px rgba(242, 230, 0, .45); }
+  .sous { position: absolute; left: 90px; width: 860px; top: 465px; font-weight: 600; font-size: 44px; line-height: 1.2; color: var(--second); }
+  .carte { position: absolute; left: 140px; top: 570px; width: 800px; height: 900px; border-radius: 56px; overflow: hidden; background: var(--fond);
+           box-shadow: 0 50px 140px rgba(0, 0, 0, .65), 0 0 0 2px var(--bord), 0 0 110px rgba(242, 230, 0, .10); }
+  .carte img { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .anneau { position: absolute; width: 170px; height: 170px; margin: -85px 0 0 -85px; border-radius: 50%; border: 8px solid var(--jaune);
+            box-shadow: 0 0 36px rgba(242, 230, 0, .75), inset 0 0 26px rgba(242, 230, 0, .35); }
+  .puce { position: absolute; left: 90px; height: 128px; padding: 0 46px 0 36px; display: flex; align-items: center; gap: 26px; border-radius: 64px;
+          background: var(--surface); box-shadow: 0 0 0 2px var(--bord), 0 24px 60px rgba(0, 0, 0, .45); font-weight: 700; font-size: 48px; white-space: nowrap; }
+  .puce .e { font-size: 58px; }
+  .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 42% at 50% 48%, rgba(14, 17, 22, .92) 0%, rgba(14, 17, 22, .55) 55%, rgba(14, 17, 22, 0) 100%); }
+  .accroche1 { position: absolute; left: 0; width: 1080px; top: 690px; text-align: center; font-weight: 900; font-size: 128px; letter-spacing: -3px; }
+  .accroche2 { position: absolute; left: 80px; width: 920px; top: 880px; text-align: center; font-weight: 900; font-size: 80px; line-height: 1.08; letter-spacing: -1.5px; }
+  .icone { position: absolute; left: 360px; top: 540px; width: 360px; height: 360px; border-radius: 82px;
+           box-shadow: 0 0 0 2px var(--bord), 0 40px 120px rgba(0, 0, 0, .7), 0 0 140px rgba(242, 230, 0, .28); }
+  .nom { position: absolute; left: 0; width: 1080px; top: 950px; text-align: center; font-weight: 900; font-size: 104px; letter-spacing: -3px; }
+  .slogan { position: absolute; left: 0; width: 1080px; top: 1080px; text-align: center; font-weight: 600; font-size: 46px; color: var(--second); }
+  .gratuit { position: absolute; left: 0; width: 1080px; top: 1190px; text-align: center; }
+  .gratuit span { display: inline-block; padding: 30px 64px; border-radius: 70px; background: var(--texte); color: #0E1116; font-weight: 800; font-size: 54px;
+                  box-shadow: 0 20px 70px rgba(0, 0, 0, .5); }
+  .cherche { position: absolute; left: 0; width: 1080px; top: 1360px; text-align: center; font-weight: 700; font-size: 46px; color: var(--jaune); }
+</style>
+</head>
+<body>
+<svg id="reseau" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <filter id="lueur" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="7" result="flou"/>
+      <feMerge><feMergeNode in="flou"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g id="lignes" filter="url(#lueur)"></g>
+  <g id="rames" filter="url(#lueur)"></g>
+</svg>
+<div id="scenes"></div>
+
+<script>
+// Une pub de 22,5 s pour TikTok (1080 × 1920). rendre(t) dessine l'image à l'instant t (secondes) : le résultat ne
+// dépend que de t, rendre.js filme la page image par image. Les captures viennent du test des captures de l'App Store.
+const params = new URLSearchParams(location.search);
+const CAPTURES = params.get('captures') || '.';
+const ICONE = params.get('icone') || 'AppIcon-1024.png';
+const DUREE = 22.5;
+const L = 800;  // largeur de la carte qui montre l'app (sa hauteur suit le titre)
+
+// Le plan stylisé du réseau, aux couleurs des lignes (métro 1, 2, 14, 13, 6, 5, 7, RER A).
+const LIGNES = [
+  ['#FFCD00', 'M -60 540 C 300 470, 520 780, 1140 690', 1.0],
+  ['#2F6BFF', 'M -60 1260 C 260 1090, 700 1320, 1140 1040', 0.8],
+  ['#8C4FD6', 'M -60 930 C 380 980, 660 600, 1140 520', 1.2],
+  ['#6EC4E8', 'M 990 -60 C 860 620, 260 1100, 170 1980', 0.9],
+  ['#6ECA97', 'M -60 1620 C 380 1500, 640 1760, 1140 1560', 1.1],
+  ['#FF7E2E', 'M 520 -60 C 570 700, 410 1200, 610 1980', 0.7],
+  ['#FA9ABA', 'M -60 300 C 300 190, 760 430, 1140 250', 1.3],
+  ['#E2231A', 'M 110 -60 C 210 520, 820 900, 900 1980', 0.85],
+];
+
+// Les scènes. « de » et « a » : le morceau de la capture montré au début et à la fin ([x, y, largeur], en pixels de la
+// capture 1320 × 2868), la hauteur suit la carte. Les *mots* entre astérisques sont en jaune.
+const SCENES = [
+  { id: 'accroche', debut: 0, fin: 2.8 },
+  { id: 'gps', debut: 2.8, fin: 6.2, titre: 'Il te guide *comme\u00a0un\u00a0GPS* 📍', sous: "Quel quai, combien d'arrêts, où descendre.",
+    image: '3-guidage.png', de: [0, 150, 1320], a: [70, 170, 1180] },
+  { id: 'sousterre', debut: 6.2, fin: 9.4, titre: 'Même *sous terre*, sans\u00a0GPS 🚇', sous: "Il suit ta rame avec les capteurs de l'iPhone.",
+    image: '3-guidage.png', de: [130, 1000, 1000], a: [300, 1200, 640], cible: [579, 1551] },
+  { id: 'itineraires', debut: 9.4, fin: 12.6, titre: 'Le trajet *le plus rapide*, en direct ⚡', sous: 'Retards et correspondances compris.',
+    image: '2-itineraires.png', de: [0, 440, 1320], a: [40, 500, 1240] },
+  { id: 'galere', debut: 12.6, fin: 16.0, titre: 'Et quand ça *galère*… 😤',
+    puces: [['🔀', 'Un plan B en un geste'], ['🗺️', 'Les métros en direct sur la carte'], ['🌙', 'Ton dernier train pour rentrer'],
+            ['🛡️', 'Alerte 3117 en cas de danger']] },
+  { id: 'budget', debut: 16.0, fin: 19.0, titre: 'Ton *budget Navigo* et\u00a0tes\u00a0stats 📊', sous: 'Et le titre le moins cher pour toi.',
+    image: '6-statistiques.png', de: [0, 330, 1320], a: [40, 360, 1240] },
+  { id: 'fin', debut: 19.0, fin: DUREE },
+];
+
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const ease = {
+  out: x => 1 - Math.pow(1 - x, 3),
+  in: x => x * x * x,
+  inOut: x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2),
+  back: x => { const c = 1.55; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); },
+};
+const prog = (t, a, d) => clamp((t - a) / d);
+
+function mots(texte, parent) {
+  const elements = [];
+  texte.split(/(\*[^*]+\*)/).filter(Boolean).forEach(morceau => {
+    const jaune = morceau.startsWith('*');
+    morceau.replace(/\*/g, '').split(/(?<= )/).forEach(mot => {
+      const precedent = elements[elements.length - 1];
+      if (precedent && !/[\p{L}\p{N}]/u.test(mot)) { precedent.textContent += mot; return; }
+      const span = document.createElement('span');
+      span.className = 'mot' + (jaune ? ' j' : '');
+      span.textContent = mot;
+      parent.appendChild(span);
+      elements.push(span);
+    });
+  });
+  return elements;
+}
+
+function el(tag, classe, parent, texte) {
+  const e = document.createElement(tag);
+  if (classe) e.className = classe;
+  if (texte !== undefined) e.textContent = texte;
+  parent.appendChild(e);
+  return e;
+}
+
+const images = [];
+function construire() {
+  const svg = 'http://www.w3.org/2000/svg';
+  const lignes = document.getElementById('lignes'), rames = document.getElementById('rames');
+  LIGNES.forEach(([couleur, d]) => {
+    const p = document.createElementNS(svg, 'path');
+    p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', couleur);
+    p.setAttribute('stroke-width', '15'); p.setAttribute('stroke-linecap', 'round');
+    lignes.appendChild(p);
+    const longueur = p.getTotalLength();
+    p.style.strokeDasharray = `${longueur}`;
+    const rame = document.createElementNS(svg, 'circle');
+    rame.setAttribute('r', '13'); rame.setAttribute('fill', '#FFFFFF'); rame.setAttribute('stroke', couleur); rame.setAttribute('stroke-width', '6');
+    rames.appendChild(rame);
+    LIGNES_DOM.push({ p, rame, longueur });
+  });
+
+  const racine = document.getElementById('scenes');
+  SCENES.forEach(s => {
+    const g = el('div', 'scene', racine);
+    s.g = g;
+    if (s.id === 'accroche') {
+      el('div', 'vignette', g);
+      s.l1 = el('div', 'accroche1', g, 'Châtelet, 18 h.');
+      s.l2 = el('div', 'accroche2', g);
+      s.mots = mots('Tu sais même pas *quel\u00a0quai* prendre ? 😵‍💫', s.l2);
+    } else if (s.id === 'fin') {
+      el('div', 'vignette', g);
+      s.icone = el('img', 'icone', g); s.icone.src = ICONE; images.push(s.icone);
+      s.nom = el('div', 'nom', g, 'Mon Réseau IDF');
+      s.slogan = el('div', 'slogan', g, 'Guidage métro, RER, tram et bus');
+      s.gratuit = el('div', 'gratuit', g); el('span', '', s.gratuit, "Gratuit sur l'App Store");
+      s.cherche = el('div', 'cherche', g, 'Cherche « Mon Réseau IDF » 🔎');
+    } else {
+      s.titreEl = el('div', 'titre', g);
+      s.mots = mots(s.titre, s.titreEl);
+      if (s.sous) s.sousEl = el('div', 'sous', g, s.sous);
+      if (s.image) {
+        s.carte = el('div', 'carte', g);
+        s.img = el('img', '', s.carte); s.img.src = `${CAPTURES}/${s.image}`; images.push(s.img);
+        if (s.cible) s.anneau = el('div', 'anneau', s.carte);
+      }
+      if (s.puces) s.pucesEl = s.puces.map(([e, texte], i) => {
+        const p = el('div', 'puce', g);
+        p.style.top = `${430 + i * 168}px`;
+        el('span', 'e', p, e); el('span', '', p, texte);
+        return p;
+      });
+    }
+  });
+}
+const LIGNES_DOM = [];
+
+function reseau(t) {
+  // Les lignes se tracent pendant l'accroche, puis restent en fond, plus discrètes sur les scènes de l'app.
+  const opacite = t < 19
+    ? 0.95 + (0.16 - 0.95) * ease.inOut(prog(t, 2.8, 0.5))
+    : 0.16 + (0.5 - 0.16) * ease.inOut(prog(t, 19, 0.6));
+  document.getElementById('reseau').style.opacity = opacite;
+  LIGNES_DOM.forEach(({ p, rame, longueur }, i) => {
+    const trace = ease.out(prog(t, i * 0.09, 1.3));
+    p.style.strokeDashoffset = `${longueur * (1 - trace)}`;
+    const vitesse = LIGNES[i][2] * 120;  // pixels par seconde
+    const point = p.getPointAtLength(((t * vitesse + i * 260) % longueur));
+    rame.setAttribute('cx', point.x); rame.setAttribute('cy', point.y);
+    rame.style.opacity = trace > 0.6 ? 1 : 0;
+  });
+}
+
+function entreeMots(motsEls, t, debut, ecart = 0.07) {
+  motsEls.forEach((m, i) => {
+    const x = ease.back(prog(t, debut + i * ecart, 0.42));
+    m.style.opacity = clamp(prog(t, debut + i * ecart, 0.25));
+    m.style.transform = `translateY(${(1 - x) * 46}px) scale(${0.92 + 0.08 * x})`;
+  });
+}
+
+function rendre(t) {
+  reseau(t);
+  SCENES.forEach(s => {
+    const actif = t >= s.debut - 0.001 && t < s.fin + 0.001;
+    if (!actif) { s.g.style.opacity = 0; return; }
+    const local = t - s.debut;
+    const sortie = ease.in(prog(t, s.fin - 0.26, 0.26));
+    const derniere = s.id === 'fin';
+    s.g.style.opacity = derniere ? 1 : 1 - sortie;
+    s.g.style.transform = derniere ? '' : `translateY(${-70 * sortie}px)`;
+
+    if (s.id === 'accroche') {
+      const a = ease.back(prog(local, 0.05, 0.5));
+      s.l1.style.opacity = clamp(prog(local, 0.05, 0.25));
+      s.l1.style.transform = `scale(${0.7 + 0.3 * a})`;
+      entreeMots(s.mots, local, 0.55, 0.09);
+      return;
+    }
+    if (derniere) {
+      const i = ease.back(prog(local, 0.05, 0.6));
+      s.icone.style.opacity = clamp(prog(local, 0.05, 0.3));
+      s.icone.style.transform = `scale(${0.55 + 0.45 * i}) rotate(${(1 - i) * -8}deg)`;
+      [[s.nom, 0.35], [s.slogan, 0.55], [s.gratuit, 0.75], [s.cherche, 1.0]].forEach(([e, d]) => {
+        const x = ease.back(prog(local, d, 0.45));
+        e.style.opacity = clamp(prog(local, d, 0.25));
+        e.style.transform = `translateY(${(1 - x) * 50}px)`;
+      });
+      // « Gratuit » respire doucement jusqu'à la fin.
+      const souffle = 1 + 0.025 * Math.sin(Math.max(0, local - 1.2) * 4.2);
+      s.gratuit.firstChild.style.transform = `scale(${souffle})`;
+      return;
+    }
+    entreeMots(s.mots, local, 0.0);
+    if (s.sousEl) {
+      const x = ease.out(prog(local, 0.35, 0.4));
+      s.sousEl.style.opacity = x;
+      s.sousEl.style.transform = `translateY(${(1 - x) * 24}px)`;
+    }
+    if (s.carte) {
+      const e = ease.back(prog(local, 0.18, 0.55));
+      s.carte.style.opacity = clamp(prog(local, 0.18, 0.3));
+      s.carte.style.transform = `translateY(${(1 - e) * 120}px) scale(${0.9 + 0.1 * e})`;
+      // Le zoom lent dans la capture (de → a).
+      const z = ease.inOut(clamp(local / (s.fin - s.debut)));
+      const [x0, y0, w0] = s.de, [x1, y1, w1] = s.a;
+      const x = x0 + (x1 - x0) * z, y = y0 + (y1 - y0) * z, w = w0 + (w1 - w0) * z;
+      const k = L / w;
+      s.img.style.transform = `scale(${k}) translate(${-x}px, ${-y}px)`;
+      if (s.anneau) {
+        const [cx, cy] = s.cible;
+        s.anneau.style.left = `${(cx - x) * k}px`;
+        s.anneau.style.top = `${(cy - y) * k}px`;
+        const pulse = (local * 1.25) % 1;
+        s.anneau.style.opacity = local < 0.7 ? 0 : (1 - pulse) * 0.95;
+        s.anneau.style.transform = `scale(${0.55 + pulse * 0.9})`;
+      }
+    }
+    if (s.pucesEl) s.pucesEl.forEach((p, i) => {
+      const d = 0.45 + i * 0.42;
+      const x = ease.back(prog(local, d, 0.45));
+      p.style.opacity = clamp(prog(local, d, 0.2));
+      p.style.transform = `translateX(${(1 - x) * -140}px) scale(${0.9 + 0.1 * x})`;
+    });
+  });
+}
+
+// Une fois les polices chargées : phrase, carte et puces sous le titre, quelle que soit sa hauteur (1 ou 2 lignes).
+function disposer() {
+  SCENES.forEach(s => {
+    if (!s.titreEl) return;
+    s.g.style.opacity = 1;
+    const basTitre = s.titreEl.offsetTop + s.titreEl.offsetHeight;
+    let bas = basTitre;
+    if (s.sousEl) { s.sousEl.style.top = `${basTitre + 22}px`; bas = basTitre + 22 + s.sousEl.offsetHeight; }
+    if (s.carte) {
+      const haut = bas + 46;
+      s.carte.style.top = `${haut}px`;
+      s.carte.style.height = `${Math.min(900, 1480 - haut)}px`;
+    }
+    if (s.pucesEl) s.pucesEl.forEach((p, i) => { p.style.top = `${basTitre + 60 + i * 168}px`; });
+    s.g.style.opacity = 0;
+  });
+}
+
+construire();
+window.DUREE = DUREE;
+window.rendre = rendre;
+Promise.all([document.fonts.ready, ...images.map(i => i.decode().catch(() => { throw new Error('image introuvable : ' + i.src); }))])
+  .then(() => { disposer(); rendre(0); window.pret = true; })
+  .catch(e => { window.erreur = String(e); });
+</script>
+</body>
+</html>
