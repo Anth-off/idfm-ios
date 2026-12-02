@@ -205,6 +205,10 @@ jobs:
             "cd $DIR && docker compose exec -T api node --disable-warning=ExperimentalWarning --input-type=module -" \
             < server/src/stats.js | tee chiffres.txt
           { echo "### Serveur des comptes"; cat chiffres.txt; } >> "$GITHUB_STEP_SUMMARY"
+          # La carte en temps réel et PRIM, dans le journal de la dernière heure (des compteurs, rien de personnel).
+          echo "Journal (carte, PRIM) :"
+          ssh -i ~/.ssh/deploiement -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$SSH_USER@$HOST" \
+            "cd $DIR && docker compose logs --since 60m --no-log-prefix api 2>&1 | grep -i -E 'carte|véhicule|PRIM|erreur|démarr' | tail -15" || true
 
       - name: Nettoyer la clé
         if: always()
