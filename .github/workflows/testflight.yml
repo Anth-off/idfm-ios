@@ -23,6 +23,14 @@ on:
           - TestFlight (avec les outils de debug)
           - App Store (sans les outils de debug)
         default: TestFlight (avec les outils de debug)
+      mac:
+        description: "Machine de GitHub pour compiler (si les Mac Apple Silicon sont saturés : un Mac Intel, plus lent)"
+        type: choice
+        options:
+          - macos-26
+          - macos-15
+          - macos-15-intel
+        default: macos-26
       soumettre:
         description: "Version App Store : l'envoyer à Apple pour vérification (publiée dès qu'elle est acceptée). Un envoi déjà en attente est remplacé par le nouveau build. Avec « app » décoché : envoie la version déjà prête, sans nouveau build"
         type: boolean
@@ -88,7 +96,7 @@ jobs:
     name: Captures d'écran App Store
     needs: fiche
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.captures }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -168,7 +176,7 @@ jobs:
     # Le build continue même si le relais ou le serveur n'ont pas pu être déployés (PRIM en direct ou démo,
     # comptes indisponibles).
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.app) }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -186,7 +194,14 @@ jobs:
           xcode-version: latest-stable
 
       - name: Version d'Xcode
-        run: xcodebuild -version
+        run: |
+          xcodebuild -version
+          # Apple n'accepte que des apps compilées avec Xcode 26 (SDK iOS 26) ou plus récent.
+          major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p')
+          if [ "${major:-0}" -lt 26 ]; then
+            echo "::error::Xcode $major sur cette machine : Apple exige Xcode 26 ou plus. Choisissez une autre machine (« mac »)."
+            exit 1
+          fi
 
       - name: Vérifier la configuration
         env:
