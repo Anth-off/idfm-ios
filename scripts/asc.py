@@ -457,9 +457,13 @@ def store_listing(client, env, fiche):
     if version["attributes"].get("copyright") != fiche["copyright"]:
         patch(client, "appStoreVersions", version["id"], {"copyright": fiche["copyright"]}, lines, "Copyright")
 
+    # « Nouveautés » : seulement pour une mise à jour (Apple les refuse pour la première version).
+    update = fiche.get("whatsNew") and any(version_state(v) in FROZEN_STATES for v in versions if v["id"] != version["id"])
     for localization in client.call("GET", f"/appStoreVersions/{version['id']}/appStoreVersionLocalizations")["data"]:
         current = localization["attributes"]
         wanted = {"description": fiche["description"], "keywords": fiche["keywords"], "promotionalText": fiche["promotionalText"]}
+        if update:
+            wanted["whatsNew"] = fiche["whatsNew"]
         if support:
             wanted["supportUrl"] = support
         changes = {key: value for key, value in wanted.items() if current.get(key) != value}
@@ -661,13 +665,20 @@ def choose_build(client, app_id, build, lines):
     same = [v for v in versions if not wanted or v["attributes"].get("versionString") == wanted]
     # READY_FOR_REVIEW : ajoutée à une soumission pas encore envoyée, encore modifiable.
     editable = [v for v in same if version_state(v) in EDITABLE_VERSION_STATES | {"READY_FOR_REVIEW"}]
+    created = False
     if not editable:
         if any(version_state(v) in FROZEN_STATES for v in same):
             fail(f"La version {wanted} est déjà envoyée à Apple ou publiée : son build ne peut plus changer. Pour une "
-                 "mise à jour, créez la version suivante dans App Store Connect (ex. 1.1) et changez MARKETING_VERSION "
-                 "dans project.yml.")
-        fail(f"Aucune version {wanted or ''} en préparation dans App Store Connect (« + Version ou plateforme »).")
+                 "mise à jour, passez à la version suivante (MARKETING_VERSION dans project.yml, ex. 1.2).")
+        if not wanted or same:
+            fail(f"Aucune version {wanted or ''} en préparation dans App Store Connect (« + Version ou plateforme »).")
+        editable = [client.call("POST", "/appStoreVersions", {"data": {
+            "type": "appStoreVersions", "attributes": {"platform": "IOS", "versionString": wanted},
+            "relationships": {"app": {"data": {"type": "apps", "id": app_id}}}}})["data"]]
+        created = True
+        lines.append(f"- Version {wanted} créée dans App Store Connect (textes et captures repris de la précédente)")
     version = editable[0]
+    version["created"] = created
     client.call("PATCH", f"/appStoreVersions/{version['id']}/relationships/build",
                 {"data": {"type": "builds", "id": build["id"]}})
     lines.append(f"- Version {version['attributes'].get('versionString')} de l'App Store : build "
@@ -792,6 +803,11 @@ def build_ready(client, env, number, sleep=time.sleep):
         if fiche:
             store_listing(client, env, fiche)
     version = choose_build(client, app_id, build, lines)
+    # Version toute neuve : sa fiche (« Nouveautés », notes pour l'examen) est remplie tout de suite.
+    if version.get("created"):
+        fiche = load_fiche()
+        if fiche:
+            store_listing(client, env, fiche)
     if env.get("SOUMETTRE") == "true":
         if not submit_for_review(client, app_id, version, lines):
             summary(["### Version App Store", *lines])

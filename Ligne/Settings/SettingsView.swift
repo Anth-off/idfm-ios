@@ -8,6 +8,8 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @AppStorage(GuidanceSession.senderKey) private var senderName = ""
     @AppStorage(CrowdSharing.enabledKey) private var crowdSharing = false
+    // Même clé que UsageStats (LigneCore) : acceptées par défaut, anonymes.
+    @AppStorage("stats.enabled") private var statsEnabled = true
     @State private var showSafety = false
     @AppStorage(WelcomeView.seenKey) private var welcomeSeen = true
     @State private var showProfile = false
@@ -184,6 +186,30 @@ struct SettingsView: View {
                 }
             }
 
+            if model.config.accountHost != nil {
+                Section {
+                    Toggle("Statistiques d'utilisation", isOn: $statsEnabled)
+                        .onChange(of: statsEnabled) { _, enabled in Statistiques.setEnabled(enabled) }
+                } footer: {
+                    Text("Pour savoir combien de personnes utilisent l'app et ce qui leur sert : première ouverture, durée d'utilisation, écrans et fonctions utilisés, rattachés à un numéro tiré au hasard, jamais à votre compte. Ni position, ni recherche. Désactivées, tout ce qui vient de votre iPhone est effacé.")
+                }
+            }
+
+            // Outil de test : le tableau de bord des statistiques (version TestFlight seulement).
+            #if OUTILS || DEBUG
+            Section {
+                NavigationLink {
+                    StatistiquesView()
+                } label: {
+                    Label("Statistiques de l'app", systemImage: "chart.xyaxis.line")
+                }
+            } header: {
+                Text("Outils de test")
+            } footer: {
+                Text("Combien de personnes utilisent l'app, combien de temps, ce qu'elles consultent. Absent de la version App Store.")
+            }
+            #endif
+
             Section {
                 Picker("Effets et animations", selection: Binding(get: { Effects.shared.mode }, set: { Effects.shared.mode = $0 })) {
                     ForEach(Effects.Mode.allCases) { mode in
@@ -258,11 +284,13 @@ struct SettingsView: View {
         .background(Theme.background.ignoresSafeArea())
         .sheet(isPresented: $showSafety) {
             SafetySheet(message: SafetyAlert.message(leg: nil, nextStop: nil))
+                .statistiques("alerte_securite")
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showProfile) {
             ProfileView()
+                .statistiques("profil")
                 .presentationDragIndicator(.visible)
         }
         .navigationTitle("Réglages")

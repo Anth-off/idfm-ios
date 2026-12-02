@@ -669,3 +669,7 @@
 /* Version App Store (sans outils de debug) et version de test. */
 "Version %@ · version de test" = "Version %@ · test build";
 "Passe Navigo dans le Wallet de l'iPhone : Mon Réseau IDF peut savoir quand vous validez au portique. Dans l'app Raccourcis › Automatisation › + › Transaction, choisissez votre carte Navigo, « Exécuter immédiatement », puis l'action « Validation au portique Navigo » de Mon Réseau IDF. iOS ne la déclenche pas toujours en mode Express : la ligne ci-dessus montre si elle arrive." = "Navigo pass in the iPhone Wallet: Mon Réseau IDF can know when you tap in at the gate. In the Shortcuts app › Automation › + › Transaction, choose your Navigo card, “Run Immediately”, then the Mon Réseau IDF action “Navigo gate validation”. iOS doesn't always trigger it in Express mode: the line above shows whether it arrives.";
+
+/* Statistiques d'utilisation anonymes. */
+"Statistiques d'utilisation" = "Usage statistics";
+"Pour savoir combien de personnes utilisent l'app et ce qui leur sert : première ouverture, durée d'utilisation, écrans et fonctions utilisés, rattachés à un numéro tiré au hasard, jamais à votre compte. Ni position, ni recherche. Désactivées, tout ce qui vient de votre iPhone est effacé." = "To know how many people use the app and what helps them: first opening, time spent, screens and features used, tied to a random number, never to your account. No location, no searches. When turned off, everything from your iPhone is erased.";

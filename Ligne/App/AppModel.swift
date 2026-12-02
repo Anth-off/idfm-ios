@@ -305,6 +305,7 @@ final class AppModel {
             journeyLoad = .failed(String(localized: "Choisissez une destination."))
             return
         }
+        Statistiques.action("recherche")
         journeyLoad = .loading
         var start = resolvedOrigin
         if start == nil, location.isAuthorized, let here = await location.waitForCoordinate() {
@@ -349,6 +350,7 @@ final class AppModel {
     }
 
     func avoid(_ line: LineInfo) async {
+        Statistiques.action("plan_b")
         if !avoidedLines.contains(where: { Self.sameLine($0, line) }) { avoidedLines.append(line) }
         await searchJourneys()
     }
@@ -360,6 +362,7 @@ final class AppModel {
 
     /// Le plan B d'une alerte de perturbation : du trajet habituel (noms de gares) à l'itinéraire sans la ligne.
     func openPlanB(_ plan: NotificationService.PlanB) async {
+        Statistiques.action("plan_b_alerte")
         guard !isDemo, let to = await resolvePlace(named: plan.destination) else { return }
         let from = await resolvePlace(named: plan.origin)
         origin = from
@@ -397,6 +400,7 @@ final class AppModel {
     }
 
     func startGuidance(_ journey: Journey) {
+        Statistiques.action("guidage_debut")
         guidance?.stop()
         let session = GuidanceSession(journey: journey, service: service, location: location, motion: motion, voice: voice, shareClient: shareClient)
         session.community = communityHooks()

@@ -48,6 +48,7 @@ struct LiveMapView: View {
             LiveVehicleSheet(selection: selected, client: store.client, following: store.follow == .vehicle(selected.id)) {
                 store.center(on: selected.id)
             }
+            .statistiques("vehicule")
             .presentationDetents([.fraction(0.45), .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.45)))
             .presentationDragIndicator(.visible)

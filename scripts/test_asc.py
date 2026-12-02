@@ -424,6 +424,21 @@ class BuildReadyTests(unittest.TestCase):
         self.assertIn("- Version 1.0 de l'App Store : build 53 choisi pour la publication", lines)
         self.assertFalse([c for c in client.calls if "reviewSubmission" in c[1]], "pas d'envoi à Apple sans « soumettre »")
 
+    def test_a_new_version_is_created_for_the_next_number(self):
+        client = FakeClient([
+            ("GET", "/apps/app1/appStoreVersions", {"data": [
+                {"id": "v1", "attributes": {"versionString": "1.0", "appStoreState": "READY_FOR_SALE"}}]}),
+            ("POST", "/appStoreVersions", {"data": {"id": "v2", "attributes": {"versionString": "1.1", "appStoreState": "PREPARE_FOR_SUBMISSION"}}}),
+            ("PATCH", "/appStoreVersions/v2/relationships/build", {}),
+        ])
+        lines = []
+        version = asc.choose_build(client, "app1", {"id": "b60", "versionString": "1.1", "attributes": {"version": "60"}}, lines)
+        self.assertEqual(version["id"], "v2")
+        self.assertTrue(version["created"])
+        created = next(c[2] for c in client.calls if c[0] == "POST")
+        self.assertEqual(created["data"]["attributes"], {"platform": "IOS", "versionString": "1.1"})
+        self.assertIn("- Version 1.1 de l'App Store : build 60 choisi pour la publication", lines)
+
     def test_version_already_sent_to_apple_cannot_change_its_build(self):
         client = FakeClient([
             ("GET", "/apps/app1/appStoreVersions", {"data": [

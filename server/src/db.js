@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 /** Les sortes d'éléments que l'app synchronise. */
 export const KINDS = ['place', 'favorite', 'trip', 'validation', 'setting'];
@@ -136,6 +136,27 @@ function migrate(db) {
         expires_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS kv_expiry ON kv(expires_at);
+    `);
+  }
+  if (version < 4) {
+    db.exec(`
+      -- Statistiques d'utilisation anonymes : un numéro tiré au hasard à l'installation de l'app (jamais relié à un
+      -- compte), le jour (heure de Paris), la sorte (installation, session, écran, action), sa durée pour une session.
+      -- Ni position, ni recherche, ni adresse IP. Effacées au bout de 13 mois.
+      CREATE TABLE IF NOT EXISTS stats_events (
+        install TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        day TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT,
+        duration INTEGER,
+        version TEXT,
+        lang TEXT,
+        channel TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS stats_day ON stats_events(channel, day, kind);
+      CREATE INDEX IF NOT EXISTS stats_install ON stats_events(install);
+      CREATE INDEX IF NOT EXISTS stats_at ON stats_events(at);
     `);
   }
   db.prepare(`INSERT INTO meta (key, value) VALUES ('schema', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
@@ -489,6 +510,26 @@ export class Store {
 
   kvCleanup(now) {
     this.sql('DELETE FROM kv WHERE expires_at IS NOT NULL AND expires_at <= ?').run(now);
+  }
+
+  // Statistiques d'utilisation anonymes (voir usage.js)
+
+  addStats({ install, channel, version, lang, events }) {
+    const insert = this.sql(`INSERT INTO stats_events (install, at, day, kind, name, duration, version, lang, channel)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    this.transaction(() => {
+      for (const e of events) insert.run(install, e.at, e.day, e.kind, e.name, e.duration, version, lang, channel);
+    });
+    return events.length;
+  }
+
+  /** Refus des statistiques dans l'app : tout ce qui vient de cette installation est effacé. */
+  deleteStats(install) {
+    return Number(this.sql('DELETE FROM stats_events WHERE install = ?').run(install).changes);
+  }
+
+  purgeStats(before) {
+    return Number(this.sql('DELETE FROM stats_events WHERE at < ?').run(before).changes);
   }
 
   /** Sauvegarde cohérente de la base (même pendant qu'elle sert). */

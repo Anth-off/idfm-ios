@@ -29,7 +29,7 @@ struct HistoryView: View {
                 summaryCard(summary)
                 if !trips.isEmpty {
                     NavigationLink {
-                        StatsView(trips: trips, pass: pass, reduced: reduced)
+                        StatsView(trips: trips, pass: pass, reduced: reduced).statistiques("statistiques_trajets")
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "chart.bar.xaxis")
@@ -120,10 +120,10 @@ struct HistoryView: View {
             ToolbarItem(placement: .topBarTrailing) { passMenu }
         }
         .navigationDestination(isPresented: $showStats) {
-            StatsView(trips: trips, pass: pass, reduced: reduced)
+            StatsView(trips: trips, pass: pass, reduced: reduced).statistiques("statistiques_trajets")
         }
         .sheet(item: $certificate) { trip in
-            DelayCertificateSheet(trip: trip)
+            DelayCertificateSheet(trip: trip).statistiques("justificatif")
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }

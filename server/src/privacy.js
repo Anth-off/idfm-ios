@@ -42,6 +42,9 @@ export function privacyPage({ contactEmail, developer = 'N0thyTV', appName = 'Mo
 <h2>Partage de trajet avec un proche</h2>
 <p>Quand vous partagez un trajet, l'état de ce trajet (lignes, heures, position estimée ou GPS, heure d'arrivée) est publié sur une page de suivi que seules les personnes ayant le lien peuvent voir. Le lien expire de lui-même après le trajet.</p>
 
+<h2>Statistiques d'utilisation (anonymes)</h2>
+<p>Pour savoir combien de personnes utilisent l'app et ce qui leur sert, l'app envoie au serveur des statistiques anonymes : sa première ouverture, la durée de chaque utilisation, les écrans consultés et les fonctions utilisées (par exemple « carte », « recherche », « guidage »), avec la version de l'app et sa langue. Elles sont rattachées à un numéro tiré au hasard à l'installation, renouvelé tous les 13 mois, jamais relié à votre compte : ni position, ni adresse recherchée, ni adresse IP. Elles ne servent qu'à des chiffres d'ensemble pour l'éditeur de l'app, ne sont jamais partagées ni utilisées pour de la publicité, et sont effacées au bout de 13 mois. Vous pouvez les refuser à tout moment dans Réglages › Statistiques d'utilisation : tout ce qui vient de votre iPhone est alors effacé.</p>
+
 <h2>Avec un compte (« Se connecter avec Apple »)</h2>
 <p>Pour retrouver votre profil sur vos appareils, le serveur garde :</p>
 <ul>

@@ -194,6 +194,7 @@ struct GuidanceView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showTransfer) {
                 TransferView(session: session)
+                    .statistiques("correspondance")
             }
             .animation(.spring(response: 0.45, dampingFraction: 0.85), value: session.suggestion)
             .animation(.easeInOut(duration: 0.4), value: session.notice)
@@ -224,6 +225,7 @@ struct GuidanceView: View {
         .sheet(isPresented: $showSafety) {
             let p = session.progress
             SafetySheet(message: SafetyAlert.message(leg: p.phase == .riding ? p.leg : nil, nextStop: p.phase == .riding ? p.nextStop : nil))
+                .statistiques("alerte_securite")
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -238,6 +240,7 @@ struct GuidanceView: View {
         }
         .sheet(item: $suggestionDetail) { journey in
             JourneyDetailView(journey: journey, now: session.now)
+                .statistiques("detail_trajet")
                 .presentationDragIndicator(.visible)
         }
         // Le suivi de la position (et le recentrage quand les panneaux changent de taille) est fait par
@@ -265,6 +268,7 @@ struct GuidanceView: View {
         }
         .onChange(of: p.phase) { _, phase in
             guard phase == .arrived else { return }
+            Statistiques.action("guidage_arrivee")
             withAnimation(.easeOut(duration: 0.3)) { celebrate = true }
             Task {
                 try? await Task.sleep(nanoseconds: 3_500_000_000)

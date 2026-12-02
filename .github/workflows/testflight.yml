@@ -247,12 +247,18 @@ jobs:
             ACCOUNT_HOST="${HETZNER_HOST//./-}.sslip.io"
           fi
           # Outils de debug (journal du trajet, détail des capteurs) : dans la version TestFlight seulement.
+          admin=""
           if [ "$APPSTORE" = true ]; then
             outils=""
             variante="App Store (sans les outils de debug)"
           else
             outils="OUTILS"
             variante="TestFlight (avec les outils de debug)"
+            # Tableau de bord des statistiques : la clé d'administration du serveur, dans la version TestFlight seulement.
+            if [ -n "$PRIM_API_KEY" ]; then
+              admin=$(printf 'ligne-admin:%s' "$PRIM_API_KEY" | shasum -a 256 | cut -c1-40)
+              echo "::add-mask::$admin"
+            fi
           fi
           {
             echo "LIGNE_BUNDLE_ID = $LIGNE_BUNDLE_ID"
@@ -262,6 +268,7 @@ jobs:
             echo "LIGNE_PRIM_KEY = $prim_key"
             echo "LIGNE_ACCOUNT_HOST = $ACCOUNT_HOST"
             echo "LIGNE_OUTILS = $outils"
+            echo "LIGNE_ADMIN_TOKEN = $admin"
           } > Config/Secrets.xcconfig
           echo "Version : $variante"
           echo "VARIANTE=$variante" >> "$GITHUB_ENV"
@@ -296,8 +303,15 @@ jobs:
         run: |
           app=$(find "$RUNNER_TEMP/Ligne.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -1)
           binary="$app/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
-          # Repères : le journal du trajet (Réglages) et « Forcer le mode démo » (accent coupé par strings).
-          if strings -a "$binary" | grep -q -e "Envoyer le journal du dernier trajet" -e "Forcer le mode d"; then outils=oui; else outils=non; fi
+          # Repères : le journal du trajet (Réglages), « Forcer le mode démo » (accent coupé par strings) et le tableau de
+          # bord des statistiques.
+          if strings -a "$binary" | grep -q -e "Envoyer le journal du dernier trajet" -e "Forcer le mode d" -e "Ouvertures par utilisateur"; then outils=oui; else outils=non; fi
+          # La clé du tableau de bord : jamais dans la version App Store (sa valeur n'est pas affichée).
+          admin=$(/usr/libexec/PlistBuddy -c 'Print :LigneAdminToken' "$app/Info.plist" 2>/dev/null || true)
+          if [ "$APPSTORE" = true ] && [ -n "$admin" ]; then
+            echo "::error::La version App Store contient la clé du tableau de bord : elle n'est pas envoyée."
+            exit 1
+          fi
           echo "Outils de debug dans l'app : $outils ($VARIANTE)"
           if [ "$APPSTORE" = true ] && [ "$outils" = oui ]; then
             echo "::error::La version App Store contient les outils de debug : elle n'est pas envoyée."

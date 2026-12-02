@@ -152,6 +152,8 @@ jobs:
             # Même jeton que celui donné à l'app par le workflow TestFlight.
             if [ -n "$PRIM_API_KEY" ]; then
               echo "APP_TOKEN=${LIGNE_PROXY_TOKEN:-$(printf 'ligne-app:%s' "$PRIM_API_KEY" | sha256sum | cut -c1-40)}"
+              # Clé du tableau de bord des statistiques : la même que celle donnée à la version TestFlight seulement.
+              echo "ADMIN_TOKEN=$(printf 'ligne-admin:%s' "$PRIM_API_KEY" | sha256sum | cut -c1-40)"
             fi
             if [ -n "$APPLE_KEY_P8" ] && [ -n "$APPLE_KEY_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then
               echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"

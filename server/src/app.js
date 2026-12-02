@@ -3,6 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { AuthError } from './apple.js';
 import { HTTPError, RateLimiter } from './http.js';
 import { KINDS as REPORT_KINDS, POSITIONS, activeGroups, cleanLine, groupKey, lineKey, normalized } from './community.js';
+import { accountStats, cleanInstall, cleanStats, summarizeStats } from './usage.js';
 import { KINDS } from './db.js';
 import { computeHabits } from './habits.js';
 import { privacyPage } from './privacy.js';
@@ -25,7 +26,8 @@ function publicUser(user) {
 }
 
 /** Requêtes fréquentes, comptées à l'heure plutôt qu'écrites une à une dans le journal. */
-const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding', '/v1/reliability']);
+// Les statistiques d'utilisation ne laissent aucune trace dans le journal (ni adresse, ni heure de requête).
+const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding', '/v1/reliability', '/v1/stats']);
 
 /**
  * L'affluence signalée à bord : la ligne, l'arrêt de descente (« Q:22084 » ou « SP:45739 ») et l'heure d'arrivée qui
@@ -101,6 +103,7 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
   const relayLimiter = new RateLimiter({ max: config.relayRateLimit ?? 3000, windowMs: 60_000, now });
   // Une app envoie la position de sa rame toutes les 20 s ; une adresse partagée (CGNAT) en porte beaucoup.
   const probeLimiter = new RateLimiter({ max: config.probeRateLimit ?? 300, windowMs: 60_000, now });
+  const statsLimiter = new RateLimiter({ max: config.statsRateLimit ?? 120, windowMs: 60_000, now });
 
   function clientAddress(req) {
     if (trustProxy) {
@@ -519,6 +522,32 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       return { status: 200, body };
     },
 
+    // Statistiques d'utilisation anonymes de l'app (voir usage.js) : un lot d'événements d'une installation.
+    'POST /v1/stats': async (req) => {
+      requireAppToken(req);
+      if (!statsLimiter.allow(clientAddress(req))) throw new HTTPError(429, 'rate_limited', 'Trop de statistiques');
+      const batch = cleanStats(await readJSON(req), now());
+      if (!batch) throw new HTTPError(400, 'invalid_stats', 'Statistiques illisibles');
+      if (batch.events.length) store.addStats(batch);
+      return { status: 204 };
+    },
+
+    // Refus des statistiques dans l'app : tout ce qui vient de cette installation est effacé.
+    'DELETE /v1/stats': (req, url) => {
+      requireAppToken(req);
+      const install = cleanInstall(url.searchParams.get('install'));
+      if (!install) throw new HTTPError(400, 'invalid_install', 'Installation inconnue');
+      store.deleteStats(install);
+      return { status: 204 };
+    },
+
+    // Le tableau de bord de la version TestFlight : des nombres seulement, avec la clé d'administration.
+    'GET /v1/admin/stats': (req, url) => {
+      requireAdmin(req);
+      const channel = url.searchParams.get('channel') === 'testflight' ? 'testflight' : 'appstore';
+      return { status: 200, body: { ...summarizeStats(store, { now: now(), channel }), accounts: accountStats(store, now()) } };
+    },
+
     'GET /v1/vehicle': (req, url) => {
       requireAppToken(req);
       const detail = vehicles?.detail(url.searchParams.get('id') ?? '');
@@ -526,6 +555,17 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       return { status: 200, body: detail };
     },
   };
+
+  /** Le tableau de bord : la clé d'administration (seulement dans la version TestFlight). Sans clé configurée sur le
+   * serveur, la route n'existe pas. */
+  function requireAdmin(req) {
+    const expected = config.adminToken;
+    if (!expected) throw new HTTPError(404, 'not_found', 'Introuvable');
+    const given = req.headers['x-ligne-admin'];
+    const a = Buffer.from(typeof given === 'string' ? given : '');
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HTTPError(401, 'unauthorized', 'Clé d\'administration invalide.');
+  }
 
   /** L'app s'identifie par son jeton (le même que pour le relais PRIM), quand le serveur en a un. */
   function requireAppToken(req) {

@@ -139,7 +139,7 @@ struct TrafficView: View {
             Text("Pour confirmer ou contester un signalement, connectez-vous avec Apple : cela évite les faux avis.")
         }
         .sheet(isPresented: $showProfile) {
-            ProfileView().presentationDragIndicator(.visible)
+            ProfileView().presentationDragIndicator(.visible).statistiques("profil")
         }
         .overlay {
             if let message = model.trafficLoad.errorMessage, model.statuses.isEmpty {

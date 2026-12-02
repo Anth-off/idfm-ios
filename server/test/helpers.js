@@ -30,8 +30,8 @@ export async function setup({ clock = { now: Date.parse('2026-11-30T10:00:00Z') 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
 
-  async function call(method, path, { body, token } = {}) {
-    const headers = {};
+  async function call(method, path, { body, token, headers: extra = {} } = {}) {
+    const headers = { ...extra };
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (token) headers.authorization = `Bearer ${token}`;
     const response = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });

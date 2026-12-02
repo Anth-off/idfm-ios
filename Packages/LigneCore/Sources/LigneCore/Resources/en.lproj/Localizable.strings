@@ -163,3 +163,7 @@
 "À quai" = "At the platform";
 "à quai" = "now";
 "−%@ min" = "−%@ min";
+
+/* Statistiques d'utilisation. */
+"Tableau de bord indisponible" = "Dashboard unavailable";
+"Statistiques non envoyées" = "Usage statistics not sent";

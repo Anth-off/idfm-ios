@@ -59,11 +59,12 @@ struct HomeView: View {
             .scrollIndicators(.hidden)
             .background(Theme.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(isPresented: $showResults) { JourneyListView() }
+            .navigationDestination(isPresented: $showResults) { JourneyListView().statistiques("itineraires") }
             // Plan B ouvert depuis une notification : directement les itinéraires.
             .onChange(of: model.resultsRequest) { _, _ in showResults = true }
             .sheet(item: $picking) { field in
                 PlaceSearchView(field: field)
+                    .statistiques("recherche_lieu")
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showTime) {
@@ -73,6 +74,7 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showProfile) {
                 ProfileView()
+                    .statistiques("profil")
                     .presentationDragIndicator(.visible)
             }
             .alert("Renommer le favori", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {

@@ -147,6 +147,7 @@ final class AccountService {
                 UserDefaults.standard.set(response.user.id, forKey: Keys.lastUserID)
             }
             setUser(response.user)
+            Statistiques.action(response.created ? "compte_cree" : "connexion")
             message = response.created ? String(localized: "Compte créé : vos lieux, favoris et trajets sont maintenant sauvegardés.") : nil
             await sync()
             await enableNotifications()

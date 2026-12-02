@@ -708,6 +708,7 @@ final class GuidanceSession: Identifiable {
         guard let level, let crowd,
               let report = CrowdingReport.make(leg: leg, level: level, ride: CrowdSharing.isEnabled ? crowdRecorder.ride : nil) else { return }
         TripJournal.shared.log("affluence signalée : \(level.title)")
+        Statistiques.action("affluence")
         Task.detached(priority: .utility) { try? await crowd.report(report) }
     }
 
@@ -1876,6 +1877,7 @@ final class GuidanceSession: Identifiable {
 
     func startSharing() async {
         guard share == nil, !isStartingShare, let client = shareClient else { return }
+        Statistiques.action("partage_trajet")
         isStartingShare = true
         shareError = nil
         defer { isStartingShare = false }

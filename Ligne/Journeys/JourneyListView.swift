@@ -73,6 +73,7 @@ struct JourneyListView: View {
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.sort)
         .sheet(item: $detail) { journey in
             JourneyDetailView(journey: journey)
+                .statistiques("detail_trajet")
                 .presentationDragIndicator(.visible)
         }
     }

@@ -249,6 +249,7 @@ private struct LastTrainCard: View {
         }
         let reminders = LastDeparture.reminders(for: journey, now: Date())
         remindNight = tonight
+        Statistiques.action("rentre_ce_soir")
         await NotificationService.shared.schedule(reminders, prefix: LastDeparture.reminderPrefix)
         message = reminders.isEmpty
             ? String(localized: "Le dernier départ est imminent : partez maintenant.")

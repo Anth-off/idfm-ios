@@ -27,4 +27,7 @@ LIGNE_ACCOUNT_HOST =
 // Secrets.xcconfig. En Debug (Xcode, simulateur), les outils sont toujours là.
 LIGNE_OUTILS =
 
+// Clé du tableau de bord des statistiques (version TestFlight seulement ; vide dans la version App Store).
+LIGNE_ADMIN_TOKEN =
+
 #include? "Secrets.xcconfig"

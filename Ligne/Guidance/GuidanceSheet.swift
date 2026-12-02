@@ -247,7 +247,7 @@ struct GuidanceSheet: View {
                 }
             }
             .sheet(item: $certificate) { trip in
-                DelayCertificateSheet(trip: trip)
+                DelayCertificateSheet(trip: trip).statistiques("justificatif")
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }

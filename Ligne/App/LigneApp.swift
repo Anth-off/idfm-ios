@@ -11,6 +11,7 @@ struct LigneApp: App {
         // Les textes de LigneCore dans la langue de l'app (français ou anglais), avant tout le reste.
         L10n.use(language: Bundle.main.preferredLocalizations.first ?? "fr")
         TripJournal.discardIfUnused()
+        Statistiques.configure(AppConfig.load())
         _model = State(wrappedValue: AppModel())
         NotificationService.shared.configure()
     }
@@ -79,6 +80,7 @@ struct RootView: View {
         )) {
             if let session = model.guidance {
                 GuidanceView(session: session)
+                    .statistiques("guidage")
                     .id(session.id)
                     .environment(model)
             }
@@ -90,6 +92,8 @@ struct RootView: View {
         // De retour à l'écran après l'arrière-plan : position, temps réel et carte à jour tout de suite.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                Statistiques.appDidBecomeActive()
+                Statistiques.screen(Statistiques.tabName(tab))
                 model.resumeActiveTripIfNeeded()
                 model.releaseIfIdle()
                 model.guidance?.refreshNow()
@@ -100,11 +104,18 @@ struct RootView: View {
                     await model.account.relayAlerts()
                 }
             } else if phase == .background {
+                Statistiques.appDidEnterBackground()
                 model.releaseIfIdle()
                 if model.account.isSignedIn { AppDelegate.scheduleRefresh() }
             }
         }
+        // Les onglets consultés (statistiques d'utilisation anonymes).
+        .onChange(of: tab) { _, tab in Statistiques.screen(Statistiques.tabName(tab)) }
         .onAppear {
+            if UIApplication.shared.applicationState == .active {
+                Statistiques.appDidBecomeActive()
+                Statistiques.screen(Statistiques.tabName(tab))
+            }
             model.resumeActiveTripIfNeeded()
             if UIApplication.shared.applicationState != .background { model.releaseIfIdle() }
             model.account.checkAppleCredential()

@@ -158,6 +158,7 @@ struct ReportSheet: View {
         defer { sending = false }
         do {
             let report = try await account.report(line: target.line, direction: target.direction, stop: target.stop, kind: kind, minutes: minutes)
+            Statistiques.action("signalement")
             sent = true
             onSent(report)
             try? await Task.sleep(nanoseconds: 900_000_000)

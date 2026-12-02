@@ -11,6 +11,7 @@ import { Prim } from './prim.js';
 import { createRelay } from './relay.js';
 import { PlanB } from './planb.js';
 import { startVehicleService } from './vehicles-service.js';
+import { STATS_RETENTION } from './usage.js';
 
 function env(name, fallback = null) {
   const value = process.env[name];
@@ -74,6 +75,8 @@ const handle = createApp({
     // Site web : l'API du navigateur passe par le relais avec le jeton de l'app (jamais envoyé au navigateur),
     // dans la limite d'un budget de requêtes PRIM par jour (le reste du quota reste à l'app iPhone).
     appToken: env('APP_TOKEN'),
+    // Tableau de bord des statistiques (version TestFlight seulement) : sans clé, il n'existe pas.
+    adminToken: env('ADMIN_TOKEN'),
     webBudget: Number(env('WEB_PRIM_BUDGET', '500')),
   },
   log,
@@ -113,6 +116,9 @@ const cleanup = setInterval(() => {
     lastDecay = day;
     store.decayPunctuality(0.97);
   }
+  // Statistiques d'utilisation : gardées 13 mois.
+  const purged = store.purgeStats(Date.now() - STATS_RETENTION);
+  if (purged) log(`${purged} statistique(s) de plus de 13 mois effacée(s)`);
   const removed = store.deleteExpiredSessions(Date.now());
   if (removed) log(`${removed} session(s) expirée(s) effacée(s)`);
   store.optimize();
