@@ -11,6 +11,11 @@ const log = (line) => parentPort.postMessage({ type: 'log', line });
 let tracker = null;
 let networkAt = 0;
 const usage = { day: '', requests: 0, failures: 0 };
+// Une requête globale qui traîne (PRIM lent, réponse au compte-gouttes) est abandonnée au bout de 2 minutes, et
+// n'empêche jamais les suivantes : sans cela, la carte pouvait rester vide jusqu'au redémarrage du serveur.
+const TIMEOUT = 120_000;
+let polling = false;
+let placed = false;
 
 async function refreshNetwork() {
   try {
@@ -25,21 +30,31 @@ async function refreshNetwork() {
 }
 
 async function poll() {
-  if (!tracker) return;
+  if (!tracker || polling) return;
   const day = new Date().toISOString().slice(0, 10);
   if (usage.day !== day) Object.assign(usage, { day, requests: 0, failures: 0 });
   // La requête globale est limitée à 1 500 par jour : une toutes les 90 s en fait 960.
   if (usage.requests >= 1400) return;
   usage.requests += 1;
+  polling = true;
   try {
-    const response = await fetch(PRIM, { headers: { apikey: primKey, accept: 'application/json', 'accept-encoding': 'gzip' } });
+    const response = await fetch(PRIM, {
+      headers: { apikey: primKey, accept: 'application/json', 'accept-encoding': 'gzip' },
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const siri = JSON.parse(await response.text());
     const snapshot = tracker.update(siri, Date.now());
     parentPort.postMessage({ type: 'snapshot', snapshot, usage: { ...usage } });
+    if (!placed) {
+      placed = true;
+      log(`carte : ${snapshot.vehicles.length} véhicules placés (première requête globale)`);
+    }
   } catch (error) {
     usage.failures += 1;
-    log(`carte : requête globale en échec (${error.message})`);
+    log(`carte : requête globale en échec (${error.name === 'TimeoutError' ? 'pas de réponse en 2 minutes' : error.message})`);
+  } finally {
+    polling = false;
   }
 }
 
@@ -58,7 +73,7 @@ parentPort.on('message', (message) => {
 });
 
 await refreshNetwork();
-await poll();
+poll();
 setInterval(poll, interval);
 // Ponctualité : les passages mesurés partent au fil principal (qui les garde en base) toutes les 10 minutes.
 setInterval(() => {
