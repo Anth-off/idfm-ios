@@ -14,6 +14,10 @@ on:
         description: "Textes à traduire seulement : Xcode exporte les textes de l'app (XLIFF, artefact)"
         type: boolean
         default: false
+      stats:
+        description: "Inscriptions et chiffres du serveur seulement (comptes créés, utilisés…), sans rien de personnel"
+        type: boolean
+        default: false
       etat:
         description: "État de la version App Store seulement (vérification par Apple, publication), sans rien modifier"
         type: boolean
@@ -34,7 +38,7 @@ concurrency:
 jobs:
   relais:
     name: Tests du relais PRIM, du serveur et des scripts
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,7 +60,7 @@ jobs:
 
   site:
     name: Site web (types, tests, construction)
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -78,7 +82,7 @@ jobs:
 
   app:
     name: Tests LigneCore et compilation de l'app
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -176,6 +180,35 @@ jobs:
         with:
           name: textes
           path: ${{ runner.temp }}/textes
+
+  # Lancement manuel avec « stats » : les inscriptions et l'usage du serveur des comptes, en nombres seulement (ni
+  # adresse, ni nom, ni identifiant : le journal est public). Lecture seule : le script est envoyé au conteneur par
+  # SSH, sans rien déployer.
+  stats:
+    name: Inscriptions et chiffres du serveur
+    if: ${{ inputs.stats }}
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ secrets.HETZNER_HOST }}
+      SSH_USER: ${{ secrets.HETZNER_USER || 'root' }}
+      SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+      DIR: /opt/mon-reseau-idf
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lire les chiffres sur le serveur
+        run: |
+          mkdir -p ~/.ssh
+          python3 scripts/ssh_key.py ~/.ssh/deploiement
+          ssh-keyscan -T 10 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/deploiement -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$SSH_USER@$HOST" \
+            "cd $DIR && docker compose exec -T api node --disable-warning=ExperimentalWarning --input-type=module -" \
+            < server/src/stats.js | tee chiffres.txt
+          { echo "### Serveur des comptes"; cat chiffres.txt; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Nettoyer la clé
+        if: always()
+        run: rm -f ~/.ssh/deploiement chiffres.txt
 
   # Lancement manuel avec « etat » : où en est la version App Store (vérification par Apple, publication). Lecture
   # seule, rien de personnel dans le journal.
