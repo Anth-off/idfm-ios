@@ -300,6 +300,10 @@ final class AppModel {
     // MARK: - Cycle de vie, verrouillage
 
     func scenePhaseChanged(_ phase: ScenePhase) {
+        #if DEBUG
+        // Captures d'écran : données fictives, rien à reprendre ni à mesurer sur le disque.
+        if DemoContent.screen != nil { return }
+        #endif
         switch phase {
         case .active:
             isActive = true

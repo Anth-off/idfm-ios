@@ -128,7 +128,9 @@ struct SessionDetailView: View {
     /// « Jeudi 3 décembre 2026 · 08:32:05 → 09:17:40 »
     private func subtitle(_ session: RecordingSession) -> String {
         let zone = session.timeZone
-        var text: String = TemoinFormat.longDay(session.startedAt, timeZone: zone).capitalized
+        // « Jeudi 3 décembre 2026 » : majuscule au premier mot seulement.
+        let day: String = TemoinFormat.longDay(session.startedAt, timeZone: zone)
+        var text: String = day.prefix(1).uppercased() + String(day.dropFirst())
         text += " · "
         text += TemoinFormat.clock(session.startedAt, timeZone: zone)
         if let end = session.endedAt {
