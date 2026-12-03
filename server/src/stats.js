@@ -35,4 +35,23 @@ if (table('reports')) {
 if (table('kv')) {
   lines.push(`Trajets partagés en cours : ${count('SELECT COUNT(*) AS n FROM kv WHERE expires_at IS NULL OR expires_at > ?', now)}`);
 }
+if (table('stats_events')) {
+  // Statistiques d'utilisation anonymes (version App Store, à partir de la 1.1) : des nombres seulement.
+  for (const channel of ['appstore', 'testflight']) {
+    const label = channel === 'appstore' ? 'App Store' : 'TestFlight';
+    const installs = rows("SELECT at FROM stats_events WHERE channel = ? AND kind = 'install'", channel).map(r => Number(r.at));
+    const parJourInstall = new Map();
+    installs.filter(t => t >= now - 7 * DAY).forEach(t => {
+      const d = jour.format(new Date(t));
+      parJourInstall.set(d, (parJourInstall.get(d) || 0) + 1);
+    });
+    const actifs = since => count('SELECT COUNT(DISTINCT install) AS n FROM stats_events WHERE channel = ? AND at >= ?', channel, since);
+    const sessions = rows("SELECT duration FROM stats_events WHERE channel = ? AND kind = 'session' AND at >= ?", channel, now - DAY)
+      .map(r => Number(r.duration));
+    const moyenne = sessions.length ? Math.round(sessions.reduce((a, b) => a + b, 0) / sessions.length) : 0;
+    lines.push(`Statistiques ${label} : ${installs.length} nouveaux en tout (${[...parJourInstall].sort().map(([d, n]) => `${d} : ${n}`).join(', ') || 'aucun ces 7 jours'}), ` +
+               `${actifs(now - DAY)} actifs ces 24 h, ${actifs(now - 7 * DAY)} ces 7 jours, ${sessions.length} ouvertures ces 24 h` +
+               (sessions.length ? ` (durée moyenne ${Math.floor(moyenne / 60)} min ${moyenne % 60} s)` : ''));
+  }
+}
 console.log(lines.map(l => `- ${l}`).join('\n'));
