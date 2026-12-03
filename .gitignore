@@ -1,0 +1,22 @@
+# Xcode
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+build/
+*.xcarchive
+*.ipa
+.swiftpm/
+.build/
+
+# Générés par XcodeGen
+Temoin/Info.plist
+TemoinWidgets/Info.plist
+
+# Secrets locaux (jamais dans git)
+Config/Secrets.xcconfig
+*.p8
+.env
+
+__pycache__/
+.venv-asc/
+.DS_Store

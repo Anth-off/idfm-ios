@@ -1,0 +1,10 @@
+// Réglages partagés de l'app Témoin.
+// Rien de secret ici : la CI écrit Config/Secrets.xcconfig (ignoré par git).
+
+// Identifiant unique de l'app sur l'App Store.
+TEMOIN_BUNDLE_ID = com.anthoff.temoin
+
+// Identifiant de l'équipe Apple Developer (10 caractères) ; retrouvé automatiquement par la CI.
+TEMOIN_TEAM_ID =
+
+#include? "Secrets.xcconfig"
