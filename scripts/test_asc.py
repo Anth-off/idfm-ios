@@ -1,5 +1,7 @@
 """Tests de scripts/asc.py avec un faux App Store Connect (aucun appel réseau)."""
 
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -191,6 +193,7 @@ class WaitTests(unittest.TestCase):
         client = FakeClient([
             ("GET", "/apps?", {"data": [{"id": "app1"}]}),
             ("GET", "/builds?", {"data": []}),
+            ("GET", "/apps/app1/buildUploads", {"data": [{"attributes": {"cfBundleVersion": "8.1", "state": {"state": "PROCESSING"}}}]}),
             ("GET", "/builds?", asc.ApiError(503, "maintenance")),
             ("GET", "/builds?", self.build("PROCESSING")),
             ("GET", "/builds?", self.build("VALID")),
@@ -198,12 +201,20 @@ class WaitTests(unittest.TestCase):
             ("GET", "/builds?", self.build("VALID")),
             ("GET", "/builds/b8/buildBetaDetail", self.beta("IN_BETA_TESTING")),
             *self.status_calls("VALID", "IN_BETA_TESTING"),
+            ("GET", "/betaGroups/grp1/betaTesters", {"data": [
+                {"id": "t1", "attributes": {"email": "titulaire@example.com", "state": "NOT_INVITED"}},
+                {"id": "t2", "attributes": {"email": "autre@example.com", "state": "INSTALLED"}},
+            ]}),
+            ("POST", "/betaTesterInvitations", {"data": {"id": "inv1"}}),
         ])
         naps = []
         result = asc.wait_for_build(client, dict(self.ENV), sleep=naps.append, clock=lambda: 0)
         self.assertEqual(result, ("VALID", "IN_BETA_TESTING"))
         self.assertEqual(naps, [60] * 4)
         self.assertIn("filter%5Bversion%5D=8.1", client.calls[1][1])
+        invitations = [c for c in client.calls if c[1] == "/betaTesterInvitations"]
+        self.assertEqual(len(invitations), 1)
+        self.assertEqual(invitations[0][2]["data"]["relationships"]["betaTester"]["data"]["id"], "t1")
 
     def test_refused_build_fails(self):
         client = FakeClient([
@@ -227,6 +238,49 @@ class WaitTests(unittest.TestCase):
         result = asc.wait_for_build(client, env, sleep=naps.append, clock=lambda: next(times))
         self.assertEqual(result, ("PROCESSING", None))
         self.assertEqual(naps, [60])
+
+    def no_build_status(self):
+        group = {"data": [{"id": "grp1", "attributes": {"name": asc.GROUP_NAME, "isInternalGroup": True}}]}
+        return [
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/betaGroups", group),
+            ("GET", "/builds?", {"data": []}),
+            ("GET", "/betaGroups/grp1/betaTesters", {"data": []}),
+        ]
+
+    def test_refused_upload_reports_apple_reason(self):
+        refused = {"data": [
+            {"attributes": {"cfBundleVersion": "7.1", "state": {"state": "COMPLETE"}}},
+            {"attributes": {"cfBundleVersion": "8.1", "state": {"state": "FAILED", "errors": [
+                {"code": "ITMS-90626", "description": "Invalid Siri Support"},
+            ]}}},
+        ]}
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/builds?", {"data": []}),
+            ("GET", "/apps/app1/buildUploads", asc.ApiError(400, "filtre inconnu")),
+            ("GET", "/apps/app1/buildUploads", refused),
+            *self.no_build_status(),
+        ])
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(SystemExit):
+            asc.wait_for_build(client, dict(self.ENV), sleep=lambda _: self.fail("attente inutile"), clock=lambda: 0)
+        self.assertIn("ITMS-90626 : Invalid Siri Support", output.getvalue())
+
+    def test_missing_build_fails_after_a_while(self):
+        times = iter([0, 0, 1000])
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/builds?", {"data": []}),
+            ("GET", "/apps/app1/buildUploads", asc.ApiError(404, "inconnu")),
+            ("GET", "/builds?", {"data": []}),
+            *self.no_build_status(),
+        ])
+        naps = []
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            asc.wait_for_build(client, dict(self.ENV), sleep=naps.append, clock=lambda: next(times))
+        self.assertEqual(naps, [60])
+        self.assertEqual([c[1] for c in client.calls].count("/apps/app1/buildUploads?filter%5BcfBundleVersion%5D=8.1&limit=20"), 1)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Avant de compiler : Apple refuse le build après l'envoi (ITMS-90626) si un texte d'intention
+      # contient une de ses marques (« iPhone », « Siri »…).
+      - name: Vérifier les textes des intentions
+        run: python3 scripts/check_intents.py
+
       - name: Vérifier les secrets
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}

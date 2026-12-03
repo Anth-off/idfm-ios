@@ -13,6 +13,6 @@ struct RecordControl: ControlWidget {
             }
         }
         .displayName("Enregistrer (Témoin)")
-        .description("Démarre l'enregistrement, ou l'arrête s'il est en cours. Marche iPhone verrouillé.")
+        .description("Démarre l'enregistrement, ou l'arrête s'il est en cours, même écran verrouillé.")
     }
 }

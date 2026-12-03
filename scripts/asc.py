@@ -10,7 +10,8 @@
   asc.py status       Affiche l'état des derniers builds et des testeurs du groupe.
   asc.py invite       Comme add-tester, puis renvoie l'invitation TestFlight par e-mail.
   asc.py wait         Attend qu'Apple ait traité le build BUILD_VERSION (BUILD_WAIT_MINUTES, 40 par défaut)
-                      et dit s'il est prêt à tester ; échoue si Apple l'a refusé.
+                      et dit s'il est prêt à tester ; échoue si Apple l'a refusé, avec son motif quand
+                      l'API le donne.
 
 Variables : ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID, APP_BUNDLE_ID,
             APP_TEAM_ID, TESTER_EMAIL, APP_WAIT_MINUTES, BUILD_VERSION, BUILD_WAIT_MINUTES (facultatives).
@@ -344,6 +345,9 @@ def invite(client, env):
 
 # Test interne possible : build prêt, ou déjà distribué au groupe.
 READY_STATES = ("READY_FOR_BETA_TESTING", "IN_BETA_TESTING")
+# Un build envoyé apparaît en quelques minutes ; s'il manque encore après ce délai, Apple l'a refusé
+# à la réception (motif par e-mail « Action needed » au titulaire du compte).
+NOT_VISIBLE_SECONDS = 15 * 60
 
 
 def find_build(client, app_id, version):
@@ -356,33 +360,104 @@ def internal_state(client, build_id):
     return client.call("GET", f"/builds/{build_id}/buildBetaDetail")["data"]["attributes"].get("internalBuildState")
 
 
+def upload_problems(client, app_id, version):
+    """Motifs de refus de l'envoi de ce build : liste de (code, texte), [] si aucun, None si l'API ne les donne pas."""
+    uploads = None
+    for params in ({"filter[cfBundleVersion]": version, "limit": 20}, {"limit": 50}):
+        try:
+            uploads = client.call("GET", f"/apps/{app_id}/buildUploads?{query(params)}")["data"]
+            break
+        except ApiError as error:
+            if error.status == 400:
+                continue
+            if error.status in (403, 404):
+                return None
+            raise
+    if uploads is None:
+        return None
+    problems = []
+    for upload in uploads:
+        attributes = upload.get("attributes") or {}
+        if attributes.get("cfBundleVersion") != version:
+            continue
+        detail = attributes.get("state")
+        if not isinstance(detail, dict):
+            detail = {"state": detail}
+        if detail.get("state") != "FAILED":
+            continue
+        for error in detail.get("errors") or [{}]:
+            problems.append((error.get("code") or "?", error.get("description") or error.get("message") or "envoi refusé"))
+    return problems
+
+
+def invite_waiting_testers(client, app_id, group_id):
+    """Un build est prêt : les testeurs du groupe pas encore invités reçoivent l'e-mail TestFlight."""
+    testers = client.call("GET", f"/betaGroups/{group_id}/betaTesters?limit=50")["data"]
+    for tester in testers:
+        attributes = tester["attributes"]
+        if attributes.get("state") != "NOT_INVITED":
+            continue
+        email = mask(attributes.get("email") or "")
+        try:
+            client.call("POST", "/betaTesterInvitations", {
+                "data": {
+                    "type": "betaTesterInvitations",
+                    "relationships": {
+                        "app": {"data": {"type": "apps", "id": app_id}},
+                        "betaTester": {"data": {"type": "betaTesters", "id": tester["id"]}},
+                    },
+                }
+            })
+            print(f"Invitation TestFlight envoyée à {email}.")
+        except ApiError as error:
+            print(f"Invitation non envoyée à {email} ({error.status}) : {error.body[:300]}")
+
+
 def wait_for_build(client, env, sleep=time.sleep, clock=time.time):
     """Attend la fin du traitement par Apple (souvent 5 à 30 min après l'envoi)."""
     version = env["BUILD_VERSION"]
     app_id = find_app(client, env["APP_BUNDLE_ID"])
     if not app_id:
         fail(f"Aucune app {env['APP_BUNDLE_ID']} dans App Store Connect.")
-    deadline = clock() + float(env.get("BUILD_WAIT_MINUTES") or 40) * 60
+    start = clock()
+    deadline = start + float(env.get("BUILD_WAIT_MINUTES") or 40) * 60
     state = beta = None
+    problems = []
+    uploads_readable = True
     while True:
         try:
             build = find_build(client, app_id, version)
             state = build["attributes"].get("processingState") if build else None
             beta = internal_state(client, build["id"]) if state == "VALID" else None
+            if build is None and uploads_readable:
+                found = upload_problems(client, app_id, version)
+                uploads_readable = found is not None
+                problems = found or []
         except ApiError as error:
             if error.status != 429 and error.status < 500:
                 raise
             print(f"App Store Connect indisponible ({error.status}).")
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             print(f"Réseau indisponible ({error}).")
-        if state in ("INVALID", "FAILED") or (state == "VALID" and beta not in (None, "PROCESSING")):
+        if problems or state in ("INVALID", "FAILED") or (state == "VALID" and beta not in (None, "PROCESSING")):
             break
-        if clock() >= deadline:
+        now = clock()
+        if now >= deadline or (state is None and now - start >= NOT_VISIBLE_SECONDS):
             break
         print(f"Build {version} : {state or 'pas encore visible'}{f' / {beta}' if beta else ''}, nouvel essai dans 60 s.")
         sleep(60)
 
-    status(client, env)
+    _, group_id = status(client, env)
+    if problems:
+        for code, text in problems:
+            print(f"::error::{code} : {text}")
+        details = " ; ".join(f"{code} : {text}" for code, text in problems)
+        fail(f"Apple a refusé l'envoi du build {version} : {details}")
+    if state is None:
+        fail(
+            f"Le build {version} n'apparaît pas dans App Store Connect : Apple l'a sans doute refusé à la réception. "
+            "Le motif est dans l'e-mail « Action needed » envoyé au titulaire du compte."
+        )
     if state in ("INVALID", "FAILED"):
         fail(
             f"Apple a refusé le build {version} après l'envoi (état {state}). "
@@ -390,6 +465,7 @@ def wait_for_build(client, env, sleep=time.sleep, clock=time.time):
         )
     if state == "VALID" and beta in READY_STATES:
         summary(["", f"Build {version} prêt à tester dans TestFlight (groupe « {GROUP_NAME} »)."])
+        invite_waiting_testers(client, app_id, group_id)
     elif state == "VALID":
         print(f"::warning::Build {version} traité, mais pas encore ouvert au test interne (état {beta}).")
         summary(["", f"Build {version} traité par Apple, test interne : {beta}."])

@@ -9,13 +9,16 @@ enum RecordingCommand: Sendable, Equatable {
     case togglePause
 }
 
-// Démarrer un enregistrement sans ouvrir l'app (iPhone verrouillé, dans la poche) n'est permis qu'à une
+// Apple refuse le build (ITMS-90626) si un titre, une description ou une phrase d'intention contient
+// une de ses marques (iPhone, Siri…) : scripts/check_intents.py le vérifie avant chaque envoi.
+//
+// Démarrer un enregistrement sans ouvrir l'app (écran verrouillé, dans la poche) n'est permis qu'à une
 // AudioRecordingIntent : iOS lance l'app en arrière-plan, qui ouvre le micro et affiche la Live Activity.
 // Le même fichier est compilé dans l'extension, où `RecordingCommandRunner` ne fait rien.
 
 struct StartRecordingIntent: AudioRecordingIntent {
     static let title: LocalizedStringResource = "Démarrer l'enregistrement"
-    static let description = IntentDescription("Démarre un enregistrement Témoin, même iPhone verrouillé.")
+    static let description = IntentDescription("Démarre un enregistrement Témoin, même écran verrouillé.")
     static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
     init() {}

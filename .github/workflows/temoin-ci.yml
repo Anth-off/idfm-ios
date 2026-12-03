@@ -17,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/test_asc.py
+      - name: Textes des intentions (Apple refuse « iPhone », « Siri »…)
+        run: python3 scripts/check_intents.py
 
   core:
     name: Tests du cœur audio (voix, bruit, horodatage)
