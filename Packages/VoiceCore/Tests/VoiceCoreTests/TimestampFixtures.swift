@@ -8,7 +8,7 @@ enum TimestampFixtures {
     static let opensslRequest = "30430201013031300d0609608648016503040201050004208a0c415ac4f24461cd2656122b707f077f03377a4f433d16b4b5baa8185ba48d0208343261c8b993ac290101ff"
 
     /// Sectigo (https://timestamp.sectigo.com), 2026-12-03 08:34:03 UTC.
-    static let sectigo = Data(base64Encoded: [
+    static let sectigo = Data(base64Encoded: base64(
         "MIIZ5zADAgEAMIIZ3gYJKoZIhvcNAQcCoIIZzzCCGcsCAQMxDzANBglghkgBZQMEAgIFADCCAQEGCyqGSIb3DQEJEAEEoIHxBIHu",
         "MIHrAgEBBgorBgEEAbIxAgEBMDEwDQYJYIZIAWUDBAIBBQAEIIoMQVrE8kRhzSZWEitwfwd/Azd6T0M9FrS1uqgYW6SNAhRluwq+",
         "hxGOoynEVgDqP6UvMfHIdhgPMjAyNjEyMDMwODM0MDNaAgg0MmHIuZOsKaB2pHQwcjELMAkGA1UEBhMCR0IxFzAVBgNVBAgTDkdy",
@@ -97,11 +97,11 @@ enum TimestampFixtures {
         "BDh/ZYpxaMYgh9KLh2SuTKfOCNw7rxYlJAaHGrvOgf1sxYBgadneG8jBkiZJqibGiChpKDoyX11ABIbGoyps6zylleiE7rnLjD8U",
         "BEQp4HxDhEwlKRbBq8u6iz2+whNys41XlxGQrnuGH6XXPA1jJ/02JM79rnTH/GoYjQNRG2Zco1mEAXbMcV2Ms3YA/TG0N/hheh6l",
         "LqfS6IUnubCIJbrOR8UOXlXsw8zD1X14+LOc4SRBJrzwNPq1b/qhXIC4LSmZrd4qAm1PHQVprZCAC81Fws4RkNPWYpAh38Yyz1oD",
-        "w9OgUtbxYuuLTeTFHGdljLEiB3mQb+vnW5UCFtiqtw6PO94=",
-    ].joined())!
+        "w9OgUtbxYuuLTeTFHGdljLEiB3mQb+vnW5UCFtiqtw6PO94="
+    ))!
 
     /// DigiCert (http://timestamp.digicert.com), 2026-12-03 08:33:38 UTC.
-    static let digicert = Data(base64Encoded: [
+    static let digicert = Data(base64Encoded: base64(
         "MIIXczADAgEAMIIXagYJKoZIhvcNAQcCoIIXWzCCF1cCAQMxDzANBglghkgBZQMEAgEFADCBggYLKoZIhvcNAQkQAQSgcwRxMG8C",
         "AQEGCWCGSAGG/WwHATAxMA0GCWCGSAFlAwQCAQUABCCKDEFaxPJEYc0mVhIrcH8HfwM3ek9DPRa0tbqoGFukjQIRAObCpOm1htqs",
         "rtC/2qFYbYUYDzIwMjYxMjAzMDgzMzM4WgIINDJhyLmTrCmgghM6MIIG7TCCBNWgAwIBAgIQCE/cM09+RU7bww+P+ZIYNTANBgkq",
@@ -182,6 +182,11 @@ enum TimestampFixtures {
         "VLy09HYbHse7md7KZRkU/Sbw5hjqljkSjwpKrP/Z6TvMIcXdg7CCNri0b4Gw2Hi42BhsaJkS18HOSz3berqlI4xz9IsVZu9TwHC8",
         "Cd8acURFxgCvfd4K5EYce6qbrty/Gvos1UrXU3akdeHeJorL3pW1yoHeIrxZjbMcAYP4SX1sSOnO9t+JDd6+pM/KOm28CQymE7vY",
         "UOpjCI83C9yef/9LrHnM2UTF3YSqgV+sYq6Yn0QayVfY7aWbiaUjgpvQnxksuqpV56KT39lkxYhDA39P/G+uylz4ifSKeSV7Q0CG",
-        "iw6JA0iZiw==",
-    ].joined())!
+        "iw6JA0iZiw=="
+    ))!
+
+    /// Concatène les lignes base64 (une seule chaîne serait illisible).
+    private static func base64(_ lines: String...) -> String {
+        lines.joined()
+    }
 }

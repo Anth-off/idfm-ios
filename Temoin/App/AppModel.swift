@@ -20,13 +20,17 @@ final class AppModel {
     let recorder: RecordingController
     let processor: SessionProcessor
 
+    /// Réglages : chaque changement est enregistré tout de suite.
     var preferences: Preferences {
-        didSet {
-            guard preferences != oldValue else { return }
-            preferences.save()
-            if !preferences.faceIDLock { isLocked = false }
+        get { storedPreferences }
+        set {
+            guard newValue != storedPreferences else { return }
+            storedPreferences = newValue
+            newValue.save()
+            if !newValue.faceIDLock { isLocked = false }
         }
     }
+    private var storedPreferences: Preferences
 
     private(set) var sessions: [RecordingSession] = []
     private(set) var unreadableFolders: [String] = []
@@ -56,7 +60,7 @@ final class AppModel {
         }
         #endif
         self.store = store
-        self.preferences = preferences
+        storedPreferences = preferences
         isLocked = preferences.faceIDLock && preferences.onboardingDone
         recorder = RecordingController(store: store, preferences: Preferences.load)
         processor = SessionProcessor(store: store, preferences: Preferences.load)
