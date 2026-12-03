@@ -45,7 +45,7 @@ public enum VoiceDetector {
         let wanted = CMTime(seconds: preferred, preferredTimescale: 48_000)
         switch constraint.type {
         case .enumerated:
-            let options = constraint.enumeratedDurations.filter { $0.isValid && $0.seconds > 0 }
+            let options = times(constraint.enumeratedDurations).filter { $0.isValid && $0.seconds > 0 }
             return options.min { abs($0.seconds - preferred) < abs($1.seconds - preferred) } ?? wanted
         case .range:
             let range = constraint.durationRange
@@ -57,6 +57,10 @@ public enum VoiceDetector {
             return wanted
         }
     }
+
+    /// Selon le SDK, les durées permises arrivent en `NSValue` ou directement en `CMTime`.
+    private static func times(_ values: [NSValue]) -> [CMTime] { values.map(\.timeValue) }
+    private static func times(_ values: [CMTime]) -> [CMTime] { values }
 
     /// Les catégories de voix que ce classifieur connaît réellement.
     public static func voiceLabels(for request: SNClassifySoundRequest) -> [String] {

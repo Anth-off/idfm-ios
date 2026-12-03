@@ -408,7 +408,8 @@ public final class AppleVoiceIsolation {
         engine.connect(source, to: effect, format: format)
         engine.connect(effect, to: engine.mainMixerNode, format: format)
         try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: frames)
-        _ = AudioUnitSetParameter(effect.audioUnit, 0, kAudioUnitScope_Global, 0, min(max(wetPercent, 0), 100), 0)
+        // Paramètre « mélange traité / brut » de AUSoundIsolation (kAUSoundIsolationParam_WetDryMixPercent).
+        _ = AudioUnitSetParameter(effect.audioUnit, 95782, kAudioUnitScope_Global, 0, min(max(wetPercent, 0), 100), 0)
         try engine.start()
         guard let output = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: frames) else {
             engine.stop()
