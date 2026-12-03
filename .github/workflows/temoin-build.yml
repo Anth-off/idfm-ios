@@ -70,6 +70,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }}.${{ github.run_attempt }}
 
+      # Apple refuse les builds qui utilisent certaines API (réglages, dates de fichiers, espace libre) sans les déclarer.
+      - name: Vérifier la déclaration de confidentialité
+        run: plutil -lint "$RUNNER_TEMP/Temoin.xcarchive/Products/Applications/Temoin.app/PrivacyInfo.xcprivacy"
+
       - name: Exporter et envoyer sur TestFlight
         run: |
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
