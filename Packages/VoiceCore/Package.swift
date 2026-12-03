@@ -5,7 +5,7 @@ import PackageDescription
 // fichiers audio, empreintes et horodatage certifié.
 let package = Package(
     name: "VoiceCore",
-    platforms: [.iOS(.v18), .macOS(.v14)],
+    platforms: [.iOS("18.0"), .macOS(.v14)],
     products: [
         .library(name: "VoiceCore", targets: ["VoiceCore"]),
     ],
