@@ -182,7 +182,9 @@ final class AudioPipelineTests: XCTestCase {
         let request = try VoiceDetector.makeRequest()
         let constraint = request.windowDurationConstraint
         let labels = VoiceDetector.voiceLabels(for: request)
-        print("Classifieur : \(request.knownClassifications.count) sons connus, fenêtre \(request.windowDuration.seconds) s, contrainte \(constraint.type == .enumerated ? "énumérée" : "plage")")
+        let kind: String
+        if case .enumeratedDurations = constraint { kind = "énumérée" } else { kind = "plage" }
+        print("Classifieur : \(request.knownClassifications.count) sons connus, fenêtre \(request.windowDuration.seconds) s, contrainte \(kind)")
         print("Catégories de voix utilisées : \(labels.sorted().joined(separator: ", "))")
         XCTAssertTrue(labels.contains("speech"))
         XCTAssertGreaterThan(request.windowDuration.seconds, 0.2)

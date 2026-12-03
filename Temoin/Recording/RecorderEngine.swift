@@ -161,16 +161,10 @@ final class RecorderEngine: @unchecked Sendable {
         let ratio = format.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 64)
         guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return nil }
-        var supplied = false
+        let feed = OneShotFeed(buffer)
         var error: NSError?
         let status = converter.convert(to: output, error: &error) { _, inputStatus in
-            if supplied {
-                inputStatus.pointee = .noDataNow
-                return nil
-            }
-            supplied = true
-            inputStatus.pointee = .haveData
-            return buffer
+            feed.next(inputStatus)
         }
         guard status != .error, output.frameLength > 0 else { return nil }
         return output
@@ -193,6 +187,25 @@ final class RecorderEngine: @unchecked Sendable {
             vDSP_rmsqv(samples, 1, &rms, vDSP_Length(buffer.frameLength))
             onLevel?(rms)
         }
+    }
+}
+
+/// Donne une seule fois le tampon du micro au convertisseur, puis « plus rien pour l'instant ».
+private final class OneShotFeed: @unchecked Sendable {
+    private var buffer: AVAudioPCMBuffer?
+
+    init(_ buffer: AVAudioPCMBuffer) {
+        self.buffer = buffer
+    }
+
+    func next(_ status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
+        guard let buffer else {
+            status.pointee = .noDataNow
+            return nil
+        }
+        self.buffer = nil
+        status.pointee = .haveData
+        return buffer
     }
 }
 

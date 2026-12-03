@@ -259,10 +259,10 @@ private final class PDFComposer {
     func text(_ string: String, font: UIFont, color: UIColor = .black, spacingAfter: CGFloat = 6) {
         for paragraph in split(string, font: font) {
             let text = attributed(paragraph, font: font, color: color)
-            let height = height(of: text, width: width)
-            ensure(height)
-            text.draw(with: CGRect(x: margin, y: y, width: width, height: height), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-            y += height + 2
+            let textHeight = height(of: text, width: width)
+            ensure(textHeight)
+            text.draw(with: CGRect(x: margin, y: y, width: width, height: textHeight), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            y += textHeight + 2
         }
         y += spacingAfter - 2
     }

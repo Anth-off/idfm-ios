@@ -337,9 +337,9 @@ final class SessionProcessor {
             parameters: session.parameters
         )
         guard let folder = store.folder(for: id) else { return }
-        let final = folder.appendingPathComponent(SessionStore.condensedFile)
+        let finalURL = folder.appendingPathComponent(SessionStore.condensedFile)
         guard !segments.isEmpty else {
-            try? FileManager.default.removeItem(at: final)
+            try? FileManager.default.removeItem(at: finalURL)
             await update(Update(id: id) {
                 $0.segments = []
                 $0.passages = []
@@ -371,12 +371,12 @@ final class SessionProcessor {
                 try? FileManager.default.removeItem(at: temporary)
                 return
             }
-            if FileManager.default.fileExists(atPath: final.path) {
-                _ = try FileManager.default.replaceItemAt(final, withItemAt: temporary)
+            if FileManager.default.fileExists(atPath: finalURL.path) {
+                _ = try FileManager.default.replaceItemAt(finalURL, withItemAt: temporary)
             } else {
-                try FileManager.default.moveItem(at: temporary, to: final)
+                try FileManager.default.moveItem(at: temporary, to: finalURL)
             }
-            let condensedHash = try FileHasher.sha256(of: final).hexString
+            let condensedHash = try FileHasher.sha256(of: finalURL).hexString
             await update(Update(id: id) {
                 $0.segments = segments
                 $0.passages = result.passages

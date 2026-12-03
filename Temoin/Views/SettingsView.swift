@@ -63,15 +63,7 @@ struct SettingsView: View {
 
             Section {
                 Toggle("Horodatage certifié", isOn: $model.preferences.timestamping)
-                Toggle("Noter le lieu", isOn: Binding(
-                    get: { model.preferences.location },
-                    set: { enabled in
-                        model.preferences.location = enabled
-                        if enabled {
-                            Task { await locationProvider.requestAuthorization() }
-                        }
-                    }
-                ))
+                Toggle("Noter le lieu", isOn: $model.preferences.location)
             } header: {
                 Text("Preuves")
             } footer: {
@@ -122,5 +114,10 @@ struct SettingsView: View {
             }
         }
         .onAppear { model.refreshStorage() }
+        .onChange(of: model.preferences.location) { _, enabled in
+            if enabled {
+                Task { await locationProvider.requestAuthorization() }
+            }
+        }
     }
 }

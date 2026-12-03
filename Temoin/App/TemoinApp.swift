@@ -68,10 +68,7 @@ struct RootView: View {
         }
         .alert(
             model.message?.title ?? "",
-            isPresented: Binding(
-                get: { model.message != nil },
-                set: { if !$0 { model.message = nil } }
-            ),
+            isPresented: $model.showsMessage,
             presenting: model.message
         ) { _ in
             Button("OK", role: .cancel) {}

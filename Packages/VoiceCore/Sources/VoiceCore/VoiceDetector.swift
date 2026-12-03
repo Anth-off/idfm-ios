@@ -43,14 +43,17 @@ public enum VoiceDetector {
 
     static func bestWindow(for constraint: SNTimeDurationConstraint, preferred: Double) -> CMTime {
         let wanted = CMTime(seconds: preferred, preferredTimescale: 48_000)
-        switch constraint.type {
-        case .enumerated:
-            let options = times(constraint.enumeratedDurations).filter { $0.isValid && $0.seconds > 0 }
-            return options.min { abs($0.seconds - preferred) < abs($1.seconds - preferred) } ?? wanted
-        case .range:
-            let range = constraint.durationRange
-            let low = range.start.seconds
-            let high = CMTimeRangeGetEnd(range).seconds
+        switch constraint {
+        case .enumeratedDurations(let durations):
+            let options: [CMTime] = times(durations).filter { $0.isValid && $0.seconds > 0 }
+            var best: CMTime?
+            for option in options where best == nil || abs(option.seconds - preferred) < abs(best!.seconds - preferred) {
+                best = option
+            }
+            return best ?? wanted
+        case .durationRange(let range):
+            let low: Double = range.start.seconds
+            let high: Double = CMTimeRangeGetEnd(range).seconds
             guard low.isFinite, high.isFinite, high >= low else { return wanted }
             return CMTime(seconds: min(max(preferred, low), high), preferredTimescale: 48_000)
         @unknown default:

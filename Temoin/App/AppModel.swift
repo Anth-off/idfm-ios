@@ -34,6 +34,11 @@ final class AppModel {
     private(set) var storageFree: Int64 = 0
     var message: AppMessage?
     var isLocked: Bool
+    /// Pour l'alerte : la fermer efface le message.
+    var showsMessage: Bool {
+        get { message != nil }
+        set { if !newValue { message = nil } }
+    }
     var discreet = false
     /// Écrans ouverts dans l'accueil (fiches d'enregistrements).
     var path: [UUID] = []

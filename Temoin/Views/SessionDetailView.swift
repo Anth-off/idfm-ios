@@ -109,9 +109,7 @@ struct SessionDetailView: View {
                 .foregroundStyle(Theme.text)
                 .submitLabel(.done)
                 .onSubmit { saveText() }
-            Text(TemoinFormat.longDay(session.startedAt, timeZone: session.timeZone).capitalized
-                 + " · " + TemoinFormat.clock(session.startedAt, timeZone: session.timeZone)
-                 + (session.endedAt.map { " → " + TemoinFormat.clock($0, timeZone: session.timeZone) } ?? ""))
+            Text(subtitle(session))
                 .font(.subheadline)
                 .foregroundStyle(Theme.muted)
             HStack(spacing: 16) {
@@ -125,6 +123,19 @@ struct SessionDetailView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+
+    /// « Jeudi 3 décembre 2026 · 08:32:05 → 09:17:40 »
+    private func subtitle(_ session: RecordingSession) -> String {
+        let zone = session.timeZone
+        var text: String = TemoinFormat.longDay(session.startedAt, timeZone: zone).capitalized
+        text += " · "
+        text += TemoinFormat.clock(session.startedAt, timeZone: zone)
+        if let end = session.endedAt {
+            text += " → "
+            text += TemoinFormat.clock(end, timeZone: zone)
+        }
+        return text
     }
 
     private func stat(_ title: String, _ value: String) -> some View {
@@ -157,7 +168,7 @@ struct SessionDetailView: View {
                     notesTask = Task {
                         try? await Task.sleep(for: .seconds(1))
                         guard !Task.isCancelled else { return }
-                        model.setNotes(id, notes: value)
+                        await model.setNotes(id, notes: value)
                     }
                 }
         }
@@ -182,13 +193,13 @@ struct SessionDetailView: View {
             }
             if session.condensedFileName != nil {
                 Button {
-                    export { try model.shareableURL(for: id, file: .voices) }
+                    export { try await model.shareableURL(for: id, file: .voices) }
                 } label: {
                     Label("Fichier des voix", systemImage: "waveform")
                 }
             }
             Button {
-                export { try model.shareableURL(for: id, file: .original) }
+                export { try await model.shareableURL(for: id, file: .original) }
             } label: {
                 Label("Original intégral", systemImage: "doc.richtext")
             }
@@ -199,7 +210,7 @@ struct SessionDetailView: View {
             }
             if session.timestamp != nil {
                 Button {
-                    export { try model.shareableURL(for: id, file: .timestamp) }
+                    export { try await model.shareableURL(for: id, file: .timestamp) }
                 } label: {
                     Label("Jeton d'horodatage", systemImage: "checkmark.seal")
                 }
