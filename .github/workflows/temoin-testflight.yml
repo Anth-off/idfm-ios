@@ -82,9 +82,44 @@ jobs:
   build-fallback:
     name: Compiler et envoyer (Mac Apple silicon, si le Mac Intel a manqué)
     needs: [prepare, build]
-    if: ${{ always() && needs.prepare.result == 'success' && (needs.build.result == 'cancelled' || needs.build.result == 'failure') }}
+    # !cancelled() : rien ne repart si on annule le workflow lui-même.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'cancelled' || needs.build.result == 'failure') }}
     uses: ./.github/workflows/temoin-build.yml
     with:
       runner: macos-26
       team_id: ${{ needs.prepare.outputs.team_id }}
     secrets: inherit
+
+  # Apple traite chaque build après l'envoi (souvent 5 à 30 min) : on attend son verdict
+  # pour savoir si le build est vraiment prêt à tester dans TestFlight.
+  verify:
+    name: Traitement par Apple
+    needs: [build, build-fallback]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build-fallback.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      BUILD_VERSION: ${{ github.run_number }}.${{ github.run_attempt }}
+      BUILD_WAIT_MINUTES: "40"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer la clé API App Store Connect
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
+          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          "$RUNNER_TEMP/venv/bin/python" scripts/normalize_p8.py "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Attendre le verdict d'Apple
+        run: '"$RUNNER_TEMP/venv/bin/python" scripts/asc.py wait'
+
+      - name: Nettoyer la clé
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

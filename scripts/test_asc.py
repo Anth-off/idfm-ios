@@ -163,5 +163,71 @@ class InviteTests(unittest.TestCase):
         self.assertEqual(asc.mask("titulaire@example.com"), "t***@example.com")
 
 
+class WaitTests(unittest.TestCase):
+    ENV = {"APP_BUNDLE_ID": "com.exemple.temoin", "BUILD_VERSION": "8.1"}
+
+    def setUp(self):
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+    @staticmethod
+    def build(state):
+        return {"data": [{"id": "b8", "attributes": {"version": "8.1", "processingState": state, "uploadedDate": "2026-12-03T11:10:00Z"}}]}
+
+    @staticmethod
+    def beta(state):
+        return {"data": {"attributes": {"internalBuildState": state}}}
+
+    def status_calls(self, state, beta):
+        group = {"data": [{"id": "grp1", "attributes": {"name": asc.GROUP_NAME, "isInternalGroup": True}}]}
+        return [
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/apps/app1/betaGroups", group),
+            ("GET", "/builds?", self.build(state)),
+            ("GET", "/builds/b8/buildBetaDetail", self.beta(beta)),
+            ("GET", "/betaGroups/grp1/betaTesters", {"data": []}),
+        ]
+
+    def test_waits_until_build_is_ready_to_test(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/builds?", {"data": []}),
+            ("GET", "/builds?", asc.ApiError(503, "maintenance")),
+            ("GET", "/builds?", self.build("PROCESSING")),
+            ("GET", "/builds?", self.build("VALID")),
+            ("GET", "/builds/b8/buildBetaDetail", self.beta("PROCESSING")),
+            ("GET", "/builds?", self.build("VALID")),
+            ("GET", "/builds/b8/buildBetaDetail", self.beta("IN_BETA_TESTING")),
+            *self.status_calls("VALID", "IN_BETA_TESTING"),
+        ])
+        naps = []
+        result = asc.wait_for_build(client, dict(self.ENV), sleep=naps.append, clock=lambda: 0)
+        self.assertEqual(result, ("VALID", "IN_BETA_TESTING"))
+        self.assertEqual(naps, [60] * 4)
+        self.assertIn("filter%5Bversion%5D=8.1", client.calls[1][1])
+
+    def test_refused_build_fails(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/builds?", self.build("INVALID")),
+            *self.status_calls("INVALID", "PROCESSING_EXCEPTION"),
+        ])
+        with self.assertRaises(SystemExit):
+            asc.wait_for_build(client, dict(self.ENV), sleep=lambda _: self.fail("attente inutile"), clock=lambda: 0)
+
+    def test_stops_waiting_after_the_deadline(self):
+        times = iter([0, 0, 3000])
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/builds?", self.build("PROCESSING")),
+            ("GET", "/builds?", self.build("PROCESSING")),
+            *self.status_calls("PROCESSING", "PROCESSING"),
+        ])
+        naps = []
+        env = dict(self.ENV, BUILD_WAIT_MINUTES="40")
+        result = asc.wait_for_build(client, env, sleep=naps.append, clock=lambda: next(times))
+        self.assertEqual(result, ("PROCESSING", None))
+        self.assertEqual(naps, [60])
+
+
 if __name__ == "__main__":
     unittest.main()

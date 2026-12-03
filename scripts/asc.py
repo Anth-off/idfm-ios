@@ -9,9 +9,11 @@
                       et y ajoute TESTER_EMAIL, ou à défaut le titulaire du compte.
   asc.py status       Affiche l'état des derniers builds et des testeurs du groupe.
   asc.py invite       Comme add-tester, puis renvoie l'invitation TestFlight par e-mail.
+  asc.py wait         Attend qu'Apple ait traité le build BUILD_VERSION (BUILD_WAIT_MINUTES, 40 par défaut)
+                      et dit s'il est prêt à tester ; échoue si Apple l'a refusé.
 
 Variables : ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID, APP_BUNDLE_ID,
-            APP_TEAM_ID, TESTER_EMAIL, APP_WAIT_MINUTES (facultatives).
+            APP_TEAM_ID, TESTER_EMAIL, APP_WAIT_MINUTES, BUILD_VERSION, BUILD_WAIT_MINUTES (facultatives).
 """
 
 import json
@@ -338,10 +340,72 @@ def invite(client, env):
     summary(["", f"Invitations TestFlight renvoyées : {sent}"])
 
 
+# --- wait --------------------------------------------------------------------
+
+# Test interne possible : build prêt, ou déjà distribué au groupe.
+READY_STATES = ("READY_FOR_BETA_TESTING", "IN_BETA_TESTING")
+
+
+def find_build(client, app_id, version):
+    params = query({"filter[app]": app_id, "filter[version]": version, "sort": "-uploadedDate", "limit": 1})
+    builds = client.call("GET", f"/builds?{params}")["data"]
+    return builds[0] if builds else None
+
+
+def internal_state(client, build_id):
+    return client.call("GET", f"/builds/{build_id}/buildBetaDetail")["data"]["attributes"].get("internalBuildState")
+
+
+def wait_for_build(client, env, sleep=time.sleep, clock=time.time):
+    """Attend la fin du traitement par Apple (souvent 5 à 30 min après l'envoi)."""
+    version = env["BUILD_VERSION"]
+    app_id = find_app(client, env["APP_BUNDLE_ID"])
+    if not app_id:
+        fail(f"Aucune app {env['APP_BUNDLE_ID']} dans App Store Connect.")
+    deadline = clock() + float(env.get("BUILD_WAIT_MINUTES") or 40) * 60
+    state = beta = None
+    while True:
+        try:
+            build = find_build(client, app_id, version)
+            state = build["attributes"].get("processingState") if build else None
+            beta = internal_state(client, build["id"]) if state == "VALID" else None
+        except ApiError as error:
+            if error.status != 429 and error.status < 500:
+                raise
+            print(f"App Store Connect indisponible ({error.status}).")
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            print(f"Réseau indisponible ({error}).")
+        if state in ("INVALID", "FAILED") or (state == "VALID" and beta not in (None, "PROCESSING")):
+            break
+        if clock() >= deadline:
+            break
+        print(f"Build {version} : {state or 'pas encore visible'}{f' / {beta}' if beta else ''}, nouvel essai dans 60 s.")
+        sleep(60)
+
+    status(client, env)
+    if state in ("INVALID", "FAILED"):
+        fail(
+            f"Apple a refusé le build {version} après l'envoi (état {state}). "
+            "Le motif est dans l'e-mail d'App Store Connect envoyé au titulaire du compte."
+        )
+    if state == "VALID" and beta in READY_STATES:
+        summary(["", f"Build {version} prêt à tester dans TestFlight (groupe « {GROUP_NAME} »)."])
+    elif state == "VALID":
+        print(f"::warning::Build {version} traité, mais pas encore ouvert au test interne (état {beta}).")
+        summary(["", f"Build {version} traité par Apple, test interne : {beta}."])
+    else:
+        print(f"::warning::Apple n'a pas fini de traiter le build {version} ({state or 'pas encore visible'}) ; il arrivera dans TestFlight dès que ce sera fait.")
+        summary(["", f"Build {version} toujours en traitement chez Apple ; il arrivera dans TestFlight dès que ce sera fait."])
+    return state, beta
+
+
 def main(argv):
-    if len(argv) != 2 or argv[1] not in ("prepare", "add-tester", "status", "invite"):
-        sys.exit("usage : asc.py prepare | add-tester | status | invite")
-    names = ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "APP_BUNDLE_ID", "APP_TEAM_ID", "TESTER_EMAIL", "APP_WAIT_MINUTES")
+    if len(argv) != 2 or argv[1] not in ("prepare", "add-tester", "status", "invite", "wait"):
+        sys.exit("usage : asc.py prepare | add-tester | status | invite | wait")
+    names = (
+        "ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "APP_BUNDLE_ID", "APP_TEAM_ID", "TESTER_EMAIL",
+        "APP_WAIT_MINUTES", "BUILD_VERSION", "BUILD_WAIT_MINUTES",
+    )
     env = {name: os.environ.get(name, "").strip() for name in names}
     missing = [n for n in ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "APP_BUNDLE_ID") if not env[n]]
     if missing:
@@ -355,6 +419,10 @@ def main(argv):
             add_testers(client, env)
         elif argv[1] == "status":
             status(client, env)
+        elif argv[1] == "wait":
+            if not env["BUILD_VERSION"]:
+                fail("Variable manquante : BUILD_VERSION")
+            wait_for_build(client, env)
         else:
             invite(client, env)
     except ApiError as error:

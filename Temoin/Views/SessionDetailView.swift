@@ -168,7 +168,7 @@ struct SessionDetailView: View {
                     notesTask = Task {
                         try? await Task.sleep(for: .seconds(1))
                         guard !Task.isCancelled else { return }
-                        await model.setNotes(id, notes: value)
+                        model.setNotes(id, notes: value)
                     }
                 }
         }
@@ -193,13 +193,13 @@ struct SessionDetailView: View {
             }
             if session.condensedFileName != nil {
                 Button {
-                    export { try await model.shareableURL(for: id, file: .voices) }
+                    export { try model.shareableURL(for: id, file: .voices) }
                 } label: {
                     Label("Fichier des voix", systemImage: "waveform")
                 }
             }
             Button {
-                export { try await model.shareableURL(for: id, file: .original) }
+                export { try model.shareableURL(for: id, file: .original) }
             } label: {
                 Label("Original intégral", systemImage: "doc.richtext")
             }
@@ -210,7 +210,7 @@ struct SessionDetailView: View {
             }
             if session.timestamp != nil {
                 Button {
-                    export { try await model.shareableURL(for: id, file: .timestamp) }
+                    export { try model.shareableURL(for: id, file: .timestamp) }
                 } label: {
                     Label("Jeton d'horodatage", systemImage: "checkmark.seal")
                 }
