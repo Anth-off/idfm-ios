@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Pub TikTok avec voix</title>
+<style>
+  :root {
+    --fond: #0E1116; --surface: #171B23; --bord: #2C3340;
+    --texte: #F2F4F7; --second: #C9D0DA; --jaune: #F2E600; --vert: #3DDC97; --rouge: #FF4D4D;
+  }
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: var(--fond); }
+  body { font-family: "Inter Display", "Inter", "Noto Color Emoji", sans-serif; color: var(--texte); -webkit-font-smoothing: antialiased; }
+  #reseau { position: absolute; inset: 0; opacity: .24; }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+
+  /* Sous-titres façon TikTok : gros, blancs, le mot dit en jaune. */
+  #soustitre { position: absolute; left: 70px; width: 940px; top: 215px; font-weight: 900; font-size: 84px; line-height: 1.06;
+               letter-spacing: -2px; text-align: left; }
+  #soustitre.long { font-size: 74px; }
+  .mot { display: inline-block; white-space: pre; text-shadow: 0 6px 24px rgba(0, 0, 0, .65), 0 0 2px rgba(0, 0, 0, .9); }
+  .mot.dit { color: var(--jaune); text-shadow: 0 0 34px rgba(242, 230, 0, .55), 0 6px 24px rgba(0, 0, 0, .65); }
+
+  .carte { position: absolute; left: 140px; top: 590px; width: 800px; height: 920px; border-radius: 56px; overflow: hidden; background: var(--fond);
+           box-shadow: 0 50px 140px rgba(0, 0, 0, .65), 0 0 0 2px var(--bord), 0 0 110px rgba(242, 230, 0, .10); }
+  .carte img { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .anneau { position: absolute; width: 170px; height: 170px; margin: -85px 0 0 -85px; border-radius: 50%; border: 8px solid var(--jaune);
+            box-shadow: 0 0 36px rgba(242, 230, 0, .75), inset 0 0 26px rgba(242, 230, 0, .35); }
+  .cadre { position: absolute; border-radius: 26px; border: 7px solid var(--jaune); box-shadow: 0 0 40px rgba(242, 230, 0, .6); }
+  .pastille { position: absolute; left: 100px; top: 1370px; height: 124px; padding: 0 44px 0 30px; display: flex; align-items: center; gap: 22px;
+              border-radius: 62px; font-weight: 800; font-size: 50px; white-space: nowrap; color: #fff;
+              box-shadow: 0 24px 70px rgba(0, 0, 0, .55), 0 0 0 3px rgba(255, 255, 255, .12); }
+  .pastille.rouge { background: #E5302F; }
+  .pastille.vert { background: #1FA971; }
+  .pastille .e { font-size: 58px; }
+  .emoji { position: absolute; font-size: 150px; filter: drop-shadow(0 18px 40px rgba(0, 0, 0, .6)); }
+
+  .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 42% at 50% 52%, rgba(14, 17, 22, .92) 0%, rgba(14, 17, 22, .55) 55%, rgba(14, 17, 22, 0) 100%); }
+  .icone { position: absolute; left: 380px; top: 640px; width: 320px; height: 320px; border-radius: 74px;
+           box-shadow: 0 0 0 2px var(--bord), 0 40px 120px rgba(0, 0, 0, .7), 0 0 140px rgba(242, 230, 0, .3); }
+  .nom { position: absolute; left: 0; width: 1080px; top: 1010px; text-align: center; font-weight: 900; font-size: 100px; letter-spacing: -3px; }
+  .slogan { position: absolute; left: 0; width: 1080px; top: 1135px; text-align: center; font-weight: 600; font-size: 44px; color: var(--second); }
+  .gratuit { position: absolute; left: 0; width: 1080px; top: 1225px; text-align: center; }
+  .gratuit span { display: inline-block; padding: 28px 60px; border-radius: 70px; background: var(--texte); color: #0E1116; font-weight: 800; font-size: 52px;
+                  box-shadow: 0 20px 70px rgba(0, 0, 0, .5); }
+  .appel { position: absolute; left: 0; width: 1080px; top: 1390px; text-align: center; font-weight: 800; font-size: 50px; color: var(--jaune); }
+</style>
+</head>
+<body>
+<svg id="reseau" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <filter id="lueur" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="7" result="flou"/>
+      <feMerge><feMergeNode in="flou"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g id="lignes" filter="url(#lueur)"></g>
+  <g id="rames" filter="url(#lueur)"></g>
+</svg>
+<div id="scenes"></div>
+<div id="soustitre"></div>
+
+<script>
+// Pub TikTok avec voix off (ElevenLabs) : chaque scène commence sur un mot de la voix, les sous-titres s'allument mot
+// par mot, et les bruitages tombent sur les changements de scène. rendre(t) dessine l'instant t ; rendre-voix.js filme
+// la page image par image et mélange la voix, les bruitages et la musique.
+const params = new URLSearchParams(location.search);
+const CAPTURES = params.get('captures') || '.';
+const ICONE = params.get('icone') || 'AppIcon-1024.png';
+const L = 800;  // largeur de la carte qui montre l'app (1320 px de capture → 800 px)
+
+const LIGNES = [
+  ['#FFCD00', 'M -60 540 C 300 470, 520 780, 1140 690', 1.0],
+  ['#2F6BFF', 'M -60 1260 C 260 1090, 700 1320, 1140 1040', 0.8],
+  ['#8C4FD6', 'M -60 930 C 380 980, 660 600, 1140 520', 1.2],
+  ['#6EC4E8', 'M 990 -60 C 860 620, 260 1100, 170 1980', 0.9],
+  ['#6ECA97', 'M -60 1620 C 380 1500, 640 1760, 1140 1560', 1.1],
+  ['#FF7E2E', 'M 520 -60 C 570 700, 410 1200, 610 1980', 0.7],
+  ['#FA9ABA', 'M -60 300 C 300 190, 760 430, 1140 250', 1.3],
+  ['#E2231A', 'M 110 -60 C 210 520, 820 900, 900 1980', 0.85],
+];
+
+// Les plans de chaque variante. « mot » : le mot de la voix qui ouvre le plan. « de » → « a » : le morceau de la
+// capture (x, y, largeur en pixels de la capture 1320 × 2868) au début et à la fin du plan : jamais les mentions
+// « Démo » ni les heures de la nuit des captures. « cadre » : un encadré jaune [x, y, largeur, hauteur] ; « cible » :
+// un anneau qui pulse [x, y] ; « pastille » : [emoji, texte, couleur] qui arrive avec un bruitage.
+const ACCUEIL = { image: '1-accueil.png', de: [0, 150, 1080], a: [30, 175, 1000], emoji: ['😵‍💫', 820, 470] };
+const QUAI = { image: '3-guidage.png', de: [0, 150, 1320], a: [40, 170, 1180], cadre: [70, 250, 830, 240] };
+const DESCENDRE = { image: '3-guidage.png', de: [40, 190, 860], a: [70, 215, 760], cadre: [70, 250, 830, 240] };
+const SOUS_TERRE = { image: '3-guidage.png', de: [130, 1000, 1000], a: [300, 1200, 640], cible: [579, 1551] };
+const RETARD = { image: '2-itineraires.png', de: [40, 540, 860], a: [60, 560, 820], cible: [475, 920], pastille: ['⚠️', 'RER A : retard', 'rouge'] };
+const PLAN_B = { image: '2-itineraires.png', de: [40, 1490, 860], a: [60, 1505, 820], cible: [480, 1800], pastille: ['✅', 'Plan B trouvé', 'vert'] };
+// « mot » : le premier mot du plan, cherché dans la voix après le plan d'avant (les horaires viennent de la prise).
+const PLANS = {
+  femme: [
+    { id: 'accroche', mot: 'Arrête', ...ACCUEIL },
+    { id: 'quai', mot: 'Cette', ...QUAI },
+    { id: 'descendre', mot: 'et', ...DESCENDRE },
+    { id: 'sousterre', mot: 'Même', ...SOUS_TERRE },
+    { id: 'retard', mot: 'Ton', ...RETARD },
+    { id: 'planb', mot: 'Elle', ...PLAN_B },
+    { id: 'fin', mot: 'Mon' },
+  ],
+  homme: [
+    { id: 'accroche', mot: 'Si', ...ACCUEIL },
+    { id: 'quai', mot: 'Elle', ...QUAI },
+    { id: 'sousterre', mot: 'même', ...SOUS_TERRE },
+    { id: 'retard', mot: 'Ton', ...RETARD },
+    { id: 'planb', mot: 'Elle', ...PLAN_B },
+    { id: 'fin', mot: 'Mon' },
+  ],
+};
+// Les mots qui restent en jaune une fois dits.
+const CLES = /^(quai|descendre|terre|gps|retard|plan|b|gratuit|télécharge-la|métro|paris|perdre)/i;
+
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const ease = {
+  out: x => 1 - Math.pow(1 - x, 3),
+  in: x => x * x * x,
+  inOut: x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2),
+  back: x => { const c = 1.7; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); },
+};
+const prog = (t, a, d) => clamp((t - a) / d);
+
+function el(tag, classe, parent, texte) {
+  const e = document.createElement(tag);
+  if (classe) e.className = classe;
+  if (texte !== undefined) e.textContent = texte;
+  parent.appendChild(e);
+  return e;
+}
+
+let SCENES = [], DUREE = 0, MOTS = [];
+const LIGNES_DOM = [];
+window.SONS = [];
+
+window.demarrer = function (voix, variante) {
+  MOTS = voix.mots;
+  const modele = PLANS[variante];
+  if (!modele) throw new Error(`variante inconnue : ${variante}`);
+  // Le numéro du premier mot de chaque plan, d'après son texte (ponctuation et majuscules ignorées).
+  const simple = texte => texte.toLowerCase().replace(/[^\p{L}\p{N}'-]/gu, '');
+  let depuis = 0;
+  const plans = modele.map(p => {
+    const index = MOTS.findIndex((m, i) => i >= depuis && simple(m.texte) === simple(p.mot));
+    if (index < 0) throw new Error(`mot « ${p.mot} » introuvable dans la voix ${variante}`);
+    depuis = index + 1;
+    return { ...p, mot: index };
+  });
+  // Chaque plan commence un instant avant son premier mot (la coupe tombe sur la voix), le dernier tient après la voix.
+  SCENES = plans.map((p, i) => {
+    const debut = i === 0 ? 0 : Math.max(0, MOTS[p.mot].debut - 0.1);
+    const finMot = i + 1 < plans.length ? plans[i + 1].mot : MOTS.length;
+    return { ...p, debut, mots: MOTS.slice(p.mot, finMot) };
+  });
+  DUREE = Math.ceil((voix.duree + 1.3) * 10) / 10;
+  SCENES.forEach((s, i) => { s.fin = i + 1 < SCENES.length ? SCENES[i + 1].debut : DUREE; });
+  window.DUREE = DUREE;
+  construire();
+  // Bruitages : un « whoosh » à chaque coupe, un « pop » ou un « ding » quand une pastille arrive, le carillon à la fin.
+  SCENES.forEach((s, i) => {
+    if (i > 0 && s.id !== 'fin') window.SONS.push({ son: 'whoosh', t: Math.max(0, s.debut - 0.12), volume: 0.5 });
+    if (s.pastille) window.SONS.push({ son: s.pastille[2] === 'vert' ? 'ding' : 'pop', t: s.debut + 0.35, volume: 0.75 });
+    if (s.emoji) window.SONS.push({ son: 'pop', t: s.debut + 0.25, volume: 0.6 });
+    if (s.id === 'fin') window.SONS.push({ son: 'carillon', t: s.debut + 0.05, volume: 0.45 });
+  });
+  return { duree: DUREE, sons: window.SONS };
+};
+
+function construire() {
+  const svg = 'http://www.w3.org/2000/svg';
+  const lignes = document.getElementById('lignes'), rames = document.getElementById('rames');
+  LIGNES.forEach(([couleur, d]) => {
+    const p = document.createElementNS(svg, 'path');
+    p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', couleur);
+    p.setAttribute('stroke-width', '15'); p.setAttribute('stroke-linecap', 'round');
+    lignes.appendChild(p);
+    const rame = document.createElementNS(svg, 'circle');
+    rame.setAttribute('r', '13'); rame.setAttribute('fill', '#FFFFFF'); rame.setAttribute('stroke', couleur); rame.setAttribute('stroke-width', '6');
+    rames.appendChild(rame);
+    LIGNES_DOM.push({ p, rame, longueur: p.getTotalLength() });
+  });
+
+  const racine = document.getElementById('scenes');
+  SCENES.forEach(s => {
+    const g = el('div', 'scene', racine);
+    s.g = g;
+    if (s.id === 'fin') {
+      el('div', 'vignette', g);
+      s.icone = el('img', 'icone', g); s.icone.src = ICONE;
+      s.nom = el('div', 'nom', g, 'Mon Réseau IDF');
+      s.slogan = el('div', 'slogan', g, 'Guidage métro, RER, tram et bus');
+      s.gratuit = el('div', 'gratuit', g); el('span', '', s.gratuit, "Gratuit sur l'App Store");
+      s.appel = el('div', 'appel', g, 'Appuie sur « Télécharger » 👇');
+      return;
+    }
+    s.carte = el('div', 'carte', g);
+    s.img = el('img', '', s.carte); s.img.src = `${CAPTURES}/${s.image}`;
+    if (s.cadre) s.cadreEl = el('div', 'cadre', s.carte);
+    if (s.cible) s.anneau = el('div', 'anneau', s.carte);
+    if (s.pastille) {
+      s.pastilleEl = el('div', `pastille ${s.pastille[2]}`, g);
+      el('span', 'e', s.pastilleEl, s.pastille[0]); el('span', '', s.pastilleEl, s.pastille[1]);
+    }
+    if (s.emoji) {
+      s.emojiEl = el('div', 'emoji', g, s.emoji[0]);
+      s.emojiEl.style.left = `${s.emoji[1]}px`; s.emojiEl.style.top = `${s.emoji[2]}px`;
+    }
+  });
+  window.pret = true;
+}
+
+function reseau(t) {
+  LIGNES_DOM.forEach(({ p, rame, longueur }, i) => {
+    const point = p.getPointAtLength((t * LIGNES[i][2] * 120 + i * 260) % longueur);
+    rame.setAttribute('cx', point.x); rame.setAttribute('cy', point.y);
+  });
+}
+
+// Les sous-titres du plan en cours : chaque mot apparaît quand il est dit, en jaune pendant qu'il est dit.
+let plansAffiche = null;
+function soustitres(t, s) {
+  const boite = document.getElementById('soustitre');
+  if (plansAffiche !== s) {
+    plansAffiche = s;
+    boite.textContent = '';
+    boite.className = s.mots.map(m => m.texte).join(' ').length > 44 ? 'long' : '';
+    s.spans = s.mots.map(m => el('span', 'mot', boite, `${m.texte} `));
+  }
+  // L'accroche est entière dès la première image (c'est elle qui retient en 2 secondes) ; ensuite, mot par mot.
+  const entiere = s === SCENES[0];
+  s.mots.forEach((m, i) => {
+    const span = s.spans[i];
+    const apparition = entiere ? 1 : ease.back(prog(t, m.debut - 0.06, 0.22));
+    span.style.opacity = entiere ? 1 : clamp(prog(t, m.debut - 0.06, 0.1));
+    span.style.transform = `translateY(${(1 - apparition) * 34}px) scale(${0.86 + 0.14 * apparition})`;
+    const enCours = t >= m.debut - 0.06 && t < m.fin + 0.08;
+    span.classList.toggle('dit', enCours || (t >= m.fin && CLES.test(m.texte)));
+  });
+  // À la coupe suivante, les sous-titres s'effacent vite.
+  boite.style.opacity = 1 - ease.in(prog(t, s.fin - 0.08, 0.08));
+}
+
+window.rendre = function (t) {
+  reseau(t);
+  SCENES.forEach((s, index) => {
+    const actif = t >= s.debut - 0.001 && t < s.fin + 0.001;
+    if (!actif) { s.g.style.opacity = 0; return; }
+    soustitres(t, s);
+    const local = t - s.debut, longueur = s.fin - s.debut;
+    if (s.id === 'fin') {
+      s.g.style.opacity = clamp(prog(local, 0, 0.12));
+      const i = ease.back(prog(local, 0.02, 0.55));
+      s.icone.style.opacity = clamp(prog(local, 0.02, 0.25));
+      s.icone.style.transform = `scale(${0.5 + 0.5 * i}) rotate(${(1 - i) * -10}deg)`;
+      [[s.nom, 0.25], [s.slogan, 0.4], [s.gratuit, 0.55], [s.appel, 0.8]].forEach(([e, d]) => {
+        const x = ease.back(prog(local, d, 0.4));
+        e.style.opacity = clamp(prog(local, d, 0.2));
+        e.style.transform = `translateY(${(1 - x) * 50}px)`;
+      });
+      s.gratuit.firstChild.style.transform = `scale(${1 + 0.035 * Math.sin(Math.max(0, local - 1) * 5)})`;
+      s.appel.style.transform = `translateY(${Math.abs(Math.sin(Math.max(0, local - 1.1) * 5)) * -16}px)`;
+      return;
+    }
+    // Entrée : la carte arrive de la droite (sauf le premier plan, déjà là, avec un « coup de zoom ») ; sortie vers la gauche.
+    const entree = index === 0 ? 1 : ease.out(prog(local, 0, 0.26));
+    const sortie = ease.in(prog(local, longueur - 0.14, 0.14));
+    s.g.style.opacity = index === 0 ? 1 - sortie : clamp(entree * 1.6) * (1 - sortie);
+    const coup = index === 0 ? 1.07 - 0.07 * ease.out(prog(local, 0, 0.5)) : 1;
+    s.carte.style.transform = `translateX(${(1 - entree) * 340 - sortie * 300}px) rotate(${(1 - entree) * 4}deg) scale(${coup * (0.94 + 0.06 * entree)})`;
+
+    // Le zoom lent dans la capture (de → a).
+    const z = ease.inOut(clamp(local / longueur));
+    const [x0, y0, w0] = s.de, [x1, y1, w1] = s.a;
+    const x = x0 + (x1 - x0) * z, y = y0 + (y1 - y0) * z, w = w0 + (w1 - w0) * z;
+    const k = L / w;
+    s.img.style.transform = `scale(${k}) translate(${-x}px, ${-y}px)`;
+    if (s.cadreEl) {
+      const [cx, cy, cw, ch] = s.cadre;
+      const a = ease.back(prog(local, 0.3, 0.35));
+      Object.assign(s.cadreEl.style, {
+        left: `${(cx - x) * k}px`, top: `${(cy - y) * k}px`, width: `${cw * k}px`, height: `${ch * k}px`,
+        opacity: clamp(prog(local, 0.3, 0.15)), transform: `scale(${1.15 - 0.15 * a})`,
+      });
+    }
+    if (s.anneau) {
+      const [cx, cy] = s.cible;
+      s.anneau.style.left = `${(cx - x) * k}px`;
+      s.anneau.style.top = `${(cy - y) * k}px`;
+      const pulse = (local * 1.4) % 1;
+      s.anneau.style.opacity = local < 0.3 ? 0 : (1 - pulse) * 0.95;
+      s.anneau.style.transform = `scale(${0.5 + pulse * 0.9})`;
+    }
+    if (s.pastilleEl) {
+      const p = ease.back(prog(local, 0.35, 0.4));
+      s.pastilleEl.style.opacity = clamp(prog(local, 0.35, 0.12));
+      const tremble = s.pastille[2] === 'rouge' && local > 0.75 ? Math.sin(local * 38) * 5 * clamp(1 - (local - 0.75) * 2) : 0;
+      s.pastilleEl.style.transform = `translateX(${tremble}px) scale(${0.4 + 0.6 * p}) rotate(${-3 + (1 - p) * -12}deg)`;
+    }
+    if (s.emojiEl) {
+      const e = ease.back(prog(local, 0.25, 0.4));
+      s.emojiEl.style.opacity = clamp(prog(local, 0.25, 0.12));
+      s.emojiEl.style.transform = `scale(${0.3 + 0.7 * e}) rotate(${Math.sin(local * 6) * 10}deg)`;
+    }
+  });
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,212 @@
+{
+ "variante": "homme",
+ "nomVoix": "Corentin (jeune homme, enthousiaste)",
+ "duree": 11.053,
+ "mots": [
+  {
+   "texte": "Si",
+   "debut": 0,
+   "fin": 0.151
+  },
+  {
+   "texte": "tu",
+   "debut": 0.197,
+   "fin": 0.29
+  },
+  {
+   "texte": "prends",
+   "debut": 0.337,
+   "fin": 0.534
+  },
+  {
+   "texte": "le",
+   "debut": 0.557,
+   "fin": 0.615
+  },
+  {
+   "texte": "métro",
+   "debut": 0.662,
+   "fin": 0.894
+  },
+  {
+   "texte": "à",
+   "debut": 0.952,
+   "fin": 0.975
+  },
+  {
+   "texte": "Paris,",
+   "debut": 1.01,
+   "fin": 1.358
+  },
+  {
+   "texte": "il",
+   "debut": 1.405,
+   "fin": 1.521
+  },
+  {
+   "texte": "te",
+   "debut": 1.591,
+   "fin": 1.66
+  },
+  {
+   "texte": "faut",
+   "debut": 1.718,
+   "fin": 1.858
+  },
+  {
+   "texte": "cette",
+   "debut": 1.881,
+   "fin": 2.043
+  },
+  {
+   "texte": "appli.",
+   "debut": 2.067,
+   "fin": 2.403
+  },
+  {
+   "texte": "Elle",
+   "debut": 2.508,
+   "fin": 2.705
+  },
+  {
+   "texte": "te",
+   "debut": 2.728,
+   "fin": 2.81
+  },
+  {
+   "texte": "guide",
+   "debut": 2.868,
+   "fin": 3.111
+  },
+  {
+   "texte": "jusqu'au",
+   "debut": 3.135,
+   "fin": 3.425
+  },
+  {
+   "texte": "bon",
+   "debut": 3.46,
+   "fin": 3.587
+  },
+  {
+   "texte": "quai,",
+   "debut": 3.646,
+   "fin": 3.878
+  },
+  {
+   "texte": "arrêt",
+   "debut": 3.959,
+   "fin": 4.226
+  },
+  {
+   "texte": "par",
+   "debut": 4.249,
+   "fin": 4.4
+  },
+  {
+   "texte": "arrêt,",
+   "debut": 4.435,
+   "fin": 4.748
+  },
+  {
+   "texte": "même",
+   "debut": 4.795,
+   "fin": 4.992
+  },
+  {
+   "texte": "sous",
+   "debut": 5.016,
+   "fin": 5.143
+  },
+  {
+   "texte": "terre.",
+   "debut": 5.166,
+   "fin": 5.561
+  },
+  {
+   "texte": "Ton",
+   "debut": 5.724,
+   "fin": 5.898
+  },
+  {
+   "texte": "RER",
+   "debut": 6.002,
+   "fin": 6.269
+  },
+  {
+   "texte": "a",
+   "debut": 6.316,
+   "fin": 6.339
+  },
+  {
+   "texte": "du",
+   "debut": 6.385,
+   "fin": 6.467
+  },
+  {
+   "texte": "retard ?",
+   "debut": 6.513,
+   "fin": 6.989
+  },
+  {
+   "texte": "Elle",
+   "debut": 7.094,
+   "fin": 7.268
+  },
+  {
+   "texte": "te",
+   "debut": 7.291,
+   "fin": 7.372
+  },
+  {
+   "texte": "trouve",
+   "debut": 7.407,
+   "fin": 7.697
+  },
+  {
+   "texte": "un",
+   "debut": 7.721,
+   "fin": 7.825
+  },
+  {
+   "texte": "plan",
+   "debut": 7.872,
+   "fin": 8.034
+  },
+  {
+   "texte": "B.",
+   "debut": 8.081,
+   "fin": 8.266
+  },
+  {
+   "texte": "Mon",
+   "debut": 8.324,
+   "fin": 8.487
+  },
+  {
+   "texte": "Réseau",
+   "debut": 8.522,
+   "fin": 8.777
+  },
+  {
+   "texte": "IDF :",
+   "debut": 8.835,
+   "fin": 9.334
+  },
+  {
+   "texte": "c'est",
+   "debut": 9.451,
+   "fin": 9.613
+  },
+  {
+   "texte": "gratuit,",
+   "debut": 9.636,
+   "fin": 10.054
+  },
+  {
+   "texte": "télécharge-la !",
+   "debut": 10.124,
+   "fin": 11.053
+  }
+ ]
+}

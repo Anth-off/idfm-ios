@@ -1,0 +1,24 @@
+{
+  "modele": "eleven_multilingual_v2",
+  "reglages": { "stability": 0.38, "similarity_boost": 0.8, "style": 0.4, "use_speaker_boost": true, "speed": 1.08 },
+  "variantes": [
+    {
+      "id": "femme",
+      "voix": "FvmvwvObRqIHojkEGh5N",
+      "nomVoix": "Adina (jeune femme, réseaux sociaux)",
+      "texte": "Arrête de te perdre dans le métro ! Cette appli te dit quel quai prendre, et exactement où descendre. Même sous terre, sans GPS. Ton RER a du retard ? Elle te trouve un plan B. Mon Réseau IDF : c'est gratuit, télécharge-la !"
+    },
+    {
+      "id": "homme",
+      "voix": "IHngRooVccHyPqB4uQkG",
+      "nomVoix": "Corentin (jeune homme, enthousiaste)",
+      "texte": "Si tu prends le métro à Paris, il te faut cette appli. Elle te guide jusqu'au bon quai, arrêt par arrêt, même sous terre. Ton RER a du retard ? Elle te trouve un plan B. Mon Réseau IDF : c'est gratuit, télécharge-la !"
+    }
+  ],
+  "bruitages": [
+    ["whoosh", "fast short whoosh swipe transition, clean, modern social media video", 0.7],
+    ["pop", "short soft pop bubble click, user interface", 0.5],
+    ["ding", "bright short notification ding chime, phone app", 0.8],
+    ["carillon", "three-note train station announcement chime, bright and short", 1.6]
+  ]
+}

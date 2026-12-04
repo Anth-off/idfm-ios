@@ -1,0 +1,207 @@
+{
+ "variante": "femme",
+ "nomVoix": "Adina (jeune femme, réseaux sociaux)",
+ "duree": 14.675,
+ "mots": [
+  {
+   "texte": "Arrête",
+   "debut": 0,
+   "fin": 0.36
+  },
+  {
+   "texte": "de",
+   "debut": 0.395,
+   "fin": 0.476
+  },
+  {
+   "texte": "te",
+   "debut": 0.522,
+   "fin": 0.592
+  },
+  {
+   "texte": "perdre",
+   "debut": 0.65,
+   "fin": 0.929
+  },
+  {
+   "texte": "dans",
+   "debut": 0.987,
+   "fin": 1.115
+  },
+  {
+   "texte": "le",
+   "debut": 1.138,
+   "fin": 1.196
+  },
+  {
+   "texte": "métro !",
+   "debut": 1.254,
+   "fin": 1.788
+  },
+  {
+   "texte": "Cette",
+   "debut": 1.985,
+   "fin": 2.229
+  },
+  {
+   "texte": "appli",
+   "debut": 2.264,
+   "fin": 2.496
+  },
+  {
+   "texte": "te",
+   "debut": 2.566,
+   "fin": 2.67
+  },
+  {
+   "texte": "dit",
+   "debut": 2.728,
+   "fin": 2.879
+  },
+  {
+   "texte": "quel",
+   "debut": 2.914,
+   "fin": 3.1
+  },
+  {
+   "texte": "quai",
+   "debut": 3.17,
+   "fin": 3.297
+  },
+  {
+   "texte": "prendre,",
+   "debut": 3.355,
+   "fin": 3.785
+  },
+  {
+   "texte": "et",
+   "debut": 3.843,
+   "fin": 3.947
+  },
+  {
+   "texte": "exactement",
+   "debut": 3.982,
+   "fin": 4.528
+  },
+  {
+   "texte": "où",
+   "debut": 4.563,
+   "fin": 4.644
+  },
+  {
+   "texte": "descendre.",
+   "debut": 4.69,
+   "fin": 5.259
+  },
+  {
+   "texte": "Même",
+   "debut": 5.561,
+   "fin": 5.782
+  },
+  {
+   "texte": "sous",
+   "debut": 5.817,
+   "fin": 5.956
+  },
+  {
+   "texte": "terre,",
+   "debut": 5.991,
+   "fin": 6.316
+  },
+  {
+   "texte": "sans",
+   "debut": 6.42,
+   "fin": 6.594
+  },
+  {
+   "texte": "GPS.",
+   "debut": 6.629,
+   "fin": 7.314
+  },
+  {
+   "texte": "Ton",
+   "debut": 7.616,
+   "fin": 7.837
+  },
+  {
+   "texte": "RER",
+   "debut": 7.976,
+   "fin": 8.382
+  },
+  {
+   "texte": "a",
+   "debut": 8.545,
+   "fin": 8.615
+  },
+  {
+   "texte": "du",
+   "debut": 8.673,
+   "fin": 8.777
+  },
+  {
+   "texte": "retard ?",
+   "debut": 8.824,
+   "fin": 9.323
+  },
+  {
+   "texte": "Elle",
+   "debut": 9.625,
+   "fin": 9.787
+  },
+  {
+   "texte": "te",
+   "debut": 9.81,
+   "fin": 9.892
+  },
+  {
+   "texte": "trouve",
+   "debut": 9.95,
+   "fin": 10.194
+  },
+  {
+   "texte": "un",
+   "debut": 10.217,
+   "fin": 10.263
+  },
+  {
+   "texte": "plan",
+   "debut": 10.298,
+   "fin": 10.472
+  },
+  {
+   "texte": "B.",
+   "debut": 10.519,
+   "fin": 10.797
+  },
+  {
+   "texte": "Mon",
+   "debut": 11.204,
+   "fin": 11.343
+  },
+  {
+   "texte": "Réseau",
+   "debut": 11.401,
+   "fin": 11.784
+  },
+  {
+   "texte": "IDF :",
+   "debut": 11.889,
+   "fin": 12.527
+  },
+  {
+   "texte": "c'est",
+   "debut": 12.69,
+   "fin": 12.875
+  },
+  {
+   "texte": "gratuit,",
+   "debut": 12.934,
+   "fin": 13.444
+  },
+  {
+   "texte": "télécharge-la !",
+   "debut": 13.642,
+   "fin": 14.675
+  }
+ ]
+}

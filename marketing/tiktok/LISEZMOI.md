@@ -17,6 +17,34 @@ gens regardaient plus de 2 secondes : la première image de la version longue es
 3 s) : l'app et l'accroche « Si tu prends le métro à Paris, regarde ça 👀 » sont à l'écran dès la première image,
 puis guidage, sous terre, les plus (carte en direct, plan B, dernier train) et « Appuie sur « Télécharger » 👇 ».
 
+## Version avec voix off (décembre 2026)
+
+Après la promotion de la version courte (4 817 vues pour 10 € ; 17,4 % regardent 2 s, 5,7 % 6 s, 1,4 % jusqu'au
+bout ; 31 clics sur « Télécharger », 0,32 € le clic), une version **parlée** : sur TikTok, une vidéo muette avec du
+texte à lire se fait passer. Deux variantes à mettre en concurrence (A/B) :
+
+- **femme** (16 s, voix Adina) : « Arrête de te perdre dans le métro ! Cette appli te dit quel quai prendre, et
+  exactement où descendre. Même sous terre, sans GPS. Ton RER a du retard ? Elle te trouve un plan B. Mon Réseau IDF :
+  c'est gratuit, télécharge-la ! »
+- **homme** (12,4 s, voix Corentin) : « Si tu prends le métro à Paris, il te faut cette appli. Elle te guide jusqu'au
+  bon quai, arrêt par arrêt, même sous terre. Ton RER a du retard ? Elle te trouve un plan B. Mon Réseau IDF : c'est
+  gratuit, télécharge-la ! »
+
+Ce qui change : la voix dès la première image, la phrase d'accroche entière à l'écran dès la première image, les
+sous-titres allumés mot à mot sur la voix (le mot dit en jaune), une coupe à chaque phrase (calée sur l'heure du mot),
+des bruitages (glissement, pop, notification, carillon) et une musique en fond, baissée quand la voix parle. Le son est
+mis au niveau de TikTok (-14 LUFS) : **ne pas ajouter de musique dans TikTok**.
+
+Les textes et les voix sont dans `textes-voix.json` ; `voix.mjs` les fait dire par ElevenLabs (voix/*.mp3 et l'heure
+de chaque mot dans voix/*.json) et fabrique les bruitages (sons/*.mp3, la musique aussi vient d'ElevenLabs) ;
+`pub-voix.html` (les plans de chaque variante : tableau `PLANS`) et `rendre-voix.js` font la vidéo :
+
+```sh
+ELEVENLABS_API_KEY=… node marketing/tiktok/voix.mjs          # seulement pour changer un texte ou une voix
+node marketing/tiktok/rendre-voix.js femme DOSSIER_DES_CAPTURES Ligne/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png pub-femme.mp4
+node marketing/tiktok/rendre-voix.js homme DOSSIER_DES_CAPTURES Ligne/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png pub-homme.mp4
+```
+
 ## Refaire la vidéo
 
 Les textes, les durées et les zooms sont dans `pub.html` (tableau `SCENES`). Il faut les captures du test des captures
