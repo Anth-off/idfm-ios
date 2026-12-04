@@ -22,6 +22,10 @@ on:
         description: "Sonde de l'info trafic seulement : les perturbations de toutes les lignes, bus compris (artefact)"
         type: boolean
         default: false
+      ligne:
+        description: "Sonde de l'info trafic : la ligne étudiée en détail (« C01727 » pour le RER C ; vide : métro 13)"
+        type: string
+        default: ""
       etat:
         description: "État de la version App Store seulement (vérification par Apple, publication), sans rien modifier"
         type: boolean
@@ -166,6 +170,7 @@ jobs:
       - name: Interroger PRIM
         env:
           PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+          SONDE_LIGNE: ${{ inputs.ligne }}
         run: python3 scripts/sonde_trafic.py "$RUNNER_TEMP/trafic"
       - name: Garder les réponses (artefact)
         uses: actions/upload-artifact@v4

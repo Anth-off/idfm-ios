@@ -12,6 +12,7 @@ affiché. La clé n'est jamais écrite dans les fichiers.
 import collections
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -79,10 +80,25 @@ def main():
     os.makedirs(dossier, exist_ok=True)
 
     statut, corps, entetes = get("disruptions_bulk/disruptions/v2")
-    resume_info_trafic(garder(dossier, "info-trafic-global.json", statut, corps, entetes))
+    global_info = garder(dossier, "info-trafic-global.json", statut, corps, entetes)
+    resume_info_trafic(global_info)
+    lignes_info_trafic = (global_info or {}).get("lines") if isinstance(global_info, dict) else None
+    perturbations_info_trafic = (global_info or {}).get("disruptions") if isinstance(global_info, dict) else None
 
-    # Messages SIRI (General Message) : une ligne (métro 13), puis tout le réseau.
-    for nom, params in (("general-message-ligne13.json", {"LineRef": "STIF:Line::C01383:"}), ("general-message.json", None)):
+    # La ligne étudiée (« C01727 » pour le RER C) : SONDE_LIGNE, sinon le métro 13.
+    ligne = os.environ.get("SONDE_LIGNE") or "C01383"
+    if not re.fullmatch(r"C\d{5}", ligne):
+        sys.exit(f"ligne invalide : {ligne}")
+    ligne_info = next((l for l in (lignes_info_trafic or []) if l.get("id") == f"line:IDFM:{ligne}"), None)
+    if ligne_info:
+        ids = {i for o in (ligne_info.get("impactedObjects") or []) for i in (o.get("disruptionIds") or [])}
+        print(f"\n=== Info trafic de la ligne {ligne} : {len(ids)} perturbations")
+        for p in perturbations_info_trafic or []:
+            if p.get("id") in ids:
+                print(f"- maj {p.get('lastUpdate')} · {p.get('severity')} · {p.get('cause')} · {p.get('title')}")
+
+    # Messages SIRI (General Message) : la ligne, puis tout le réseau.
+    for nom, params in ((f"general-message-{ligne}.json", {"LineRef": f"STIF:Line::{ligne}:"}), ("general-message.json", None)):
         statut, corps, entetes = get("general-message", params)
         donnees = garder(dossier, nom, statut, corps, entetes)
         if isinstance(donnees, dict):
@@ -91,14 +107,22 @@ def main():
             print(f"messages : {len(messages)}")
             for m in messages[:2]:
                 print("message :", apercu(m, 900))
+            if params:
+                for m in messages[:15]:
+                    textes = [t.get("MessageText", {}).get("value", "") for c in [m.get("Content") or {}] for t in (c.get("Message") or [])]
+                    canal = (m.get("InfoChannelRef") or {}).get("value")
+                    print(f"- {m.get('RecordedAtTime')} · {canal} · {' / '.join(textes)[:220]}")
 
-    # Navitia : les perturbations d'une ligne (métro 13), avec leurs objets touchés.
-    statut, corps, entetes = get("v2/navitia/lines/line:IDFM:C01383/line_reports", {"count": 5})
-    donnees = garder(dossier, "line-reports-ligne13.json", statut, corps, entetes)
+    # Navitia : les perturbations de la ligne, avec leurs objets touchés.
+    statut, corps, entetes = get(f"v2/navitia/lines/line:IDFM:{ligne}/line_reports", {"count": 10})
+    donnees = garder(dossier, f"line-reports-{ligne}.json", statut, corps, entetes)
     if isinstance(donnees, dict):
         print("clés :", list(donnees.keys()), "; perturbations :", len(donnees.get("disruptions") or []))
         for d in (donnees.get("disruptions") or [])[:2]:
             print("perturbation navitia :", apercu(d, 900))
+        for d in (donnees.get("disruptions") or [])[:10]:
+            textes = [m.get("text", "")[:160] for m in (d.get("messages") or [])[:1]]
+            print(f"- {d.get('updated_at')} · {d.get('status')} · {(d.get('severity') or {}).get('effect')} · {' / '.join(textes)}")
 
 
 if __name__ == "__main__":
