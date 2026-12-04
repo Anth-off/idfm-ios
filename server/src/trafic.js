@@ -267,8 +267,10 @@ export class InfoTrafic {
 
   async refresh() {
     try {
+      // En français : sans préférence, le fetch de Node annonce « accept-language: * » et PRIM répond alors en anglais
+      // (« Construction - Stop (s) not served ») ; les textes et leur classement (travaux, arrêts) sont en français.
       const reponse = await this.fetch(ADRESSE, {
-        headers: { apikey: this.apiKey, accept: 'application/json' },
+        headers: { apikey: this.apiKey, accept: 'application/json', 'accept-language': 'fr' },
         signal: AbortSignal.timeout(60_000),
       });
       if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);

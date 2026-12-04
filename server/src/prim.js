@@ -125,7 +125,7 @@ export class Prim {
 
   async get(path) {
     const response = await this.fetch(new URL(path, this.baseURL), {
-      headers: { apikey: this.apiKey, accept: 'application/json', ...this.extraHeaders },
+      headers: { apikey: this.apiKey, accept: 'application/json', 'accept-language': 'fr', ...this.extraHeaders },
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw new Error(`PRIM ${response.status} sur ${path}`);

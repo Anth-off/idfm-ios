@@ -130,7 +130,7 @@ test('lecture de PRIM : une requête, gardée si PRIM ne répond plus', async ()
   const trafic = new InfoTrafic({
     apiKey: 'cle', now: () => A_13H, log: () => {},
     fetch: async (url, init) => {
-      appels.push({ url: String(url), cle: init.headers.apikey });
+      appels.push({ url: String(url), cle: init.headers.apikey, langue: init.headers['accept-language'] });
       if (panne) throw new Error('réseau');
       return new Response(JSON.stringify(reponse), { status: 200 });
     },
@@ -139,6 +139,7 @@ test('lecture de PRIM : une requête, gardée si PRIM ne répond plus', async ()
   assert.equal(appels.length, 1);
   assert.match(appels[0].url, /disruptions_bulk\/disruptions\/v2$/);
   assert.equal(appels[0].cle, 'cle');
+  assert.match(appels[0].langue, /^fr/, 'les textes en français (PRIM répond en anglais à « * »)');
   panne = true;
   await trafic.refresh();
   assert.ok(trafic.pret, 'l\'info d\'avant sert encore');

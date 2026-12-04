@@ -150,7 +150,8 @@ export async function handle(request, env, ctx, deps = {}) {
   try {
     upstream = await fetchImpl(upstreamURL, {
       method: "GET",
-      headers: { apikey: env.PRIM_API_KEY, accept: "application/json" },
+      // En français : sans préférence, PRIM peut répondre en anglais (le fetch de Node annonce « accept-language: * »).
+      headers: { apikey: env.PRIM_API_KEY, accept: "application/json", "accept-language": "fr" },
     });
   } catch (error) {
     return orStale(json(502, { error: "upstream_unreachable", message: "PRIM ne répond pas pour le moment." }));
