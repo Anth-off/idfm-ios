@@ -26,7 +26,7 @@ struct LineTrafficView: View {
                 }
                 .listRowBackground(Color.clear)
             }
-            if let detail {
+            if let detail, !detail.disruptions.isEmpty {
                 disruptions(String(localized: "En cours"), detail.current)
                 disruptions(String(localized: "À venir"), detail.upcoming)
                 disruptions(String(localized: "Informations"), detail.information)
@@ -112,7 +112,7 @@ struct LineTrafficView: View {
     private var isQuiet: Bool {
         guard load == .loaded else { return false }
         if let detail, !detail.disruptions.isEmpty { return false }
-        if detail == nil, let status = officialStatus, status.level != .normal || !status.messages.isEmpty { return false }
+        if let status = officialStatus, status.level != .normal || !status.messages.isEmpty { return false }
         return true
     }
 
@@ -129,10 +129,11 @@ struct LineTrafficView: View {
         }
     }
 
-    /// Sans l'info trafic du serveur (mode démo, serveur injoignable) : le message officiel de l'état des lignes.
+    /// Sans l'info trafic du serveur (mode démo, serveur injoignable, rien encore pour cette ligne) : le message
+    /// officiel de l'état des lignes.
     @ViewBuilder
     private var fallback: some View {
-        if let message = load.errorMessage {
+        if detail == nil, let message = load.errorMessage {
             Section {
                 Text(message)
                     .font(.system(size: 13))
@@ -176,7 +177,7 @@ struct LineTrafficView: View {
     }
 
     private func reload() async {
-        guard let id = line.id, !model.isDemo else {
+        guard let id = line.id ?? model.trafficFeed?.line(for: line)?.id, !model.isDemo else {
             load = .loaded
             return
         }
