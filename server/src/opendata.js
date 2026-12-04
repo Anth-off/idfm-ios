@@ -42,6 +42,19 @@ async function dataset(name, { dir, fetch, now, log }) {
   return JSON.parse(await readFile(file, 'utf8'));
 }
 
+/** Les couleurs des lignes (référentiel des lignes d'IDFM) : « line:IDFM:C01383 » → { color, textColor, name }. */
+export async function loadLineColors({ dir, fetch = globalThis.fetch, now = () => Date.now(), log = () => {} }) {
+  await mkdir(dir, { recursive: true });
+  const lines = await dataset('lines', { dir, fetch, now, log });
+  const hex = (value) => (/^[0-9a-f]{6}$/i.test(String(value ?? '')) ? String(value).toUpperCase() : null);
+  const map = new Map();
+  for (const line of lines ?? []) {
+    if (!line?.id_line) continue;
+    map.set(`line:IDFM:${line.id_line}`, { color: hex(line.colourweb_hexa), textColor: hex(line.textcolourweb_hexa), name: line.name_line ?? null });
+  }
+  return map;
+}
+
 /** Le réseau (lignes, arrêts, tracés) prêt pour placer les véhicules. */
 export async function loadNetwork({ dir, fetch = globalThis.fetch, now = () => Date.now(), log = () => {} }) {
   await mkdir(dir, { recursive: true });

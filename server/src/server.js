@@ -9,6 +9,8 @@ import { createApp } from './app.js';
 import { openStore } from './db.js';
 import { Prim } from './prim.js';
 import { createRelay } from './relay.js';
+import { loadLineColors } from './opendata.js';
+import { InfoTrafic } from './trafic.js';
 import { PlanB } from './planb.js';
 import { startVehicleService } from './vehicles-service.js';
 import { STATS_RETENTION } from './usage.js';
@@ -46,6 +48,18 @@ const push = new APNs({
   privateKey: env('APPLE_PUSH_KEY') ?? privateKey,
   topic: clientIds[0],
 });
+// Info trafic de toutes les lignes, bus compris (PRIM « Info trafic », une requête toutes les 2 minutes) : pour l'onglet
+// Trafic de l'app, et pour les alertes des lignes de bus (sans requête ligne par ligne).
+let couleurs = new Map();
+const traffic = env('PRIM_API_KEY') ? new InfoTrafic({ apiKey: env('PRIM_API_KEY'), log, couleurs: (id) => couleurs.get(id) ?? null }) : null;
+if (traffic) {
+  traffic.start();
+  prim.bulk = traffic;
+  const opendata = join(dirname(databasePath), 'opendata');
+  const lireCouleurs = () => loadLineColors({ dir: opendata, log }).then((map) => { couleurs = map; }).catch((error) => log(`info trafic : couleurs des lignes indisponibles (${error.message})`));
+  lireCouleurs();
+  setInterval(lireCouleurs, 86_400_000).unref();
+}
 const planB = new PlanB({ prim, log });
 const engine = new AlertEngine({ store, prim, push, planB, log });
 engine.start(Number(env('ALERTS_INTERVAL_SECONDS', '300')) * 1000);
@@ -68,6 +82,7 @@ const handle = createApp({
   engine,
   relay,
   vehicles,
+  traffic,
   config: {
     sessionDays: Number(env('SESSION_DAYS', '180')),
     trustProxy: env('TRUST_PROXY') === '1',

@@ -1,0 +1,1026 @@
+{
+ "disruptions": [
+  {
+   "id": "96f06ddb-f897-438c-95ea-a42a93743f15",
+   "applicationPeriods": [
+    {
+     "begin": "20261206T090000",
+     "end": "20261210T020000"
+    }
+   ],
+   "lastUpdate": "20261204T091016",
+   "cause": "PERTURBATION",
+   "severity": "PERTURBEE",
+   "title": "⚠🚍 Lignes 3109, 3146 - Du 08 au 09 décembre 2026 de 05h30 à 19h00",
+   "message": "<p><p><span style=\"font-size:12px\"><span style=\"font-family:Arial\"><b>⚠🚍 Lignes 3109, 3146 - Du 08 au 09 décembre 2026 de 05h30 à 19h00</b></span></span></p><p><span style=\"font-size:12px\"><span style=\"font-family:Arial\"><span style=\"color:black\">En raison de la fermeture de la rue du Limondin à Les Chapelles-Bourbon, </span><span style=\"color:#1b2b39\">les lignes 3109 et 3146 seront déviées dans les deux sens de circulation :</span> </span></span></p><p><span style=\"font-size:12px\"><span style=\"font-family:Arial\"> ❌ <span style=\"color:#1b2b39\">Les arrêts</span> <span style=\"color:black\"><b>Limondin </b>et<b> Maison des Associations </b></span><span style=\"color:#1b2b39\">ne seront pas desservis</span></span></span></p><p><span style=\"font-size:12px\"><span style=\"font-family:Arial\"> ✅<span style=\"color:#1b2b39\">Report à l'arrêt </span><span style=\"color:black\">provisoire <b>Rue de Paris </b></span></span></span></p><p><span style=\"font-size:12px\"><span style=\"font-family:Arial\">Nous vous prions de bien vouloir nous excuser pour la gêne occasionnée.</span></span></p></p>"
+  },
+  {
+   "id": "ca9091d4-a5ff-4a1b-ac17-73ca1be06ca8",
+   "applicationPeriods": [
+    {
+     "begin": "20261207T070000",
+     "end": "20261207T170000"
+    }
+   ],
+   "lastUpdate": "20261204T093611",
+   "cause": "TRAVAUX",
+   "severity": "BLOQUANTE",
+   "title": "Bus 75 : Travaux - Arrêt(s) non desservi(s)",
+   "message": "<p>La ligne 75 sera déviée : les arrêts situés entre Hôtel de Ville et Turbigo - République ne seront plus desservis en direction de Porte de Pantin. Quand : lundi 7 décembre 2026, de 07h00 à 17h00. Raison : travaux.</p>",
+   "shortMessage": "Arrêt(s) non desservi(s)"
+  },
+  {
+   "id": "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55",
+   "applicationPeriods": [
+    {
+     "begin": "20261130T000000",
+     "end": "20261130T030000"
+    },
+    {
+     "begin": "20261201T000000",
+     "end": "20261201T030000"
+    },
+    {
+     "begin": "20261202T000000",
+     "end": "20261202T030000"
+    },
+    {
+     "begin": "20261203T000000",
+     "end": "20261203T030000"
+    },
+    {
+     "begin": "20261204T000000",
+     "end": "20261204T030000"
+    },
+    {
+     "begin": "20261207T000000",
+     "end": "20261207T030000"
+    }
+   ],
+   "lastUpdate": "20260702T150909",
+   "cause": "TRAVAUX",
+   "severity": "PERTURBEE",
+   "title": "RER B : Châtelet <-> Aéroport CDG2 - Mitry - Claye 01/06-31/12",
+   "message": "<p>P&#233;riode : en semaine &#224; partir de 22h45.<br><br>Dates : du lundi 1er juin au jeudi 31 d&#233;cembre<br><br>Le trafic est interrompu entre Ch&#226;telet Les Halles et A&#233;rop. C De Gaulle 2 et entre Ch&#226;telet Les Halles et Mitry - Claye.<br><br>Un dispositif de bus de remplacement sera mis en place au d&#233;part du Gare du Nord.<br><br>Pour plus d'informations, consultez le site du RER B<br><br>Motif : travaux sur le r&#233;seau ferroviaire.</p>",
+   "shortMessage": "Arrêt(s) non desservi(s)",
+   "impactedSections": [
+    {
+     "lineId": "line:IDFM:C01743",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:69065",
+      "name": "Mitry - Claye (Mitry-Mory)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:474151",
+      "name": "Châtelet - Les Halles (Paris)"
+     }
+    },
+    {
+     "lineId": "line:IDFM:C01743",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:73699",
+      "name": "Aéroport CDG (Terminal 2) - TGV (Tremblay-en-France)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:474151",
+      "name": "Châtelet - Les Halles (Paris)"
+     }
+    },
+    {
+     "lineId": "line:IDFM:C01743",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:474151",
+      "name": "Châtelet - Les Halles (Paris)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:69065",
+      "name": "Mitry - Claye (Mitry-Mory)"
+     }
+    },
+    {
+     "lineId": "line:IDFM:C01743",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:474151",
+      "name": "Châtelet - Les Halles (Paris)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:73699",
+      "name": "Aéroport CDG (Terminal 2) - TGV (Tremblay-en-France)"
+     }
+    }
+   ]
+  },
+  {
+   "id": "730b947a-e424-4473-b421-05ecdc2f75c6",
+   "applicationPeriods": [
+    {
+     "begin": "20261213T044500",
+     "end": "20261214T043000"
+    }
+   ],
+   "lastUpdate": "20261002T160408",
+   "cause": "TRAVAUX",
+   "severity": "BLOQUANTE",
+   "tags": [
+    "Actualité"
+   ],
+   "title": "Métro 7B : Travaux de modernisation - Trafic interrompu",
+   "message": "<p>Le 13 décembre, le trafic sera interrompu sur toute la ligne en raison de travaux de modernisation.</p>",
+   "shortMessage": "Trafic interrompu"
+  },
+  {
+   "id": "a835af6e-0d79-406a-818b-117eff18f704",
+   "applicationPeriods": [
+    {
+     "begin": "20261206T090000",
+     "end": "20261206T180000"
+    }
+   ],
+   "lastUpdate": "20261203T191613",
+   "cause": "PERTURBATION",
+   "severity": "BLOQUANTE",
+   "title": "Bus 73 : Manifestation - Arrêt(s) non desservi(s)",
+   "message": "<p>La ligne 73 sera déviée : les arrêts situés entre Porte Maillot - Palais des Congrès et Assemblée Nationale ne seront plus desservis en direction de Musée d’Orsay. Quand : dimanche 6 décembre 2026, de 09h00 à 18h00. Raison : manifestation.</p>",
+   "shortMessage": "Arrêt(s) non desservi(s)"
+  },
+  {
+   "id": "6102965c-ad53-4147-af3e-5ddf2ab3bb60",
+   "applicationPeriods": [
+    {
+     "begin": "20261207T070000",
+     "end": "20261207T170000"
+    }
+   ],
+   "lastUpdate": "20261130T133442",
+   "cause": "PERTURBATION",
+   "severity": "PERTURBEE",
+   "title": "Bus 75 - travaux sur la chaussée : service perturbé le lundi 7 décembre 2026 de 7h à 17h",
+   "message": "<p>En raison de travaux sur la chaussée, le Bus 75 sera perturbé le lundi 7 décembre 2026 de 7h à 17h . Merci de votre compréhension.</p>",
+   "shortMessage": "Trafic fortement perturbé"
+  },
+  {
+   "id": "71772e1c-87c9-4495-9d05-664fb5914fda",
+   "applicationPeriods": [
+    {
+     "begin": "20261204T125540",
+     "end": "20261205T043000"
+    }
+   ],
+   "lastUpdate": "20261204T125809",
+   "cause": "PERTURBATION",
+   "severity": "PERTURBEE",
+   "tags": [
+    "Actualité"
+   ],
+   "title": "Métro 13 : Incident technique sur un train - Trafic perturbé",
+   "message": "<p>Le trafic est perturbé entre Saint-Denis – Université et La Fourche, et entre Asnières - Gennevilliers - Les Courtilles et La Fourche en raison d'un incident technique sur un train  .</p>",
+   "shortMessage": "Trafic perturbé",
+   "impactedSections": [
+    {
+     "lineId": "line:IDFM:C01383",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:71474",
+      "name": "La Fourche (Paris)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:72358",
+      "name": "Saint-Denis - Université (Saint-Denis)"
+     }
+    },
+    {
+     "lineId": "line:IDFM:C01383",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:72286",
+      "name": "Asnières - Gennevilliers - Les Courtilles (Asnières-sur-Seine)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:71474",
+      "name": "La Fourche (Paris)"
+     }
+    },
+    {
+     "lineId": "line:IDFM:C01383",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:72358",
+      "name": "Saint-Denis - Université (Saint-Denis)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:71474",
+      "name": "La Fourche (Paris)"
+     }
+    }
+   ]
+  },
+  {
+   "id": "532cfcf6-c729-40f5-b4be-7bff00d421dd",
+   "applicationPeriods": [
+    {
+     "begin": "20260425T073500",
+     "end": "20270101T033000"
+    }
+   ],
+   "lastUpdate": "20260430T155612",
+   "cause": "TRAVAUX",
+   "severity": "BLOQUANTE",
+   "title": "Bus 75 : Travaux - Arrêt(s) non desservi(s)",
+   "message": "<p>La ligne 75 est déviée : les arrêts situés entre Colonel Fabien et Jean Menans - Buttes Chaumont ne sont plus desservis en direction de Porte de Pantin. Reprise estimée : vendredi 1 janvier 2027, à partir de 03h30. Raison : travaux.</p>",
+   "shortMessage": "Arrêt(s) non desservi(s)",
+   "impactedSections": [
+    {
+     "lineId": "line:IDFM:C01110",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:71893",
+      "name": "Colonel Fabien (Paris)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:71915",
+      "name": "Jean Menans - Buttes Chaumont (Paris)"
+     }
+    }
+   ]
+  },
+  {
+   "id": "d7a133b4-5860-4d39-83b7-d3ca959678ec",
+   "applicationPeriods": [
+    {
+     "begin": "20261206T090000",
+     "end": "20261206T180000"
+    }
+   ],
+   "lastUpdate": "20261203T191623",
+   "cause": "PERTURBATION",
+   "severity": "BLOQUANTE",
+   "title": "Bus 73 : Manifestation - Arrêt(s) non desservi(s)",
+   "message": "<p>La ligne 73 sera déviée : les arrêts situés entre Assemblée Nationale et Porte Maillot - Palais des Congrès ne seront plus desservis en direction de La Garenne-Colombes – Charlebourg. Quand : dimanche 6 décembre 2026, de 09h00 à 18h00. Raison : manifestation.</p>",
+   "shortMessage": "Arrêt(s) non desservi(s)"
+  },
+  {
+   "id": "943205c7-2e10-4031-ae5e-97108e7be80b",
+   "applicationPeriods": [
+    {
+     "begin": "20261201T161700",
+     "end": "20261217T235900"
+    }
+   ],
+   "lastUpdate": "20261201T122140",
+   "cause": "TRAVAUX",
+   "severity": "BLOQUANTE",
+   "tags": [
+    "Actualité"
+   ],
+   "title": "Territoire Mantois - Travaux Boulevard Calmette",
+   "message": "<p>En raison de travaux sur le boulevard Calmette à Mantes-la-Jolie, l’arrêt Mantes Station - Calmette ne sera pas desservi :</p><p>&nbsp;</p><p>Du mardi 1er au jeudi 17 décembre 2026.</p><p>&nbsp;</p><p>Merci de vous reporter à l’arrêt Mantes-Station Houdan.</p><p>&nbsp;</p><p>Merci de votre compréhension.</p>"
+  },
+  {
+   "id": "5b14accf-5576-484d-a06d-44897c66db68",
+   "applicationPeriods": [
+    {
+     "begin": "20260813T040000",
+     "end": "20270531T040000"
+    }
+   ],
+   "lastUpdate": "20261204T093621",
+   "cause": "TRAVAUX",
+   "severity": "BLOQUANTE",
+   "title": "Bus 75 : Travaux - Arrêt(s) non desservi(s)",
+   "message": "<p>La ligne 75 est déviée : les arrêts situés entre Colonel Fabien et Jean Menans - Buttes Chaumont ne sont plus desservis en direction de Porte de Pantin. Reprise estimée : lundi 31 mai 2027, à partir de 04h00. Raison : travaux.</p>",
+   "shortMessage": "Arrêt(s) non desservi(s)"
+  },
+  {
+   "id": "2ff24373-961c-4aa3-8cb9-1d3f524f3019",
+   "applicationPeriods": [
+    {
+     "begin": "20260914T040000",
+     "end": "20270701T020000"
+    }
+   ],
+   "lastUpdate": "20261015T084842",
+   "cause": "PERTURBATION",
+   "severity": "PERTURBEE",
+   "title": "Bus 75 - travaux aux abords des points d'arrêts : service perturbé du 14/09 au 01/07",
+   "message": "<p>En raison de travaux aux abords des points d'arrêts, le Bus 75 est perturbé  du 14/09 au 01/07, prévoir . Merci de votre compréhension.</p>",
+   "shortMessage": "Trafic fortement perturbé"
+  },
+  {
+   "id": "b41001d7-01eb-47fb-9435-a48f5ad597cf",
+   "applicationPeriods": [
+    {
+     "begin": "20261205T030000",
+     "end": "20261207T030000"
+    }
+   ],
+   "lastUpdate": "20261203T145150",
+   "cause": "PERTURBATION",
+   "severity": "PERTURBEE",
+   "title": "RER B: Mouvement Social Local Samedi 5 et dimanche 6 décembre",
+   "message": "<p>P&#233;riode : Toute la journ&#233;e</p><p>Date : Samedi 5 et dimanche 6 d&#233;cembre<br><br>Trafic perturb&#233; cot&#233; Nord (pr&#233;voir 3 trains sur 4) et quasi normal cot&#233; Sud.<br><br>Pour pr&#233;parer votre trajet, rendez-vous la veille &#224; 17h sur le calculateur d'itin&#233;raires de l'appli &#206;le-de-France Mobilit&#233;s, le site Transilien.com, Ratp.fr ou votre appli de mobilit&#233;s.<br><br>Avant de vous rendre en gare, nous vous conseillons de v&#233;rifier l'horaire de vos trains.<br><br>Motif : Mouvement Social Local.</p>",
+   "shortMessage": "Trafic fortement perturbé"
+  },
+  {
+   "id": "886052fb-bf66-423f-ab68-14578d9b04f8",
+   "applicationPeriods": [
+    {
+     "begin": "20261204T160000",
+     "end": "20261204T230000"
+    },
+    {
+     "begin": "20261205T160000",
+     "end": "20261205T230000"
+    },
+    {
+     "begin": "20261206T160000",
+     "end": "20261206T230000"
+    }
+   ],
+   "lastUpdate": "20261204T092410",
+   "cause": "PERTURBATION",
+   "severity": "BLOQUANTE",
+   "tags": [
+    "Actualité"
+   ],
+   "title": "Métro 1 : Mesures de sécurité - Arrêt non desservi",
+   "message": "<p>Du 4 décembre au 6 décembre inclus, de 16:00 à 23:00, l'arrêt ne sera pas desservi à Tuileries en raison de mesures de sécurité</p>",
+   "shortMessage": "Arrêt non desservi"
+  },
+  {
+   "id": "89063746-a8b7-416d-8555-f652a1d106a2",
+   "applicationPeriods": [
+    {
+     "begin": "20261214T224500",
+     "end": "20261215T030000"
+    },
+    {
+     "begin": "20261215T224500",
+     "end": "20261216T030000"
+    },
+    {
+     "begin": "20261216T224500",
+     "end": "20261217T030000"
+    },
+    {
+     "begin": "20261217T224500",
+     "end": "20261218T030000"
+    },
+    {
+     "begin": "20261218T224500",
+     "end": "20261219T030000"
+    }
+   ],
+   "lastUpdate": "20261021T075742",
+   "cause": "TRAVAUX",
+   "severity": "PERTURBEE",
+   "title": "RER B : Aulnay-sous-Bois <-> Aéroport CDG2 14-18/12",
+   "message": "<p>P&#233;riode : en semaine &#224; partir de 22h45.<br><br>Dates : du lundi 14 au vendredi 18 d&#233;cembre.<br><br>Le trafic est interrompu entre Aulnay-sous-Bois et A&#233;rop. C De Gaulle 2.<br><br>Un dispositif de bus de remplacement sera mis en place entre l'A&#233;roport Ch. de Gaulle 1 jusqu'&#224; Aulnay-sous-Bois. Pour rejoindre l'A&#233;roport Ch. de Gaulle 1, empruntez le CDGVAL depuis l'A&#233;roport Charles de Gaulle 2-TGV.<br><br>Les horaires du calculateur d'itin&#233;raire tiennent compte des travaux.</p><p></p><p>Motif : travaux sur le r&#233;seau ferr&#233;.</p>",
+   "shortMessage": "Arrêt(s) non desservi(s)",
+   "impactedSections": [
+    {
+     "lineId": "line:IDFM:C01743",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:73699",
+      "name": "Aéroport CDG (Terminal 2) - TGV (Tremblay-en-France)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:72646",
+      "name": "Aulnay-sous-Bois (Aulnay-sous-Bois)"
+     }
+    },
+    {
+     "lineId": "line:IDFM:C01743",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:72646",
+      "name": "Aulnay-sous-Bois (Aulnay-sous-Bois)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:73699",
+      "name": "Aéroport CDG (Terminal 2) - TGV (Tremblay-en-France)"
+     }
+    }
+   ]
+  },
+  {
+   "id": "fe668353-1b21-4d5e-961a-83d256bf8f33",
+   "applicationPeriods": [
+    {
+     "begin": "20261130T224500",
+     "end": "20261201T030000"
+    },
+    {
+     "begin": "20261201T224500",
+     "end": "20261202T030000"
+    },
+    {
+     "begin": "20261202T224500",
+     "end": "20261203T030000"
+    },
+    {
+     "begin": "20261203T224500",
+     "end": "20261204T030000"
+    },
+    {
+     "begin": "20261204T224500",
+     "end": "20261205T030000"
+    },
+    {
+     "begin": "20261207T224500",
+     "end": "20261208T030000"
+    }
+   ],
+   "lastUpdate": "20261020T135500",
+   "cause": "TRAVAUX",
+   "severity": "PERTURBEE",
+   "title": "RER B : Aéroport CDG2/Mitry <-> Châtelet Les H.",
+   "message": "<p>P&#233;riode : en semaine &#224; partir de 22h45 (sauf jour f&#233;ri&#233;).<br><br>Dates : toute l'ann&#233;e sauf les 25 septembre, 2 et 5 octobre et 11 et 13 novembre</p><p>Le trafic est interrompu entre Ch&#226;telet les Halles et A&#233;roport Charles de Gaulle/Mitry-Claye<br><br>Un dispositif de bus de remplacement sera mis en place au d&#233;part du Gare du Nord.<br><br>Les horaires du calculateur d'itin&#233;raire tiennent compte des travaux.<br><br>Motif : travaux sur le r&#233;seau ferroviaire</p>",
+   "shortMessage": "Arrêt(s) non desservi(s)",
+   "impactedSections": [
+    {
+     "lineId": "line:IDFM:C01743",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:69065",
+      "name": "Mitry - Claye (Mitry-Mory)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:474151",
+      "name": "Châtelet - Les Halles (Paris)"
+     }
+    },
+    {
+     "lineId": "line:IDFM:C01743",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:73699",
+      "name": "Aéroport CDG (Terminal 2) - TGV (Tremblay-en-France)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:474151",
+      "name": "Châtelet - Les Halles (Paris)"
+     }
+    },
+    {
+     "lineId": "line:IDFM:C01743",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:474151",
+      "name": "Châtelet - Les Halles (Paris)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:69065",
+      "name": "Mitry - Claye (Mitry-Mory)"
+     }
+    },
+    {
+     "lineId": "line:IDFM:C01743",
+     "from": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:474151",
+      "name": "Châtelet - Les Halles (Paris)"
+     },
+     "to": {
+      "type": "stop_area",
+      "id": "stop_area:IDFM:73699",
+      "name": "Aéroport CDG (Terminal 2) - TGV (Tremblay-en-France)"
+     }
+    }
+   ]
+  },
+  {
+   "id": "07d465f5-d8b2-4107-9948-46ae6da421d1",
+   "applicationPeriods": [
+    {
+     "begin": "20261204T124056",
+     "end": "20261205T043000"
+    }
+   ],
+   "lastUpdate": "20261204T124410",
+   "cause": "PERTURBATION",
+   "severity": "PERTURBEE",
+   "tags": [
+    "Actualité"
+   ],
+   "title": "Métro 7B : Incident d'exploitation - Trafic perturbé",
+   "message": "<p>Le trafic est perturbé sur toute la ligne en raison d'un incident d'exploitation à Pré-Saint-Gervais .</p>",
+   "shortMessage": "Trafic perturbé"
+  },
+  {
+   "id": "3f0f6f60-88f5-4889-9ead-e5fa465ae1ed",
+   "applicationPeriods": [
+    {
+     "begin": "20261127T132800",
+     "end": "20261211T235900"
+    }
+   ],
+   "lastUpdate": "20261127T132820",
+   "cause": "INFORMATION",
+   "severity": "INFORMATION",
+   "title": "☕Terminus Café - Novembre 2026",
+   "message": "<p>Chers Voyageurs,&nbsp;</p><p>&nbsp;</p><p>Votre édition de Novembre est malheureusement annulée.&nbsp;</p><p>&nbsp;</p><p>Celle-ci aura lieu le <strong>vendredi 11/12</strong> <strong>de 15h00 à 17h00 en station d'Evry-Courcouronnes</strong>, venez échanger, partager et rencontrer nos équipes.</p><p>&nbsp;</p><p>Vos trajets méritent un temps d'échange.&nbsp;</p><p>&nbsp;</p><p>On vous attend nombreux !</p><p>&nbsp;</p><p>L'Equipe du T12</p>"
+  },
+  {
+   "id": "d96fb26e-44de-4cfa-a407-5baabb65fa53",
+   "applicationPeriods": [
+    {
+     "begin": "20261026T040000",
+     "end": "20261219T030000"
+    }
+   ],
+   "lastUpdate": "20261204T114211",
+   "cause": "TRAVAUX",
+   "severity": "BLOQUANTE",
+   "title": "Bus 71 : Travaux - Arrêt(s) non desservi(s)",
+   "message": "<p>La ligne 71 est déviée : les arrêts situés entre Manin et Ourcq - Jean Jaurès ne sont plus desservis en direction de Porte de la Villette. Reprise estimée : samedi 19 décembre 2026, à partir de 03h00. Raison : travaux.</p>",
+   "shortMessage": "Arrêt(s) non desservi(s)"
+  },
+  {
+   "id": "bb234c5c-3c54-4987-aa40-2089365b2360",
+   "applicationPeriods": [
+    {
+     "begin": "20261006T080000",
+     "end": "20271130T235900"
+    }
+   ],
+   "lastUpdate": "20261005T102442",
+   "cause": "TRAVAUX",
+   "severity": "BLOQUANTE",
+   "tags": [
+    "Actualité"
+   ],
+   "title": "Territoire Mantois - Travaux Mantes-la-Jolie",
+   "message": "<p>En raison de travaux sur le boulevard Calmette à Mantes-la-Jolie, l'arrêt Mantes Station - Calmette ne sera pas desservi :</p><p>Du mardi 06 octobre 2026 jusqu’à la fin des travaux.</p><p>&nbsp;</p><p>Veuillez vous reporter à l’arrêt Victor Hugo situé boulevard Duhamel (ligne 5404) uniquement en direction de Paris / Les Mureaux.</p><p>&nbsp;</p><p>Merci de votre compréhension.</p>"
+  }
+ ],
+ "lines": [
+  {
+   "id": "line:IDFM:C01635",
+   "name": "N151",
+   "shortName": "N151",
+   "mode": "Bus",
+   "networkId": "network:IDFM:1052",
+   "impactedObjects": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C01635",
+     "name": "N151",
+     "disruptionIds": [
+      "943205c7-2e10-4031-ae5e-97108e7be80b",
+      "bb234c5c-3c54-4987-aa40-2089365b2360"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:28427",
+     "name": "Porte Maillot - Grande Armée",
+     "disruptionIds": [
+      "a835af6e-0d79-406a-818b-117eff18f704"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:13656",
+     "name": "Mantes Station - Calmette",
+     "disruptionIds": [
+      "bb234c5c-3c54-4987-aa40-2089365b2360",
+      "943205c7-2e10-4031-ae5e-97108e7be80b"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:427820",
+     "name": "Porte Maillot - Grande Armée",
+     "disruptionIds": [
+      "d7a133b4-5860-4d39-83b7-d3ca959678ec"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:13655",
+     "name": "Mantes Station - Calmette",
+     "disruptionIds": [
+      "943205c7-2e10-4031-ae5e-97108e7be80b",
+      "bb234c5c-3c54-4987-aa40-2089365b2360"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "line:IDFM:C01371",
+   "name": "1",
+   "shortName": "1",
+   "mode": "Metro",
+   "networkId": "network:IDFM:Operator_100",
+   "impactedObjects": [
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:22075",
+     "name": "Tuileries",
+     "disruptionIds": [
+      "886052fb-bf66-423f-ab68-14578d9b04f8"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:463041",
+     "name": "Tuileries",
+     "disruptionIds": [
+      "886052fb-bf66-423f-ab68-14578d9b04f8"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "line:IDFM:C01387",
+   "name": "7B",
+   "shortName": "7B",
+   "mode": "Metro",
+   "networkId": "network:IDFM:Operator_100",
+   "impactedObjects": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C01387",
+     "name": "7B",
+     "disruptionIds": [
+      "730b947a-e424-4473-b421-05ecdc2f75c6",
+      "07d465f5-d8b2-4107-9948-46ae6da421d1"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "line:IDFM:C01383",
+   "name": "13",
+   "shortName": "13",
+   "mode": "Metro",
+   "networkId": "network:IDFM:Operator_100",
+   "impactedObjects": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C01383",
+     "name": "13",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:495051",
+     "name": "Carrefour Pleyel",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:463207",
+     "name": "Les Agnettes",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:463301",
+     "name": "Saint-Denis - Porte de Paris",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:462952",
+     "name": "Guy Môquet",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:462951",
+     "name": "Porte de Saint-Ouen",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:22227",
+     "name": "La Fourche",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:462953",
+     "name": "Gabriel Péri",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:463086",
+     "name": "Mairie de Clichy",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:463212",
+     "name": "Mairie de Saint-Ouen",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:462975",
+     "name": "La Fourche",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:478395",
+     "name": "La Fourche",
+     "disruptionIds": [
+      "71772e1c-87c9-4495-9d05-664fb5914fda"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "line:IDFM:C02529",
+   "name": "T12",
+   "shortName": "T12",
+   "mode": "Tramway",
+   "networkId": "network:IDFM:Operator_1047",
+   "impactedObjects": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C02529",
+     "name": "T12",
+     "disruptionIds": [
+      "3f0f6f60-88f5-4889-9ead-e5fa465ae1ed"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "line:IDFM:C01743",
+   "name": "B",
+   "shortName": "B",
+   "mode": "RapidTransit",
+   "networkId": "network:IDFM:71",
+   "impactedObjects": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C01743",
+     "name": "B",
+     "disruptionIds": [
+      "b41001d7-01eb-47fb-9435-a48f5ad597cf",
+      "89063746-a8b7-416d-8555-f652a1d106a2",
+      "fe668353-1b21-4d5e-961a-83d256bf8f33",
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:monomodalStopPlace:43071",
+     "name": "Aulnay-sous-Bois",
+     "disruptionIds": [
+      "89063746-a8b7-416d-8555-f652a1d106a2",
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55",
+      "fe668353-1b21-4d5e-961a-83d256bf8f33"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:monomodalStopPlace:462394",
+     "name": "Gare du Nord",
+     "disruptionIds": [
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55",
+      "fe668353-1b21-4d5e-961a-83d256bf8f33"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:monomodalStopPlace:43164",
+     "name": "Mitry - Claye",
+     "disruptionIds": [
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55",
+      "fe668353-1b21-4d5e-961a-83d256bf8f33"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:monomodalStopPlace:47878",
+     "name": "Parc des Expositions",
+     "disruptionIds": [
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55",
+      "fe668353-1b21-4d5e-961a-83d256bf8f33",
+      "89063746-a8b7-416d-8555-f652a1d106a2"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:monomodalStopPlace:43122",
+     "name": "Drancy",
+     "disruptionIds": [
+      "fe668353-1b21-4d5e-961a-83d256bf8f33",
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:monomodalStopPlace:46163",
+     "name": "Le Blanc-Mesnil",
+     "disruptionIds": [
+      "fe668353-1b21-4d5e-961a-83d256bf8f33",
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:monomodalStopPlace:43231",
+     "name": "Le Bourget",
+     "disruptionIds": [
+      "fe668353-1b21-4d5e-961a-83d256bf8f33",
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:monomodalStopPlace:43140",
+     "name": "La Courneuve - Aubervilliers",
+     "disruptionIds": [
+      "fe668353-1b21-4d5e-961a-83d256bf8f33",
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:monomodalStopPlace:45102",
+     "name": "Châtelet - Les Halles",
+     "disruptionIds": [
+      "fe668353-1b21-4d5e-961a-83d256bf8f33",
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:monomodalStopPlace:58793",
+     "name": "Villepinte",
+     "disruptionIds": [
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55",
+      "fe668353-1b21-4d5e-961a-83d256bf8f33",
+      "89063746-a8b7-416d-8555-f652a1d106a2"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:monomodalStopPlace:43194",
+     "name": "Sevran - Livry",
+     "disruptionIds": [
+      "fe668353-1b21-4d5e-961a-83d256bf8f33",
+      "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "line:IDFM:C01110",
+   "name": "75",
+   "shortName": "75",
+   "mode": "Bus",
+   "networkId": "network:IDFM:1094",
+   "impactedObjects": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C01110",
+     "name": "75",
+     "disruptionIds": [
+      "532cfcf6-c729-40f5-b4be-7bff00d421dd",
+      "6102965c-ad53-4147-af3e-5ddf2ab3bb60",
+      "2ff24373-961c-4aa3-8cb9-1d3f524f3019"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:24848",
+     "name": "D'Hautpoul",
+     "disruptionIds": [
+      "d96fb26e-44de-4cfa-a407-5baabb65fa53"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:24845",
+     "name": "Secrétan - Buttes Chaumont",
+     "disruptionIds": [
+      "532cfcf6-c729-40f5-b4be-7bff00d421dd",
+      "5b14accf-5576-484d-a06d-44897c66db68"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:24841",
+     "name": "La Verrerie",
+     "disruptionIds": [
+      "ca9091d4-a5ff-4a1b-ac17-73ca1be06ca8"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:24800",
+     "name": "Archives - Haudriettes",
+     "disruptionIds": [
+      "ca9091d4-a5ff-4a1b-ac17-73ca1be06ca8"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:30134",
+     "name": "Mathurin Moreau - Simon Bolivar",
+     "disruptionIds": [
+      "5b14accf-5576-484d-a06d-44897c66db68",
+      "532cfcf6-c729-40f5-b4be-7bff00d421dd"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:24806",
+     "name": "Colonel Fabien",
+     "disruptionIds": [
+      "532cfcf6-c729-40f5-b4be-7bff00d421dd"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:24799",
+     "name": "Archives - Rambuteau",
+     "disruptionIds": [
+      "ca9091d4-a5ff-4a1b-ac17-73ca1be06ca8"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:24843",
+     "name": "Square du Temple",
+     "disruptionIds": [
+      "ca9091d4-a5ff-4a1b-ac17-73ca1be06ca8"
+     ]
+    },
+    {
+     "type": "stop_point",
+     "id": "stop_point:IDFM:24853",
+     "name": "Jean Menans - Buttes Chaumont",
+     "disruptionIds": [
+      "532cfcf6-c729-40f5-b4be-7bff00d421dd"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "line:IDFM:C00024",
+   "name": "3109",
+   "shortName": "3109",
+   "mode": "Bus",
+   "networkId": "network:IDFM:1070",
+   "impactedObjects": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C00024",
+     "name": "3109",
+     "disruptionIds": [
+      "96f06ddb-f897-438c-95ea-a42a93743f15"
+     ]
+    }
+   ]
+  }
+ ],
+ "lastUpdatedDate": "2026-12-04T12:00:15.137Z"
+}

@@ -151,8 +151,12 @@ export class Prim {
     for (const result of results) {
       if (result.status === 'fulfilled') for (const entry of result.value) map.set(entry.key, entry);
     }
-    // Les autres lignes (bus…) une par une, vingt au plus.
-    for (const id of wanted.filter((id) => !map.has(id)).slice(0, 20)) {
+    // Les autres lignes (bus…) : dans l'info trafic de toutes les lignes s'il y en a une, sinon une par une (vingt au plus).
+    for (const id of wanted.filter((id) => !map.has(id))) {
+      const entry = this.bulk?.entree(id);
+      if (entry) map.set(entry.key, entry);
+    }
+    for (const id of wanted.filter((id) => !map.has(id) && !this.bulk?.pret).slice(0, 20)) {
       try {
         for (const entry of parseLines(await this.get(`v2/navitia/lines/${encodeURIComponent(id)}?depth=0`), 'bus')) map.set(entry.key, entry);
       } catch {

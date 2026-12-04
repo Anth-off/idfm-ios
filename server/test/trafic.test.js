@@ -1,0 +1,157 @@
+// L'info trafic de toutes les lignes : lecture de vraies réponses de PRIM (sonde du 4 décembre 2026, 13 h), état de
+// chaque ligne, détail, API, et alertes des lignes de bus sans requête ligne par ligne.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import { AppleAuth } from '../src/apple.js';
+import { createApp } from '../src/app.js';
+import { openStore } from '../src/db.js';
+import { Prim } from '../src/prim.js';
+import { InfoTrafic, detailLigne, etatLigne, lireInfoTrafic, texteBrut, titreCourt } from '../src/trafic.js';
+
+const reponse = JSON.parse(readFileSync(new URL('./fixtures/info-trafic.json', import.meta.url), 'utf8'));
+const A_13H = Date.parse('2026-12-04T12:00:00Z');
+const A_16H30 = Date.parse('2026-12-04T15:30:00Z');
+const M13 = 'line:IDFM:C01383', M1 = 'line:IDFM:C01371', M7B = 'line:IDFM:C01387', RERB = 'line:IDFM:C01743', T12 = 'line:IDFM:C02529';
+
+test('textes : HTML de PRIM nettoyé, titre sans le nom de la ligne', () => {
+  const bus = reponse.disruptions.find((d) => d.title.includes('3109'));
+  const texte = texteBrut(bus.message);
+  assert.match(texte, /En raison de la fermeture de la rue du Limondin/);
+  assert.doesNotMatch(texte, /<|&nbsp;|style=/);
+  assert.equal(texteBrut('<p>Ligne&nbsp;13&#160;: trafic <b>perturbé</b></p><p>Reprise vers 18 h.</p>'), 'Ligne 13 : trafic perturbé\nReprise vers 18 h.');
+  assert.equal(titreCourt('Métro 13 : Incident technique sur un train - Trafic perturbé'), 'Incident technique sur un train - Trafic perturbé');
+  assert.equal(titreCourt('RER B: Mouvement Social Local Samedi 5 et dimanche 6 décembre'), 'Mouvement Social Local Samedi 5 et dimanche 6 décembre');
+  assert.equal(titreCourt('Tramway T4 - Travaux : Trafic interrompu'), 'Travaux : Trafic interrompu');
+  assert.equal(titreCourt('⚠🚍 Lignes 3109, 3146 - Du 08 au 09 décembre 2026'), 'Du 08 au 09 décembre 2026');
+  assert.equal(titreCourt('Ligne J : réduction de l’offre de transport'), 'réduction de l’offre de transport');
+  assert.equal(titreCourt('☕Terminus Café - Novembre 2026'), 'Terminus Café - Novembre 2026');
+});
+
+test('état des lignes : toute la ligne, arrêts non desservis, à venir, simples informations', () => {
+  const { lignes, perturbations } = lireInfoTrafic(reponse);
+  const etat = (id, t) => etatLigne(lignes.get(id), perturbations, t);
+
+  const m13 = etat(M13, A_13H);
+  assert.equal(m13.level, 'disrupted');
+  assert.equal(m13.title, 'Incident technique sur un train - Trafic perturbé');
+  assert.equal(m13.mode, 'metro');
+  assert.equal(m13.code, '13');
+
+  // Métro 1 : un arrêt fermé à partir de 17 h (heure de Paris) ; la ligne roule.
+  assert.deepEqual([etat(M1, A_13H).level, etat(M1, A_13H).partial, etat(M1, A_13H).upcoming], ['normal', false, 1]);
+  const m1 = etat(M1, A_16H30 + 3_600_000);
+  assert.deepEqual([m1.level, m1.partial], ['normal', true]);
+  assert.match(m1.title, /Arrêt non desservi/);
+
+  assert.equal(etat(M7B, A_13H).level, 'disrupted');
+  // RER B : grève annoncée pour le week-end, rien en cours à 13 h.
+  const rerb = etat(RERB, A_13H);
+  assert.equal(rerb.level, 'normal');
+  assert.ok(rerb.upcoming >= 1);
+  // T12 : une simple information, jamais une perturbation.
+  const t12 = etat(T12, A_13H);
+  assert.deepEqual([t12.level, t12.infos, t12.active], ['normal', 1, 0]);
+});
+
+test('détail d\'une ligne : en cours d\'abord, puis à venir, dates ISO, arrêts touchés', () => {
+  const { lignes, perturbations } = lireInfoTrafic(reponse);
+  const detail = detailLigne(lignes.get(M7B), perturbations, A_13H);
+  assert.ok(detail.length >= 1);
+  assert.equal(detail[0].active, true);
+  assert.equal(detail[0].level, 'disrupted');
+  assert.match(detail[0].periods[0].begin, /^2026-12-04T\d\d:\d\d:\d\dZ$/);
+  const rerb = detailLigne(lignes.get(RERB), perturbations, A_13H);
+  const greve = rerb.find((d) => /Mouvement Social/i.test(d.title));
+  assert.ok(greve, 'la grève à venir est dans le détail');
+  assert.equal(greve.active, false);
+  assert.ok(rerb.some((d) => d.stops.length > 0), 'les arrêts non desservis sont nommés');
+  assert.ok(rerb.findIndex((d) => d.active) <= 0, 'ce qui est en cours passe avant');
+});
+
+function infoTrafic(now = A_13H) {
+  const trafic = new InfoTrafic({ apiKey: 'cle', now: () => now, couleurs: (id) => (id === M13 ? { color: '82C8E6', textColor: '000000' } : null) });
+  trafic.charger(reponse);
+  return trafic;
+}
+
+test('lecture de PRIM : une requête, gardée si PRIM ne répond plus', async () => {
+  const appels = [];
+  let panne = false;
+  const trafic = new InfoTrafic({
+    apiKey: 'cle', now: () => A_13H, log: () => {},
+    fetch: async (url, init) => {
+      appels.push({ url: String(url), cle: init.headers.apikey });
+      if (panne) throw new Error('réseau');
+      return new Response(JSON.stringify(reponse), { status: 200 });
+    },
+  });
+  await trafic.refresh();
+  assert.equal(appels.length, 1);
+  assert.match(appels[0].url, /disruptions_bulk\/disruptions\/v2$/);
+  assert.equal(appels[0].cle, 'cle');
+  panne = true;
+  await trafic.refresh();
+  assert.ok(trafic.pret, 'l\'info d\'avant sert encore');
+  const resume = trafic.resume();
+  assert.ok(resume.lines.find((l) => l.id === M13));
+  assert.match(resume.updatedAt, /Z$/);
+});
+
+async function demarrer(traffic) {
+  const store = openStore(':memory:');
+  const apple = new AppleAuth({ clientIds: ['app'], fetch: async () => new Response('{}') });
+  const server = createServer(createApp({ store, apple, traffic }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return { base, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+test('API : toutes les lignes, le détail d\'une ligne, publique et en cache une minute', async (t) => {
+  const s = await demarrer(infoTrafic());
+  t.after(s.close);
+  const toutes = await fetch(`${s.base}/v1/traffic`);
+  assert.equal(toutes.status, 200);
+  assert.equal(toutes.headers.get('cache-control'), 'public, max-age=60');
+  const corps = await toutes.json();
+  const m13 = corps.lines.find((l) => l.id === M13);
+  assert.deepEqual([m13.level, m13.color, m13.textColor, m13.modeName], ['disrupted', '82C8E6', '000000', 'Métro']);
+  assert.ok(corps.lines.some((l) => l.mode === 'bus'), 'les bus aussi');
+
+  const ligne = await (await fetch(`${s.base}/v1/traffic/line?id=${encodeURIComponent(M13)}`)).json();
+  assert.equal(ligne.line.code, '13');
+  assert.equal(ligne.disruptions[0].active, true);
+  assert.equal(ligne.disruptions[0].wholeLine, true);
+  const inconnue = await (await fetch(`${s.base}/v1/traffic/line?id=line:IDFM:C99999`)).json();
+  assert.deepEqual([inconnue.line, inconnue.disruptions], [null, []]);
+  assert.equal((await fetch(`${s.base}/v1/traffic/line?id=../../etc`)).status, 400);
+});
+
+test('API : sans clé PRIM, l\'info trafic est indisponible (503)', async (t) => {
+  const s = await demarrer(null);
+  t.after(s.close);
+  const reponseVide = await fetch(`${s.base}/v1/traffic`);
+  assert.equal(reponseVide.status, 503);
+  assert.equal((await reponseVide.json()).error.code, 'traffic_unavailable');
+});
+
+test('alertes : les lignes de bus viennent de l\'info trafic, sans requête ligne par ligne', async () => {
+  const appels = [];
+  const prim = new Prim({
+    apiKey: 'cle', now: () => A_13H,
+    fetch: async (url) => {
+      appels.push(String(url));
+      return new Response(JSON.stringify({ lines: [], disruptions: [] }), { status: 200 });
+    },
+  });
+  prim.bulk = infoTrafic();
+  const bus = 'line:IDFM:C01635';
+  const statuts = await prim.statuses([bus, M13]);
+  assert.ok(statuts.has(bus), 'le N151 vient de l\'info trafic');
+  assert.ok(!appels.some((u) => u.includes('C01635')), 'aucune requête pour cette ligne');
+  const m13 = statuts.get(M13);
+  assert.equal(m13.line.code, '13');
+  assert.equal(m13.disruptions[0].level, 'disrupted');
+  assert.ok(m13.disruptions[0].periods[0].begin < A_13H);
+});

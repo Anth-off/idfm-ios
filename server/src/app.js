@@ -78,7 +78,7 @@ export function cleanProbe(body, nowMs) {
  * @param {import('./db.js').Store} deps.store
  * @param {import('./apple.js').AppleAuth} deps.apple
  */
-export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, config = {}, now = () => Date.now(), log = () => {} }) {
+export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, traffic = null, config = {}, now = () => Date.now(), log = () => {} }) {
   // Le site web (app web et son API) : servi à la même adresse que l'API des comptes et le relais.
   const site = web ?? createWeb({ relay, appToken: config.appToken ?? null, config, now, log });
   const sessionDays = config.sessionDays ?? 180;
@@ -378,6 +378,19 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       return { status: 200, body: { report: after } };
     },
 
+    // Info trafic de toutes les lignes, bus compris (PRIM « Info trafic », relue toutes les 2 minutes) : publique.
+    'GET /v1/traffic': () => {
+      if (!traffic?.pret) throw new HTTPError(503, 'traffic_unavailable', 'Info trafic indisponible pour le moment');
+      return { status: 200, body: traffic.resume(), cache: 'public, max-age=60' };
+    },
+
+    'GET /v1/traffic/line': (req, url) => {
+      const id = url.searchParams.get('id') ?? '';
+      if (!/^line:[A-Za-z0-9:_.-]{1,80}$/.test(id)) throw new HTTPError(400, 'invalid_line', 'Ligne invalide');
+      if (!traffic?.pret) throw new HTTPError(503, 'traffic_unavailable', 'Info trafic indisponible pour le moment');
+      return { status: 200, body: traffic.ligne(id), cache: 'public, max-age=60' };
+    },
+
     // Notifications : l'iPhone donne son jeton (ou le retire).
     'POST /v1/devices': async (req) => {
       const { user } = authenticate(req);
@@ -627,7 +640,7 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
         res.writeHead(status);
         res.end();
       } else {
-        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': result.cache ?? 'no-store' });
         res.end(JSON.stringify(result.body));
       }
     } catch (error) {
