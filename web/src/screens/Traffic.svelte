@@ -26,8 +26,9 @@
   const feed = $derived(traffic.feed);
   const searching = $derived(query.trim().length > 0);
   const results = $derived(searching ? T.searchLines(statuses ?? [], feed, query) : []);
-  // En tête : les lignes interrompues ou perturbées (état officiel), et les incidents du jour de l'info trafic.
-  const alerts = $derived((statuses ?? []).filter((s) => s.level !== 'normal' || isNews(s.line)));
+  // En tête : les lignes interrompues ou perturbées (l'info trafic d'abord, l'état officiel sinon), et les incidents du
+  // jour. Des arrêts fermés seulement (une gare en travaux pour des mois) : la ligne reste dans sa grille, en orange.
+  const alerts = $derived((statuses ?? []).filter((s) => T.levelOf(s.line, s, feed) !== 'normal' || isNews(s.line)));
   const buses = $derived(feed ? T.current(feed, ['bus', 'cable', 'other'], now).slice(0, 40) : []);
   const perturbed = $derived(T.perturbed(statuses ?? [], feed).length);
 

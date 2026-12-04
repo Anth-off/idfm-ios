@@ -43,11 +43,27 @@ export function texteBrut(html) {
 
 /** Le titre sans le nom de la ligne devant (« Métro 13 : Incident… » → « Incident… »), la ligne étant déjà affichée. */
 export function titreCourt(titre) {
-  const sans = String(titre ?? '')
+  return sansNomDeLigne(titre) || String(titre ?? '').trim();
+}
+
+/** Le titre sans emoji ni nom de ligne devant ; vide quand le titre n'est que ça (« Ligne H : »). */
+function sansNomDeLigne(titre) {
+  return String(titre ?? '')
     .replace(/^[\p{Extended_Pictographic}️‍\s]+/u, '')
     .replace(/^(m[ée]tro|rer|ligne|lignes|bus|tramway|tram|noctilien|transilien)\s*[A-Z0-9]{1,5}(\s*,\s*[A-Z0-9]{1,5})*\s*[:\-–]\s*/iu, '')
     .trim();
-  return sans || String(titre ?? '').trim();
+}
+
+/** La première phrase d'un message (« Le trafic est ralenti entre … dans les 2 sens. »), 160 caractères au plus. */
+export function premierePhrase(message) {
+  const ligne = String(message ?? '').split('\n').map((l) => l.trim()).find(Boolean);
+  if (!ligne) return null;
+  const fin = ligne.search(/[.!?](\s|$)/);
+  const phrase = fin >= 0 ? ligne.slice(0, fin + 1) : ligne;
+  if (phrase.length <= 160) return phrase;
+  const debut = phrase.slice(0, 159);
+  const espace = debut.lastIndexOf(' ');
+  return `${(espace > 100 ? debut.slice(0, espace) : debut).replace(/[\s,;:–-]+$/, '')}…`;
 }
 
 const iso = (ms) => (ms === null || ms === undefined ? null : new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z'));
@@ -60,9 +76,12 @@ export function lireInfoTrafic(body) {
       .map((p) => ({ debut: parisTime(p.begin), fin: parisTime(p.end) }))
       .filter((p) => p.debut !== null && p.fin !== null && p.fin > p.debut)
       .sort((a, b) => a.debut - b.debut);
-    const titre = String(brute.title ?? '').trim();
+    const brut = String(brute.title ?? '').trim();
     const resume = brute.shortMessage ? String(brute.shortMessage).trim() : null;
-    const texte = `${resume ?? ''} ${titre}`;
+    const texte = `${resume ?? ''} ${brut}`;
+    const message = texteBrut(brute.message);
+    // Un titre réduit au nom de la ligne (« Ligne H : ») : la première phrase du message en tient lieu.
+    const titre = sansNomDeLigne(brut) ? brut : [brut, premierePhrase(message) ?? resume].filter(Boolean).join(' ');
     let niveau = NIVEAUX[brute.severity] ?? 'info';
     if (SANS_TEMPS_REEL.test(texte)) niveau = 'info';
     else if (niveau === 'blocked' && DEVIATION.test(texte) && !/interrompu/i.test(texte)) niveau = 'disrupted';
@@ -74,8 +93,8 @@ export function lireInfoTrafic(body) {
       cause: cause === 'disruption' && TRAVAUX.test(texte) ? 'works' : cause,
       titre,
       resume,
-      nature: nature(resume, titre),
-      message: texteBrut(brute.message),
+      nature: nature(resume, brut),
+      message,
       periodes,
       majLe: parisTime(brute.lastUpdate),
       actualite: (brute.tags ?? []).includes('Actualité'),

@@ -26,7 +26,7 @@ struct TrafficSummary: View {
                 ProgressView().tint(Theme.muted)
             default:
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 34, maximum: 40), spacing: 8)], alignment: .leading, spacing: 8) {
-                    ForEach(Array(model.statuses.enumerated()), id: \.element.id) { index, status in
+                    ForEach(Array(model.shownStatuses.enumerated()), id: \.element.id) { index, status in
                         StatusBadge(status: status)
                             .popIn(index)
                     }
@@ -248,23 +248,19 @@ struct TrafficView: View {
         model.statuses.first { AppModel.sameLine($0.line, line) }
     }
 
-    /// L'état officiel s'il signale quelque chose, sinon l'info trafic de toutes les lignes (bus, arrêts fermés, à venir).
+    /// L'info trafic de toutes les lignes d'abord (incident du moment, arrêts fermés, à venir), l'état officiel s'il est
+    /// seul à signaler quelque chose ou s'il dit la ligne interrompue (voir TrafficRow).
     private func describe(_ line: LineInfo, status: LineStatus?) -> RowInfo {
-        if let status, status.level != .normal {
-            return RowInfo(headline: TrafficText.label(status.level).capitalized, details: status.messages, tint: color(status.level))
+        let row = TrafficRow.describe(line, status: status, feed: model.trafficFeed)
+        return RowInfo(headline: row.headline, details: row.details, tint: Self.tint(row.tone))
+    }
+
+    static func tint(_ tone: TrafficRow.Tone) -> Color {
+        switch tone {
+        case .normal: return Theme.live
+        case .warning: return Theme.warning
+        case .blocked: return Theme.blocked
         }
-        if let feed = model.trafficFeed?.line(for: line) {
-            if feed.level != .normal {
-                return RowInfo(headline: feed.summary, details: feed.title.map { [$0] } ?? [], tint: feed.works ? Theme.warning : color(feed.level))
-            }
-            if feed.partial {
-                return RowInfo(headline: feed.summary, details: feed.title.map { [$0] } ?? [], tint: Theme.warning)
-            }
-            if feed.upcoming > 0 {
-                return RowInfo(headline: String(localized: "Trafic normal"), details: [feed.summary], tint: Theme.live)
-            }
-        }
-        return RowInfo(headline: String(localized: "Trafic normal"), details: status?.messages ?? [], tint: Theme.live)
     }
 
     private func lineRow(_ line: LineInfo, status: LineStatus?) -> some View {
@@ -316,14 +312,6 @@ struct TrafficView: View {
                     reports.removeAll { $0.key == report.key }
                 }
             }
-        }
-    }
-
-    private func color(_ level: TrafficLevel) -> Color {
-        switch level {
-        case .normal: return Theme.live
-        case .disrupted: return Theme.warning
-        case .blocked: return Theme.blocked
         }
     }
 }

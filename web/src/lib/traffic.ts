@@ -233,12 +233,30 @@ export interface RowInfo {
   tone: Tone;
 }
 
-/** L'état officiel s'il signale quelque chose, sinon l'info trafic de toutes les lignes (bus, arrêts fermés, à venir). */
+/**
+ * L'état officiel, s'il passe avant l'info trafic (sinon null). L'info trafic est relue toutes les deux minutes, met un
+ * incident avant des travaux et voit les tronçons et les arrêts ; l'état officiel ne voit que ce qui touche toute la
+ * ligne et peut garder de vieux travaux en tête (RER C, le 4 décembre : « Saint-Michel » affiché pendant une panne de
+ * signalisation). Il ne passe devant que si l'info trafic ne dit rien de la ligne en ce moment, ou s'il la dit
+ * interrompue et pas elle.
+ */
+export function officialFirst(status: LineStatus | null, found: TrafficLine | null): LineStatus | null {
+  if (!status || status.level === 'normal') return null;
+  if (!found || !isAffectedNow(found)) return status;
+  return status.level === 'blocked' && found.level !== 'blocked' ? status : null;
+}
+
+/** Ce qu'une ligne affiche (onglet Trafic, recherche) : l'info trafic d'abord, l'état officiel sinon. */
 export function describe(line: LineKey, status: LineStatus | null, feed: TrafficFeed | null): RowInfo {
-  if (status && status.level !== 'normal') {
-    return { headline: status.level === 'blocked' ? 'Trafic interrompu' : 'Trafic perturbé', details: status.messages, tone: tone(status.level) };
+  return describeLine(status, lineFor(feed, line));
+}
+
+/** Pareil, avec la ligne de l'info trafic déjà trouvée (la page d'une ligne a la sienne, plus fraîche). */
+export function describeLine(status: LineStatus | null, found: TrafficLine | null): RowInfo {
+  const official = officialFirst(status, found);
+  if (official) {
+    return { headline: official.level === 'blocked' ? 'Trafic interrompu' : 'Trafic perturbé', details: official.messages, tone: tone(official.level) };
   }
-  const found = lineFor(feed, line);
   if (found) {
     const details = found.title ? [capitalize(found.title)] : [];
     if (found.level !== 'normal') return { headline: summary(found), details, tone: found.works ? 'warning' : tone(found.level) };
@@ -248,9 +266,17 @@ export function describe(line: LineKey, status: LineStatus | null, feed: Traffic
   return { headline: 'Trafic normal', details: status?.messages ?? [], tone: 'live' };
 }
 
-/** Les lignes (de l'état officiel) interrompues ou perturbées : d'après l'état officiel, ou l'info trafic. */
+/** Le niveau d'une ligne, avec la même priorité : des arrêts fermés seulement, ce n'est pas une ligne perturbée. */
+export function levelOf(line: LineKey, status: LineStatus | null, feed: TrafficFeed | null): TrafficLevel {
+  const found = lineFor(feed, line);
+  const official = officialFirst(status, found);
+  if (official) return official.level;
+  return found && isAffectedNow(found) ? found.level : 'normal';
+}
+
+/** Les lignes (de l'état officiel) interrompues ou perturbées, avec la même priorité que ce qu'elles affichent. */
 export function perturbed(statuses: LineStatus[], feed: TrafficFeed | null): LineStatus[] {
-  return statuses.filter((s) => s.level !== 'normal' || (lineFor(feed, s.line)?.level ?? 'normal') !== 'normal');
+  return statuses.filter((s) => levelOf(s.line, s, feed) !== 'normal');
 }
 
 // --- Le détail d'une ligne ------------------------------------------------------------------------

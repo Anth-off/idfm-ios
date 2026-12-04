@@ -29,19 +29,26 @@
     id, code, mode, modeName: '', color: '8A93A3', textColor: 'FFFFFF', direction: '', name: T.displayName({ mode, code, modeName: '' }),
   }));
 
+  // Même priorité que l'onglet Trafic : l'info trafic d'abord, l'état officiel s'il est seul à signaler quelque chose.
+  const official = $derived(T.officialFirst(status, feedLine));
   const headline = $derived.by(() => {
-    if (status && status.level !== 'normal') return status.level === 'blocked' ? 'Trafic interrompu' : 'Trafic perturbé';
+    if (official) return official.level === 'blocked' ? 'Trafic interrompu' : 'Trafic perturbé';
     if (feedLine && (T.isAffectedNow(feedLine) || feedLine.upcoming > 0)) return T.summary(feedLine);
     return 'Trafic normal';
   });
   const headTone = $derived.by((): T.Tone => {
-    if (status && status.level !== 'normal') return T.tone(status.level);
+    if (official) return T.tone(official.level);
     if (feedLine) {
-      if (feedLine.level === 'blocked') return 'blocked';
-      if (T.isAffectedNow(feedLine)) return 'warning';
+      if (feedLine.level !== 'normal') return feedLine.works ? 'warning' : T.tone(feedLine.level);
+      if (feedLine.partial) return 'warning';
       if (feedLine.upcoming > 0) return 'muted';
     }
     return 'live';
+  });
+  /** Sous le titre : ce qui se passe, d'où vient le titre. */
+  const heroDetail = $derived.by(() => {
+    if (official) return official.messages[0] ?? null;
+    return feedLine?.title && headTone !== 'live' && headTone !== 'muted' ? T.capitalize(feedLine.title) : null;
   });
 
   const ongoing = $derived(detail ? T.currentOf(detail) : []);
@@ -151,7 +158,7 @@
     <LineBadge {line} size="xl" />
     <div class="hero-text">
       <strong class="headline {headTone}">{headline}</strong>
-      {#if feedLine?.title && headTone !== 'live' && headTone !== 'muted'}<p class="secondary">{T.capitalize(feedLine.title)}</p>{/if}
+      {#if heroDetail}<p class="secondary">{heroDetail}</p>{/if}
     </div>
   </div>
 

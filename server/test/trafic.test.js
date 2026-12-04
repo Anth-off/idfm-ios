@@ -8,7 +8,7 @@ import { AppleAuth } from '../src/apple.js';
 import { createApp } from '../src/app.js';
 import { openStore } from '../src/db.js';
 import { Prim } from '../src/prim.js';
-import { InfoTrafic, detailLigne, etatLigne, lireInfoTrafic, texteBrut, titreCourt } from '../src/trafic.js';
+import { InfoTrafic, detailLigne, etatLigne, lireInfoTrafic, premierePhrase, texteBrut, titreCourt } from '../src/trafic.js';
 
 const reponse = JSON.parse(readFileSync(new URL('./fixtures/info-trafic.json', import.meta.url), 'utf8'));
 const A_13H = Date.parse('2026-12-04T12:00:00Z');
@@ -28,6 +28,30 @@ test('textes : HTML de PRIM nettoyé, titre sans le nom de la ligne', () => {
   assert.equal(titreCourt('⚠🚍 Lignes 3109, 3146 - Du 08 au 09 décembre 2026'), 'Du 08 au 09 décembre 2026');
   assert.equal(titreCourt('Ligne J : réduction de l’offre de transport'), 'réduction de l’offre de transport');
   assert.equal(titreCourt('☕Terminus Café - Novembre 2026'), 'Terminus Café - Novembre 2026');
+});
+
+test('un titre réduit au nom de la ligne (« Ligne H : ») : la première phrase du message le remplace', () => {
+  const brute = {
+    id: 'h1', cause: 'PERTURBATION', severity: 'PERTURBEE', title: 'Ligne H :', shortMessage: 'Trafic perturbé',
+    message: '<p>Le trafic est ralenti entre Paris Gare du Nord et Pontoise dans les 2 sens.<br><br>Motif : accident à un passage à niveau.</p>',
+    applicationPeriods: [{ begin: '20261204T175956', end: '20261204T200000' }], lastUpdate: '20261204T180257',
+  };
+  const ligne = { id: 'line:IDFM:C01737', shortName: 'H', mode: 'LocalTrain', impactedObjects: [{ type: 'line', disruptionIds: ['h1'] }] };
+  const { lignes, perturbations } = lireInfoTrafic({ disruptions: [brute], lines: [ligne] });
+  const h = etatLigne(lignes.get('line:IDFM:C01737'), perturbations, Date.parse('2026-12-04T18:30:00Z'));
+  assert.equal(h.level, 'disrupted');
+  assert.equal(h.title, 'Le trafic est ralenti entre Paris Gare du Nord et Pontoise dans les 2 sens.');
+  // Sans message : le message court.
+  const sans = lireInfoTrafic({ disruptions: [{ ...brute, message: '' }], lines: [ligne] });
+  assert.equal(sans.perturbations.get('h1').titre, 'Ligne H : Trafic perturbé');
+  // Un vrai titre ne change pas.
+  const vrai = lireInfoTrafic({ disruptions: [{ ...brute, title: 'Ligne H : accident à un passage à niveau' }], lines: [ligne] });
+  assert.equal(vrai.perturbations.get('h1').titre, 'Ligne H : accident à un passage à niveau');
+  assert.equal(premierePhrase('Trafic interrompu entre A et B. Reprise vers 19 h.'), 'Trafic interrompu entre A et B.');
+  assert.equal(premierePhrase('\nSans point final'), 'Sans point final');
+  assert.equal(premierePhrase(''), null);
+  const longue = premierePhrase(`Le trafic est perturbé ${'entre deux gares de la ligne '.repeat(10)}.`);
+  assert.ok(longue.length <= 160 && longue.endsWith('…'), longue);
 });
 
 test('état des lignes : toute la ligne, arrêts non desservis, à venir, simples informations', () => {

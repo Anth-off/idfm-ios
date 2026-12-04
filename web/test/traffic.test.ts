@@ -78,7 +78,7 @@ test("la recherche du site : l'état officiel d'abord, puis l'info trafic, sans 
   assert.deepEqual(T.searchLines(statuses, feed, '1').map((l) => l.name).slice(0, 2), ['Métro 13', 'Métro 14']);
 });
 
-test("ce qu'une ligne affiche : l'état officiel, sinon l'info trafic", () => {
+test("ce qu'une ligne affiche : l'info trafic d'abord, l'état officiel s'il est seul ou plus grave", () => {
   const m13 = line('13', 'metro', 'line:IDFM:C01383');
   assert.deepEqual(T.describe(m13, { line: m13, level: 'blocked', messages: ['Accident'] }, feed), { headline: 'Trafic interrompu', details: ['Accident'], tone: 'blocked' });
   assert.deepEqual(T.describe(m13, { line: m13, level: 'normal', messages: [] }, feed),
@@ -95,6 +95,23 @@ test("ce qu'une ligne affiche : l'état officiel, sinon l'info trafic", () => {
   const statuses = ['7B', '13', '14'].map((code) => ({ line: line(code, 'metro'), level: code === '13' ? 'disrupted' as const : 'normal' as const, messages: [] }));
   assert.deepEqual(T.perturbed(statuses, feed).map((s) => s.line.code), ['7B', '13']);
   assert.deepEqual(T.perturbed(statuses, null).map((s) => s.line.code), ['13']);
+
+  // RER C, le 4 décembre à 18 h 42 : l'état officiel ne voyait que les travaux de Saint-Michel, l'info trafic avait la
+  // panne de signalisation depuis 18 h 15. L'incident passe devant.
+  const travaux = { line: m13, level: 'disrupted' as const, messages: ['Saint-Michel du 14/09 au 19/12.'] };
+  assert.deepEqual(T.describe(m13, travaux, feed), { headline: 'Trafic perturbé', details: ['Incident technique sur un train - Trafic perturbé'], tone: 'warning' });
+  assert.equal(T.levelOf(m13, travaux, feed), 'disrupted');
+  // Des arrêts fermés seulement : « Arrêts non desservis », pas une ligne perturbée.
+  const n151 = line('N151', 'bus', 'line:IDFM:C01635');
+  assert.equal(T.describe(n151, { line: n151, level: 'disrupted', messages: ['Arrêt Châtelet fermé'] }, feed).headline, 'Arrêts non desservis');
+  assert.equal(T.levelOf(n151, { line: n151, level: 'disrupted', messages: [] }, feed), 'normal');
+  // L'info trafic ne dit rien de la ligne en ce moment (à venir seulement, ou absente) : l'état officiel.
+  const rerB = line('B', 'rer', 'line:IDFM:C01743');
+  assert.deepEqual(T.describe(rerB, { line: rerB, level: 'disrupted', messages: ['Grève'] }, feed), { headline: 'Trafic perturbé', details: ['Grève'], tone: 'warning' });
+  assert.equal(T.levelOf(line('14', 'metro'), { line: line('14', 'metro'), level: 'blocked', messages: [] }, feed), 'blocked');
+  // La page d'une ligne passe sa propre ligne de l'info trafic (plus fraîche) : même règle.
+  assert.equal(T.describeLine(travaux, find('13')).details[0], 'Incident technique sur un train - Trafic perturbé');
+  assert.equal(T.describeLine(travaux, null).details[0], 'Saint-Michel du 14/09 au 19/12.');
 });
 
 test("le détail d'une ligne : en cours, à venir, et les arrêts fermés en orange", () => {

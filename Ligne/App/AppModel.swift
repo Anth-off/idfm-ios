@@ -210,7 +210,7 @@ final class AppModel {
             lastSentArrival: trip.lastSentArrival
         )
         session.community = communityHooks()
-        session.trafficStatuses = { [weak self] in await self?.feedStatuses() ?? [] }
+        session.trafficFeed = { [weak self] in await self?.currentTrafficFeed() }
         session.crowd = crowdClient
         session.onEnded = endedHandler(for: session)
         guidance = session
@@ -292,8 +292,14 @@ final class AppModel {
         sortedJourneys.first { $0.id == selectedJourneyID } ?? sortedJourneys.first
     }
 
+    /// L'état des lignes tel qu'affiché : l'info trafic d'abord (plus fraîche, un incident avant de vieux travaux),
+    /// l'état officiel sinon (voir TrafficRow).
+    var shownStatuses: [LineStatus] {
+        TrafficRow.merged(statuses, feed: trafficFeed)
+    }
+
     var worstStatuses: [LineStatus] {
-        statuses.filter { $0.level != .normal }.sorted { $0.level > $1.level }
+        shownStatuses.filter { $0.level != .normal }.sorted { $0.level > $1.level }
     }
 
     // MARK: Actions
@@ -404,12 +410,11 @@ final class AppModel {
         MyLines.from(TripHistory.shared.trips, now: Date())
     }
 
-    /// Pendant le guidage : les lignes perturbées d'après l'info trafic de toutes les lignes (les bus surtout, absents
-    /// de l'état officiel des lignes).
-    func feedStatuses() async -> [LineStatus] {
-        guard !isDemo else { return [] }
+    /// Pendant le guidage : l'info trafic de toutes les lignes, relue si elle date (rien en démo).
+    func currentTrafficFeed() async -> TrafficFeed? {
+        guard !isDemo else { return nil }
         await refreshTrafficFeed()
-        return trafficFeed?.lines.filter { $0.level != .normal }.map(\.status) ?? []
+        return trafficFeed
     }
 
     func refreshTraffic() async {
@@ -422,6 +427,8 @@ final class AppModel {
         } catch {
             trafficLoad = .failed(error.localizedDescription)
         }
+        // L'info trafic de toutes les lignes passe avant l'état officiel (accueil, badge de l'onglet, plan B).
+        await refreshTrafficFeed()
     }
 
     func startGuidance(_ journey: Journey) {
@@ -429,7 +436,7 @@ final class AppModel {
         guidance?.stop()
         let session = GuidanceSession(journey: journey, service: service, location: location, motion: motion, voice: voice, shareClient: shareClient)
         session.community = communityHooks()
-        session.trafficStatuses = { [weak self] in await self?.feedStatuses() ?? [] }
+        session.trafficFeed = { [weak self] in await self?.currentTrafficFeed() }
         session.crowd = crowdClient
         session.onEnded = endedHandler(for: session)
         guidance = session

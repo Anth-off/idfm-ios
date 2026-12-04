@@ -94,20 +94,25 @@ struct LineTrafficView: View {
         return model.trafficFeed?.line(for: line)
     }
 
+    /// Même priorité que l'onglet Trafic : l'info trafic d'abord, l'état officiel s'il est seul à signaler quelque
+    /// chose ou s'il dit la ligne interrompue (voir TrafficRow).
+    private var row: TrafficRow {
+        TrafficRow.describe(status: officialStatus, found: feedLine)
+    }
+
+    /// Rien en ce moment, des perturbations à venir : « Perturbation à venir », en gris (la page les détaille).
+    private var onlyUpcoming: Bool {
+        guard let feed = feedLine, TrafficRow.officialFirst(officialStatus, feed) == nil else { return false }
+        return !feed.isAffectedNow && feed.upcoming > 0
+    }
+
     private var headline: String {
-        if let status = officialStatus, status.level != .normal { return TrafficText.label(status.level).capitalized }
-        if let feed = feedLine, feed.isAffectedNow || feed.upcoming > 0 { return feed.summary }
-        return String(localized: "Trafic normal")
+        if onlyUpcoming, let feed = feedLine { return feed.summary }
+        return row.headline
     }
 
     private var headlineColor: Color {
-        if let status = officialStatus, status.level != .normal { return status.level == .blocked ? Theme.blocked : Theme.warning }
-        if let feed = feedLine {
-            if feed.level == .blocked { return Theme.blocked }
-            if feed.isAffectedNow { return Theme.warning }
-            if feed.upcoming > 0 { return Theme.muted }
-        }
-        return Theme.live
+        onlyUpcoming ? Theme.muted : TrafficView.tint(row.tone)
     }
 
     /// Rien d'annoncé : ni perturbation, ni information, ni message officiel.

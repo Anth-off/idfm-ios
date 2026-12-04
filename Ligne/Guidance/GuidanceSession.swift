@@ -84,7 +84,7 @@ final class GuidanceSession: Identifiable {
 
     @ObservationIgnored var community: CommunityHooks?
     /// L'info trafic de toutes les lignes (bus compris) : complète l'état officiel des lignes pendant le trajet.
-    @ObservationIgnored var trafficStatuses: (@MainActor () async -> [LineStatus])?
+    @ObservationIgnored var trafficFeed: (@MainActor () async -> TrafficFeed?)?
     /// Partage à bord : la position de la rame part au serveur (sans identifiant), sauf si le voyageur l'a désactivé.
     @ObservationIgnored var crowd: CrowdClient?
     @ObservationIgnored private var crowdRecorder = CrowdRecorder()
@@ -1512,13 +1512,11 @@ final class GuidanceSession: Identifiable {
         guard progress.phase != .arrived, Date().timeIntervalSince(statusesFetchedAt) >= 600 else { return }
         statusesFetchedAt = Date()
         let official = try? await service.lineStatuses()
-        let extra: [LineStatus] = await trafficStatuses?() ?? []
-        guard official != nil || !extra.isEmpty else { return }
-        // L'état officiel d'abord ; l'info trafic de toutes les lignes ajoute les autres (bus…).
-        var statuses = official ?? []
-        for status in extra where !statuses.contains(where: { $0.line.id != nil && $0.line.id == status.line.id }) {
-            statuses.append(status)
-        }
+        let feed = await trafficFeed?()
+        guard official != nil || feed != nil else { return }
+        // L'info trafic d'abord (un incident avant de vieux travaux), l'état officiel s'il est seul à signaler quelque
+        // chose ; l'info trafic ajoute les autres lignes (bus…).
+        let statuses = TrafficRow.journeyStatuses(official: official ?? [], feed: feed)
         let remaining = journey.legs.filter { $0.kind == .transit && $0.arrival > now }.compactMap(\.line)
         let affected: [(LineInfo, LineStatus)] = remaining.compactMap { line in
             // Les bus seulement par leur identifiant : plusieurs réseaux ont leur ligne 1.
