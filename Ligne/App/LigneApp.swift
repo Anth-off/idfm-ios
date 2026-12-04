@@ -29,7 +29,40 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(WelcomeView.seenKey) private var welcomeSeen = false
+    @AppStorage(WhatsNewView.seenKey) private var whatsNewSeen = ""
     @State private var tab = ScreenshotMode.initialTab
+    @State private var update = AppUpdate()
+    @State private var shownSheet: StartSheet?
+
+    /// Les fenêtres de démarrage, une à la fois.
+    private enum StartSheet: String, Identifiable {
+        case welcome, whatsNew, update
+        var id: String { rawValue }
+    }
+
+    /// Dans l'ordre : la présentation (premier lancement), les nouveautés (après une mise à jour), puis une nouvelle
+    /// version sur l'App Store. Jamais pendant un trajet guidé : elles attendent l'arrivée.
+    private var startSheet: StartSheet? {
+        guard model.guidance == nil else { return nil }
+        if !welcomeSeen { return .welcome }
+        if WhatsNewView.isPending(welcomeSeen: welcomeSeen, seenVersion: whatsNewSeen) { return .whatsNew }
+        if update.available != nil { return .update }
+        return nil
+    }
+
+    /// Une fenêtre fermée d'un glissement compte comme lue (nouveautés) ou reportée (mise à jour).
+    private func finish(_ sheet: StartSheet) {
+        switch sheet {
+        case .welcome:
+            welcomeSeen = true
+            // Première installation : les nouveautés de cette version ne sont pas des nouveautés.
+            whatsNewSeen = WhatsNewView.version
+        case .whatsNew:
+            whatsNewSeen = WhatsNewView.version
+        case .update:
+            update.snooze()
+        }
+    }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -92,6 +125,7 @@ struct RootView: View {
         // De retour à l'écran après l'arrière-plan : position, temps réel et carte à jour tout de suite.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                Task { await update.check() }
                 Statistiques.appDidBecomeActive()
                 Statistiques.screen(Statistiques.tabName(tab))
                 model.resumeActiveTripIfNeeded()
@@ -121,16 +155,32 @@ struct RootView: View {
             model.account.checkAppleCredential()
             if model.account.isSignedIn { Task { await model.account.enableNotifications() } }
         }
-        // Premier lancement : la présentation, puis la demande de localisation.
-        .sheet(isPresented: Binding(
-            get: { !welcomeSeen && model.guidance == nil },
-            set: { presented in if !presented { welcomeSeen = true } }
-        )) {
-            WelcomeView {
-                welcomeSeen = true
-                model.location.requestAccess()
+        // Premier lancement : la présentation, puis la demande de localisation. Après une mise à jour : les nouveautés.
+        // Version App Store dépassée : la fenêtre de mise à jour.
+        .sheet(item: Binding(
+            get: { shownSheet },
+            set: { sheet in
+                if sheet == nil, let current = shownSheet { finish(current) }
+                shownSheet = sheet
             }
-            .interactiveDismissDisabled()
+        )) { sheet in
+            switch sheet {
+            case .welcome:
+                WelcomeView {
+                    finish(.welcome)
+                    model.location.requestAccess()
+                }
+                .interactiveDismissDisabled()
+            case .whatsNew:
+                WhatsNewView { finish(.whatsNew) }
+            case .update:
+                if let listing = update.available {
+                    UpdateAvailableView(listing: listing, onUpdate: { update.openStore() }, onLater: { update.snooze() })
+                }
+            }
         }
+        .onAppear { shownSheet = startSheet }
+        .onChange(of: startSheet) { _, next in shownSheet = next }
+        .task { await update.check() }
     }
 }

@@ -7,11 +7,13 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @AppStorage(GuidanceSession.senderKey) private var senderName = ""
-    @AppStorage(CrowdSharing.enabledKey) private var crowdSharing = false
+    // Coché par défaut : la position de la rame aide les autres voyageurs, sauf si on le décoche.
+    @AppStorage(CrowdSharing.enabledKey) private var crowdSharing = CrowdSharing.enabledByDefault
     // Même clé que UsageStats (LigneCore) : acceptées par défaut, anonymes.
     @AppStorage("stats.enabled") private var statsEnabled = true
     @State private var showSafety = false
     @AppStorage(WelcomeView.seenKey) private var welcomeSeen = true
+    @AppStorage(WhatsNewView.seenKey) private var whatsNewSeen = ""
     @State private var showProfile = false
     @AppStorage(AlertSettings.enabledKey) private var alertsEnabled = true
     @AppStorage(AlertSettings.departureKey) private var departureReminder = false
@@ -182,7 +184,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Aider les autres voyageurs")
                 } footer: {
-                    Text("Pendant un trajet guidé, quand le GPS capte (bus, tram, RER ou train en surface), Mon Réseau IDF envoie la position de votre véhicule avec sa ligne et sa direction, sans votre compte ni identifiant de l'iPhone : un numéro tiré au hasard pour chaque section du trajet. Le serveur s'en sert quelques minutes pour placer le véhicule à sa vraie position sur la carte et corriger les horaires de ceux qui l'attendent, puis l'oublie. Rien n'est envoyé hors d'un trajet guidé, ni sous terre.")
+                    Text("Activé par défaut. Pendant un trajet guidé, quand le GPS capte (bus, tram, RER ou train en surface), Mon Réseau IDF envoie la position de votre véhicule avec sa ligne et sa direction, sans votre compte ni identifiant de l'iPhone : un numéro tiré au hasard pour chaque section du trajet. Le serveur s'en sert quelques minutes pour placer le véhicule à sa vraie position sur la carte et corriger les horaires de ceux qui l'attendent, puis l'oublie. Rien n'est envoyé hors d'un trajet guidé, ni sous terre.")
                 }
             }
 
@@ -266,6 +268,9 @@ struct SettingsView: View {
                 }
                 .padding(.vertical, 4)
                 Button("Revoir la présentation") { welcomeSeen = false }
+                if WhatsNewView.isPending(welcomeSeen: true, seenVersion: "") {
+                    Button("Nouveautés de la version \(WhatsNewView.version)") { whatsNewSeen = "" }
+                }
                 LabeledContent("Position utilisée", value: model.location.isGuiding ? String(localized: "oui, trajet guidé en cours") : String(localized: "non"))
                 if model.guidance != nil {
                     Button("Arrêter le trajet en cours", role: .destructive) { model.stopGuidance() }

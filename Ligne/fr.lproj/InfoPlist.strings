@@ -2,6 +2,6 @@
 "NSMotionUsageDescription" = "Sous terre, sans GPS, Mon Réseau IDF compte vos pas pour savoir quand vous descendez de la rame.";
 "NSCalendarsFullAccessUsageDescription" = "Mon Réseau IDF lit l'heure et le lieu de vos prochains rendez-vous pour vous dire quand partir. Rien n'est envoyé.";
 "NSCalendarsUsageDescription" = "Mon Réseau IDF lit l'heure et le lieu de vos prochains rendez-vous pour vous dire quand partir. Rien n'est envoyé.";
-"NSLocationWhenInUseUsageDescription" = "Mon Réseau IDF utilise votre position pour partir d'où vous êtes et vous guider pendant le trajet.";
+"NSLocationWhenInUseUsageDescription" = "Mon Réseau IDF utilise votre position pour partir d'où vous êtes et vous guider pendant le trajet. À bord, la position du véhicule, sans identifiant, améliore la carte en direct (désactivable dans Réglages).";
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "Mon Réseau IDF continue de suivre votre trajet écran verrouillé pour mettre à jour l'écran de verrouillage.";
 "Guidage" = "Mon Réseau IDF a besoin de votre position exacte pour vous guider jusqu'au bon quai.";

@@ -97,7 +97,7 @@ struct WelcomeView: View {
                 Image(systemName: "hand.raised.fill")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.position)
-                Text("Votre position sert seulement à vous guider. Vos trajets restent sur votre iPhone, sauf si vous vous connectez pour les retrouver partout.")
+                Text("Votre position sert à vous guider ; à bord, celle de votre véhicule, sans identifiant, améliore la carte en direct pour tous. Vos trajets restent sur votre iPhone, sauf si vous vous connectez pour les retrouver partout.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.faint)
                     .multilineTextAlignment(.center)

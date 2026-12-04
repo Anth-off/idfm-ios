@@ -83,7 +83,7 @@ final class GuidanceSession: Identifiable {
     }
 
     @ObservationIgnored var community: CommunityHooks?
-    /// Partage à bord : la position de la rame part au serveur (sans identifiant), si le voyageur l'a accepté.
+    /// Partage à bord : la position de la rame part au serveur (sans identifiant), sauf si le voyageur l'a désactivé.
     @ObservationIgnored var crowd: CrowdClient?
     @ObservationIgnored private var crowdRecorder = CrowdRecorder()
     /// Réponse donnée pendant ce trajet (la carte de la question disparaît tout de suite).
@@ -651,7 +651,8 @@ final class GuidanceSession: Identifiable {
         Task.detached(priority: .utility) { try? await crowd.send(probe) }
     }
 
-    /// À bord, la première fois : proposer le partage (une seule fois ; la réponse se change dans Réglages).
+    /// À bord, la première fois : dire que la position est partagée (activé par défaut), avec « Ne pas partager » ;
+    /// une seule fois, le réglage se change ensuite dans Réglages.
     var asksCrowdSharing: Bool {
         crowd != nil && !isDemo && !crowdAnswered && !CrowdSharing.wasAsked && progress.phase == .riding
     }

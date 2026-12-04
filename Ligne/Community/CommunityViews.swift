@@ -136,7 +136,8 @@ struct TipPromptCard: View {
     }
 }
 
-/// Proposé une fois, à bord : partager la position de la rame pour la carte et les horaires de tous.
+/// Une fois, à bord : la position de la rame est partagée (activé par défaut) pour la carte et les horaires de tous ;
+/// « Ne pas partager » l'arrête tout de suite.
 struct CrowdPromptCard: View {
     let line: LineInfo?
     let onAnswer: (Bool) -> Void
@@ -149,19 +150,19 @@ struct CrowdPromptCard: View {
                     .foregroundStyle(Theme.live)
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Aider les autres voyageurs ?")
+                    Text("Vous aidez les autres voyageurs")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.text)
-                    Text("Pendant vos trajets guidés, partagez la position de \(line.map { "ce \($0.displayName)" } ?? "votre véhicule") quand le GPS capte : il apparaît à sa vraie place sur la carte et ses horaires sont corrigés pour ceux qui l'attendent. Sans votre compte ni identifiant de l'iPhone, oublié après quelques minutes.")
+                    Text("Pendant vos trajets guidés, la position de \(line.map { "ce \($0.displayName)" } ?? "votre véhicule") est partagée quand le GPS capte : il apparaît à sa vraie place sur la carte et ses horaires sont corrigés pour ceux qui l'attendent. Sans votre compte ni identifiant de l'iPhone, oublié après quelques minutes. Modifiable dans Réglages.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             HStack(spacing: 8) {
-                Button("Partager") { onAnswer(true) }
+                Button("D'accord") { onAnswer(true) }
                     .buttonStyle(ChipButtonStyle())
-                Button("Non merci") { onAnswer(false) }
+                Button("Ne pas partager") { onAnswer(false) }
                     .buttonStyle(ChipButtonStyle())
                 Spacer(minLength: 0)
             }

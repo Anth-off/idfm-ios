@@ -216,6 +216,8 @@ struct StatistiquesView: View {
         "guidage_arrivee": "Guidages jusqu'à l'arrivée", "plan_b": "Plan B (ligne évitée)", "plan_b_alerte": "Plan B depuis une alerte",
         "partage_trajet": "Trajets partagés", "affluence": "Affluence signalée", "signalement": "Signalements",
         "connexion": "Connexions", "compte_cree": "Comptes créés", "rentre_ce_soir": "« Je rentre ce soir »",
+        "nouveautes": "Nouveautés de la version", "mise_a_jour": "Fenêtre « Nouvelle version »",
+        "maj_app_store": "Mise à jour ouverte dans l'App Store", "maj_plus_tard": "Mise à jour reportée",
     ]
 }
 #endif

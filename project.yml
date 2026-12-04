@@ -15,7 +15,7 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: $(LIGNE_TEAM_ID)
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.1"
+    MARKETING_VERSION: "1.2"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
 
@@ -59,7 +59,7 @@ targets:
         NSCalendarsFullAccessUsageDescription: Mon Réseau IDF lit l'heure et le lieu de vos prochains rendez-vous pour vous dire quand partir. Rien n'est envoyé.
         NSCalendarsUsageDescription: Mon Réseau IDF lit l'heure et le lieu de vos prochains rendez-vous pour vous dire quand partir. Rien n'est envoyé.
         NSSupportsLiveActivities: true
-        NSLocationWhenInUseUsageDescription: Mon Réseau IDF utilise votre position pour partir d'où vous êtes et vous guider pendant le trajet.
+        NSLocationWhenInUseUsageDescription: Mon Réseau IDF utilise votre position pour partir d'où vous êtes et vous guider pendant le trajet. À bord, la position du véhicule, sans identifiant, améliore la carte en direct (désactivable dans Réglages).
         NSLocationAlwaysAndWhenInUseUsageDescription: Mon Réseau IDF continue de suivre votre trajet écran verrouillé pour mettre à jour l'écran de verrouillage.
         NSLocationTemporaryUsageDescriptionDictionary:
           Guidage: Mon Réseau IDF a besoin de votre position exacte pour vous guider jusqu'au bon quai.

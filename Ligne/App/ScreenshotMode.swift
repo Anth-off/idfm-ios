@@ -31,6 +31,7 @@ enum ScreenshotMode {
         guard isActive else { return }
         let defaults = UserDefaults.standard
         defaults.set(true, forKey: WelcomeView.seenKey)
+        defaults.set(WhatsNewView.version, forKey: WhatsNewView.seenKey)
         defaults.set(true, forKey: "calendar.offered")
         if !model.forceDemo { model.forceDemo = true }
         model.origin = DemoService.oberkampf

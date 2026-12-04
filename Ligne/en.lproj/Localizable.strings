@@ -399,8 +399,8 @@
 "Passe validé : vous êtes descendu." = "Pass validated: you got off.";
 "Pendant l'utilisation" = "While using the app";
 "Pendant le guidage, Mon Réseau IDF note sur votre iPhone les positions données par iOS (GPS, Wi-Fi, antennes), les capteurs et ses décisions. Rien n'est envoyé : si un trajet se passe mal, partagez ce journal pour qu'on corrige la détection sur un vrai trajet.\n\nPasse Navigo dans le Wallet de l'iPhone : Mon Réseau IDF peut savoir quand vous validez au portique. Dans l'app Raccourcis › Automatisation › + › Transaction, choisissez votre carte Navigo, « Exécuter immédiatement », puis l'action « Validation au portique Navigo » de Mon Réseau IDF. iOS ne la déclenche pas toujours en mode Express : la ligne ci-dessus montre si elle arrive." = "During guidance, Mon Réseau IDF records on your iPhone the positions given by iOS (GPS, Wi-Fi, cell towers), the sensors and its decisions. Nothing is sent: if a trip goes wrong, share this log so we can fix the detection on a real trip.\n\nNavigo pass in the iPhone Wallet: Mon Réseau IDF can know when you tap in at the gate. In the Shortcuts app › Automation › + › Transaction, choose your Navigo card, “Run Immediately”, then the Mon Réseau IDF action “Navigo gate validation”. iOS doesn't always trigger it in Express mode: the line above shows whether it arrives.";
-"Pendant un trajet guidé, quand le GPS capte (bus, tram, RER ou train en surface), Mon Réseau IDF envoie la position de votre véhicule avec sa ligne et sa direction, sans votre compte ni identifiant de l'iPhone : un numéro tiré au hasard pour chaque section du trajet. Le serveur s'en sert quelques minutes pour placer le véhicule à sa vraie position sur la carte et corriger les horaires de ceux qui l'attendent, puis l'oublie. Rien n'est envoyé hors d'un trajet guidé, ni sous terre." = "During a guided trip, when GPS is available (bus, tram, RER or train above ground), Mon Réseau IDF sends your vehicle's position with its line and direction, without your account or any iPhone identifier: just a random number for each section of the trip. The server uses it for a few minutes to place the vehicle at its real position on the map and correct the times for people waiting for it, then forgets it. Nothing is sent outside a guided trip, or underground.";
-"Pendant vos trajets guidés, partagez la position de %@ quand le GPS capte : il apparaît à sa vraie place sur la carte et ses horaires sont corrigés pour ceux qui l'attendent. Sans votre compte ni identifiant de l'iPhone, oublié après quelques minutes." = "During your guided trips, share the position of %@ when GPS is available: it shows at its real place on the map and its times are corrected for people waiting for it. Without your account or any iPhone identifier, forgotten after a few minutes.";
+"Activé par défaut. Pendant un trajet guidé, quand le GPS capte (bus, tram, RER ou train en surface), Mon Réseau IDF envoie la position de votre véhicule avec sa ligne et sa direction, sans votre compte ni identifiant de l'iPhone : un numéro tiré au hasard pour chaque section du trajet. Le serveur s'en sert quelques minutes pour placer le véhicule à sa vraie position sur la carte et corriger les horaires de ceux qui l'attendent, puis l'oublie. Rien n'est envoyé hors d'un trajet guidé, ni sous terre." = "On by default. During a guided trip, when GPS is available (bus, tram, RER or train above ground), Mon Réseau IDF sends your vehicle's position with its line and direction, without your account or any iPhone identifier: just a random number for each section of the trip. The server uses it for a few minutes to place the vehicle at its real position on the map and correct the times for people waiting for it, then forgets it. Nothing is sent outside a guided trip, or underground.";
+"Pendant vos trajets guidés, la position de %@ est partagée quand le GPS capte : il apparaît à sa vraie place sur la carte et ses horaires sont corrigés pour ceux qui l'attendent. Sans votre compte ni identifiant de l'iPhone, oublié après quelques minutes. Modifiable dans Réglages." = "During your guided trips, the position of %@ is shared when GPS is available: it shows at its real place on the map and its times are corrected for people waiting for it. Without your account or any iPhone identifier, forgotten after a few minutes. You can change this in Settings.";
 "Perturbations sur mes trajets habituels" = "Disruptions on my usual trips";
 "Placez le repère où vous voulez" = "Place the pin wherever you want";
 "Plan B : éviter %@" = "Plan B: avoid %@";
@@ -575,7 +575,7 @@
 "Votre identifiant Apple n'est plus lié à l'app : reconnectez-vous." = "Your Apple ID is no longer linked to the app: sign in again.";
 "Votre jour : le %@." = "Your day: %@.";
 "Votre position" = "Your position";
-"Votre position sert seulement à vous guider. Vos trajets restent sur votre iPhone, sauf si vous vous connectez pour les retrouver partout." = "Your location is only used to guide you. Your trips stay on your iPhone, unless you sign in to get them everywhere.";
+"Votre position sert à vous guider ; à bord, celle de votre véhicule, sans identifiant, améliore la carte en direct pour tous. Vos trajets restent sur votre iPhone, sauf si vous vous connectez pour les retrouver partout." = "Your location is used to guide you; on board, your vehicle's position, without any identifier, improves the live map for everyone. Your trips stay on your iPhone, unless you sign in to get them everywhere.";
 "Votre profil" = "Your profile";
 "Votre rythme" = "Your rhythm";
 "Votre titre de transport" = "Your travel pass";
@@ -673,3 +673,24 @@
 /* Statistiques d'utilisation anonymes. */
 "Statistiques d'utilisation" = "Usage statistics";
 "Pour savoir combien de personnes utilisent l'app et ce qui leur sert : première ouverture, durée d'utilisation, écrans et fonctions utilisés, rattachés à un numéro tiré au hasard, jamais à votre compte. Ni position, ni recherche. Désactivées, tout ce qui vient de votre iPhone est effacé." = "To know how many people use the app and what helps them: first opening, time spent, screens and features used, tied to a random number, never to your account. No location, no searches. When turned off, everything from your iPhone is erased.";
+
+/* Version 1.2 : nouveautés, mise à jour de l'App Store, partage à bord activé par défaut. */
+"Votre rame aide les autres voyageurs" = "Your train helps other riders";
+"Pendant un trajet guidé, sa position est partagée automatiquement, sans votre compte ni identifiant : elle apparaît à sa vraie place sur la carte et ses horaires sont corrigés pour tous. Désactivable dans Réglages." = "During a guided trip, its position is shared automatically, without your account or any identifier: it shows at its real place on the map and its times are corrected for everyone. You can turn this off in Settings.";
+"La carte en direct, même en cas de panne" = "The live map, even during outages";
+"Quand le flux temps réel de tout le réseau ne répond plus, les métros et les RER restent sur la carte : ils sont relus ligne par ligne." = "When the network-wide real-time feed stops responding, metros and RER trains stay on the map: they are read line by line.";
+"Toujours la dernière version" = "Always the latest version";
+"Une nouvelle version sur l'App Store ? L'app vous le dit, et vous l'installez en un geste." = "A new version on the App Store? The app tells you, and you install it in one tap.";
+"Les nouveautés à chaque mise à jour" = "What's new with every update";
+"Cet écran présente ce qui change. Revoyez-le quand vous voulez dans Réglages." = "This screen shows what has changed. See it again anytime in Settings.";
+"Tableau de bord (version de test)" = "Dashboard (test version)";
+"Combien de personnes utilisent l'app et ce qu'elles consultent : Réglages › Outils de test › Statistiques de l'app." = "How many people use the app and what they look at: Settings › Test tools › App statistics.";
+"Nouveautés de la version\n" = "What's new in version\n";
+"Nouveautés de la version %@" = "What's new in version %@";
+"Nouvelle version disponible" = "New version available";
+"La version %@ de %@ est sur l'App Store. Vous avez la version %@." = "Version %@ of %@ is on the App Store. You have version %@.";
+"Mettre à jour" = "Update";
+"Plus tard" = "Later";
+"Vous aidez les autres voyageurs" = "You're helping other riders";
+"D'accord" = "OK";
+"Ne pas partager" = "Don't share";

@@ -2,6 +2,6 @@
 "NSMotionUsageDescription" = "Underground, without GPS, Mon Réseau IDF counts your steps to know when you get off the train.";
 "NSCalendarsFullAccessUsageDescription" = "Mon Réseau IDF reads the time and place of your upcoming appointments to tell you when to leave. Nothing is sent.";
 "NSCalendarsUsageDescription" = "Mon Réseau IDF reads the time and place of your upcoming appointments to tell you when to leave. Nothing is sent.";
-"NSLocationWhenInUseUsageDescription" = "Mon Réseau IDF uses your location to start from where you are and guide you during your trip.";
+"NSLocationWhenInUseUsageDescription" = "Mon Réseau IDF uses your location to start from where you are and guide you during your trip. On board, the vehicle's position, without any identifier, improves the live map (can be turned off in Settings).";
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "Mon Réseau IDF keeps following your trip with the screen locked to update the Lock Screen.";
 "Guidage" = "Mon Réseau IDF needs your precise location to guide you to the right platform.";
