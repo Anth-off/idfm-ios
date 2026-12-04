@@ -11,6 +11,18 @@ const NIVEAUX = { BLOQUANTE: 'blocked', PERTURBEE: 'disrupted', INFORMATION: 'in
 const CAUSES = { TRAVAUX: 'works', PERTURBATION: 'disruption', INFORMATION: 'information' };
 const GRAVITE = { blocked: 2, disrupted: 1, info: 0 };
 const A_VENIR = 7 * 86_400_000;
+// Classement d'après les vrais messages de PRIM : PRIM rattache à la ligne aussi bien les fermetures d'arrêts que les
+// perturbations de toute la ligne ; le message court (« Arrêt(s) non desservi(s) », « Trafic perturbé »…) ou le titre
+// disent de quoi il s'agit.
+const ARRETS = /non\s+desservis?|arr[êe]ts?\s+(report[ée]s?|d[ée]plac[ée]s?|neutralis[ée]s?|ferm[ée]s?|supprim[ée]s?)|neutralisation\s+(de\s+l['’]\s*)?arr[êe]t|report\s+(de\s+l['’]\s*)?arr[êe]t/i;
+const TOUTE_LA_LIGNE = /trafic\s+(tr[èe]s\s+|fortement\s+)?(perturb|interrompu|ralenti)|reprise\s+progressive|train\s+stationne/i;
+// Une déviation : la ligne roule par un autre chemin, elle n'est pas interrompue.
+const DEVIATION = /d[ée]viation|d[ée]vi[ée]e?s?\b|itin[ée]raire\s+(modifi|de\s+substitution)/i;
+const TRAVAUX = /travaux|chantier|r[ée]novation|modernisation/i;
+// « Temps d'attente indisponibles » : les horaires en temps réel manquent, les bus roulent.
+const SANS_TEMPS_REEL = /temps\s+d['’]\s*attente\s+(sont\s+)?indisponibles?/i;
+// Travaux en cours depuis plus de deux jours : connus des habitués, pas d'alerte chaque matin.
+const TRAVAUX_CONNUS = 2 * 86_400_000;
 
 const ENTITES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: '’', lsquo: '‘', laquo: '«', raquo: '»',
   eacute: 'é', egrave: 'è', ecirc: 'ê', agrave: 'à', acirc: 'â', ccedil: 'ç', ocirc: 'ô', ucirc: 'û', icirc: 'î', euro: '€', hellip: '…' };
@@ -48,12 +60,21 @@ export function lireInfoTrafic(body) {
       .map((p) => ({ debut: parisTime(p.begin), fin: parisTime(p.end) }))
       .filter((p) => p.debut !== null && p.fin !== null && p.fin > p.debut)
       .sort((a, b) => a.debut - b.debut);
+    const titre = String(brute.title ?? '').trim();
+    const resume = brute.shortMessage ? String(brute.shortMessage).trim() : null;
+    const texte = `${resume ?? ''} ${titre}`;
+    let niveau = NIVEAUX[brute.severity] ?? 'info';
+    if (SANS_TEMPS_REEL.test(texte)) niveau = 'info';
+    else if (niveau === 'blocked' && DEVIATION.test(texte) && !/interrompu/i.test(texte)) niveau = 'disrupted';
+    const cause = CAUSES[brute.cause] ?? 'information';
     perturbations.set(brute.id, {
       id: brute.id,
-      niveau: NIVEAUX[brute.severity] ?? 'info',
-      cause: CAUSES[brute.cause] ?? 'information',
-      titre: String(brute.title ?? '').trim(),
-      resume: brute.shortMessage ? String(brute.shortMessage).trim() : null,
+      niveau,
+      // Les exploitants de bus classent souvent leurs travaux en « perturbation » : le titre les trahit.
+      cause: cause === 'disruption' && TRAVAUX.test(texte) ? 'works' : cause,
+      titre,
+      resume,
+      nature: nature(resume, titre),
       message: texteBrut(brute.message),
       periodes,
       majLe: parisTime(brute.lastUpdate),
@@ -63,19 +84,28 @@ export function lireInfoTrafic(body) {
   const lignes = new Map();
   for (const brute of body?.lines ?? []) {
     if (!brute?.id) continue;
-    const toute = new Set();
-    const arrets = new Map();
+    const mode = MODES[brute.mode] ?? 'other';
+    const surLaLigne = new Set();
+    const nomsArrets = new Map();
     for (const objet of brute.impactedObjects ?? []) {
       for (const id of objet.disruptionIds ?? []) {
-        if (objet.type === 'line' || objet.type === 'network') toute.add(id);
-        else if (objet.type === 'stop_point' && objet.name) {
-          if (!arrets.has(id)) arrets.set(id, []);
-          const noms = arrets.get(id);
-          if (!noms.includes(objet.name)) noms.push(objet.name);
+        if (objet.type === 'line' || objet.type === 'network') surLaLigne.add(id);
+        else if (objet.type === 'stop_point') {
+          if (!nomsArrets.has(id)) nomsArrets.set(id, []);
+          const noms = nomsArrets.get(id);
+          if (objet.name && !noms.includes(objet.name)) noms.push(objet.name);
         }
       }
     }
-    const mode = MODES[brute.mode] ?? 'other';
+    // Toute la ligne, ou seulement des arrêts (la ligne roule) : voir portee().
+    const toute = new Set();
+    const arrets = new Map();
+    for (const id of new Set([...surLaLigne, ...nomsArrets.keys()])) {
+      const p = perturbations.get(id);
+      if (!p) continue;
+      if (portee(p, surLaLigne.has(id), nomsArrets.has(id), mode) === 'ligne') toute.add(id);
+      arrets.set(id, nomsArrets.get(id) ?? []);
+    }
     lignes.set(brute.id, {
       id: brute.id,
       code: String(brute.shortName ?? brute.name ?? '?'),
@@ -83,11 +113,39 @@ export function lireInfoTrafic(body) {
       reseau: brute.networkId ?? null,
       toute,
       arrets,
-      perturbations: [...new Set([...toute, ...arrets.keys()])].filter((id) => perturbations.has(id)),
+      perturbations: [...arrets.keys()],
     });
   }
   const maj = Date.parse(body?.lastUpdatedDate ?? '');
   return { majLe: Number.isFinite(maj) ? maj : null, perturbations, lignes };
+}
+
+/** « arrets » (arrêts non desservis, déplacés), « ligne » (trafic perturbé, interrompu) ou null (on ne sait pas). */
+function nature(resume, titre) {
+  if (resume && ARRETS.test(resume)) return 'arrets';
+  if (resume && TOUTE_LA_LIGNE.test(resume)) return 'ligne';
+  if (ARRETS.test(titre)) return 'arrets';
+  if (TOUTE_LA_LIGNE.test(titre)) return 'ligne';
+  return null;
+}
+
+/**
+ * Toute la ligne (« ligne ») ou seulement des arrêts (« arrets ») : le message le dit, sinon le rattachement. Rattachée
+ * à la ligne sans arrêt : toute la ligne. À des arrêts seulement : ces arrêts. Aux deux : un tronçon perturbé (métro,
+ * RER, train : toute la ligne s'en ressent), sauf les bus « bloquants » qui, en pratique, ferment des arrêts.
+ */
+export function portee(p, surLaLigne, avecArrets, mode) {
+  if (p.nature) return p.nature;
+  if (!surLaLigne) return 'arrets';
+  if (!avecArrets) return 'ligne';
+  return mode === 'bus' && p.niveau === 'blocked' ? 'arrets' : 'ligne';
+}
+
+/** Des travaux qui perturbent la ligne depuis plus de deux jours (déviation de bus pour des mois…) : déjà connus. */
+function travauxConnus(p, maintenant) {
+  if (p.cause !== 'works' || p.niveau !== 'disrupted') return false;
+  const enCours = p.periodes.find((x) => x.debut <= maintenant && maintenant < x.fin);
+  return Boolean(enCours) && maintenant - enCours.debut > TRAVAUX_CONNUS;
 }
 
 /** En cours à `maintenant`, ou le début de sa prochaine période (dans la semaine), ou rien. */
@@ -101,7 +159,7 @@ function moment(p, maintenant) {
 
 /** L'état d'une ligne maintenant : interrompue ou perturbée (toute la ligne), arrêts non desservis, à venir. */
 export function etatLigne(ligne, perturbations, maintenant, couleur = null) {
-  let niveau = 'normal', titre = null, pire = -1, partiel = false, enCours = 0, aVenir = 0, infos = 0;
+  let niveau = 'normal', titre = null, pire = -1, partiel = false, enCours = 0, aVenir = 0, infos = 0, travaux = false, depuis = null;
   for (const id of ligne.perturbations) {
     const p = perturbations.get(id);
     const m = moment(p, maintenant);
@@ -116,10 +174,13 @@ export function etatLigne(ligne, perturbations, maintenant, couleur = null) {
     }
     enCours += 1;
     if (ligne.toute.has(id)) {
-      if (GRAVITE[p.niveau] > pire) {
+      // La plus grave ; à gravité égale, un incident passe avant des travaux.
+      if (GRAVITE[p.niveau] > pire || (GRAVITE[p.niveau] === pire && travaux && p.cause !== 'works')) {
         pire = GRAVITE[p.niveau];
         niveau = p.niveau;
         titre = titreCourt(p.titre);
+        travaux = p.cause === 'works';
+        depuis = m.periode.debut;
       }
     } else {
       partiel = true;
@@ -129,7 +190,9 @@ export function etatLigne(ligne, perturbations, maintenant, couleur = null) {
   return {
     id: ligne.id, code: ligne.code, mode: ligne.mode, modeName: NOMS_MODES[ligne.mode],
     color: couleur?.color ?? null, textColor: couleur?.textColor ?? null,
-    level: niveau, partial: partiel, title: titre, active: enCours, upcoming: aVenir, infos,
+    // since : début de la perturbation (en cours) de toute la ligne ; une vieille déviation n'est pas une nouvelle.
+    level: niveau, works: niveau !== 'normal' && travaux, since: niveau === 'normal' ? null : iso(depuis),
+    partial: partiel, title: titre, active: enCours, upcoming: aVenir, infos,
   };
 }
 
@@ -249,13 +312,14 @@ export class InfoTrafic {
    */
   entree(id) {
     if (!this.donnees) return null;
+    const maintenant = this.now();
     const ligne = this.donnees.lignes.get(id);
     if (!ligne) return null;
     const couleur = this.couleurs(id);
     return {
       key: id,
       line: { id, code: ligne.code, mode: ligne.mode, modeName: NOMS_MODES[ligne.mode], colorHex: couleur?.color ?? '8A93A3', textColorHex: couleur?.textColor ?? 'FFFFFF', direction: '' },
-      disruptions: [...ligne.toute].map((pid) => this.donnees.perturbations.get(pid)).filter(Boolean).map((p) => ({
+      disruptions: [...ligne.toute].map((pid) => this.donnees.perturbations.get(pid)).filter((p) => p && !travauxConnus(p, maintenant)).map((p) => ({
         id: p.id,
         status: null,
         effect: null,
