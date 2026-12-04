@@ -1,0 +1,466 @@
+{
+ "resume": {
+  "updatedAt": "2026-12-04T12:00:15Z",
+  "lines": [
+   {
+    "id": "line:IDFM:C01635",
+    "code": "N151",
+    "mode": "bus",
+    "modeName": "Bus",
+    "color": null,
+    "textColor": null,
+    "level": "normal",
+    "works": false,
+    "since": null,
+    "partial": true,
+    "title": "Territoire Mantois - Travaux Boulevard Calmette",
+    "active": 2,
+    "upcoming": 2,
+    "infos": 0
+   },
+   {
+    "id": "line:IDFM:C01371",
+    "code": "1",
+    "mode": "metro",
+    "modeName": "Métro",
+    "color": null,
+    "textColor": null,
+    "level": "normal",
+    "works": false,
+    "since": null,
+    "partial": false,
+    "title": null,
+    "active": 0,
+    "upcoming": 1,
+    "infos": 0
+   },
+   {
+    "id": "line:IDFM:C01387",
+    "code": "7B",
+    "mode": "metro",
+    "modeName": "Métro",
+    "color": null,
+    "textColor": null,
+    "level": "disrupted",
+    "works": false,
+    "since": "2026-12-04T11:40:56Z",
+    "partial": false,
+    "title": "Incident d'exploitation - Trafic perturbé",
+    "active": 1,
+    "upcoming": 0,
+    "infos": 0
+   },
+   {
+    "id": "line:IDFM:C01383",
+    "code": "13",
+    "mode": "metro",
+    "modeName": "Métro",
+    "color": "82C8E6",
+    "textColor": "000000",
+    "level": "disrupted",
+    "works": false,
+    "since": "2026-12-04T11:55:40Z",
+    "partial": false,
+    "title": "Incident technique sur un train - Trafic perturbé",
+    "active": 1,
+    "upcoming": 0,
+    "infos": 0
+   },
+   {
+    "id": "line:IDFM:C02529",
+    "code": "T12",
+    "mode": "tram",
+    "modeName": "Tramway",
+    "color": null,
+    "textColor": null,
+    "level": "normal",
+    "works": false,
+    "since": null,
+    "partial": false,
+    "title": null,
+    "active": 0,
+    "upcoming": 0,
+    "infos": 1
+   },
+   {
+    "id": "line:IDFM:C01743",
+    "code": "B",
+    "mode": "rer",
+    "modeName": "RER",
+    "color": null,
+    "textColor": null,
+    "level": "normal",
+    "works": false,
+    "since": null,
+    "partial": false,
+    "title": null,
+    "active": 0,
+    "upcoming": 3,
+    "infos": 0
+   },
+   {
+    "id": "line:IDFM:C01110",
+    "code": "75",
+    "mode": "bus",
+    "modeName": "Bus",
+    "color": null,
+    "textColor": null,
+    "level": "disrupted",
+    "works": true,
+    "since": "2026-09-14T02:00:00Z",
+    "partial": true,
+    "title": "travaux aux abords des points d'arrêts : service perturbé du 14/09 au 01/07",
+    "active": 4,
+    "upcoming": 2,
+    "infos": 0
+   },
+   {
+    "id": "line:IDFM:C00024",
+    "code": "3109",
+    "mode": "bus",
+    "modeName": "Bus",
+    "color": null,
+    "textColor": null,
+    "level": "normal",
+    "works": false,
+    "since": null,
+    "partial": false,
+    "title": null,
+    "active": 0,
+    "upcoming": 1,
+    "infos": 0
+   }
+  ]
+ },
+ "metro13": {
+  "updatedAt": "2026-12-04T12:00:15Z",
+  "line": {
+   "id": "line:IDFM:C01383",
+   "code": "13",
+   "mode": "metro",
+   "modeName": "Métro",
+   "color": "82C8E6",
+   "textColor": "000000",
+   "level": "disrupted",
+   "works": false,
+   "since": "2026-12-04T11:55:40Z",
+   "partial": false,
+   "title": "Incident technique sur un train - Trafic perturbé",
+   "active": 1,
+   "upcoming": 0,
+   "infos": 0
+  },
+  "disruptions": [
+   {
+    "id": "71772e1c-87c9-4495-9d05-664fb5914fda",
+    "level": "disrupted",
+    "cause": "disruption",
+    "title": "Incident technique sur un train - Trafic perturbé",
+    "fullTitle": "Métro 13 : Incident technique sur un train - Trafic perturbé",
+    "summary": "Trafic perturbé",
+    "message": "Le trafic est perturbé entre Saint-Denis – Université et La Fourche, et entre Asnières - Gennevilliers - Les Courtilles et La Fourche en raison d'un incident technique sur un train .",
+    "active": true,
+    "wholeLine": true,
+    "stops": [
+     "Carrefour Pleyel",
+     "Les Agnettes",
+     "Saint-Denis - Porte de Paris",
+     "Guy Môquet",
+     "Porte de Saint-Ouen",
+     "La Fourche",
+     "Gabriel Péri",
+     "Mairie de Clichy",
+     "Mairie de Saint-Ouen"
+    ],
+    "periods": [
+     {
+      "begin": "2026-12-04T11:55:40Z",
+      "end": "2026-12-05T03:30:00Z"
+     }
+    ],
+    "periodCount": 1,
+    "updatedAt": "2026-12-04T11:58:09Z",
+    "news": true
+   }
+  ]
+ },
+ "rerB": {
+  "updatedAt": "2026-12-04T12:00:15Z",
+  "line": {
+   "id": "line:IDFM:C01743",
+   "code": "B",
+   "mode": "rer",
+   "modeName": "RER",
+   "color": null,
+   "textColor": null,
+   "level": "normal",
+   "works": false,
+   "since": null,
+   "partial": false,
+   "title": null,
+   "active": 0,
+   "upcoming": 3,
+   "infos": 0
+  },
+  "disruptions": [
+   {
+    "id": "b41001d7-01eb-47fb-9435-a48f5ad597cf",
+    "level": "disrupted",
+    "cause": "disruption",
+    "title": "Mouvement Social Local Samedi 5 et dimanche 6 décembre",
+    "fullTitle": "RER B: Mouvement Social Local Samedi 5 et dimanche 6 décembre",
+    "summary": "Trafic fortement perturbé",
+    "message": "Période : Toute la journée\nDate : Samedi 5 et dimanche 6 décembre\nTrafic perturbé coté Nord (prévoir 3 trains sur 4) et quasi normal coté Sud.\nPour préparer votre trajet, rendez-vous la veille à 17h sur le calculateur d'itinéraires de l'appli Île-de-France Mobilités, le site Transilien.com, Ratp.fr ou votre appli de mobilités.\nAvant de vous rendre en gare, nous vous conseillons de vérifier l'horaire de vos trains.\nMotif : Mouvement Social Local.",
+    "active": false,
+    "wholeLine": true,
+    "stops": [],
+    "periods": [
+     {
+      "begin": "2026-12-05T02:00:00Z",
+      "end": "2026-12-07T02:00:00Z"
+     }
+    ],
+    "periodCount": 1,
+    "updatedAt": "2026-12-03T13:51:50Z",
+    "news": false
+   },
+   {
+    "id": "fe668353-1b21-4d5e-961a-83d256bf8f33",
+    "level": "disrupted",
+    "cause": "works",
+    "title": "Aéroport CDG2/Mitry <-> Châtelet Les H.",
+    "fullTitle": "RER B : Aéroport CDG2/Mitry <-> Châtelet Les H.",
+    "summary": "Arrêt(s) non desservi(s)",
+    "message": "Période : en semaine à partir de 22h45 (sauf jour férié).\nDates : toute l'année sauf les 25 septembre, 2 et 5 octobre et 11 et 13 novembre\nLe trafic est interrompu entre Châtelet les Halles et Aéroport Charles de Gaulle/Mitry-Claye\nUn dispositif de bus de remplacement sera mis en place au départ du Gare du Nord.\nLes horaires du calculateur d'itinéraire tiennent compte des travaux.\nMotif : travaux sur le réseau ferroviaire",
+    "active": false,
+    "wholeLine": false,
+    "stops": [
+     "Aulnay-sous-Bois",
+     "Gare du Nord",
+     "Mitry - Claye",
+     "Parc des Expositions",
+     "Drancy",
+     "Le Blanc-Mesnil",
+     "Le Bourget",
+     "La Courneuve - Aubervilliers",
+     "Châtelet - Les Halles",
+     "Villepinte",
+     "Sevran - Livry"
+    ],
+    "periods": [
+     {
+      "begin": "2026-12-04T21:45:00Z",
+      "end": "2026-12-05T02:00:00Z"
+     },
+     {
+      "begin": "2026-12-07T21:45:00Z",
+      "end": "2026-12-08T02:00:00Z"
+     }
+    ],
+    "periodCount": 2,
+    "updatedAt": "2026-10-20T11:55:00Z",
+    "news": false
+   },
+   {
+    "id": "209bc1f3-4072-4aa7-9f97-b8fcc1cefc55",
+    "level": "disrupted",
+    "cause": "works",
+    "title": "Châtelet <-> Aéroport CDG2 - Mitry - Claye 01/06-31/12",
+    "fullTitle": "RER B : Châtelet <-> Aéroport CDG2 - Mitry - Claye 01/06-31/12",
+    "summary": "Arrêt(s) non desservi(s)",
+    "message": "Période : en semaine à partir de 22h45.\nDates : du lundi 1er juin au jeudi 31 décembre\nLe trafic est interrompu entre Châtelet Les Halles et Aérop. C De Gaulle 2 et entre Châtelet Les Halles et Mitry - Claye.\nUn dispositif de bus de remplacement sera mis en place au départ du Gare du Nord.\nPour plus d'informations, consultez le site du RER B\nMotif : travaux sur le réseau ferroviaire.",
+    "active": false,
+    "wholeLine": false,
+    "stops": [
+     "Aulnay-sous-Bois",
+     "Gare du Nord",
+     "Mitry - Claye",
+     "Parc des Expositions",
+     "Drancy",
+     "Le Blanc-Mesnil",
+     "Le Bourget",
+     "La Courneuve - Aubervilliers",
+     "Châtelet - Les Halles",
+     "Villepinte",
+     "Sevran - Livry"
+    ],
+    "periods": [
+     {
+      "begin": "2026-12-06T23:00:00Z",
+      "end": "2026-12-07T02:00:00Z"
+     }
+    ],
+    "periodCount": 1,
+    "updatedAt": "2026-07-02T13:09:09Z",
+    "news": false
+   }
+  ]
+ },
+ "bus75": {
+  "updatedAt": "2026-12-04T12:00:15Z",
+  "line": {
+   "id": "line:IDFM:C01110",
+   "code": "75",
+   "mode": "bus",
+   "modeName": "Bus",
+   "color": null,
+   "textColor": null,
+   "level": "disrupted",
+   "works": true,
+   "since": "2026-09-14T02:00:00Z",
+   "partial": true,
+   "title": "travaux aux abords des points d'arrêts : service perturbé du 14/09 au 01/07",
+   "active": 4,
+   "upcoming": 2,
+   "infos": 0
+  },
+  "disruptions": [
+   {
+    "id": "2ff24373-961c-4aa3-8cb9-1d3f524f3019",
+    "level": "disrupted",
+    "cause": "works",
+    "title": "travaux aux abords des points d'arrêts : service perturbé du 14/09 au 01/07",
+    "fullTitle": "Bus 75 - travaux aux abords des points d'arrêts : service perturbé du 14/09 au 01/07",
+    "summary": "Trafic fortement perturbé",
+    "message": "En raison de travaux aux abords des points d'arrêts, le Bus 75 est perturbé du 14/09 au 01/07, prévoir . Merci de votre compréhension.",
+    "active": true,
+    "wholeLine": true,
+    "stops": [],
+    "periods": [
+     {
+      "begin": "2026-09-14T02:00:00Z",
+      "end": "2027-07-01T00:00:00Z"
+     }
+    ],
+    "periodCount": 1,
+    "updatedAt": "2026-10-15T06:48:42Z",
+    "news": false
+   },
+   {
+    "id": "d96fb26e-44de-4cfa-a407-5baabb65fa53",
+    "level": "blocked",
+    "cause": "works",
+    "title": "Travaux - Arrêt(s) non desservi(s)",
+    "fullTitle": "Bus 71 : Travaux - Arrêt(s) non desservi(s)",
+    "summary": "Arrêt(s) non desservi(s)",
+    "message": "La ligne 71 est déviée : les arrêts situés entre Manin et Ourcq - Jean Jaurès ne sont plus desservis en direction de Porte de la Villette. Reprise estimée : samedi 19 décembre 2026, à partir de 03h00. Raison : travaux.",
+    "active": true,
+    "wholeLine": false,
+    "stops": [
+     "D'Hautpoul"
+    ],
+    "periods": [
+     {
+      "begin": "2026-10-26T03:00:00Z",
+      "end": "2026-12-19T02:00:00Z"
+     }
+    ],
+    "periodCount": 1,
+    "updatedAt": "2026-12-04T10:42:11Z",
+    "news": false
+   },
+   {
+    "id": "5b14accf-5576-484d-a06d-44897c66db68",
+    "level": "blocked",
+    "cause": "works",
+    "title": "Travaux - Arrêt(s) non desservi(s)",
+    "fullTitle": "Bus 75 : Travaux - Arrêt(s) non desservi(s)",
+    "summary": "Arrêt(s) non desservi(s)",
+    "message": "La ligne 75 est déviée : les arrêts situés entre Colonel Fabien et Jean Menans - Buttes Chaumont ne sont plus desservis en direction de Porte de Pantin. Reprise estimée : lundi 31 mai 2027, à partir de 04h00. Raison : travaux.",
+    "active": true,
+    "wholeLine": false,
+    "stops": [
+     "Secrétan - Buttes Chaumont",
+     "Mathurin Moreau - Simon Bolivar"
+    ],
+    "periods": [
+     {
+      "begin": "2026-08-13T02:00:00Z",
+      "end": "2027-05-31T02:00:00Z"
+     }
+    ],
+    "periodCount": 1,
+    "updatedAt": "2026-12-04T08:36:21Z",
+    "news": false
+   },
+   {
+    "id": "532cfcf6-c729-40f5-b4be-7bff00d421dd",
+    "level": "blocked",
+    "cause": "works",
+    "title": "Travaux - Arrêt(s) non desservi(s)",
+    "fullTitle": "Bus 75 : Travaux - Arrêt(s) non desservi(s)",
+    "summary": "Arrêt(s) non desservi(s)",
+    "message": "La ligne 75 est déviée : les arrêts situés entre Colonel Fabien et Jean Menans - Buttes Chaumont ne sont plus desservis en direction de Porte de Pantin. Reprise estimée : vendredi 1 janvier 2027, à partir de 03h30. Raison : travaux.",
+    "active": true,
+    "wholeLine": false,
+    "stops": [
+     "Secrétan - Buttes Chaumont",
+     "Mathurin Moreau - Simon Bolivar",
+     "Colonel Fabien",
+     "Jean Menans - Buttes Chaumont"
+    ],
+    "periods": [
+     {
+      "begin": "2026-04-25T05:35:00Z",
+      "end": "2027-01-01T02:30:00Z"
+     }
+    ],
+    "periodCount": 1,
+    "updatedAt": "2026-04-30T13:56:12Z",
+    "news": false
+   },
+   {
+    "id": "6102965c-ad53-4147-af3e-5ddf2ab3bb60",
+    "level": "disrupted",
+    "cause": "works",
+    "title": "travaux sur la chaussée : service perturbé le lundi 7 décembre 2026 de 7h à 17h",
+    "fullTitle": "Bus 75 - travaux sur la chaussée : service perturbé le lundi 7 décembre 2026 de 7h à 17h",
+    "summary": "Trafic fortement perturbé",
+    "message": "En raison de travaux sur la chaussée, le Bus 75 sera perturbé le lundi 7 décembre 2026 de 7h à 17h . Merci de votre compréhension.",
+    "active": false,
+    "wholeLine": true,
+    "stops": [],
+    "periods": [
+     {
+      "begin": "2026-12-07T06:00:00Z",
+      "end": "2026-12-07T16:00:00Z"
+     }
+    ],
+    "periodCount": 1,
+    "updatedAt": "2026-11-30T12:34:42Z",
+    "news": false
+   },
+   {
+    "id": "ca9091d4-a5ff-4a1b-ac17-73ca1be06ca8",
+    "level": "blocked",
+    "cause": "works",
+    "title": "Travaux - Arrêt(s) non desservi(s)",
+    "fullTitle": "Bus 75 : Travaux - Arrêt(s) non desservi(s)",
+    "summary": "Arrêt(s) non desservi(s)",
+    "message": "La ligne 75 sera déviée : les arrêts situés entre Hôtel de Ville et Turbigo - République ne seront plus desservis en direction de Porte de Pantin. Quand : lundi 7 décembre 2026, de 07h00 à 17h00. Raison : travaux.",
+    "active": false,
+    "wholeLine": false,
+    "stops": [
+     "La Verrerie",
+     "Archives - Haudriettes",
+     "Archives - Rambuteau",
+     "Square du Temple"
+    ],
+    "periods": [
+     {
+      "begin": "2026-12-07T06:00:00Z",
+      "end": "2026-12-07T16:00:00Z"
+     }
+    ],
+    "periodCount": 1,
+    "updatedAt": "2026-12-04T08:36:11Z",
+    "news": false
+   }
+  ]
+ },
+ "inconnue": {
+  "updatedAt": "2026-12-04T12:00:15Z",
+  "line": null,
+  "disruptions": []
+ }
+}

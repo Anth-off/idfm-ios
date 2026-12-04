@@ -167,3 +167,19 @@
 /* Statistiques d'utilisation. */
 "Tableau de bord indisponible" = "Dashboard unavailable";
 "Statistiques non envoyées" = "Usage statistics not sent";
+
+/* Info trafic de toutes les lignes. */
+"Trafic interrompu" = "Service suspended";
+"Trafic perturbé" = "Disrupted service";
+"Trafic normal" = "Good service";
+"Arrêts non desservis" = "Some stops closed";
+"Perturbation à venir" = "Upcoming disruption";
+"%@ perturbations à venir" = "%@ upcoming disruptions";
+"Information" = "Information";
+"demain %@" = "tomorrow %@";
+"jusqu'à %@" = "until %@";
+"à partir de %@" = "from %@";
+"%@ et %@ autres" = "%@ and %@ more";
+"Arrêt touché : %@" = "Affected stop: %@";
+"Arrêts touchés : %@" = "Affected stops: %@";
+"Travaux en cours" = "Engineering works";
