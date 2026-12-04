@@ -694,3 +694,22 @@
 "Vous aidez les autres voyageurs" = "You're helping other riders";
 "D'accord" = "OK";
 "Ne pas partager" = "Don't share";
+
+/* Info trafic de toutes les lignes (1.2). */
+"L'info trafic de toutes les lignes" = "Traffic info for every line";
+"Bus compris : vos lignes en tête de l'onglet Trafic, une page par ligne avec ce qui est en cours et à venir, et une recherche (« bus 75 »). Un arrêt fermé ou des travaux ne passent plus pour une ligne interrompue." = "Buses included: your lines at the top of the Traffic tab, a page for each line with what's happening now and next, and a search (“bus 75”). A closed stop or engineering works no longer look like a suspended line.";
+"Une ligne : bus 75, N151, RER B…" = "A line: bus 75, N151, RER B…";
+"Mes lignes" = "My lines";
+"Les lignes de vos derniers trajets. Touchez une ligne pour tout voir : en cours, à venir, arrêts fermés." = "The lines from your recent trips. Tap a line to see everything: now, upcoming, closed stops.";
+"Bus en ce moment" = "Buses right now";
+"Interruptions et incidents du jour. Travaux, déviations et arrêts déplacés : cherchez la ligne pour les voir." = "Today's suspensions and incidents. Engineering works, diversions and moved stops: search for the line to see them.";
+"Aucune perturbation annoncée pour « %@ ». Une ligne absente de l'info trafic roule normalement." = "No disruption announced for “%@”. A line that isn't in the traffic info is running normally.";
+"Lignes" = "Lines";
+"À venir" = "Upcoming";
+"Informations" = "Information";
+"Aucune perturbation annoncée sur cette ligne." = "No disruption announced on this line.";
+"Mis à jour %@" = "Updated %@";
+"Message officiel" = "Official message";
+"Ce qu'en disent les voyageurs sur X" = "What riders are saying on X";
+"Info trafic officielle d'Île-de-France Mobilités, la même que sur les comptes des lignes, relue toutes les deux minutes." = "Official Île-de-France Mobilités traffic info, the same as on the lines' accounts, refreshed every two minutes.";
+"et %lld autres créneaux" = "and %lld more time slots";

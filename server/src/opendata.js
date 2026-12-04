@@ -1,7 +1,7 @@
 // Données ouvertes d'Île-de-France Mobilités pour la carte en temps réel : lignes (mode, couleurs), arrêts de
 // chaque ligne (positions) et tracés. Téléchargées une fois par jour (une centaine de Mo) et gardées sur le disque :
 // un redémarrage du serveur ne les retélécharge pas.
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Network } from './vehicles.js';
 
@@ -31,7 +31,10 @@ async function dataset(name, { dir, fetch, now, log }) {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const text = await response.text();
       JSON.parse(text); // une réponse tronquée ne remplace pas la bonne copie
-      await writeFile(file, text);
+      // Écrite à côté puis renommée : deux lectures en même temps (carte, couleurs des lignes) ne la corrompent pas.
+      const temporaire = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}`;
+      await writeFile(temporaire, text);
+      await rename(temporaire, file);
       log(`carte : données ouvertes « ${name} » téléchargées (${Math.round(text.length / 1e6)} Mo)`);
       return JSON.parse(text);
     } catch (error) {

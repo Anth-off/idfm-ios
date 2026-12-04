@@ -400,6 +400,22 @@ final class AccountService {
         return try ServerCoding.decoder().decode(ReportBody.self, from: data).report
     }
 
+    // MARK: Info trafic de toutes les lignes
+
+    /// L'info trafic de toutes les lignes, bus compris (lisible sans compte) ; nil si le serveur ne répond pas.
+    func trafficFeed() async -> TrafficFeed? {
+        guard isAvailable, let data = try? await sendRaw("GET", "v1/traffic", authenticated: false) else { return nil }
+        return try? ServerCoding.decoder().decode(TrafficFeed.self, from: data)
+    }
+
+    /// Les perturbations d'une ligne : en cours, à venir, informations.
+    func lineTraffic(id: String) async throws -> LineTraffic {
+        var components = URLComponents()
+        components.queryItems = [URLQueryItem(name: "id", value: id)]
+        let data = try await sendRaw("GET", "v1/traffic/line?\(components.percentEncodedQuery ?? "")", authenticated: false)
+        return try ServerCoding.decoder().decode(LineTraffic.self, from: data)
+    }
+
     // MARK: Où monter dans la rame
 
     func tip(line: LineInfo, stop: String, direction: String, purpose: String) async -> BoardingTip? {

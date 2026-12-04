@@ -95,6 +95,26 @@ final class TrafficFeedTests: XCTestCase {
         XCTAssertEqual(feed.search("7").map(\.code), ["7B", "75"], "l'incident avant les travaux")
         XCTAssertEqual(feed.search("13").first?.code, "13")
         XCTAssertTrue(feed.search("   ").isEmpty)
+        // Aussi pour les lignes qui roulent normalement (état officiel du métro, du RER…).
+        XCTAssertEqual(TrafficFeed.match(code: "14", mode: .metro, query: "14"), 0)
+        XCTAssertEqual(TrafficFeed.match(code: "14", mode: .metro, query: "métro 1"), 1)
+        XCTAssertNil(TrafficFeed.match(code: "14", mode: .metro, query: "bus 14"))
+        XCTAssertNil(TrafficFeed.match(code: "14", mode: .metro, query: "4"))
+    }
+
+    func testLiveSearchOnX() throws {
+        let rerB = try XCTUnwrap(TrafficLinks.liveSearch(for: line("B", .rer)))
+        let components = try XCTUnwrap(URLComponents(url: rerB, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.host, "x.com")
+        XCTAssertEqual(components.queryItems?.first { $0.name == "q" }?.value, "#RERB OR \"RER B\"")
+        XCTAssertEqual(components.queryItems?.first { $0.name == "f" }?.value, "live")
+        XCTAssertFalse(rerB.absoluteString.contains("#"), "le # est encodé")
+        let metro = try XCTUnwrap(TrafficLinks.liveSearch(for: line("7B", .metro)))
+        XCTAssertEqual(URLComponents(url: metro, resolvingAgainstBaseURL: false)?.queryItems?.first?.value,
+                       "#Ligne7B OR \"ligne 7B\" OR \"métro 7B\"")
+        let tram = try XCTUnwrap(TrafficLinks.liveSearch(for: line("3a", .tram)))
+        XCTAssertEqual(URLComponents(url: tram, resolvingAgainstBaseURL: false)?.queryItems?.first?.value, "#T3a OR \"tram T3a\"")
+        XCTAssertNil(TrafficLinks.liveSearch(for: line(" ", .bus)))
     }
 
     func testLineDetail() throws {

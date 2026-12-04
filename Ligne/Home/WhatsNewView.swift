@@ -29,6 +29,8 @@ struct WhatsNewView: View {
 
     private var features: [Feature] {
         let list = [
+            Feature(icon: "exclamationmark.triangle.fill", color: Theme.warning, title: String(localized: "L'info trafic de toutes les lignes"),
+                    text: String(localized: "Bus compris : vos lignes en tête de l'onglet Trafic, une page par ligne avec ce qui est en cours et à venir, et une recherche (« bus 75 »). Un arrêt fermé ou des travaux ne passent plus pour une ligne interrompue.")),
             Feature(icon: "dot.radiowaves.left.and.right", color: Theme.live, title: String(localized: "Votre rame aide les autres voyageurs"),
                     text: String(localized: "Pendant un trajet guidé, sa position est partagée automatiquement, sans votre compte ni identifiant : elle apparaît à sa vraie place sur la carte et ses horaires sont corrigés pour tous. Désactivable dans Réglages.")),
             Feature(icon: "map.fill", color: Color(hex: "E3E33A"), title: String(localized: "La carte en direct, même en cas de panne"),

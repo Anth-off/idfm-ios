@@ -218,6 +218,7 @@ struct StatistiquesView: View {
         "connexion": "Connexions", "compte_cree": "Comptes créés", "rentre_ce_soir": "« Je rentre ce soir »",
         "nouveautes": "Nouveautés de la version", "mise_a_jour": "Fenêtre « Nouvelle version »",
         "maj_app_store": "Mise à jour ouverte dans l'App Store", "maj_plus_tard": "Mise à jour reportée",
+        "trafic_ligne": "Page trafic d'une ligne", "trafic_x": "Messages sur X ouverts", "trafic_recherche": "Recherche d'une ligne (trafic)",
     ]
 }
 #endif

@@ -83,6 +83,8 @@ final class GuidanceSession: Identifiable {
     }
 
     @ObservationIgnored var community: CommunityHooks?
+    /// L'info trafic de toutes les lignes (bus compris) : complète l'état officiel des lignes pendant le trajet.
+    @ObservationIgnored var trafficStatuses: (@MainActor () async -> [LineStatus])?
     /// Partage à bord : la position de la rame part au serveur (sans identifiant), sauf si le voyageur l'a désactivé.
     @ObservationIgnored var crowd: CrowdClient?
     @ObservationIgnored private var crowdRecorder = CrowdRecorder()
@@ -1509,11 +1511,19 @@ final class GuidanceSession: Identifiable {
     private func refreshLineStatuses() async {
         guard progress.phase != .arrived, Date().timeIntervalSince(statusesFetchedAt) >= 600 else { return }
         statusesFetchedAt = Date()
-        guard let statuses = try? await service.lineStatuses() else { return }
+        let official = try? await service.lineStatuses()
+        let extra: [LineStatus] = await trafficStatuses?() ?? []
+        guard official != nil || !extra.isEmpty else { return }
+        // L'état officiel d'abord ; l'info trafic de toutes les lignes ajoute les autres (bus…).
+        var statuses = official ?? []
+        for status in extra where !statuses.contains(where: { $0.line.id != nil && $0.line.id == status.line.id }) {
+            statuses.append(status)
+        }
         let remaining = journey.legs.filter { $0.kind == .transit && $0.arrival > now }.compactMap(\.line)
         let affected: [(LineInfo, LineStatus)] = remaining.compactMap { line in
+            // Les bus seulement par leur identifiant : plusieurs réseaux ont leur ligne 1.
             let status = statuses.first { s in
-                (s.line.id != nil && s.line.id == line.id) || (s.line.mode == line.mode && s.line.code == line.code)
+                (s.line.id != nil && s.line.id == line.id) || (s.line.mode != .bus && s.line.mode == line.mode && s.line.code == line.code)
             }
             guard let status, status.level != .normal else { return nil }
             return (line, status)

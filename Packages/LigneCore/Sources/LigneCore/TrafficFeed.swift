@@ -26,20 +26,22 @@ public struct TrafficFeed: Decodable, Equatable, Sendable {
     }
 
     /// Les lignes dont le numéro correspond à la recherche : « 75 », « bus 75 », « N151 », « RER B », « T3a ».
+    /// Le numéro exact d'abord (« 7 » avant « 70 »), puis les plus graves.
     public func search(_ query: String) -> [TrafficLine] {
+        lines
+            .compactMap { line in Self.match(code: line.code, mode: line.mode, query: query).map { (line: line, rank: $0) } }
+            .sorted { a, b in a.rank != b.rank ? a.rank < b.rank : TrafficLine.worstFirst(a.line, b.line) }
+            .map { $0.line }
+    }
+
+    /// Ce numéro de ligne répond-il à la recherche ? 0 : exactement ; 1 : il commence par ; nil : non (ou un autre
+    /// mode que celui demandé, « bus 13 » pour le métro 13).
+    public static func match(code: String, mode: TransitMode, query: String) -> Int? {
         let words = TrafficLine.fold(query).split(separator: " ").map(String.init)
-        guard let code = words.last, !code.isEmpty else { return [] }
-        let mode = words.dropLast().compactMap(TrafficLine.mode(named:)).first
-        return lines
-            .filter { line in
-                (mode == nil || line.mode == mode) && (TrafficLine.sameCode(line.code, code) || TrafficLine.fold(line.code).hasPrefix(code))
-            }
-            .sorted { a, b in
-                // Le numéro exact d'abord (« 7 » avant « 70 »), puis les plus graves.
-                let exactA = TrafficLine.sameCode(a.code, code), exactB = TrafficLine.sameCode(b.code, code)
-                if exactA != exactB { return exactA }
-                return TrafficLine.worstFirst(a, b)
-            }
+        guard let wanted = words.last, !wanted.isEmpty else { return nil }
+        if let asked = words.dropLast().compactMap(TrafficLine.mode(named:)).first, asked != mode { return nil }
+        if TrafficLine.sameCode(code, wanted) { return 0 }
+        return TrafficLine.fold(code).hasPrefix(wanted) ? 1 : nil
     }
 }
 
@@ -375,5 +377,30 @@ public enum MyLines {
             .sorted { a, b in a.count != b.count ? a.count > b.count : a.last > b.last }
             .prefix(limit)
             .map { $0.line }
+    }
+}
+
+/// Les liens de l'info trafic vers l'extérieur.
+public enum TrafficLinks {
+    /// La recherche « en direct » de X (ex-Twitter) sur la ligne : les messages des comptes officiels des lignes et des
+    /// voyageurs, les plus récents d'abord.
+    public static func liveSearch(for line: LineInfo) -> URL? {
+        let code = line.code.trimmingCharacters(in: .whitespaces)
+        guard !code.isEmpty else { return nil }
+        let tag = code.filter { $0.isLetter || $0.isNumber }
+        let query: String
+        switch line.mode {
+        case .metro: query = "#Ligne\(tag) OR \"ligne \(code)\" OR \"métro \(code)\""
+        case .rer: query = "#RER\(tag) OR \"RER \(code)\""
+        case .train: query = "#Ligne\(tag) OR \"ligne \(code)\" transilien"
+        case .tram:
+            let name = code.uppercased().hasPrefix("T") ? code : "T\(code)"
+            query = "#\(name.filter { $0.isLetter || $0.isNumber }) OR \"tram \(name)\""
+        case .bus: query = "\"bus \(code)\" OR \"ligne \(code)\""
+        case .cable, .other: query = "\"\(line.displayName)\""
+        }
+        var components = URLComponents(string: "https://x.com/search")
+        components?.queryItems = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "f", value: "live")]
+        return components?.url
     }
 }

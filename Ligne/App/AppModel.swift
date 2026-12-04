@@ -72,6 +72,9 @@ final class AppModel {
     private(set) var statuses: [LineStatus] = []
     private(set) var trafficLoad: LoadState = .idle
     private(set) var trafficUpdated: Date?
+    /// L'info trafic de toutes les lignes, bus compris (serveur) : complète l'état officiel des lignes.
+    private(set) var trafficFeed: TrafficFeed?
+    @ObservationIgnored private var trafficFeedFetchedAt: Date?
 
     // Favoris et lieux récents
     var home: Place? {
@@ -207,6 +210,7 @@ final class AppModel {
             lastSentArrival: trip.lastSentArrival
         )
         session.community = communityHooks()
+        session.trafficStatuses = { [weak self] in await self?.feedStatuses() ?? [] }
         session.crowd = crowdClient
         session.onEnded = endedHandler(for: session)
         guidance = session
@@ -387,6 +391,27 @@ final class AppModel {
         return found.first { $0.kind == .stopArea } ?? found.first
     }
 
+    /// L'info trafic de toutes les lignes : relue au plus une fois par minute (le serveur la relit toutes les 2 min).
+    func refreshTrafficFeed(force: Bool = false) async {
+        guard !isDemo else { return }
+        if !force, let fetched = trafficFeedFetchedAt, Date().timeIntervalSince(fetched) < 60 { return }
+        trafficFeedFetchedAt = Date()
+        if let feed = await account.trafficFeed() { trafficFeed = feed }
+    }
+
+    /// Les lignes du voyageur : les plus prises lors de ses trajets des trois derniers mois.
+    var myLines: [LineInfo] {
+        MyLines.from(TripHistory.shared.trips, now: Date())
+    }
+
+    /// Pendant le guidage : les lignes perturbées d'après l'info trafic de toutes les lignes (les bus surtout, absents
+    /// de l'état officiel des lignes).
+    func feedStatuses() async -> [LineStatus] {
+        guard !isDemo else { return [] }
+        await refreshTrafficFeed()
+        return trafficFeed?.lines.filter { $0.level != .normal }.map(\.status) ?? []
+    }
+
     func refreshTraffic() async {
         if trafficLoad.isLoading { return }
         trafficLoad = .loading
@@ -404,6 +429,7 @@ final class AppModel {
         guidance?.stop()
         let session = GuidanceSession(journey: journey, service: service, location: location, motion: motion, voice: voice, shareClient: shareClient)
         session.community = communityHooks()
+        session.trafficStatuses = { [weak self] in await self?.feedStatuses() ?? [] }
         session.crowd = crowdClient
         session.onEnded = endedHandler(for: session)
         guidance = session
