@@ -209,6 +209,11 @@ jobs:
           echo "Journal :"
           ssh -i ~/.ssh/deploiement -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$SSH_USER@$HOST" \
             "cd $DIR && docker compose logs --since 90m --no-log-prefix api 2>&1 | grep -v -E '^[^ ]+ (GET|POST|PUT|PATCH|DELETE) /' | tail -25" || true
+          # Ce que la carte en temps réel affiche maintenant dans Paris, demandé de l'intérieur du serveur (le jeton de
+          # l'app y est déjà : il ne passe pas par ce journal).
+          ssh -i ~/.ssh/deploiement -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$SSH_USER@$HOST" \
+            "cd $DIR && docker compose exec -T api node -e \"fetch('http://127.0.0.1:' + (process.env.PORT || 8080) + '/v1/vehicles?bbox=2.25,48.81,2.42,48.91&modes=metro,rer,train,tram&limit=1500&horizon=120', { headers: { 'x-ligne-token': process.env.APP_TOKEN || '' } }).then((r) => r.json()).then((d) => { const m = {}; for (const v of d.vehicles) { const k = (d.lines[v.line] || {}).mode || '?'; m[k] = (m[k] || 0) + 1; } console.log('Carte en temps réel : ' + d.vehicles.length + ' véhicules dans Paris (' + Object.entries(m).map(([k, n]) => k + ' ' + n).join(', ') + ')'); }).catch((e) => console.log('Carte en temps réel : pas de réponse (' + e.message + ')'))\"" \
+            | tee -a "$GITHUB_STEP_SUMMARY" || true
 
       - name: Nettoyer la clé
         if: always()
