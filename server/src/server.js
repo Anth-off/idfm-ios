@@ -105,7 +105,7 @@ const cleanup = setInterval(() => {
   const map = vehicles?.state;
   if (map?.usage) {
     const observed = map.snapshot?.vehicles.filter((v) => v.observed).length ?? 0;
-    log(`Carte : ${map.usage.requests} requêtes globales aujourd'hui (${map.usage.failures} en échec), ${map.snapshot?.vehicles.length ?? 0} véhicules placés dont ${observed} recalés par des voyageurs, ${map.served} vues, ${map.probes} positions et ${map.crowding} affluences de voyageurs dans l'heure`);
+    log(`Carte : ${map.usage.requests} requêtes à PRIM aujourd'hui (${map.usage.failures} en échec)${map.usage.fallback ? ', en secours ligne par ligne (réponse globale de PRIM vide)' : ''}, ${map.snapshot?.vehicles.length ?? 0} véhicules placés dont ${observed} recalés par des voyageurs, ${map.served} vues, ${map.probes} positions et ${map.crowding} affluences de voyageurs dans l'heure`);
     map.served = 0;
     map.probes = 0;
     map.crowding = 0;

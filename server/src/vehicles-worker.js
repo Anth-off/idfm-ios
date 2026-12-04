@@ -1,6 +1,7 @@
 // Fil de calcul de la carte en temps réel : lire 55 Mo de JSON toutes les 90 s et placer 8 000 véhicules ne doit
 // pas ralentir l'API. Ce fil charge le réseau, interroge la requête globale de PRIM et envoie chaque instantané.
 import { parentPort, workerData } from 'node:worker_threads';
+import { GLOBAL_RECHECK, LINE_TTL, RESERVE, combinedDelivery, fallbackLines, journeysOf, lineURL, nextLineDelay, nightPause, quotaLeft, untilNextDay } from './carte-secours.js';
 import { loadNetwork } from './opendata.js';
 import { VehicleTracker } from './vehicles.js';
 
@@ -16,6 +17,81 @@ const usage = { day: '', requests: 0, failures: 0 };
 const TIMEOUT = 120_000;
 let polling = false;
 let placed = false;
+// Secours (voir carte-secours.js) : la réponse globale de PRIM est vide, les lignes de métro et de RER sont lues une par
+// une et rassemblées.
+let fallback = false;
+let lastGlobal = 0;
+let filled = false;
+let queue = [];
+let lineTimer = null;
+let remaining = null;
+const lineCache = new Map();
+
+async function fetchSiri(url) {
+  const response = await fetch(url, {
+    headers: { apikey: primKey, accept: 'application/json', 'accept-encoding': 'gzip' },
+    signal: AbortSignal.timeout(TIMEOUT),
+  });
+  const left = Number(response.headers.get('x-ratelimit-remaining-day'));
+  if (response.headers.has('x-ratelimit-remaining-day') && Number.isFinite(left)) remaining = left;
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return JSON.parse(await response.text());
+}
+
+function newDay() {
+  const day = new Date().toISOString().slice(0, 10);
+  if (usage.day !== day) {
+    Object.assign(usage, { day, requests: 0, failures: 0 });
+    remaining = null;
+  }
+}
+
+function publish(siri) {
+  const snapshot = tracker.update(siri, Date.now());
+  parentPort.postMessage({ type: 'snapshot', snapshot, usage: { ...usage, fallback } });
+  return snapshot;
+}
+
+function scheduleLine(delay) {
+  clearTimeout(lineTimer);
+  lineTimer = setTimeout(pollLine, delay);
+}
+
+async function pollLine() {
+  if (!fallback || !tracker) return;
+  newDay();
+  // La nuit, pas de métro : on attend 5 h. Quota du jour presque épuisé : on attend le lendemain.
+  const night = nightPause(Date.now());
+  if (night) {
+    scheduleLine(night);
+    return;
+  }
+  if (quotaLeft(remaining, usage.requests) <= RESERVE) {
+    scheduleLine(untilNextDay(Date.now()) + 60_000);
+    return;
+  }
+  if (!queue.length) queue = fallbackLines(tracker.network);
+  const id = queue.shift();
+  if (!id) return;
+  usage.requests += 1;
+  try {
+    const siri = await fetchSiri(lineURL(PRIM, id));
+    // La réponse globale est revenue pendant cette requête : elle seule remplit la carte.
+    if (!fallback) return;
+    const now = Date.now();
+    lineCache.set(id, { journeys: journeysOf(siri), at: now });
+    for (const [code, entry] of lineCache) if (now - entry.at > LINE_TTL) lineCache.delete(code);
+    const snapshot = publish(combinedDelivery([...lineCache.values()].flatMap((entry) => entry.journeys)));
+    if (!filled && !queue.length) {
+      filled = true;
+      log(`carte : ${snapshot.vehicles.length} véhicules placés ligne par ligne (${lineCache.size} lignes de métro et de RER)`);
+    }
+  } catch (error) {
+    usage.failures += 1;
+    log(`carte : ligne ${id} en échec (${error.name === 'TimeoutError' ? 'pas de réponse en 2 minutes' : error.message})`);
+  }
+  if (fallback) scheduleLine(nextLineDelay({ now: Date.now(), remaining: quotaLeft(remaining, usage.requests), filled }));
+}
 
 async function refreshNetwork() {
   try {
@@ -31,21 +107,34 @@ async function refreshNetwork() {
 
 async function poll() {
   if (!tracker || polling) return;
-  const day = new Date().toISOString().slice(0, 10);
-  if (usage.day !== day) Object.assign(usage, { day, requests: 0, failures: 0 });
-  // La requête globale est limitée à 1 500 par jour : une toutes les 90 s en fait 960.
-  if (usage.requests >= 1400) return;
+  newDay();
+  // En secours, la requête globale n'est retentée que toutes les 30 minutes.
+  if (fallback && Date.now() - lastGlobal < GLOBAL_RECHECK) return;
+  // La requête est limitée à 1 500 par jour (globale ou par ligne) : une toutes les 90 s en fait 960.
+  if (usage.requests >= 1450 || (remaining != null && remaining <= 20)) return;
   usage.requests += 1;
   polling = true;
+  lastGlobal = Date.now();
   try {
-    const response = await fetch(PRIM, {
-      headers: { apikey: primKey, accept: 'application/json', 'accept-encoding': 'gzip' },
-      signal: AbortSignal.timeout(TIMEOUT),
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const siri = JSON.parse(await response.text());
-    const snapshot = tracker.update(siri, Date.now());
-    parentPort.postMessage({ type: 'snapshot', snapshot, usage: { ...usage } });
+    const siri = await fetchSiri(PRIM);
+    // Réponse globale vide (constaté en décembre 2026, alors que les requêtes par ligne répondent) : secours.
+    if (journeysOf(siri).length === 0) {
+      if (!fallback) {
+        fallback = true;
+        filled = false;
+        queue = [];
+        log(`carte : réponse globale de PRIM vide, secours ligne par ligne (métro et RER)${remaining != null ? ` ; quota restant aujourd'hui : ${remaining}` : ''}`);
+        scheduleLine(1_000);
+      }
+      return;
+    }
+    if (fallback) {
+      fallback = false;
+      clearTimeout(lineTimer);
+      lineCache.clear();
+      log('carte : la réponse globale de PRIM est revenue, fin du secours');
+    }
+    const snapshot = publish(siri);
     if (!placed) {
       placed = true;
       log(`carte : ${snapshot.vehicles.length} véhicules placés (première requête globale)`);
