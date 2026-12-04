@@ -88,8 +88,10 @@ struct LineTrafficView: View {
         model.statuses.first { AppModel.sameLine($0.line, line) }
     }
 
+    /// Une fois le détail chargé, lui seul fait foi (le résumé de l'onglet peut avoir une minute de retard).
     private var feedLine: TrafficLine? {
-        detail?.line ?? model.trafficFeed?.line(for: line)
+        if let detail { return detail.line }
+        return model.trafficFeed?.line(for: line)
     }
 
     private var headline: String {
