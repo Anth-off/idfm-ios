@@ -5,6 +5,7 @@ import {
   hydrateDeparture, hydrateJourney, shiftJourney, transitLegs, shortDirection,
   type Departure, type Journey, type Line, type LineStatus, type Mode, type Place,
 } from './types.ts';
+import type { LineTraffic, TrafficFeed } from './traffic.ts';
 
 export interface JourneyRequest {
   from: Place;
@@ -28,6 +29,10 @@ export interface Service {
   departures(stop: string, line?: string | null, count?: number): Promise<Departure[]>;
   arrivals(stop: string, line: string, count?: number): Promise<Departure[]>;
   traffic(): Promise<LineStatus[]>;
+  /** L'info trafic de toutes les lignes, bus compris (null en démo). */
+  trafficFeed(): Promise<TrafficFeed | null>;
+  /** Le détail d'une ligne : ses perturbations en cours, à venir, et ses informations. */
+  lineTraffic(id: string): Promise<LineTraffic>;
   createShare(snapshot: unknown): Promise<ShareCreated>;
   updateShare(id: string, key: string, snapshot: unknown): Promise<void>;
   stopShare(id: string, key: string): Promise<void>;
@@ -95,6 +100,14 @@ export class LiveService implements Service {
 
   async traffic() {
     return (await request<{ lines: LineStatus[] }>('/api/traffic')).lines;
+  }
+
+  async trafficFeed() {
+    return request<TrafficFeed>('/v1/traffic');
+  }
+
+  async lineTraffic(id: string) {
+    return request<LineTraffic>(`/v1/traffic/line?${new URLSearchParams({ id })}`);
   }
 
   async createShare(snapshot: unknown) {
@@ -202,6 +215,15 @@ export class DemoService implements Service {
         messages: c === 'A' ? ['Exemple de message : ralentissements entre Nation et Auber.'] : [],
       })),
     ];
+  }
+
+  // Comme sur l'iPhone, la démo n'a pas l'info trafic de toutes les lignes : seulement l'état des lignes ci-dessus.
+  async trafficFeed(): Promise<TrafficFeed | null> {
+    return null;
+  }
+
+  async lineTraffic(): Promise<LineTraffic> {
+    return { updatedAt: null, line: null, disruptions: [] };
   }
 
   async createShare(): Promise<ShareCreated> {

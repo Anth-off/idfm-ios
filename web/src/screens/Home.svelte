@@ -4,7 +4,9 @@
   import { app } from '../lib/app.svelte.ts';
   import * as F from '../lib/format.ts';
   import { guidance } from '../lib/guidance.svelte.ts';
-  import type { LineStatus, Place } from '../lib/types.ts';
+  import { traffic as trafficState } from '../lib/traffic-state.svelte.ts';
+  import { perturbed } from '../lib/traffic.ts';
+  import type { Place } from '../lib/types.ts';
   import Icon from '../components/Icon.svelte';
   import LineBadge from '../components/LineBadge.svelte';
   import PlaceSearch from '../components/PlaceSearch.svelte';
@@ -12,11 +14,12 @@
 
   let picking = $state<null | 'from' | 'to' | 'home' | 'work' | 'stop'>(null);
   let timeOpen = $state(false);
-  let traffic = $state<LineStatus[] | null>(null);
   let now = $state(Date.now());
 
   const search = $derived(app.search);
-  const disrupted = $derived((traffic ?? []).filter((s) => s.level !== 'normal'));
+  // Les mêmes lignes perturbées que l'onglet Trafic : l'état officiel, ou l'info trafic de toutes les lignes.
+  const traffic = $derived(trafficState.statuses);
+  const disrupted = $derived(perturbed(traffic ?? [], trafficState.feed));
   const timeLabel = $derived(
     search.at === null
       ? 'Partir maintenant'
@@ -27,7 +30,7 @@
     mapController.clearRoute();
     mapController.showPlace(null);
     const tick = setInterval(() => { now = Date.now(); }, 30_000);
-    app.service.traffic().then((list) => { traffic = list; }).catch(() => { traffic = []; });
+    trafficState.load();
     return () => clearInterval(tick);
   });
 

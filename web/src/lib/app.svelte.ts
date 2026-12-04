@@ -1,6 +1,7 @@
 // L'état de l'app web : écran affiché, recherche en cours, itinéraires trouvés, lieux enregistrés, position.
 import { ApiError, DemoService, LiveService, type JourneyRequest, type Service } from './api.ts';
-import type { Journey, LatLon, Place } from './types.ts';
+import { isMode } from './traffic.ts';
+import type { Journey, LatLon, Mode, Place } from './types.ts';
 
 export type Route =
   | { name: 'home' }
@@ -9,6 +10,7 @@ export type Route =
   | { name: 'guidance' }
   | { name: 'stop'; id: string; label: string }
   | { name: 'traffic' }
+  | { name: 'line'; id: string | null; code: string; mode: Mode }
   | { name: 'settings' };
 
 export function parseRoute(path: string, search: string): Route {
@@ -20,6 +22,10 @@ export function parseRoute(path: string, search: string): Route {
   const stop = /^\/arret\/([A-Za-z0-9:_.-]+)$/.exec(path);
   if (stop) return { name: 'stop', id: decodeURIComponent(stop[1]), label: params.get('nom') ?? '' };
   if (path === '/trafic') return { name: 'traffic' };
+  if (path === '/trafic/ligne') {
+    const mode = params.get('mode');
+    return { name: 'line', id: params.get('id'), code: params.get('ligne') ?? '', mode: isMode(mode) ? mode : 'other' };
+  }
   if (path === '/reglages') return { name: 'settings' };
   return { name: 'home' };
 }
@@ -31,6 +37,11 @@ export function routeHref(route: Route): string {
     case 'guidance': return '/guidage';
     case 'stop': return `/arret/${encodeURIComponent(route.id)}${route.label ? `?nom=${encodeURIComponent(route.label)}` : ''}`;
     case 'traffic': return '/trafic';
+    case 'line': {
+      const params = new URLSearchParams({ mode: route.mode, ligne: route.code });
+      if (route.id) params.set('id', route.id);
+      return `/trafic/ligne?${params}`;
+    }
     case 'settings': return '/reglages';
     default: return '/';
   }

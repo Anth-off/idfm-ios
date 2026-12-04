@@ -58,7 +58,7 @@ export function navitiaDate(ms) {
 }
 
 // Les adresses des écrans de l'app web (le reste est un fichier, l'API, ou introuvable).
-const APP_PAGES = /^\/(itineraires|itineraire\/\d{1,2}|guidage|arret\/[A-Za-z0-9:_.%-]{1,120}|trafic|reglages)\/?$/;
+const APP_PAGES = /^\/(itineraires|itineraire\/\d{1,2}|guidage|arret\/[A-Za-z0-9:_.%-]{1,120}|trafic|trafic\/ligne|reglages)\/?$/;
 
 const STOP_POINT = /^stop_point:[A-Za-z0-9:_.\-]{1,80}$/;
 const STOP_AREA = /^stop_area:[A-Za-z0-9:_.\-]{1,80}$/;

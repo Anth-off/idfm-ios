@@ -11,6 +11,7 @@
   import Guidance from './screens/Guidance.svelte';
   import StopBoard from './screens/StopBoard.svelte';
   import Traffic from './screens/Traffic.svelte';
+  import LineTraffic from './screens/LineTraffic.svelte';
   import Settings from './screens/Settings.svelte';
 
   let snap = $state<Snap>('half');
@@ -21,7 +22,7 @@
   // Hauteur du panneau selon l'écran : la carte reste visible pour les itinéraires et le détail.
   $effect(() => {
     const name = route.name;
-    snap = name === 'home' || name === 'settings' || name === 'traffic' || name === 'stop' ? 'full' : 'half';
+    snap = name === 'home' || name === 'settings' || name === 'traffic' || name === 'line' || name === 'stop' ? 'full' : 'half';
     sheet?.scrollTop();
   });
 
@@ -66,6 +67,8 @@
           <StopBoard id={route.id} label={route.label} />
         {:else if route.name === 'traffic'}
           <Traffic />
+        {:else if route.name === 'line'}
+          <LineTraffic id={route.id} code={route.code} mode={route.mode} />
         {:else if route.name === 'settings'}
           <Settings />
         {/if}

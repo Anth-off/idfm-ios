@@ -37,6 +37,7 @@
     copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
     flag: '<path d="M6 21V4.5m0 0h10.5l-2 4 2 4H6"/>',
     dot: '<circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/>',
+    works: '<path d="M10.2 4h3.6l4.7 15.5h-13z" stroke-linejoin="round"/><path d="M3.5 19.5h17M8.1 13.5h7.8M9.4 9h5.2"/>',
     trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>',
   };
 </script>

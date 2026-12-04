@@ -264,7 +264,7 @@ test('site : app web servie à la même adresse, en-têtes de sécurité, adress
   assert.equal(json.json.name, 'Mon Réseau IDF', 'l\'app et les outils gardent la réponse JSON');
   assert.equal(json.json.site, true);
 
-  for (const path of ['/itineraires', '/itineraire/2', '/guidage', '/arret/stop_area:IDFM:71803?nom=Oberkampf', '/trafic', '/reglages']) {
+  for (const path of ['/itineraires', '/itineraire/2', '/guidage', '/arret/stop_area:IDFM:71803?nom=Oberkampf', '/trafic', '/trafic/ligne?mode=bus&ligne=75&id=line%3AIDFM%3AC01110', '/reglages']) {
     assert.match((await s.get(path)).text, /<div id="app">/, `${path} : la page de l'app web`);
   }
   assert.equal((await s.get('/inconnu')).status, 404, 'adresse inconnue : introuvable, même avec le site');
