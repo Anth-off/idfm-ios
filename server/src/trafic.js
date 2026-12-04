@@ -219,7 +219,8 @@ export function detailLigne(ligne, perturbations, maintenant) {
       periodCount: p.periodes.filter((x) => x.fin > maintenant).length,
       updatedAt: iso(p.majLe),
       news: p.actualite,
-      tri: [m.enCours ? 0 : 1, p.niveau === 'info' ? 1 : 0, -GRAVITE[p.niveau], m.enCours ? -(p.majLe ?? 0) : m.periode.debut],
+      // En cours, puis à venir ; toute la ligne avant les arrêts ; les plus graves ; les informations à la fin.
+      tri: [m.enCours ? 0 : 1, p.niveau === 'info' ? 1 : 0, ligne.toute.has(id) ? 0 : 1, -GRAVITE[p.niveau], m.enCours ? -(p.majLe ?? 0) : m.periode.debut],
     });
   }
   liste.sort((a, b) => {
