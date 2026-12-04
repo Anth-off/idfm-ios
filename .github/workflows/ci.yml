@@ -18,6 +18,10 @@ on:
         description: "Inscriptions et chiffres du serveur seulement (comptes créés, utilisés…), sans rien de personnel"
         type: boolean
         default: false
+      trafic:
+        description: "Sonde de l'info trafic seulement : les perturbations de toutes les lignes, bus compris (artefact)"
+        type: boolean
+        default: false
       etat:
         description: "État de la version App Store seulement (vérification par Apple, publication), sans rien modifier"
         type: boolean
@@ -38,7 +42,7 @@ concurrency:
 jobs:
   relais:
     name: Tests du relais PRIM, du serveur et des scripts
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +64,7 @@ jobs:
 
   site:
     name: Site web (types, tests, construction)
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -82,7 +86,7 @@ jobs:
 
   app:
     name: Tests LigneCore et compilation de l'app
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -150,6 +154,24 @@ jobs:
         with:
           name: sonde-prim
           path: ${{ runner.temp }}/sonde
+
+  # Lancement manuel avec « trafic » : les perturbations de toutes les lignes (API « Info trafic » de PRIM, messages SIRI,
+  # line_reports de Navitia), en artefact, pour écrire leur lecture côté serveur.
+  trafic:
+    name: Sonde de l'info trafic (toutes les lignes)
+    if: ${{ inputs.trafic }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Interroger PRIM
+        env:
+          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+        run: python3 scripts/sonde_trafic.py "$RUNNER_TEMP/trafic"
+      - name: Garder les réponses (artefact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonde-trafic
+          path: ${{ runner.temp }}/trafic
 
   # Lancement manuel avec « textes » : tous les textes de l'interface, extraits par Xcode (formats exacts des nombres et
   # des noms insérés), pour la traduction anglaise.
