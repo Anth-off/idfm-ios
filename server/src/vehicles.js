@@ -14,6 +14,8 @@ const KY = (Math.PI * EARTH) / 180;
 
 /** Vitesse commerciale typique (m/s), quand les heures de passage ne suffisent pas à l'estimer. */
 export const SPEEDS = { metro: 9, rer: 14, train: 16, tram: 5.5, bus: 4.5, cable: 5 };
+// Vitesse moyenne (m/s, à vol d'oiseau) qu'aucun véhicule n'atteint d'un arrêt au suivant : au-delà, deux rames mêlées.
+const MAX_SPEEDS = { metro: 40, rer: 45, train: 50, tram: 25, bus: 30, cable: 15 };
 /** Pas de temps de la trajectoire envoyée (s) et horizon (s) : l'app suit le véhicule sans attendre. */
 export const STEP = 10;
 export const HORIZON = 180;
@@ -595,11 +597,19 @@ export class VehicleTracker {
     if (!future.length) return null;
     const first = future[0];
     // L'arrêt d'où il vient : le dernier quitté de la course (il y a moins d'une minute), sinon celui gardé en mémoire.
-    // Il sert de départ à la trajectoire, et à la fiche (« parti de … »).
+    // Il sert de départ à la trajectoire, et à la fiche (« parti de … »). La RATP mêle parfois les prévisions de deux
+    // rames dans une course : un arrêt qu'il aurait fallu quitter à une vitesse impossible n'est pas retenu.
     const remembered = last && last.t <= now && !upcoming.some((c) => c.key === last.key) ? last : null;
-    const from = index > 0 ? upcoming[index - 1] : remembered;
-    const behind = from ? withStop({ ...from, past: true }) : null;
-    const fromName = from ? network.stops.get(code)?.get(from.key)?.name ?? '' : '';
+    const reachable = (c) => {
+      const seconds = (first.arr - (c.dep ?? c.t)) / 1000;
+      return seconds > 0 && Math.hypot(c.stop.x - first.stop.x, c.stop.y - first.stop.y) / seconds <= (MAX_SPEEDS[line.mode] ?? 30);
+    };
+    const origins = [index > 0 ? upcoming[index - 1] : null, remembered]
+      .map((c) => (c ? withStop({ ...c, past: true }) : null))
+      .filter((c) => c?.stop && reachable(c));
+    const from = origins[0] ?? null;
+    const behind = origins.find((c) => c.stop.on?.length) ?? null;
+    const fromName = from?.stop.name ?? '';
     const room = behind?.stop?.on?.length ? 0 : ((SPEEDS[line.mode] ?? 6) * Math.max(0, first.arr - now)) / 1000;
     // Le sens : vers le terminus de la course (par son identifiant, puis par son nom), le plus sûr (la RATP mêle
     // parfois les prévisions de deux rames) ; sinon vers l'arrêt suivant.

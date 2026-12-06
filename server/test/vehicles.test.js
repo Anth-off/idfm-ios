@@ -104,9 +104,13 @@ test('le dernier arrêt passé sert de départ à la réponse suivante', () => {
 
 test('l\'arrêt d\'où vient le véhicule : celui qu\'il vient de quitter, sinon aucun', () => {
   const tracker = new VehicleTracker(network());
-  // La rame était à A il y a 30 s (encore annoncé) et l'a quitté 20 s plus tard ; B dans une minute.
-  const snapshot = tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[1, -30], [2, 60], [3, 240]])]), NOW);
+  // La rame était à A il y a 30 s (encore annoncé) et l'a quitté 20 s plus tard ; B dans deux minutes et demie.
+  const snapshot = tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[1, -30], [2, 150], [3, 330]])]), NOW);
   assert.deepEqual(vehicleDetail(snapshot, 'J1').prev, { name: 'A', at: NOW / 1000 - 10 });
+  // Deux rames mêlées par la RATP : A quitté il y a 10 s, mais B (3,7 km plus loin) dans 20 s. Ce n'est pas d'où
+  // vient cette rame.
+  const mixed = new VehicleTracker(network()).update(siri([journey('J3', { id: 3, name: 'C' }, [[1, -30], [2, 20], [3, 200]])]), NOW);
+  assert.equal(vehicleDetail(mixed, 'J3')?.prev, undefined);
   // Au départ du terminus : rien avant.
   const first = new VehicleTracker(network()).update(siri([journey('J2', { id: 3, name: 'C' }, [[1, 30], [2, 150]])]), NOW);
   assert.equal(vehicleDetail(first, 'J2')?.prev, undefined);
@@ -167,7 +171,7 @@ test('arrêt en station : une seule heure (métro), le véhicule repart 20 s apr
 test('au terminus de sa course, le véhicule reste à quai, même si le tracé continue', () => {
   // Une course qui s'arrête à B, sur le tracé A → C.
   const tracker = new VehicleTracker(network());
-  const snapshot = tracker.update(siri([journeyTimes('T1', { id: 2, name: 'B' }, [[1, -40, -30], [2, 60, null]])]), NOW);
+  const snapshot = tracker.update(siri([journeyTimes('T1', { id: 2, name: 'B' }, [[1, -100, -90], [2, 60, null]])]), NOW);
   const vehicle = snapshot.vehicles[0];
   for (const seconds of [60, 100, 150]) {
     const [lon] = positionAt(vehicle, NOW / 1000 + seconds);
