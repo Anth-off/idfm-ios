@@ -8,6 +8,10 @@ struct LigneApp: App {
     @State private var model: AppModel
 
     init() {
+        #if DEBUG
+        // Contrôle de la localisation au simulateur (CI) : avant toute carte.
+        AuditLocalisation.start()
+        #endif
         // Les textes de LigneCore dans la langue de l'app (français ou anglais), avant tout le reste.
         L10n.use(language: Bundle.main.preferredLocalizations.first ?? "fr")
         TripJournal.discardIfUnused()
@@ -159,7 +163,12 @@ struct RootView: View {
             }
         }
         // Les onglets consultés (statistiques d'utilisation anonymes).
-        .onChange(of: tab) { _, tab in Statistiques.screen(Statistiques.tabName(tab)) }
+        .onChange(of: tab) { _, tab in
+            Statistiques.screen(Statistiques.tabName(tab))
+            #if DEBUG
+            AuditLocalisation.note("onglet \(Statistiques.tabName(tab))")
+            #endif
+        }
         .onAppear {
             if UIApplication.shared.applicationState == .active {
                 Statistiques.appDidBecomeActive()

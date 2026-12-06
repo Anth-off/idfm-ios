@@ -64,11 +64,12 @@ jobs:
       - name: Tests du serveur des comptes
         run: npm test
         working-directory: server
-      - name: Tests des scripts (App Store Connect, clé SSH, captures)
+      - name: Tests des scripts (App Store Connect, clé SSH, captures, contrôle de localisation)
         run: |
           python3 scripts/test_asc.py
           python3 scripts/test_ssh_key.py
           python3 scripts/test_captures.py
+          python3 scripts/test_audit_localisation.py
 
   site:
     name: Site web (types, tests, construction)
@@ -196,6 +197,32 @@ jobs:
           echo "Simulateur : $devicetype, $runtime"
           echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
 
+      # Avant les photos : un premier lancement comme un nouvel utilisateur (localisation autorisée pendant
+      # l'utilisation), l'onglet Carte, un autre onglet, puis l'app en arrière-plan. L'app de développement note qui
+      # suit la position et quand ; le verdict dit si quelque chose (l'app ou Mapbox) la suit hors de l'onglet Carte
+      # ou en arrière-plan. Les photos sont prises même si ce contrôle échoue ; le job échoue à la fin.
+      - name: Contrôler la localisation (premier lancement, carte, autre onglet, arrière-plan)
+        id: audit
+        continue-on-error: true
+        run: |
+          xcrun simctl location "$SIM_UDID" set 48.8584,2.3470 || true
+          xcodebuild test \
+            -project Ligne.xcodeproj \
+            -scheme Captures \
+            -destination "id=$SIM_UDID" \
+            -only-testing:LigneUITests/AuditLocalisationTests \
+            -testLanguage fr \
+            -testRegion FR \
+            -resultBundlePath "$RUNNER_TEMP/Audit.xcresult"
+
+      - name: Verdict de la localisation
+        id: verdict
+        continue-on-error: true
+        run: |
+          bundle=$(awk -F' *= *' '/^LIGNE_BUNDLE_ID/ {print $2; exit}' Config/Ligne.xcconfig)
+          container=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle" data || true)
+          python3 scripts/audit_localisation.py "$container/Library/Caches/audit-localisation.txt" "$GITHUB_STEP_SUMMARY"
+
       - name: Photographier la carte
         run: |
           xcodebuild test \
@@ -226,6 +253,12 @@ jobs:
       - name: Nettoyer
         if: always()
         run: rm -f Config/Secrets.xcconfig
+
+      - name: La localisation doit rester dans l'onglet Carte et les trajets
+        if: always() && (steps.audit.outcome == 'failure' || steps.verdict.outcome == 'failure')
+        run: |
+          echo "::error::Contrôle de la localisation en échec ou non concluant : voir « Verdict de la localisation » et le résumé."
+          exit 1
 
   # Lancement manuel avec « sonde » : réponses brutes de PRIM pour quelques gares, en artefact (aucun déploiement).
   sonde:
