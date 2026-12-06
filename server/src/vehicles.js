@@ -36,6 +36,17 @@ const RAIL = new Set(['metro', 'rer', 'train', 'tram']);
 const REVERSIBLE = RAIL;
 /** À égalité d'arrêts enchaînés, un tracé de l'autre sens parcouru à l'envers cède la place (m de score). */
 const REVERSED_PENALTY = 150;
+/**
+ * Bus : PRIM ne donne souvent qu'un ou deux arrêts à venir par course (relevé du 6 décembre 2026 : 1 849 courses
+ * sur 6 427 n'en ont qu'un). Les arrêts de la ligne au bord du tracé (à moins de 25 m) comblent les trous : le bus s'y
+ * arrête et la fiche les annonce, à l'heure déduite de celles de PRIM.
+ */
+const ALONG_OFFSET = 25;
+/** Bus entre deux arrêts : vitesse en roulant (m/s), sans les arrêts, et vitesse qu'il ne dépasse pas en ville. */
+const BUS_RUN_SPEED = 5.5;
+const BUS_MAX_RUN_SPEED = 11;
+/** Tracé envoyé à l'app de part et d'autre de la trajectoire (m) : un véhicule à l'arrêt y est orienté le long de la voie. */
+const PATH_MARGIN = 80;
 /** Une position GPS de voyageur à plus de cette distance du tracé n'est pas sur la ligne (m). */
 const GPS_OFFSET = 120;
 /** Durée pendant laquelle la position GPS d'un voyageur recale encore son véhicule (ms) : sous terre, plus de GPS. */
@@ -267,6 +278,37 @@ export class Network {
       if (!this.stops.has(code)) this.stops.set(code, new Map());
       this.stops.get(code).set(key, { name: row.stop_name ?? '', x: lon * KX, y: lat * KY, on: null });
     }
+    /** Les arrêts au bord de chaque morceau de tracé (calculés une fois). */
+    this.along = new Map();
+  }
+
+  /**
+   * Les arrêts de la ligne au bord du morceau de tracé `index` (à moins de 25 m), dans l'ordre du tracé. Un arrêt et
+   * son vis-à-vis de l'autre sens (même nom, de part et d'autre de la rue) ne comptent qu'une fois : le plus proche.
+   */
+  stopsAlong(code, index) {
+    const cacheKey = `${code}|${index}`;
+    const cached = this.along.get(cacheKey);
+    if (cached) return cached;
+    const hits = [];
+    for (const key of this.stops.get(code)?.keys() ?? []) {
+      const stop = this.stop(code, key);
+      for (const hit of stop.on) {
+        if (hit.part === index && hit.d <= ALONG_OFFSET) hits.push({ key, name: stop.name, folded: fold(stop.name), s: hit.s, d: hit.d, x: stop.x, y: stop.y });
+      }
+    }
+    hits.sort((a, b) => a.s - b.s);
+    const list = [];
+    for (const hit of hits) {
+      const previous = list[list.length - 1];
+      if (previous && previous.folded === hit.folded && hit.s - previous.s < 80) {
+        if (hit.d < previous.d) list[list.length - 1] = hit;
+        continue;
+      }
+      list.push(hit);
+    }
+    this.along.set(cacheKey, list);
+    return list;
   }
 
   /** Les arrêts de la ligne qui portent ce nom (le terminus d'une course, quand son identifiant manque). */
@@ -319,12 +361,12 @@ function callTime(call) {
 }
 
 /**
- * L'arrêt en station quand PRIM ne donne qu'une heure, arrivée et départ confondus (métro, trams de la RATP) : celle
- * de l'arrivée de la rame à quai, qui repart après ce temps. Les RER, les trains et les autres trams ont leurs heures
- * d'arrivée et de départ (relevé du 6 décembre 2026 : 40 à 70 s d'arrêt en gare pour les RER, 20 s pour les trams) ;
- * les bus ne s'arrêtent qu'à la demande.
+ * L'arrêt en station quand PRIM ne donne qu'une heure (métro, trams et bus de la RATP : arrivée et départ confondus,
+ * ou départ seul) : la rame est à quai pendant ce temps. Les RER, les trains et les autres trams ont leurs heures
+ * d'arrivée et de départ (relevé du 6 décembre 2026 : 40 à 70 s d'arrêt en gare pour les RER, 20 s pour les trams).
+ * Un bus s'arrête à presque chaque arrêt en ville : 15 s.
  */
-export const DWELL = { metro: 20_000, tram: 20_000 };
+export const DWELL = { metro: 20_000, tram: 20_000, bus: 15_000 };
 /** Au-delà, l'écart entre l'arrivée et le départ n'est pas un arrêt en station (erreur de données) : ignoré. */
 const MAX_DWELL = 30 * 60_000;
 /** Au terminus d'où il part, un véhicule attend à quai au plus 10 minutes avant son départ (il n'est pas montré avant). */
@@ -333,7 +375,8 @@ const ORIGIN_WAIT = 600_000;
 /**
  * L'arrivée et le départ (ms) d'un passage dont `t` est l'heure (départ, sinon arrivée) : les heures estimées quand
  * PRIM donne les deux, sinon le temps d'arrêt de l'horaire théorique ; à la même heure (métro), l'arrêt habituel du
- * mode à partir de cette heure. Au départ et à l'arrivée d'une course, une seule heure : pas d'arrêt.
+ * mode à partir de cette heure ; au départ seul (bus), l'arrêt habituel juste avant. À l'arrivée d'une course, une
+ * seule heure : pas d'arrêt.
  */
 function stopTimes(call, t, mode) {
   const read = (field) => {
@@ -345,7 +388,7 @@ function stopTimes(call, t, mode) {
   const dwell = (from, to) => (from !== null && to !== null && to - from >= 1000 && to - from <= MAX_DWELL ? to - from : null);
   const aimed = dwell(read('AimedArrivalTime'), read('AimedDepartureTime'));
   if (departure !== null && departure === t) {
-    if (arrival === null) return aimed ? { arr: t - aimed, dep: t } : { arr: t, dep: t };
+    if (arrival === null) return aimed ? { arr: t - aimed, dep: t } : { arr: t - (DWELL[mode] ?? 0), dep: t };
     if (dwell(arrival, departure)) return { arr: arrival, dep: departure };
     if (Math.abs(departure - arrival) < 1000) return { arr: t, dep: t + (DWELL[mode] ?? 0) };
     return { arr: t, dep: t };
@@ -401,6 +444,66 @@ function tAt(points, s, speed) {
 }
 
 /**
+ * Bus : les arrêts au bord du tracé entre deux points de passage (`along`, hors des arrêts annoncés par PRIM : `known`,
+ * leurs noms) deviennent des arrêts de la trajectoire : le bus y reste 15 s (moins si l'heure du point suivant ne le
+ * permet pas sans dépasser 40 km/h en roulant), et roule plus vite entre eux pour arriver à l'heure. Après le dernier
+ * arrêt annoncé (`free` : vers le terminus, à vitesse typique), les arrêts s'ajoutent au temps du trajet, et le
+ * terminus termine la liste. Renvoie les points complétés et ces arrêts (clé, nom, arrivée et départ en ms).
+ */
+export function withStopsAlong(points, along, known) {
+  if (!along.length || points.length < 2) return { points, inferred: [] };
+  const timeline = points.map((point) => ({ ...point }));
+  const stopsAt = timeline.filter((point) => point.x !== undefined).map((point) => point.s);
+  const out = [timeline[0]];
+  const inferred = [];
+  for (let i = 1; i < timeline.length; i++) {
+    const a = out[out.length - 1];
+    const b = timeline[i];
+    const distance = b.s - a.s;
+    const span = b.t - a.t;
+    const candidates = distance > 60 && span > 0
+      ? along.filter((stop) => stop.s > a.s + 20 && stop.s < b.s - 20 && !known.has(stop.folded)
+        && stopsAt.every((s) => Math.abs(s - stop.s) > 40))
+      : [];
+    if (candidates.length) {
+      const n = candidates.length;
+      let run;
+      let wait;
+      if (b.free) {
+        run = (distance / BUS_RUN_SPEED) * 1000;
+        wait = DWELL.bus;
+      } else {
+        const fastest = (distance / BUS_MAX_RUN_SPEED) * 1000;
+        wait = Math.min(DWELL.bus, Math.max(0, (span - fastest) / n));
+        if (wait < 3000) wait = 0;
+        run = span - n * wait;
+      }
+      candidates.forEach((stop, k) => {
+        const arr = Math.round(a.t + ((stop.s - a.s) / distance) * run + k * wait);
+        out.push({ s: stop.s, t: arr, x: stop.x, y: stop.y });
+        if (wait > 0) out.push({ s: stop.s, t: arr + wait, x: stop.x, y: stop.y });
+        inferred.push({ key: stop.key, name: stop.name, arr, dep: arr + wait });
+      });
+      if (b.free) {
+        // Vers le terminus : les arrêts allongent le trajet, et ce qui suit est décalé d'autant.
+        const shift = a.t + run + n * wait - b.t;
+        for (let j = i; j < timeline.length; j++) timeline[j].t += shift;
+      }
+    }
+    out.push(timeline[i]);
+  }
+  // Au bout du trajet vers le terminus (`free`) : l'arrêt où il s'arrête, s'il est au bord du tracé, est le dernier de
+  // la fiche (il y reste : pas de départ).
+  const last = out[out.length - 1];
+  if (last.free) {
+    const terminus = along.find((stop) => Math.abs(stop.s - last.s) <= 40 && !known.has(stop.folded)
+      && stopsAt.every((s) => Math.abs(s - stop.s) > 40));
+    if (terminus) inferred.push({ key: terminus.key, name: terminus.name, arr: Math.round(last.t), dep: Math.round(last.t) });
+  }
+  return { points: out, inferred };
+}
+
+/**
  * La trajectoire : une position toutes les 10 s pendant 3 minutes, à partir de maintenant, et le cap de la voie à
  * chacune (`h`, dans le sens de la course) : l'app oriente ainsi un véhicule qui ne bouge pas (à quai, au terminus).
  */
@@ -415,6 +518,48 @@ function sampleTrack(part, points, now) {
     h.push(part.bearing(s));
   }
   return { t0, p, h };
+}
+
+/**
+ * La trajectoire pour l'app, au plus juste : le tracé sous le véhicule (`g`, la route ou la voie, codé comme `p`, de
+ * part et d'autre de la trajectoire) et ses positions clés le long de ce tracé, de maintenant à 3 minutes (`k` :
+ * secondes depuis `kt`, puis la part de la longueur de `g` déjà parcourue) : chaque arrivée et chaque départ d'un
+ * arrêt. Entre deux, l'app fait avancer le véhicule sur le tracé, en douceur ; il suit ainsi exactement la route ou
+ * les rails, et s'arrête vraiment à chaque arrêt.
+ */
+export function trajectory(part, points, now) {
+  const start = now;
+  const end = now + HORIZON * 1000;
+  const keys = [{ t: start, s: sAt(points, start) }];
+  for (const point of points) {
+    if (point.t > start && point.t < end) keys.push({ t: point.t, s: point.s });
+  }
+  keys.push({ t: end, s: sAt(points, end) });
+  let low = Infinity;
+  let high = -Infinity;
+  for (const key of keys) {
+    low = Math.min(low, key.s);
+    high = Math.max(high, key.s);
+  }
+  const from = Math.max(0, low - PATH_MARGIN);
+  const to = Math.min(part.length, high + PATH_MARGIN);
+  const length = to - from;
+  const coords = [...part.at(from)];
+  for (let i = 0; i < part.cum.length; i++) {
+    if (part.cum[i] > from && part.cum[i] < to) coords.push(part.x[i] / KX, part.y[i] / KY);
+  }
+  coords.push(...part.at(to));
+  const kt = Math.floor(start / 1000);
+  const k = [];
+  let previous = null;
+  for (const key of keys) {
+    const t = Math.round((key.t / 1000 - kt) * 10) / 10;
+    const f = length > 0 ? Math.round(Math.min(1, Math.max(0, (key.s - from) / length)) * 1e5) / 1e5 : 0;
+    if (previous && previous.t === t && previous.f === f) continue;
+    k.push(t, f);
+    previous = { t, f };
+  }
+  return { g: encodeTrack(coords), k, kt };
 }
 
 const slotFormat = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'short', hour: '2-digit', hourCycle: 'h23' });
@@ -544,10 +689,19 @@ export class VehicleTracker {
         const key = stopKeyFromRef(text(call.StopPointRef));
         const t = callTime(call);
         if (!key || t === null) continue;
-        calls.push({ key, t, ...stopTimes(call, t, line.mode), aimed: aimedTime(call), origin: !call.ExpectedArrivalTime && !call.AimedArrivalTime });
+        calls.push({ key, t, ...stopTimes(call, t, line.mode), aimed: aimedTime(call), arrives: Boolean(call.ExpectedArrivalTime || call.AimedArrivalTime) });
       }
       // Les arrêts d'une course RATP ne viennent pas dans l'ordre des heures : on les remet dans l'ordre.
       calls.sort((a, b) => a.t - b.t);
+      // Le terminus d'où part la course : son premier arrêt, sans heure d'arrivée quand les autres en ont une. Un départ
+      // seul au milieu d'une course n'en est pas un (relevé du 6 décembre 2026 : 12 233 arrêts intermédiaires sans
+      // arrivée), ni le premier arrêt d'une course dont aucun n'a d'arrivée, ou dont des arrêts sont déjà passés.
+      const departsHere = calls.length > 0 && !calls[0].arrives && calls.some((c) => c.arrives)
+        && !journey.RecordedCalls?.RecordedCall?.length;
+      calls.forEach((c, i) => {
+        c.origin = departsHere && i === 0;
+        delete c.arrives;
+      });
       const memory = this.memory.get(id) ?? { last: null, calls: [] };
       // Les arrêts de la réponse précédente qui ont disparu sont passés : le plus récent sert de départ.
       const current = new Set(calls.map((c) => c.key));
@@ -715,7 +869,7 @@ export class VehicleTracker {
 
     // Points de passage (distance le long du tracé, heure) dans le sens du tracé, sans retour en arrière ni détour :
     // à chaque arrêt, l'arrivée puis le départ (le véhicule y reste à quai entre les deux).
-    const points = [];
+    let points = [];
     if (behind?.stop?.on?.length) {
       const back = follow(behind.stop, chosen.part, chosen.s, -1, Math.hypot(behind.stop.x - first.stop.x, behind.stop.y - first.stop.y));
       const left = behind.dep ?? behind.t;
@@ -800,11 +954,26 @@ export class VehicleTracker {
       }
       if (end > lastPoint.s + 1) {
         const departs = lastPoint.t + (lastAnchor.dep > lastAnchor.arr ? 0 : 20_000);
-        points.push({ s: lastPoint.s, t: departs }, { s: end, t: departs + ((end - lastPoint.s) / speed) * 1000 });
+        points.push({ s: lastPoint.s, t: departs }, { s: end, t: departs + ((end - lastPoint.s) / speed) * 1000, free: true });
       }
     }
 
-    // La trajectoire : une position toutes les 10 s pendant 3 minutes.
+    // Bus : PRIM ne donne souvent qu'un arrêt à venir. Les arrêts au bord du tracé comblent les trous : le bus s'y
+    // arrête, et sa fiche les annonce (avec ceux de PRIM qui sont bien les siens, ceux de la chaîne).
+    let shown = null;
+    if (line.mode === 'bus') {
+      const known = new Set(chain.map((c) => fold(c.stop.name)));
+      if (from) known.add(fold(from.stop.name));
+      const filled = withStopsAlong(points, network.stopsAlong(code, chosen.part), known);
+      points = filled.points;
+      const guessed = filled.inferred.filter((stop) => stop.dep >= now - 30_000)
+        .map((stop) => ({ key: stop.key, t: stop.dep, arr: stop.arr, dep: stop.dep, aimed: null }));
+      shown = [...chain, ...guessed].sort((a, b) => a.t - b.t);
+    }
+    const lead = shown?.find((c) => c.t >= now) ?? first;
+
+    // La trajectoire : une position toutes les 10 s pendant 3 minutes, et le tracé sous le véhicule avec ses positions
+    // clés (l'app suit ainsi la route ou les rails, et arrête le véhicule à chaque arrêt).
     const { t0, p, h } = sampleTrack(part, points, now);
     const vehicle = {
       id,
@@ -812,16 +981,17 @@ export class VehicleTracker {
       mode: line.mode,
       dest: text(journey.DestinationName) || text(journey.DirectionName),
       trip: tripName(journey),
-      next: first.stop.name,
-      nextAt: Math.round(first.t / 1000),
+      next: network.stops.get(code)?.get(lead.key)?.name ?? first.stop.name,
+      nextAt: Math.round(lead.t / 1000),
       delay: first.aimed ? Math.round((first.t - first.aimed) / 1000) : null,
       ...(fromName && from.key !== first.key ? { prev: { name: fromName, at: Math.round((from.dep ?? from.t) / 1000) } } : {}),
       t0,
       p,
       h,
+      ...trajectory(part, points, now),
       // `at` : le départ (l'heure des horaires) ; `arr` : l'arrivée à quai, quand il y reste (RER, trains). Au
       // terminus d'où il part, il est à quai depuis qu'il est montré (10 minutes avant son départ au plus).
-      calls: (mixed ? chain : upcoming.slice(index).filter((c) => !passed(c))).slice(0, 12).map((c) => {
+      calls: (shown ?? (mixed ? chain : upcoming.slice(index).filter((c) => !passed(c)))).slice(0, 12).map((c) => {
         const arr = waiting && c.key === next.key && c.t === next.t ? c.t - ORIGIN_WAIT : c.arr;
         return {
           key: c.key,
@@ -955,6 +1125,7 @@ export class VehicleTracker {
       points.push({ s: point.s, t: Math.max(points[points.length - 1].t, point.t + shift) });
     }
     const { t0, p, h } = sampleTrack(part, points, now);
+    const path = trajectory(part, points, now);
     // Les arrêts que les horaires lui faisaient atteindre après cet endroit sont décalés ; `was` garde l'heure
     // annoncée, pour retrouver ces passages dans les horaires de l'app.
     const modelAt = observation.at - shift;
@@ -977,6 +1148,7 @@ export class VehicleTracker {
       t0,
       p,
       h,
+      ...path,
       calls,
       observed: { at: Math.round(observation.at / 1000), shift: Math.round(shift / 1000) },
     };
@@ -1058,6 +1230,8 @@ export function queryVehicles(snapshot, { bbox, modes = null, nowSec = Math.roun
       p: encodeTrack(vehicle.p.slice(skip * 2, end * 2)),
       // Le cap de la voie là où il est (sens de la course) : l'app oriente ainsi un véhicule qui ne bouge pas.
       ...(Number.isFinite(vehicle.h?.[skip]) ? { heading: vehicle.h[skip] } : {}),
+      // Le tracé sous le véhicule et ses positions clés : l'app le fait avancer exactement sur la route ou la voie.
+      ...(vehicle.g && vehicle.k ? { g: vehicle.g, k: vehicle.k, kt: vehicle.kt } : {}),
       // Position réelle : recalé sur le GPS d'un voyageur à bord il y a moins de 3 minutes.
       ...(isObserved(vehicle, nowSec) ? { observed: vehicle.observed } : {}),
       ...(isCrowded(vehicle, nowSec) ? { crowd: vehicle.crowd } : {}),

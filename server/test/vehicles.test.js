@@ -341,6 +341,156 @@ test('zone, modes et trajectoire compacte', () => {
   assert.equal(short.t0, vehicle.t0);
 });
 
+// Mètres par degré, comme le serveur (à 48,85°).
+const KX = (Math.cos((48.85 * Math.PI) / 180) * Math.PI * 6371008.8) / 180;
+const KY = (Math.PI * 6371008.8) / 180;
+
+/** Où l'app met le véhicule à `t` (s) : la part de `g` parcourue d'après les positions clés `k`, sur le tracé. */
+function onPath(vehicle, t) {
+  const g = decodeTrack(vehicle.g);
+  const cum = [0];
+  for (let i = 2; i < g.length; i += 2) cum.push(cum[cum.length - 1] + Math.hypot((g[i] - g[i - 2]) * KX, (g[i + 1] - g[i - 1]) * KY));
+  const total = cum[cum.length - 1];
+  const k = vehicle.k;
+  const x = t - vehicle.kt;
+  let f = k[k.length - 1];
+  if (x <= k[0]) f = k[1];
+  for (let i = 2; i < k.length; i += 2) {
+    if (x <= k[i]) {
+      f = k[i] > k[i - 2] ? k[i - 1] + ((k[i + 1] - k[i - 1]) * (x - k[i - 2])) / (k[i] - k[i - 2]) : k[i + 1];
+      break;
+    }
+  }
+  const s = f * total;
+  for (let i = 1; i < cum.length; i++) {
+    if (s <= cum[i] || i === cum.length - 1) {
+      const u = cum[i] > cum[i - 1] ? Math.min(1, (s - cum[i - 1]) / (cum[i] - cum[i - 1])) : 0;
+      return [g[2 * i - 2] + (g[2 * i] - g[2 * i - 2]) * u, g[2 * i - 1] + (g[2 * i + 1] - g[2 * i - 1]) * u];
+    }
+  }
+  return [g[0], g[1]];
+}
+
+test('trajectoire exacte : le tracé sous le véhicule et ses positions clés, arrêt en station compris', () => {
+  const snapshot = new VehicleTracker(network()).update(siri([journey('J1', { id: 3, name: 'C' }, [[2, 60], [3, 240]])]), NOW);
+  const vehicle = snapshot.vehicles[0];
+  assert.equal(vehicle.kt, NOW / 1000);
+  const keys = [];
+  for (let i = 0; i < vehicle.k.length; i += 2) keys.push([vehicle.k[i], vehicle.k[i + 1]]);
+  assert.equal(keys[0][0], 0, 'à partir de maintenant');
+  assert.equal(keys[keys.length - 1][0], 180, 'jusqu\'à 3 minutes');
+  assert.ok(keys.every(([t, f], i) => i === 0 || (t > keys[i - 1][0] && f >= keys[i - 1][1])), 'dans l\'ordre, sans recul');
+  // Métro : une heure à B (+60 s), la rame y reste 20 s : deux positions clés au même endroit.
+  const atB = keys.filter(([t]) => t === 60 || t === 80);
+  assert.equal(atB.length, 2);
+  assert.equal(atB[0][1], atB[1][1]);
+  const [lon] = onPath(vehicle, NOW / 1000 + 70);
+  assert.ok(Math.abs(lon - 2.35) < 2e-5, `à quai à B (${lon})`);
+  // L'API les donne telles quelles.
+  const listed = queryVehicles(snapshot, { bbox: [2.2, 48.8, 2.5, 48.9], nowSec: NOW / 1000 + 25 }).vehicles[0];
+  assert.deepEqual([listed.g, listed.k, listed.kt], [vehicle.g, vehicle.k, vehicle.kt]);
+});
+
+// Une ligne de bus qui tourne : vers l'est le long de 48,85° (2,300 à 2,330), puis vers le nord jusqu'à 48,855.
+// Un arrêt tous les 4 millièmes de degré (environ 290 m) ; « Poste » et « Gare » ont leur vis-à-vis de l'autre côté de
+// la rue (11 m), et « Lointain » est dans une autre rue (220 m).
+function busNetwork() {
+  const stop = (id, name, lon, lat = 48.85) => ({ id: 'IDFM:C00002', stop_id: `IDFM:${id}`, stop_name: name, stop_lon: String(lon), stop_lat: String(lat) });
+  const line = (coords) => ({ type: 'Feature', properties: { route_id: 'IDFM:C00002' }, geometry: { type: 'LineString', coordinates: coords } });
+  const route = [];
+  for (let i = 0; i <= 30; i++) route.push([Math.round((2.3 + i * 0.001) * 1e5) / 1e5, 48.85]);
+  for (let i = 1; i <= 5; i++) route.push([2.33, Math.round((48.85 + i * 0.001) * 1e5) / 1e5]);
+  return new Network({
+    lines: [{ id_line: 'C00002', shortname_line: '68', transportmode: 'bus', colourweb_hexa: '82c8e6', textcolourweb_hexa: '000000', status: 'active' }],
+    stops: [
+      stop(21, 'Mairie', 2.3), stop(22, 'École', 2.304), stop(23, 'Marché', 2.308), stop(24, 'Poste', 2.312), stop(25, 'Gare', 2.316),
+      stop(26, 'Parc', 2.32), stop(27, 'Église', 2.33, 48.852), stop(28, 'Terminus', 2.33, 48.855),
+      stop(34, 'Poste', 2.312, 48.8501), stop(35, 'Gare', 2.316, 48.8501), stop(36, 'Lointain', 2.306, 48.852),
+    ],
+    shapes: [line(route), line([...route].reverse())],
+  });
+}
+
+// Comme les bus de la RATP : l'heure de départ seule, et souvent un seul arrêt à venir.
+function busJourney(id, destination, calls) {
+  return {
+    LineRef: { value: 'STIF:Line::C00002:' },
+    DatedVehicleJourneyRef: { value: id },
+    DestinationRef: { value: `STIF:StopPoint:Q:${destination.id}:` },
+    DestinationName: [{ value: destination.name }],
+    EstimatedCalls: {
+      EstimatedCall: calls.map(([stopId, seconds]) => ({
+        StopPointRef: { value: `STIF:StopPoint:Q:${stopId}:` },
+        ...(seconds === 'origin' ? {} : { ExpectedArrivalTime: new Date(NOW + seconds * 1000).toISOString() }),
+        ExpectedDepartureTime: new Date(NOW + seconds * 1000).toISOString(),
+      })),
+    },
+  };
+}
+
+test('bus : un seul arrêt donné par PRIM, ceux au bord du tracé complètent la fiche et le bus s\'y arrête', () => {
+  const snapshot = new VehicleTracker(busNetwork()).update(siri([busJourney('K1', { id: 28, name: 'Terminus' }, [[25, 180]])]), NOW);
+  const vehicle = snapshot.vehicles[0];
+  assert.equal(vehicle.mode, 'bus');
+  // Le prochain arrêt : celui qu'il va atteindre, pas le seul que PRIM connaisse.
+  assert.equal(vehicle.next, 'Marché');
+  const detail = vehicleDetail(snapshot, 'K1', NOW / 1000);
+  // Jusqu'au terminus, dans l'ordre ; un arrêt et son vis-à-vis comptent une fois ; ni ceux d'une autre rue, ni
+  // ceux déjà passés.
+  assert.deepEqual(detail.calls.map((c) => c.name), ['Marché', 'Poste', 'Gare', 'Parc', 'Église', 'Terminus']);
+  assert.ok(detail.calls.every((c, i) => i === 0 || c.at > detail.calls[i - 1].at), 'heures croissantes');
+  // L'heure de PRIM ne bouge pas (il y arrive, et repart 15 s après) ; les autres en sont déduites (vitesse d'un bus
+  // en ville), avec 15 s d'arrêt à chacun ; au terminus, il reste : une seule heure.
+  assert.equal(detail.calls[2].at, NOW / 1000 + 180);
+  for (const call of [0, 1, 3, 4].map((i) => detail.calls[i])) assert.equal(call.at - call.arr, 15, call.name);
+  assert.equal(detail.calls[5].arr, undefined);
+  // Il est bien arrêté à « Marché » pendant ce temps, sur le tracé exact comme sur sa trajectoire de 10 s.
+  const marche = detail.calls[0];
+  const [lon] = onPath(vehicle, marche.arr + 7);
+  assert.ok(Math.abs(lon - 2.308) < 2e-5, `à l'arrêt Marché (${lon})`);
+  assert.deepEqual(onPath(vehicle, marche.arr + 2), onPath(vehicle, marche.at - 2));
+  const sample = Math.ceil((marche.arr - NOW / 1000) / 10) * 10;
+  assert.ok(sample <= marche.at - NOW / 1000);
+  assert.ok(Math.abs(positionAt(vehicle, NOW / 1000 + sample)[0] - 2.308) < 2e-5);
+  // Après « Gare » (+180 s), il y reste 15 s.
+  assert.deepEqual(onPath(vehicle, NOW / 1000 + 181), onPath(vehicle, NOW / 1000 + 179 + 15));
+});
+
+test('bus : un arrêt avec l\'heure de départ seule, au milieu de la course, n\'est pas un terminus où attendre', () => {
+  // PRIM : départ seul à « Poste » (+120 s), puis arrivée et départ à « Parc ». Le bus roule vers « Poste ».
+  const middle = busJourney('K3', { id: 28, name: 'Terminus' }, [[24, 120], [26, 300]]);
+  delete middle.EstimatedCalls.EstimatedCall[0].ExpectedArrivalTime;
+  middle.RecordedCalls = { RecordedCall: [{ StopPointRef: { value: 'STIF:StopPoint:Q:23:' } }] };
+  const moving = new VehicleTracker(busNetwork()).update(siri([middle]), NOW).vehicles[0];
+  const [start] = onPath(moving, NOW / 1000);
+  const [later] = onPath(moving, NOW / 1000 + 60);
+  assert.ok(later > start + 0.001, `il roule (${start} → ${later})`);
+  // Le premier arrêt d'une course qui donne des arrivées ailleurs, lui, est son terminus de départ : il y attend.
+  const origin = busJourney('K4', { id: 28, name: 'Terminus' }, [[24, 120], [26, 300]]);
+  delete origin.EstimatedCalls.EstimatedCall[0].ExpectedArrivalTime;
+  const waiting = new VehicleTracker(busNetwork()).update(siri([origin]), NOW).vehicles[0];
+  assert.deepEqual(onPath(waiting, NOW / 1000), onPath(waiting, NOW / 1000 + 60));
+  assert.ok(Math.abs(onPath(waiting, NOW / 1000)[0] - 2.312) < 2e-5, 'à « Poste »');
+});
+
+test('bus : il suit exactement la route dans un virage, sans couper', () => {
+  // Le bus vient de l'ouest et tourne vers le nord (à 2,33) avant « Église ».
+  const snapshot = new VehicleTracker(busNetwork()).update(siri([busJourney('K2', { id: 28, name: 'Terminus' }, [[27, 120]])]), NOW);
+  const vehicle = snapshot.vehicles[0];
+  const g = decodeTrack(vehicle.g);
+  const corner = [];
+  for (let i = 0; i < g.length; i += 2) if (g[i] === 2.33 && g[i + 1] === 48.85) corner.push(i);
+  assert.equal(corner.length, 1, 'le coin de la rue est dans le tracé');
+  let turned = false;
+  for (let t = 0; t <= 180; t++) {
+    const [lon, lat] = onPath(vehicle, NOW / 1000 + t);
+    const onRoad = Math.abs(lat - 48.85) < 2e-5 || Math.abs(lon - 2.33) < 2e-5;
+    assert.ok(onRoad, `sur la route à +${t} s (${lon}, ${lat})`);
+    if (lat > 48.8505) turned = true;
+  }
+  assert.ok(turned, 'il a tourné');
+});
+
 test('API : jeton de l\'app, zone valide, carte prête', async () => {
   const snapshot = new VehicleTracker(network()).update(siri([journey('J1', { id: 3, name: 'C' }, [[2, 60], [3, 240]])]), NOW);
   const store = openStore(':memory:');
