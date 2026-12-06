@@ -76,33 +76,43 @@ struct RootView: View {
         }
     }
 
+    /// Icône d'onglet (Heroicons) : au trait fin, pleine pour l'onglet ouvert, comme les meilleures apps.
+    private func tabLabel(_ title: LocalizedStringKey, icon: String, tag: Int) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(tab == tag ? "onglet-\(icon)-actif" : "onglet-\(icon)")
+        }
+    }
+
     var body: some View {
         TabView(selection: $tab) {
             HomeView()
                 .guidanceMiniBar()
-                .tabItem { Label("Trajet", systemImage: "arrow.triangle.turn.up.right.diamond.fill") }
+                .tabItem { tabLabel("Trajet", icon: "trajet", tag: 0) }
                 .tag(0)
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
 
-            // Les véhicules en direct sur la carte.
+            // Les véhicules en direct sur la carte, qui passe sous la barre d'onglets (floutée par-dessus) au lieu de
+            // s'arrêter net au-dessus d'une bande sombre.
             LiveMapView()
                 .guidanceMiniBar()
-                .tabItem { Label("Carte", systemImage: "map.fill") }
+                .tabItem { tabLabel("Carte", icon: "carte", tag: 4) }
                 .tag(4)
-                .toolbarBackground(Theme.background, for: .tabBar)
+                .toolbarBackground(.ultraThinMaterial, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
 
             NavigationStack { HistoryView() }
                 .guidanceMiniBar()
-                .tabItem { Label("Mes trajets", systemImage: "list.bullet.rectangle.portrait") }
+                .tabItem { tabLabel("Mes trajets", icon: "mes-trajets", tag: 1) }
                 .tag(1)
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
 
             NavigationStack { TrafficView() }
                 .guidanceMiniBar()
-                .tabItem { Label("Trafic", systemImage: "exclamationmark.triangle") }
+                .tabItem { tabLabel("Trafic", icon: "trafic", tag: 2) }
                 .tag(2)
                 .badge(model.worstStatuses.count)
                 .toolbarBackground(Theme.background, for: .tabBar)
@@ -110,12 +120,14 @@ struct RootView: View {
 
             NavigationStack { SettingsView() }
                 .guidanceMiniBar()
-                .tabItem { Label("Réglages", systemImage: "gearshape") }
+                .tabItem { tabLabel("Réglages", icon: "reglages", tag: 3) }
                 .tag(3)
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
         }
         .tint(Theme.text)
+        // Changer d'onglet, c'est changer de page : une vibration légère.
+        .haptic(.page, trigger: tab)
         // Plan B ouvert depuis une notification : l'onglet Trajet.
         .onChange(of: model.resultsRequest) { _, _ in tab = 0 }
         // Guidage en plein écran ; la croix le réduit sans arrêter le trajet.

@@ -35,7 +35,7 @@ struct LineTrafficView: View {
             }
             if isQuiet {
                 Section {
-                    Label("Aucune perturbation annoncée sur cette ligne.", systemImage: "checkmark.circle.fill")
+                    Label("Aucune perturbation annoncée sur cette ligne.", systemImage: "checkmark.circle")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Theme.live)
                 }
@@ -262,9 +262,9 @@ private struct DisruptionRow: View {
 
     private var icon: String {
         switch disruption.cause {
-        case .works: return "hammer.fill"
-        case .disruption: return disruption.level == .blocked ? "xmark.octagon.fill" : "exclamationmark.triangle.fill"
-        case .information: return "info.circle.fill"
+        case .works: return "hammer"
+        case .disruption: return disruption.level == .blocked ? "xmark.octagon" : "exclamationmark.triangle"
+        case .information: return "info.circle"
         }
     }
 }

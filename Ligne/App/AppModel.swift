@@ -453,9 +453,19 @@ final class AppModel {
         }
     }
 
-    func stopGuidance() {
-        guidance?.stop()
+    /// `undoable` : « Reprendre » pendant quelques secondes, au cas où (le même trajet repart, réduit comme avant).
+    func stopGuidance(undoable: Bool = false) {
+        guard let session = guidance else { return }
+        let journey = session.journey
+        let expanded = isGuidanceExpanded
+        session.stop()
         guidance = nil
+        guard undoable, session.progress.phase != .arrived else { return }
+        Toasts.shared.show(String(localized: "Guidage arrêté"), systemImage: "stop.circle", actionTitle: String(localized: "Reprendre")) { [weak self] in
+            guard let self, self.guidance == nil else { return }
+            self.startGuidance(journey)
+            if !expanded { self.minimizeGuidance() }
+        }
     }
 
     /// Revenir à l'app sans arrêter le trajet : il continue (Live Activity, alertes, partage).
@@ -515,10 +525,38 @@ final class AppModel {
         account.noteChange(.favorite, favorite.id)
     }
 
+    /// Retiré tout de suite, avec « Annuler » quelques secondes : il revient à sa place.
     func removeFavorite(_ favorite: FavoritePlace) {
+        let index = favorites.firstIndex { $0.id == favorite.id }
         favorites.removeAll { $0.id == favorite.id }
         saveFavorites()
         account.noteChange(.favorite, favorite.id)
+        Toasts.shared.show(String(localized: "« \(favorite.name) » retiré des favoris"), systemImage: "star.slash") { [weak self] in
+            guard let self, !self.favorites.contains(where: { $0.id == favorite.id }) else { return }
+            self.favorites.insert(favorite, at: min(index ?? self.favorites.count, self.favorites.count))
+            self.saveFavorites()
+            self.account.noteChange(.favorite, favorite.id)
+        }
+    }
+
+    /// Maison ou Travail retiré, avec « Annuler » quelques secondes.
+    func clearPlace(_ field: PlaceField) {
+        switch field {
+        case .home:
+            guard let old = home else { return }
+            home = nil
+            Toasts.shared.show(String(localized: "Maison retirée"), systemImage: "house") { [weak self] in
+                if self?.home == nil { self?.home = old }
+            }
+        case .work:
+            guard let old = work else { return }
+            work = nil
+            Toasts.shared.show(String(localized: "Travail retiré"), systemImage: "briefcase") { [weak self] in
+                if self?.work == nil { self?.work = old }
+            }
+        default:
+            break
+        }
     }
 
     private func saveFavorites() {

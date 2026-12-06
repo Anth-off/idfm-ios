@@ -19,6 +19,7 @@ struct SettingsView: View {
     @AppStorage(AlertSettings.departureKey) private var departureReminder = false
     @AppStorage(AlertSettings.weekendKey) private var weekendWorks = true
     @AppStorage(AlertSettings.strikesKey) private var strikes = true
+    @AppStorage(Haptic.enabledKey) private var haptics = true
 
     var body: some View {
         @Bindable var model = model
@@ -26,7 +27,7 @@ struct SettingsView: View {
             Section {
                 Button { showProfile = true } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: model.account.isSignedIn ? "person.crop.circle.fill.badge.checkmark" : "person.crop.circle.fill")
+                        Image(systemName: model.account.isSignedIn ? "person.crop.circle.fill.badge.checkmark" : "person.crop.circle")
                             .font(.system(size: 28))
                             .symbolRenderingMode(.hierarchical)
                             .foregroundStyle(model.account.isSignedIn ? Theme.live : Theme.text)
@@ -169,7 +170,7 @@ struct SettingsView: View {
                 Button {
                     showSafety = true
                 } label: {
-                    Label("Alerte 3117 et SMS au 31177", systemImage: "shield.lefthalf.filled")
+                    Label("Alerte 3117 et SMS au 31177", systemImage: "shield")
                 }
             } header: {
                 Text("Sécurité")
@@ -228,6 +229,13 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle("Vibrations", isOn: $haptics)
+                    .onChange(of: haptics) { _, on in if on { Haptic.confirm.play() } }
+            } footer: {
+                Text("Légères quand tu choisis ou tries, plus marquées quand tu valides ou changes d'étape, fortes juste avant l'arrêt où descendre.")
+            }
+
+            Section {
                 // Outil de debug : le journal du trajet n'existe que dans la version de test (TestFlight).
                 #if OUTILS || DEBUG
                 if TripJournal.exists {
@@ -273,12 +281,13 @@ struct SettingsView: View {
                 }
                 LabeledContent("Position utilisée", value: model.location.isGuiding ? String(localized: "oui, trajet guidé en cours") : String(localized: "non"))
                 if model.guidance != nil {
-                    Button("Arrêter le trajet en cours", role: .destructive) { model.stopGuidance() }
+                    Button("Arrêter le trajet en cours", role: .destructive) { model.stopGuidance(undoable: true) }
                 }
                 Text("Données : Île-de-France Mobilités, via la plateforme PRIM (API Navitia).")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
                 Link("prim.iledefrance-mobilites.fr", destination: URL(string: "https://prim.iledefrance-mobilites.fr")!)
+                NavigationLink("Licences") { LicensesView() }
             } header: {
                 Text("À propos")
             } footer: {

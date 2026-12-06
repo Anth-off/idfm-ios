@@ -41,7 +41,7 @@ struct ReportSheet: View {
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     if let error {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                        Label(error, systemImage: "exclamationmark.triangle")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.warning)
                     }
@@ -59,7 +59,7 @@ struct ReportSheet: View {
                 }
             }
             .animation(.snappy, value: kind)
-            .sensoryFeedback(.success, trigger: sent)
+            .haptic(.success, trigger: sent) { _, sent in sent }
         }
     }
 

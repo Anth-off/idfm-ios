@@ -48,12 +48,12 @@ struct StatsView: View {
 
     private func totals(_ stats: TravelStats) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            tile("\(stats.trips)", stats.trips > 1 ? "trajets" : "trajet", "tram.fill", Theme.position)
-            tile(stats.kilometers >= 1 ? "\(Int(stats.kilometers.rounded()))" : "—", String(localized: "km en transport"), "point.topleft.down.to.point.bottomright.curvepath.fill", Theme.live)
-            tile(Self.hours(stats.transitTime), String(localized: "à bord"), "clock.fill", Color(hex: "B48CFF"))
-            tile(MonthlyStatement.euros(stats.spent), String(localized: "dépensés"), "eurosign.circle.fill", Theme.warning)
+            tile("\(stats.trips)", stats.trips > 1 ? "trajets" : "trajet", "tram", Theme.position)
+            tile(stats.kilometers >= 1 ? "\(Int(stats.kilometers.rounded()))" : "—", String(localized: "km en transport"), "point.topleft.down.to.point.bottomright.curvepath", Theme.live)
+            tile(Self.hours(stats.transitTime), String(localized: "à bord"), "clock", Color(hex: "B48CFF"))
+            tile(MonthlyStatement.euros(stats.spent), String(localized: "dépensés"), "eurosign.circle", Theme.warning)
             tile(stats.co2Avoided >= 1 ? String(localized: "\(Int(stats.co2Avoided.rounded())) kg") : String(format: String(localized: "%.1f kg"), stats.co2Avoided).replacingOccurrences(of: ".", with: ","),
-                 String(localized: "de CO₂ évités"), "leaf.fill", Theme.live)
+                 String(localized: "de CO₂ évités"), "leaf", Theme.live)
             tile("\(stats.activeDays)", stats.activeDays > 1 ? String(localized: "jours en transport") : String(localized: "jour en transport"), "calendar", Theme.position)
         }
     }
@@ -144,13 +144,13 @@ struct StatsView: View {
                 record("ruler", String(localized: "Le plus loin"), String(localized: "\(Int((farthest.value / 1000).rounded())) km"), route(farthest.trip))
             }
             if let earliest = stats.earliest {
-                record("sunrise.fill", String(localized: "Le plus matinal"), LigneFormat.time(earliest.trip.start), Self.day(earliest.trip.start))
+                record("sunrise", String(localized: "Le plus matinal"), LigneFormat.time(earliest.trip.start), Self.day(earliest.trip.start))
             }
             if let latest = stats.latest, latest.trip.id != stats.earliest?.trip.id {
-                record("moon.stars.fill", String(localized: "Le plus tardif"), LigneFormat.time(latest.trip.start), Self.day(latest.trip.start))
+                record("moon.stars", String(localized: "Le plus tardif"), LigneFormat.time(latest.trip.start), Self.day(latest.trip.start))
             }
             if let best = stats.bestDay, best.trips > 1 {
-                record("flame.fill", String(localized: "Le jour le plus chargé"), String(localized: "\(best.trips) trajets"), Self.day(best.date))
+                record("flame", String(localized: "Le jour le plus chargé"), String(localized: "\(best.trips) trajets"), Self.day(best.date))
             }
             if stats.longestStreak > 1 {
                 record("calendar.badge.checkmark", String(localized: "Jours d'affilée"), String(localized: "\(stats.longestStreak) jours"), String(localized: "en transport sans interruption"))

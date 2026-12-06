@@ -73,18 +73,34 @@ final class TripHistory {
         }
     }
 
+    /// Ce qu'une suppression a retiré : « Annuler » le remet.
+    struct Removal {
+        var trips: [TripRecord] = []
+        var validations: [NavigoValidation] = []
+    }
+
     /// Supprimer un trajet de l'historique (un trajet guidé, ou la validation d'où il vient).
-    func remove(_ trip: TripRecord) {
+    @discardableResult
+    func remove(_ trip: TripRecord) -> Removal {
         if trip.source == .navigo {
             let removed = validations.filter { abs($0.date.timeIntervalSince(trip.start)) < 1 }
             validations.removeAll { abs($0.date.timeIntervalSince(trip.start)) < 1 }
             save()
             for validation in removed { onChange?(.validation, SyncCoding.validationID(validation)) }
+            return Removal(validations: removed)
         } else {
+            let removed = trips.filter { $0.id == trip.id }
             trips.removeAll { $0.id == trip.id }
             save()
             onChange?(.trip, trip.id)
+            return Removal(trips: removed)
         }
+    }
+
+    /// Remettre ce qu'une suppression a retiré.
+    func restore(_ removal: Removal) {
+        for trip in removal.trips { add(trip) }
+        for validation in removal.validations { add(validation) }
     }
 
     /// Supprimé sur un autre appareil.

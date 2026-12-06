@@ -70,11 +70,15 @@ public struct LiveVehicleModel: Equatable, Sendable {
 
     public static let all: [LiveVehicleModel] = [.bus, .tram, .metro3, .metro5, .metro6, .metro8, .rer, .rerB, .train, .cabin]
 
+    public static func of(_ line: LiveLine) -> LiveVehicleModel {
+        of(mode: line.transitMode, code: line.code)
+    }
+
     /// Métro : 3 voitures (3bis, 7bis), 6 (1, 4), 8 (14), 5 sinon. RER B : un niveau, 8 voitures ; les autres RER à
     /// deux niveaux. Câble 1 : une cabine.
-    public static func of(_ line: LiveLine) -> LiveVehicleModel {
-        let code = line.code.uppercased()
-        switch line.transitMode {
+    public static func of(mode: TransitMode, code: String) -> LiveVehicleModel {
+        let code = code.uppercased()
+        switch mode {
         case .metro:
             switch code {
             case "3B", "3BIS", "7B", "7BIS": return .metro3

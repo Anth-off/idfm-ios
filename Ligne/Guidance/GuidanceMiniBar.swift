@@ -77,7 +77,7 @@ struct GuidanceMiniBar: View {
         .environment(\.colorScheme, .dark)
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: p.milestone)
         .confirmationDialog("Arrêter le guidage ?", isPresented: $confirmStop, titleVisibility: .visible) {
-            Button("Arrêter le guidage", role: .destructive) { model.stopGuidance() }
+            Button("Arrêter le guidage", role: .destructive) { model.stopGuidance(undoable: true) }
             Button("Continuer", role: .cancel) {}
         } message: {
             Text("Le suivi sur l'écran verrouillé et le partage s'arrêteront aussi.")
@@ -87,7 +87,7 @@ struct GuidanceMiniBar: View {
     @ViewBuilder
     private func icon(_ p: TripProgress) -> some View {
         if p.phase == .arrived {
-            Image(systemName: "checkmark.circle.fill")
+            Image(systemName: "checkmark.circle")
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(Theme.live)
         } else if let line = (p.phase == .riding ? p.leg?.line : nil) ?? (p.phase == .waiting ? p.nextTransitLeg?.line : nil) {
@@ -103,7 +103,8 @@ struct GuidanceMiniBar: View {
 }
 
 extension View {
-    /// Ajoute la barre du trajet en cours au-dessus de la barre d'onglets, quand le guidage est réduit.
+    /// Ajoute au-dessus de la barre d'onglets le message de ce qui vient de se passer (avec « Annuler ») et la barre
+    /// du trajet en cours, quand le guidage est réduit.
     func guidanceMiniBar() -> some View {
         modifier(GuidanceMiniBarModifier())
     }
@@ -113,15 +114,26 @@ private struct GuidanceMiniBarModifier: ViewModifier {
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
+        let toast = Toasts.shared.current
+        let miniBar = model.guidance != nil && !model.isGuidanceExpanded
         content.safeAreaInset(edge: .bottom, spacing: 0) {
-            if let session = model.guidance, !model.isGuidanceExpanded {
-                GuidanceMiniBar(session: session)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            VStack(spacing: 8) {
+                if let toast {
+                    ToastView(toast: toast)
+                        .id(toast.id)
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if let session = model.guidance, !model.isGuidanceExpanded {
+                    GuidanceMiniBar(session: session)
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .padding(.bottom, toast != nil || miniBar ? 8 : 0)
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.isGuidanceExpanded)
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.guidance?.id)
+        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: toast?.id)
     }
 }

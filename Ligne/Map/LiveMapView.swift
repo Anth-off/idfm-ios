@@ -31,8 +31,9 @@ struct LiveMapView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
+            // Jusqu'en bas de l'écran : la barre d'onglets flotte au-dessus de la carte (floutée), sans bande sombre.
             canvas
-                .ignoresSafeArea(edges: .top)
+                .ignoresSafeArea(edges: [.top, .bottom])
 
             header
         }
@@ -291,11 +292,11 @@ struct LiveMapView: View {
         case .loading:
             ProgressView().controlSize(.mini).tint(Theme.muted)
         case .failed, .unavailable:
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.warning)
         case .live where store.response.lateMinutes != nil:
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.warning)
         case .live, .idle:

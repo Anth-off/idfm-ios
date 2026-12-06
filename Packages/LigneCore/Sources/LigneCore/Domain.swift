@@ -141,12 +141,12 @@ public enum TransitMode: String, Codable, Sendable {
     /// Symbole SF du véhicule.
     public var symbolName: String {
         switch self {
-        case .metro: return "tram.fill"
+        case .metro: return "tram"
         case .rer, .train: return "train.side.front.car"
-        case .tram: return "lightrail.fill"
-        case .bus: return "bus.fill"
-        case .cable: return "cablecar.fill"
-        case .other: return "tram.fill"
+        case .tram: return "lightrail"
+        case .bus: return "bus"
+        case .cable: return "cablecar"
+        case .other: return "tram"
         }
     }
 }

@@ -11,7 +11,7 @@ struct CommunityReportRow: View {
             if let line = report.line {
                 LineBadge(line: line, size: 30)
             } else {
-                Image(systemName: "person.3.fill")
+                Image(systemName: "person.3")
                     .foregroundStyle(Theme.warning)
                     .frame(width: 30, height: 30)
             }
@@ -25,7 +25,7 @@ struct CommunityReportRow: View {
                     .foregroundStyle(Theme.muted)
                 if let onVote, !report.mine {
                     HStack(spacing: 8) {
-                        Button { onVote(true) } label: { Label("Moi aussi", systemImage: "hand.raised.fill") }
+                        Button { onVote(true) } label: { Label("Moi aussi", systemImage: "hand.raised") }
                             .buttonStyle(ChipButtonStyle(isOn: report.myVote == "confirm"))
                         Button { onVote(false) } label: { Label("C'est reparti", systemImage: "checkmark") }
                             .buttonStyle(ChipButtonStyle(isOn: report.myVote == "deny"))
@@ -60,7 +60,7 @@ struct CommunityBanner: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "person.3.fill")
+            Image(systemName: "person.3")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.warning)
                 .padding(.top, 2)
@@ -74,7 +74,7 @@ struct CommunityBanner: View {
                     .foregroundStyle(Theme.warningText.opacity(0.75))
                 if !report.mine {
                     HStack(spacing: 8) {
-                        Button { onVote(true) } label: { Label("Moi aussi", systemImage: "hand.raised.fill") }
+                        Button { onVote(true) } label: { Label("Moi aussi", systemImage: "hand.raised") }
                             .buttonStyle(ChipButtonStyle(isOn: report.myVote == "confirm"))
                         Button { onVote(false) } label: { Label("C'est reparti", systemImage: "checkmark") }
                             .buttonStyle(ChipButtonStyle(isOn: false))

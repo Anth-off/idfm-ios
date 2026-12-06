@@ -132,7 +132,7 @@ struct TrafficAlert: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(Theme.warning)
             (Text(title).bold().foregroundStyle(Color(hex: "FFE2B0")) + Text(" · \(message)"))
                 .font(.system(size: 13))
@@ -158,7 +158,7 @@ struct NoticeBanner: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: isInfo ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            Image(systemName: isInfo ? "checkmark.circle" : "exclamationmark.triangle")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(accent)
                 .padding(.top, 7)

@@ -163,7 +163,7 @@ private struct LastTrainCard: View {
             if let journey, let home = model.home {
                 Button { onOpen(home, nil) } label: {
                     HStack(alignment: .center, spacing: 12) {
-                        Image(systemName: "moon.stars.fill")
+                        Image(systemName: "moon.stars")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(Theme.background)
                             .frame(width: 30, height: 30)
@@ -189,7 +189,7 @@ private struct LastTrainCard: View {
                         Task { await toggleReminders(for: journey) }
                     } label: {
                         Label(reminding ? String(localized: "Je rentre ce soir · rappels activés") : String(localized: "Je rentre ce soir : me prévenir"),
-                              systemImage: reminding ? "bell.fill" : "bell")
+                              systemImage: reminding ? "bell" : "bell")
                             .font(.system(size: 12, weight: .semibold))
                     }
                     .buttonStyle(ChipButtonStyle(isOn: reminding))

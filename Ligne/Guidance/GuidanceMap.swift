@@ -269,7 +269,7 @@ struct QuayMarker: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                Image(systemName: line?.mode == .bus ? "bus.fill" : "tram.fill")
+                Image(systemName: line?.mode == .bus ? "bus" : "tram")
                     .font(.system(size: 11, weight: .bold))
                 Text(line?.mode.stopNoun ?? "Quai")
                     .font(.system(size: 12, weight: .heavy))

@@ -32,16 +32,16 @@ struct WhatsNewView: View {
         // Le relief et la météo viennent avec la carte Mapbox (sans clé Mapbox, la carte reste celle d'Apple Plans).
         if MapboxConfig.isAvailable {
             list += [
-                Feature(icon: "building.2.fill", color: Color(hex: "E3E33A"), title: String(localized: "La carte en relief"),
+                Feature(icon: "building.2", color: Color(hex: "E3E33A"), title: String(localized: "La carte en relief"),
                         text: String(localized: "Bâtiments, façades et arbres en 3D, lumière du jour ou de la nuit selon l'heure. Les métros, RER, trains, trams et bus y roulent en 3D, aux couleurs de leur ligne.")),
-                Feature(icon: "cloud.rain.fill", color: Theme.position, title: String(localized: "Le temps qu'il fait, sur la carte"),
+                Feature(icon: "cloud.rain", color: Theme.position, title: String(localized: "Le temps qu'il fait, sur la carte"),
                         text: String(localized: "Pluie, neige ou brume : la carte montre la météo de Paris en ce moment. À couper dans les réglages de la carte.")),
             ]
         }
         list += [
-            Feature(icon: "tram.fill", color: Theme.live, title: String(localized: "La fiche du véhicule"),
+            Feature(icon: "tram", color: Theme.live, title: String(localized: "La fiche du véhicule"),
                     text: String(localized: "Touchez un véhicule : sa ligne, sa destination, son retard, d'où il vient et où il va, avec une barre qui avance avec lui. La carte le suit.")),
-            Feature(icon: "bell.badge.fill", color: Theme.warning, title: String(localized: "Suivez-le sur l'écran verrouillé"),
+            Feature(icon: "bell.badge", color: Theme.warning, title: String(localized: "Suivez-le sur l'écran verrouillé"),
                     text: String(localized: "Prochain arrêt, compte à rebours et retard du véhicule de votre choix, sur l'écran verrouillé et dans la Dynamic Island, même l'app fermée, jusqu'au terminus.")),
         ]
         return list
@@ -129,7 +129,7 @@ struct UpdateAvailableView: View {
             AppMark(size: 68)
                 .shadow(color: Theme.position.opacity(0.25), radius: 24, y: 8)
                 .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "arrow.down.circle.fill")
+                    Image(systemName: "arrow.down.circle")
                         .font(.system(size: 26, weight: .bold))
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(Theme.text, Theme.position)
@@ -168,7 +168,7 @@ struct UpdateAvailableView: View {
             Spacer(minLength: 18)
 
             Button(action: onUpdate) {
-                Label("Mettre à jour", systemImage: "arrow.down.app.fill")
+                Label("Mettre à jour", systemImage: "arrow.down.app")
             }
             .buttonStyle(PrimaryButtonStyle())
 

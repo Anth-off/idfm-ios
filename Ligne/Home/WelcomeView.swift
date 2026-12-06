@@ -19,13 +19,13 @@ struct WelcomeView: View {
     }
 
     private let features: [Feature] = [
-        Feature(icon: "location.north.line.fill", color: Theme.position, title: String(localized: "Guidé jusqu'au quai"),
+        Feature(icon: "location.north.line", color: Theme.position, title: String(localized: "Guidé jusqu'au quai"),
                 text: String(localized: "La consigne du moment en très gros : où marcher, quel quai, combien d'arrêts avant de descendre. Sur l'écran verrouillé aussi.")),
         Feature(icon: "tram.fill.tunnel", color: Color(hex: "E3E33A"), title: String(localized: "Même sous terre"),
                 text: String(localized: "Sans GPS, les horaires en temps réel, les capteurs de l'iPhone et le Wi-Fi des stations suivent votre rame.")),
         Feature(icon: "clock.arrow.2.circlepath", color: Theme.live, title: String(localized: "Le temps réel d'Île-de-France Mobilités"),
                 text: String(localized: "Retard, travaux, correspondance compromise : un autre itinéraire vous est proposé, jamais imposé.")),
-        Feature(icon: "eurosign.circle.fill", color: Theme.warning, title: String(localized: "Vos trajets et vos dépenses"),
+        Feature(icon: "eurosign.circle", color: Theme.warning, title: String(localized: "Vos trajets et vos dépenses"),
                 text: String(localized: "Chaque trajet est noté avec son prix selon votre titre : Navigo, Liberté+ ou tickets.")),
         Feature(icon: "person.crop.circle.fill.badge.checkmark", color: Color(hex: "B48CFF"), title: String(localized: "Votre profil"),
                 text: String(localized: "Connectez-vous avec Apple pour retrouver vos lieux, vos favoris et vos trajets.")),
@@ -94,7 +94,7 @@ struct WelcomeView: View {
     private var footer: some View {
         VStack(spacing: 14) {
             VStack(spacing: 6) {
-                Image(systemName: "hand.raised.fill")
+                Image(systemName: "hand.raised")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.position)
                 Text("Votre position sert à vous guider ; à bord, celle de votre véhicule, sans identifiant, améliore la carte en direct pour tous. Vos trajets restent sur votre iPhone, sauf si vous vous connectez pour les retrouver partout.")

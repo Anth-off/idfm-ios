@@ -125,7 +125,7 @@ struct GuidanceView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     if session.showsNightBusTip {
-                        InfoCard(symbol: "moon.stars.fill", title: String(localized: "Descente à la demande"), text: NightBus.advice) {
+                        InfoCard(symbol: "moon.stars", title: String(localized: "Descente à la demande"), text: NightBus.advice) {
                             withAnimation { session.dismissNightBusTip() }
                         }
                         .padding(.horizontal, 12)
@@ -157,7 +157,7 @@ struct GuidanceView: View {
                                 following = true
                                 recenterToken &+= 1
                             } label: {
-                                Image(systemName: "location.north.fill")
+                                Image(systemName: "location.north")
                                     .font(.system(size: 17, weight: .semibold))
                                     .foregroundStyle(Theme.text)
                                     .frame(width: 44, height: 44)
@@ -275,17 +275,17 @@ struct GuidanceView: View {
                 withAnimation(.easeIn(duration: 0.6)) { celebrate = false }
             }
         }
-        .sensoryFeedback(.impact(weight: .medium), trigger: p.phase)
-        .sensoryFeedback(.success, trigger: p.phase == .arrived)
+        // Nouvelle étape (marcher, attendre, monter) : vibration moyenne ; arrivée : succès.
+        .haptic(trigger: p.phase) { _, phase in phase == .arrived ? .success : .confirm }
         // Petite vibration quand la rame s'arrête à quai, plus douce quand elle repart.
-        .sensoryFeedback(trigger: session.stopState.key) { _, key in
-            if key.hasPrefix("docked") { return .impact(weight: .light) }
-            if key.hasPrefix("departing") { return .impact(flexibility: .soft, intensity: 0.6) }
+        .haptic(trigger: session.stopState.key) { _, key in
+            if key.hasPrefix("docked") { return .page }
+            if key.hasPrefix("departing") { return .soft }
             return nil
         }
-        // Vibration plus forte quand il ne reste qu'un arrêt.
-        .sensoryFeedback(trigger: p.stopsRemaining) { _, new in
-            new == 1 ? .warning : .selection
+        // Forte quand il ne reste qu'un arrêt (descendre au prochain), légère sinon.
+        .haptic(trigger: p.stopsRemaining) { _, new in
+            new == 1 ? .alert : .tap
         }
     }
 
@@ -304,7 +304,7 @@ struct GuidanceView: View {
         Button {
             showSafety = true
         } label: {
-            Image(systemName: "shield.lefthalf.filled")
+            Image(systemName: "shield")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.warning)
                 .frame(width: 44, height: 44)
@@ -320,7 +320,7 @@ struct GuidanceView: View {
             voice.isEnabled.toggle()
             if voice.isEnabled { voice.say(String(localized: "Annonces vocales activées.")) }
         } label: {
-            Image(systemName: voice.isEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+            Image(systemName: voice.isEnabled ? "speaker.wave.2" : "speaker.slash")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(voice.isEnabled ? Theme.text : Theme.muted)
                 .symbolEffect(.variableColor.iterative, isActive: voice.isSpeaking)
@@ -408,11 +408,11 @@ struct GuidanceView: View {
             guard let accuracy = session.gpsAccuracy else { return nil }
             let meters = Int(accuracy.rounded())
             if riding && accuracy > 50 {
-                return PositionStatus(text: String(localized: "GPS ± \(meters) m · recalé sur la ligne"), icon: "location.fill", color: Theme.live)
+                return PositionStatus(text: String(localized: "GPS ± \(meters) m · recalé sur la ligne"), icon: "location", color: Theme.live)
             }
             var text = String(localized: "GPS ± \(meters) m")
             if riding, let speed = session.liveSpeed, speed >= 2 { text += String(localized: " · \(Int((speed * 3.6).rounded())) km/h") }
-            return PositionStatus(text: text, icon: "location.fill", color: Theme.live)
+            return PositionStatus(text: text, icon: "location", color: Theme.live)
         }
 
         let lost = session.gpsSignalLost
@@ -636,7 +636,7 @@ struct InstructionCard: View {
     @ViewBuilder
     private var bigNumber: some View {
         if progress.phase == .arrived {
-            Image(systemName: "checkmark.circle.fill")
+            Image(systemName: "checkmark.circle")
                 .font(.system(size: 52, weight: .bold))
                 .foregroundStyle(Theme.live)
                 .symbolEffect(.bounce, value: progress.phase)
@@ -798,7 +798,7 @@ struct SuggestionBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: suggestion.isInfo ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                Image(systemName: suggestion.isInfo ? "checkmark.circle" : "exclamationmark.triangle")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(suggestion.isInfo ? Theme.live : Theme.warning)
                 VStack(alignment: .leading, spacing: 3) {
@@ -915,7 +915,7 @@ struct QuayFinderRow: View {
                 .contentTransition(.numericText())
                 .animation(.snappy, value: finder.text)
         }
-        .sensoryFeedback(.success, trigger: finder.isThere)
+        .haptic(.success, trigger: finder.isThere) { _, there in there }
         .accessibilityElement(children: .combine)
     }
 }

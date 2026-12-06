@@ -25,6 +25,7 @@ struct HomeView: View {
                     searchCard.staggeredAppear(1)
                     optionChips.staggeredAppear(2)
                     Button {
+                        Haptic.confirm.play()
                         showResults = true
                         Task { await model.searchJourneys() }
                     } label: {
@@ -140,7 +141,7 @@ struct HomeView: View {
                         .foregroundStyle(.white)
                 } else {
                     Circle().fill(Theme.surfaceRaised)
-                    Image(systemName: model.account.isSignedIn ? "person.fill.checkmark" : "person.fill")
+                    Image(systemName: model.account.isSignedIn ? "person.fill.checkmark" : "person")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.text)
                 }
@@ -185,7 +186,7 @@ struct HomeView: View {
             }
             .padding(.trailing, 16)
             .accessibilityLabel("Inverser départ et arrivée")
-            .sensoryFeedback(.selection, trigger: model.destination?.id)
+            .haptic(.tap, trigger: swapTurns)
         }
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .animation(.spring(response: 0.45, dampingFraction: 0.8), value: model.destination?.id)
@@ -240,9 +241,11 @@ struct HomeView: View {
                 .buttonStyle(ChipButtonStyle())
 
                 Button {
-                    model.wheelchair.toggle()
+                    Haptic.tap.play()
+                    withAnimation(.snappy) { model.wheelchair.toggle() }
                 } label: {
                     Label("Sans escaliers", systemImage: model.wheelchair ? "checkmark" : "figure.roll")
+                        .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(ChipButtonStyle(isOn: model.wheelchair))
                 .accessibilityAddTraits(model.wheelchair ? .isSelected : [])
@@ -262,12 +265,12 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 10) {
             Grid(horizontalSpacing: 10) {
                 GridRow {
-                    FavoriteTile(title: "Maison", systemImage: "house.fill", place: model.home) {
+                    FavoriteTile(title: "Maison", systemImage: "house", place: model.home) {
                         open(model.home, or: .home)
-                    } onEdit: { picking = .home } onClear: { model.home = nil }
-                    FavoriteTile(title: "Travail", systemImage: "briefcase.fill", place: model.work) {
+                    } onEdit: { picking = .home } onClear: { withAnimation(.snappy) { model.clearPlace(.home) } }
+                    FavoriteTile(title: "Travail", systemImage: "briefcase", place: model.work) {
                         open(model.work, or: .work)
-                    } onEdit: { picking = .work } onClear: { model.work = nil }
+                    } onEdit: { picking = .work } onClear: { withAnimation(.snappy) { model.clearPlace(.work) } }
                 }
             }
             // Les autres lieux favoris : un toucher pour y aller, appui long pour renommer ou retirer.
@@ -275,7 +278,7 @@ struct HomeView: View {
                 HStack(spacing: 8) {
                     ForEach(Array(model.favorites.enumerated()), id: \.element.id) { index, favorite in
                         Button { open(favorite.place, or: .destination) } label: {
-                            Label(favorite.name, systemImage: "star.fill")
+                            Label(favorite.name, systemImage: "star")
                         }
                         .buttonStyle(ChipButtonStyle())
                         .contextMenu {
@@ -326,6 +329,7 @@ struct HomeView: View {
             picking = field
             return
         }
+        Haptic.confirm.play()
         model.destination = place
         showResults = true
         Task { await model.searchJourneys() }
@@ -343,7 +347,7 @@ struct TrailingIconLabelStyle: LabelStyle {
 
 /// Raccourci Maison / Travail. Appui long pour modifier.
 struct FavoriteTile: View {
-    let title: String
+    let title: LocalizedStringKey
     let systemImage: String
     let place: Place?
     let onTap: () -> Void
@@ -362,7 +366,7 @@ struct FavoriteTile: View {
                     Text(title)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Theme.text)
-                    Text(place.map { LigneFormat.shortName($0.label) } ?? "Ajouter")
+                    Text(place.map { LigneFormat.shortName($0.label) } ?? String(localized: "Ajouter"))
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
@@ -390,11 +394,11 @@ enum PlaceIcon {
 
     static func name(for kind: Place.Kind) -> String {
         switch kind {
-        case .stopArea, .stopPoint: return "tram.fill"
+        case .stopArea, .stopPoint: return "tram"
         case .address: return "mappin.and.ellipse"
-        case .poi: return "star.fill"
-        case .city: return "building.2.fill"
-        case .currentLocation: return "location.fill"
+        case .poi: return "star"
+        case .city: return "building.2"
+        case .currentLocation: return "location"
         case .other: return "mappin"
         }
     }
@@ -425,12 +429,14 @@ struct TimeOptionsSheet: View {
 
             HStack(spacing: 10) {
                 Button("Maintenant") {
+                    Haptic.tap.play()
                     model.date = nil
                     model.timeMode = .departure
                     dismiss()
                 }
                 .buttonStyle(ChipButtonStyle())
                 Button("Valider") {
+                    Haptic.confirm.play()
                     model.date = date
                     model.timeMode = mode
                     dismiss()

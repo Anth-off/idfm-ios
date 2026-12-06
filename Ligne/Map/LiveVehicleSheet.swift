@@ -130,9 +130,9 @@ struct LiveVehicleSheet: View {
 
     static func punctuality(_ delay: Int) -> (text: String, color: Color, icon: String) {
         let minutes = Int((Double(abs(delay)) / 60).rounded())
-        if minutes == 0 { return (String(localized: "À l'heure"), Theme.live, "checkmark.circle.fill") }
-        if delay > 0 { return (String(localized: "Retard de \(minutes) min"), Theme.warning, "clock.fill") }
-        return (String(localized: "En avance de \(minutes) min"), Theme.live, "clock.fill")
+        if minutes == 0 { return (String(localized: "À l'heure"), Theme.live, "checkmark.circle") }
+        if delay > 0 { return (String(localized: "Retard de \(minutes) min"), Theme.warning, "clock") }
+        return (String(localized: "En avance de \(minutes) min"), Theme.live, "clock")
     }
 
     private var stops: some View {

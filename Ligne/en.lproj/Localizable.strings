@@ -750,3 +750,19 @@
 "Prochain arrêt, compte à rebours et retard du véhicule de votre choix, sur l'écran verrouillé et dans la Dynamic Island, même l'app fermée, jusqu'au terminus." = "Next stop, countdown and delay of the vehicle you choose, on the Lock Screen and in the Dynamic Island, even with the app closed, until the last stop.";
 "%lld en circulation · données d'il y a %lld min" = "%1$lld running · data from %2$lld min ago";
 "Temps réel momentanément indisponible" = "Live data temporarily unavailable";
+
+/* Vidéo « premium » : retours, vibrations, icônes. */
+"Icônes de la barre d'onglets : Heroicons, de Tailwind Labs, sous licence MIT." = "Tab bar icons: Heroicons, by Tailwind Labs, under the MIT License.";
+"Licences" = "Licenses";
+"Légères quand tu choisis ou tries, plus marquées quand tu valides ou changes d'étape, fortes juste avant l'arrêt où descendre." = "Light when you pick or sort, firmer when you confirm or move to the next step, strong just before the stop where you get off.";
+"Maison" = "Home";
+"Maison : %@" = "Home: %@";
+"Maison retirée" = "Home removed";
+"Reprendre" = "Resume";
+"Trajet supprimé" = "Trip deleted";
+"Travail" = "Work";
+"Travail : %@" = "Work: %@";
+"Travail retiré" = "Work removed";
+"Vibrations" = "Haptics";
+"« %@ » ajouté aux favoris" = "“%@” added to favorites";
+"« %@ » retiré des favoris" = "“%@” removed from favorites";

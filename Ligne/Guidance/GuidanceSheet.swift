@@ -269,7 +269,7 @@ struct GuidanceSheet: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "hand.tap.fill")
+                    Image(systemName: "hand.tap")
                     Text("Pas à la bonne station ? Je suis à…")
                         .lineLimit(1)
                     Spacer(minLength: 0)

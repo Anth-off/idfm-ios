@@ -179,7 +179,7 @@ struct TransferView: View {
             }
             Spacer()
             Button { dismiss() } label: {
-                Label("Voir sur la carte", systemImage: "location.north.fill")
+                Label("Voir sur la carte", systemImage: "location.north")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.background)
                     .padding(.horizontal, 22)

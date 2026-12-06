@@ -45,7 +45,7 @@ struct JourneyListView: View {
                                 withAnimation { reminder = message }
                             }
                         } label: {
-                            Image(systemName: reminder == nil ? "bell" : "bell.badge.fill")
+                            Image(systemName: reminder == nil ? "bell" : "bell.badge")
                                 .font(.system(size: 18, weight: .semibold))
                                 .symbolEffect(.bounce, value: reminder)
                                 .contentTransition(.symbolEffect(.replace))
@@ -57,7 +57,7 @@ struct JourneyListView: View {
                         Button {
                             model.startGuidance(journey)
                         } label: {
-                            Label("Démarrer le guidage", systemImage: "location.north.fill")
+                            Label("Démarrer le guidage", systemImage: "location.north")
                         }
                         .buttonStyle(PrimaryButtonStyle())
                     }
@@ -261,7 +261,7 @@ struct JourneyCard: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.warning)
         } else if !known.isEmpty, known.count == journey.transitLegs.count, known.allSatisfy(\.isDependable) {
-            Label("Fiable à cette heure", systemImage: "checkmark.seal.fill")
+            Label("Fiable à cette heure", systemImage: "checkmark.seal")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.live)
         }

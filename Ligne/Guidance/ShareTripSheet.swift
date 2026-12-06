@@ -76,7 +76,7 @@ struct ShareTripSheet: View {
             Text("Prévenir un proche").eyebrowStyle()
             ForEach(session.followers) { follower in
                 HStack(spacing: 12) {
-                    Image(systemName: "person.crop.circle.fill")
+                    Image(systemName: "person.crop.circle")
                         .font(.system(size: 26))
                         .foregroundStyle(Theme.live)
                     VStack(alignment: .leading, spacing: 2) {
@@ -91,7 +91,7 @@ struct ShareTripSheet: View {
                     Button {
                         withAnimation { session.removeFollower(follower) }
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
+                        Image(systemName: "xmark.circle")
                             .font(.system(size: 20))
                             .foregroundStyle(Theme.faint)
                     }
@@ -181,7 +181,7 @@ struct ShareTripSheet: View {
                 Button {
                     showMessages = true
                 } label: {
-                    Label("SMS", systemImage: "message.fill")
+                    Label("SMS", systemImage: "message")
                 }
                 .buttonStyle(PrimaryButtonStyle())
             }

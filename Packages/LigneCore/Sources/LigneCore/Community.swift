@@ -159,11 +159,11 @@ public struct ServerAlert: Codable, Equatable, Identifiable, Sendable {
 
     public var symbol: String {
         switch kind {
-        case "report": return "person.3.fill"
-        case "works": return "hammer.fill"
-        case "strike": return "exclamationmark.bubble.fill"
+        case "report": return "person.3"
+        case "works": return "hammer"
+        case "strike": return "exclamationmark.bubble"
         case "departure": return "figure.walk.departure"
-        default: return "exclamationmark.triangle.fill"
+        default: return "exclamationmark.triangle"
         }
     }
 }

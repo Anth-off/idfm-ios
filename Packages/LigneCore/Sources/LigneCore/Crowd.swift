@@ -62,8 +62,8 @@ public enum CrowdLevel: Int, Codable, Sendable, CaseIterable, Identifiable {
     public var symbol: String {
         switch self {
         case .seats: return "person"
-        case .standing: return "person.2.fill"
-        case .full: return "person.3.fill"
+        case .standing: return "person.2"
+        case .full: return "person.3"
         }
     }
 }

@@ -307,7 +307,7 @@ private struct StepRow: View {
                 .padding(.vertical, 3)
                 .background(Theme.live, in: Capsule())
         case .done:
-            Image(systemName: "checkmark.circle.fill")
+            Image(systemName: "checkmark.circle")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.live)
         case .upcoming:

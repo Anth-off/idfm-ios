@@ -142,7 +142,7 @@ struct BigValue: View {
 
     var body: some View {
         if state.bigValue.isEmpty {
-            Image(systemName: "checkmark.circle.fill")
+            Image(systemName: "checkmark.circle")
                 .font(.system(size: size * 0.8))
                 .foregroundStyle(Color(hex: "3DDC97"))
         } else {

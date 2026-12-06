@@ -773,9 +773,10 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
         }
     }
 
-    /// Ce que la carte suit reste au milieu de la partie visible : sous l'en-tête, au-dessus de la fiche.
+    /// Ce que la carte suit reste au milieu de la partie visible : sous l'en-tête, au-dessus de la fiche et de la barre
+    /// d'onglets (la carte passe dessous).
     private var padding: UIEdgeInsets {
-        UIEdgeInsets(top: 100, left: 0, bottom: bottomInset, right: 0)
+        UIEdgeInsets(top: 100, left: 0, bottom: bottomInset + (mapView?.safeAreaInsets.bottom ?? 0), right: 0)
     }
 
     /// Pincer pour zoomer ou tourner la carte garde en place ce qu'elle suit.

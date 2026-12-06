@@ -36,18 +36,18 @@ struct PlaceSearchView: View {
 
     /// Recherches toutes prêtes, autour de vous ou du lieu choisi.
     private static let categories: [(title: String, icon: String, query: String)] = [
-        (String(localized: "Centres commerciaux"), "bag.fill", String(localized: "centre commercial")),
-        (String(localized: "Supermarchés"), "cart.fill", String(localized: "supermarché")),
-        ("Pharmacies", "cross.case.fill", "pharmacie"),
+        (String(localized: "Centres commerciaux"), "bag", String(localized: "centre commercial")),
+        (String(localized: "Supermarchés"), "cart", String(localized: "supermarché")),
+        ("Pharmacies", "cross.case", "pharmacie"),
         ("Restaurants", "fork.knife", "restaurant"),
-        (String(localized: "Cafés"), "cup.and.saucer.fill", String(localized: "café")),
-        ("Boulangeries", "basket.fill", "boulangerie"),
-        (String(localized: "Hôpitaux"), "cross.fill", String(localized: "hôpital")),
-        ("Parcs", "tree.fill", "parc"),
-        (String(localized: "Musées"), "building.columns.fill", String(localized: "musée")),
-        (String(localized: "Cinémas"), "film.fill", String(localized: "cinéma")),
-        (String(localized: "Hôtels"), "bed.double.fill", String(localized: "hôtel")),
-        (String(localized: "Salles de sport"), "dumbbell.fill", String(localized: "salle de sport")),
+        (String(localized: "Cafés"), "cup.and.saucer", String(localized: "café")),
+        ("Boulangeries", "basket", "boulangerie"),
+        (String(localized: "Hôpitaux"), "cross", String(localized: "hôpital")),
+        ("Parcs", "tree", "parc"),
+        (String(localized: "Musées"), "building.columns", String(localized: "musée")),
+        (String(localized: "Cinémas"), "film", String(localized: "cinéma")),
+        (String(localized: "Hôtels"), "bed.double", String(localized: "hôtel")),
+        (String(localized: "Salles de sport"), "dumbbell", String(localized: "salle de sport")),
     ]
 
     var body: some View {
@@ -137,7 +137,7 @@ struct PlaceSearchView: View {
                 Button {
                     if pickingArea { areaQuery = "" } else { query = "" }
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.faint)
+                    Image(systemName: "xmark.circle").foregroundStyle(Theme.faint)
                 }
                 .accessibilityLabel("Effacer")
             }
@@ -170,7 +170,7 @@ struct PlaceSearchView: View {
                 Text("Autour de")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.muted)
-                areaChip("Moi", icon: "location.fill", selected: area == nil) { area = nil }
+                areaChip("Moi", icon: "location", selected: area == nil) { area = nil }
                 ForEach(suggestedAreas) { entry in
                     areaChip(entry.name, icon: PlaceIcon.name(for: entry.place), selected: area?.id == entry.place.id) {
                         area = entry.place
@@ -218,14 +218,14 @@ struct PlaceSearchView: View {
     @ViewBuilder
     private var suggestions: some View {
         if field == .origin {
-            row(icon: "location.fill", title: String(localized: "Ma position"), subtitle: model.location.isDenied ? String(localized: "Localisation désactivée dans Réglages") : nil) {
+            row(icon: "location", title: String(localized: "Ma position"), subtitle: model.location.isDenied ? String(localized: "Localisation désactivée dans Réglages") : nil) {
                 model.origin = nil
                 model.location.requestAccess()
                 dismiss()
             }
         }
         if !model.isDemo {
-            row(icon: "map.fill", title: String(localized: "Choisir sur la carte"), subtitle: String(localized: "Commerces, monuments, adresses…")) { showMapPicker = true }
+            row(icon: "map", title: String(localized: "Choisir sur la carte"), subtitle: String(localized: "Commerces, monuments, adresses…")) { showMapPicker = true }
         }
         if !model.isDemo && (field == .origin || field == .destination) {
             Section {
@@ -253,9 +253,9 @@ struct PlaceSearchView: View {
             }
         }
         let favorites = [
-            model.home.map { FavoriteEntry(name: "Maison", icon: "house.fill", place: $0) },
-            model.work.map { FavoriteEntry(name: "Travail", icon: "briefcase.fill", place: $0) },
-        ].compactMap { $0 } + model.favorites.map { FavoriteEntry(name: $0.name, icon: "star.fill", place: $0.place) }
+            model.home.map { FavoriteEntry(name: "Maison", icon: "house", place: $0) },
+            model.work.map { FavoriteEntry(name: "Travail", icon: "briefcase", place: $0) },
+        ].compactMap { $0 } + model.favorites.map { FavoriteEntry(name: $0.name, icon: "star", place: $0.place) }
         if !favorites.isEmpty && (field == .origin || field == .destination) {
             Section("Favoris") {
                 ForEach(favorites) { entry in
@@ -286,7 +286,7 @@ struct PlaceSearchView: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         if !model.isDemo {
-            row(icon: "map.fill", title: String(localized: "Choisir sur la carte"), subtitle: String(localized: "Placez le repère où vous voulez")) { showMapPicker = true }
+            row(icon: "map", title: String(localized: "Choisir sur la carte"), subtitle: String(localized: "Placez le repère où vous voulez")) { showMapPicker = true }
         }
     }
 
@@ -372,12 +372,20 @@ struct PlaceSearchView: View {
     }
 
     private func choose(_ place: Place) {
+        Haptic.tap.play()
+        let name = LigneFormat.shortName(place.name)
         switch field {
         case .origin: model.origin = place
         case .destination: model.destination = place
-        case .home: model.home = place
-        case .work: model.work = place
-        case .favorite: model.addFavorite(place)
+        case .home:
+            model.home = place
+            Toasts.shared.show(String(localized: "Maison : \(name)"), systemImage: "house")
+        case .work:
+            model.work = place
+            Toasts.shared.show(String(localized: "Travail : \(name)"), systemImage: "briefcase")
+        case .favorite:
+            model.addFavorite(place)
+            Toasts.shared.show(String(localized: "« \(name) » ajouté aux favoris"), systemImage: "star")
         }
         model.remember(place)
         dismiss()

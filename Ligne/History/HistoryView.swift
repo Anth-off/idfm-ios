@@ -68,7 +68,7 @@ struct HistoryView: View {
                     ForEach(days[day] ?? []) { trip in
                         TripHistoryRow(trip: trip, price: price(of: trip))
                             .swipeActions {
-                                Button(role: .destructive) { history.remove(trip) } label: { Label("Supprimer", systemImage: "trash") }
+                                Button(role: .destructive) { delete(trip) } label: { Label("Supprimer", systemImage: "trash") }
                                 if !trip.lines.isEmpty {
                                     Button { certificate = trip } label: { Label("Justificatif", systemImage: "doc.badge.clock") }
                                         .tint(Theme.position)
@@ -145,7 +145,7 @@ struct HistoryView: View {
         if footprint.trips > 0 {
             Section {
                 HStack(alignment: .center, spacing: 14) {
-                    Image(systemName: "leaf.fill")
+                    Image(systemName: "leaf")
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(Theme.live)
                         .frame(width: 40, height: 40)
@@ -344,7 +344,17 @@ struct HistoryView: View {
 
     private func shiftMonth(_ delta: Int) {
         if let next = calendar.date(byAdding: .month, value: delta, to: month), next <= Date() {
+            Haptic.tap.play()
             month = next
+        }
+    }
+
+    /// Supprimé tout de suite, avec « Annuler » quelques secondes (pas de question avant).
+    private func delete(_ trip: TripRecord) {
+        Haptic.confirm.play()
+        let removal = withAnimation(.snappy) { history.remove(trip) }
+        Toasts.shared.show(String(localized: "Trajet supprimé"), systemImage: "trash") {
+            withAnimation(.snappy) { TripHistory.shared.restore(removal) }
         }
     }
 }

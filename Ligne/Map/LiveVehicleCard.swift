@@ -250,7 +250,7 @@ struct LiveVehicleCard: View {
             if let onLiveActivity {
                 Button { onLiveActivity(detail) } label: {
                     Label(liveActivityOn ? String(localized: "Suivi en cours") : String(localized: "Suivre sur l'écran verrouillé"),
-                          systemImage: liveActivityOn ? "checkmark.circle.fill" : "bell.badge")
+                          systemImage: liveActivityOn ? "checkmark.circle" : "bell.badge")
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)

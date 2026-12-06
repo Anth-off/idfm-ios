@@ -23,7 +23,7 @@ struct ProfileView: View {
 
                 if let message = account.message {
                     Section {
-                        Label(message, systemImage: "info.circle.fill")
+                        Label(message, systemImage: "info.circle")
                             .font(.system(size: 14))
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -79,7 +79,7 @@ struct ProfileView: View {
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(.white)
                 } else {
-                    Image(systemName: "person.fill")
+                    Image(systemName: "person")
                         .font(.system(size: 24, weight: .semibold))
                         .foregroundStyle(.white)
                 }
@@ -118,7 +118,7 @@ struct ProfileView: View {
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(Theme.muted)
         } else if let lastSync = account.lastSync {
-            Label("Synchronisé à \(LigneFormat.time(lastSync))", systemImage: "checkmark.icloud.fill")
+            Label("Synchronisé à \(LigneFormat.time(lastSync))", systemImage: "checkmark.icloud")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.live)
         } else if !account.isSignedIn {
@@ -144,7 +144,7 @@ struct ProfileView: View {
             VStack(alignment: .leading, spacing: 16) {
                 benefit("mappin.and.ellipse", Theme.position, String(localized: "Vos lieux et vos favoris"), String(localized: "Maison, travail et lieux préférés, sur tous vos appareils."))
                 benefit("clock.arrow.circlepath", Theme.live, String(localized: "Vos trajets sauvegardés"), String(localized: "L'historique et les dépenses ne se perdent plus en changeant d'iPhone."))
-                benefit("chart.bar.fill", Theme.warning, String(localized: "Vos habitudes"), String(localized: "Trajets fréquents, heure habituelle de départ, lignes les plus prises."))
+                benefit("chart.bar", Theme.warning, String(localized: "Vos habitudes"), String(localized: "Trajets fréquents, heure habituelle de départ, lignes les plus prises."))
                 SignInWithAppleButton(.signIn) { request in
                     account.prepare(request)
                 } onCompletion: { result in
@@ -267,10 +267,10 @@ struct ProfileView: View {
 
     private var placesSection: some View {
         Section {
-            placeRow("house.fill", "Maison", model.home?.label)
-            placeRow("briefcase.fill", "Travail", model.work?.label)
+            placeRow("house", "Maison", model.home?.label)
+            placeRow("briefcase", "Travail", model.work?.label)
             ForEach(model.favorites) { favorite in
-                placeRow("star.fill", favorite.name, favorite.place.label)
+                placeRow("star", favorite.name, favorite.place.label)
             }
         } header: {
             Text("Vos lieux")

@@ -13,7 +13,7 @@ struct SafetySheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
-                    Image(systemName: "shield.lefthalf.filled")
+                    Image(systemName: "shield")
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(Theme.warning)
                     VStack(alignment: .leading, spacing: 2) {
@@ -28,12 +28,12 @@ struct SafetySheet: View {
                 }
 
                 action(title: String(localized: "Appeler le 3117"), detail: String(localized: "Gratuit, 24 h/24, sur tout le réseau francilien (SNCF et RATP)."),
-                       symbol: "phone.fill", tint: Theme.warning) {
+                       symbol: "phone", tint: Theme.warning) {
                     if let url = SafetyAlert.phoneURL(SafetyAlert.callNumber) { openURL(url) }
                 }
 
                 action(title: String(localized: "Envoyer un SMS au 31177"), detail: String(localized: "Si vous ne pouvez pas parler. Le message est prérempli, complétez-le."),
-                       symbol: "message.fill", tint: Theme.position) {
+                       symbol: "message", tint: Theme.position) {
                     if let url = SafetyAlert.smsURL(message: message) { openURL(url) }
                 }
 
