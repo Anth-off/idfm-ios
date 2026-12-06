@@ -275,18 +275,26 @@ struct GuidanceView: View {
                 withAnimation(.easeIn(duration: 0.6)) { celebrate = false }
             }
         }
-        // Nouvelle étape (marcher, attendre, monter) : vibration moyenne ; arrivée : succès.
-        .haptic(trigger: p.phase) { _, phase in phase == .arrived ? .success : .confirm }
-        // Petite vibration quand la rame s'arrête à quai, plus douce quand elle repart.
-        .haptic(trigger: session.stopState.key) { _, key in
-            if key.hasPrefix("docked") { return .page }
-            if key.hasPrefix("departing") { return .soft }
-            return nil
-        }
-        // Forte quand il ne reste qu'un arrêt (descendre au prochain), légère sinon.
-        .haptic(trigger: p.stopsRemaining) { _, new in
-            new == 1 ? .alert : .tap
-        }
+        .haptic(trigger: p.phase, Self.phaseHaptic)
+        .haptic(trigger: session.stopState.key, Self.stopHaptic)
+        .haptic(trigger: p.stopsRemaining, Self.stopsRemainingHaptic)
+    }
+
+    /// Nouvelle étape (marcher, attendre, monter) : vibration moyenne ; arrivée : succès.
+    private static func phaseHaptic(_ old: TripProgress.Phase, _ new: TripProgress.Phase) -> Haptic? {
+        new == .arrived ? Haptic.success : Haptic.confirm
+    }
+
+    /// Petite vibration quand la rame s'arrête à quai, plus douce quand elle repart.
+    private static func stopHaptic(_ old: String, _ new: String) -> Haptic? {
+        if new.hasPrefix("docked") { return Haptic.page }
+        if new.hasPrefix("departing") { return Haptic.soft }
+        return nil
+    }
+
+    /// Forte quand il ne reste qu'un arrêt (descendre au prochain), légère sinon.
+    private static func stopsRemainingHaptic(_ old: Int?, _ new: Int?) -> Haptic? {
+        new == 1 ? Haptic.alert : Haptic.tap
     }
 
     /// Lit la position d'une vue à l'écran (pour savoir quelle part de la carte reste visible).
@@ -636,10 +644,9 @@ struct InstructionCard: View {
     @ViewBuilder
     private var bigNumber: some View {
         if progress.phase == .arrived {
-            Image(systemName: "checkmark.circle")
-                .font(.system(size: 52, weight: .bold))
-                .foregroundStyle(Theme.live)
-                .symbolEffect(.bounce, value: progress.phase)
+            // Arrivé : la mascotte saute de joie avec les confettis (on peut la toucher).
+            Mascot(mood: .happy, size: 76)
+                .transition(.scale(scale: 0.4).combined(with: .opacity))
         } else {
             let (value, unit) = numberAndUnit
             HStack(alignment: .firstTextBaseline, spacing: 4) {

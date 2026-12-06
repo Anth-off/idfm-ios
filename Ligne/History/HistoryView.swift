@@ -14,6 +14,7 @@ struct HistoryView: View {
     @State private var statement: SharedFile?
     @State private var showStats = ScreenshotMode.scene == .stats
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
 
     private var pass: TransportPass { TransportPass(rawValue: passRaw) ?? .libertePlus }
     private let calendar = Expenses.calendar
@@ -261,23 +262,32 @@ struct HistoryView: View {
         }
     }
 
+    /// Rien ce mois-ci : la mascotte fait coucou, dit comment les trajets arrivent ici, et ouvre Raccourcis pour
+    /// ajouter aussi ceux faits sans guidage.
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Vos trajets guidés s'ajoutent ici tout seuls, avec leur coût.")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.text)
-            Text("Pour vos trajets sans guidage : passe Navigo dans le Wallet de l'iPhone, puis dans Raccourcis › Automatisation › + › Transaction, votre carte Navigo, « Exécuter immédiatement », et l'action « Validation au portique Navigo » de Mon Réseau IDF. À faire une seule fois : ensuite, chaque passage au portique devient un trajet, tout seul.")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.muted)
-            if let url = URL(string: "shortcuts://") {
-                Link(destination: url) {
-                    Label("Ouvrir Raccourcis", systemImage: "arrow.up.forward.app")
-                        .font(.system(size: 14, weight: .semibold))
+        VStack(spacing: 10) {
+            EmptyState(mood: .waving,
+                       title: calendar.isDate(month, equalTo: Date(), toGranularity: .month)
+                           ? Text("Aucun trajet ce mois-ci") : Text("Aucun trajet en \(monthName)"),
+                       message: Text("Vos trajets guidés s'ajoutent ici tout seuls, avec leur coût."),
+                       mascotSize: 96) {
+                if let url = URL(string: "shortcuts://") {
+                    Button {
+                        Haptic.tap.play()
+                        openURL(url)
+                    } label: {
+                        Label("Ouvrir Raccourcis", systemImage: "arrow.up.forward.app")
+                    }
+                    .buttonStyle(ChipButtonStyle())
                 }
-                .padding(.top, 4)
             }
+            Text("Pour vos trajets sans guidage : passe Navigo dans le Wallet de l'iPhone, puis dans Raccourcis › Automatisation › + › Transaction, votre carte Navigo, « Exécuter immédiatement », et l'action « Validation au portique Navigo » de Mon Réseau IDF. À faire une seule fois : ensuite, chaque passage au portique devient un trajet, tout seul.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.faint)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 8)
+        .padding(.bottom, 8)
     }
 
     private var passMenu: some View {

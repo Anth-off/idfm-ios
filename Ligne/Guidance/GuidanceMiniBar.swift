@@ -116,8 +116,14 @@ private struct GuidanceMiniBarModifier: ViewModifier {
     func body(content: Content) -> some View {
         let toast = Toasts.shared.current
         let miniBar = model.guidance != nil && !model.isGuidanceExpanded
+        let offline = Connectivity.shared.showsOffline ? Connectivity.shared.offlineSince : nil
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
+                if let offline {
+                    OfflineBanner(since: offline)
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 if let toast {
                     ToastView(toast: toast)
                         .id(toast.id)
@@ -130,10 +136,37 @@ private struct GuidanceMiniBarModifier: ViewModifier {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .padding(.bottom, toast != nil || miniBar ? 8 : 0)
+            .padding(.bottom, toast != nil || miniBar || offline != nil ? 8 : 0)
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.isGuidanceExpanded)
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.guidance?.id)
         .animation(.spring(response: 0.42, dampingFraction: 0.82), value: toast?.id)
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: offline)
+    }
+}
+
+/// Pas de réseau : depuis quand (les infos affichées datent de là), et la promesse que tout repart tout seul.
+struct OfflineBanner: View {
+    let since: Date
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Mascot(mood: .sleeping, size: 40, still: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Pas de réseau depuis \(LigneFormat.time(since))")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text("Les infos affichées datent de ce moment-là. Tout se met à jour dès que le réseau revient.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .background(Theme.surfaceRaised.opacity(0.98), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.warning.opacity(0.45)))
+        .accessibilityElement(children: .combine)
     }
 }

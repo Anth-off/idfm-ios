@@ -18,6 +18,17 @@ final class CarteCapturesTests: XCTestCase {
         capture("gare-du-nord-fiche", wait: 25, again: 4)
         capture("paris-nuit", wait: 15)
         capture("a-plat", wait: 15)
+        // La mascotte, les écrans vides et les messages (sans carte).
+        for page in 1...3 { galerie(page) }
+    }
+
+    private func galerie(_ page: Int) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-galerie", "\(page)", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
+        app.launch()
+        Thread.sleep(forTimeInterval: 3)
+        attach("carte-galerie-\(page)")
+        app.terminate()
     }
 
     /// Une photo après `wait` secondes ; avec `again`, une seconde quelques secondes plus tard (les véhicules avancent).

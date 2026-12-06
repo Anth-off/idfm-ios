@@ -131,7 +131,16 @@ struct TrafficView: View {
         }
         .overlay {
             if let message = model.trafficLoad.errorMessage, model.statuses.isEmpty, model.trafficFeed == nil, !isSearching {
-                ContentUnavailableView("Trafic indisponible", systemImage: "wifi.exclamationmark", description: Text(message))
+                let online = Connectivity.shared.isOnline
+                EmptyState(mood: online ? .sad : .sleeping, title: Text("Trafic indisponible"),
+                           message: online ? Text(message) : Text("Pas de réseau : l'info trafic revient toute seule dès que le réseau revient.")) {
+                    Button("Réessayer") {
+                        Haptic.tap.play()
+                        Task { await model.refreshTraffic() }
+                    }
+                    .buttonStyle(ChipButtonStyle())
+                }
+                .padding(.horizontal, 20)
             }
         }
     }

@@ -22,9 +22,9 @@ struct StatsView: View {
                 .pickerStyle(.segmented)
 
                 if stats.trips == 0 {
-                    ContentUnavailableView("Pas encore de trajets", systemImage: "chart.bar",
-                                           description: Text("Vos statistiques se remplissent à chaque trajet guidé ou validation Navigo."))
-                        .padding(.top, 40)
+                    EmptyState(mood: .calm, title: Text("Pas encore de trajets"),
+                               message: Text("Vos statistiques se remplissent à chaque trajet guidé ou validation Navigo."))
+                        .padding(.top, 24)
                 } else {
                     totals(stats).staggeredAppear(0)
                     collections(stats).staggeredAppear(1)

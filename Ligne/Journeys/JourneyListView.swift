@@ -161,6 +161,62 @@ struct JourneyListView: View {
         }
     }
 
+    /// Ce qui n'a pas marché, et quoi faire maintenant : chaque échec a sa solution, en un geste.
+    @ViewBuilder
+    private func failure(_ message: String) -> some View {
+        switch model.journeyError {
+        case .network?:
+            EmptyState(mood: .sleeping, title: Text("Pas de réseau"),
+                       message: Text("La recherche repart toute seule dès que le réseau revient.")) {
+                retryButton
+            }
+        case .noSolution?:
+            EmptyState(mood: .lost, title: Text("Aucun itinéraire à cette heure-ci"),
+                       message: Text(noSolutionHint)) {
+                if model.wheelchair {
+                    Button("Autoriser les escaliers") { model.wheelchair = false; retry() }
+                        .buttonStyle(ChipButtonStyle())
+                }
+                if !model.avoidedLines.isEmpty {
+                    Button("Ne plus éviter de ligne") { model.avoidedLines = []; retry() }
+                        .buttonStyle(ChipButtonStyle())
+                }
+                if model.date != nil {
+                    Button("Partir maintenant") { model.date = nil; model.timeMode = .departure; retry() }
+                        .buttonStyle(ChipButtonStyle())
+                } else {
+                    Button("Partir dans 30 min") { model.date = Date().addingTimeInterval(1800); retry() }
+                        .buttonStyle(ChipButtonStyle())
+                }
+            }
+        case .quota?, .server?, .decoding?, .unauthorized?:
+            EmptyState(mood: .sad, title: Text("Le service ne répond pas"), message: Text(message)) {
+                retryButton
+            }
+        default:
+            EmptyState(mood: .calm, title: Text(message)) {
+                retryButton
+            }
+        }
+    }
+
+    /// Les réglages qui peuvent expliquer l'absence d'itinéraire.
+    private var noSolutionHint: String {
+        if model.wheelchair { return String(localized: "Sans escaliers, il n'y a pas de chemin possible. Essayez avec, ou à une autre heure.") }
+        if !model.avoidedLines.isEmpty { return String(localized: "En évitant cette ligne, il n'y a pas de chemin possible. Essayez sans, ou à une autre heure.") }
+        return String(localized: "Le service est peut-être fini pour aujourd'hui. Essayez une autre heure, ou un arrêt proche.")
+    }
+
+    private var retryButton: some View {
+        Button("Réessayer", action: retry)
+            .buttonStyle(ChipButtonStyle())
+    }
+
+    private func retry() {
+        Haptic.tap.play()
+        Task { await model.searchJourneys() }
+    }
+
     private var subtitle: String {
         guard let date = model.date else { return String(localized: "Départ maintenant · \(LigneFormat.time(Date()))") }
         return String(localized: "\(model.timeMode == .departure ? "Départ" : "Arrivée") à \(LigneFormat.time(date))")
@@ -172,19 +228,9 @@ struct JourneyListView: View {
         case .idle, .loading:
             ForEach(0..<3, id: \.self) { index in SkeletonCard().staggeredAppear(index, step: 0.08) }
         case .failed(let message):
-            VStack(spacing: 14) {
-                Image(systemName: "tram")
-                    .font(.system(size: 34))
-                    .foregroundStyle(Theme.faint)
-                Text(message)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                Button("Réessayer") { Task { await model.searchJourneys() } }
-                    .buttonStyle(ChipButtonStyle())
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 40)
+            failure(message)
+                .padding(.vertical, 16)
+                .haptic(.error, trigger: model.journeyError) { _, error in error != nil }
         case .loaded:
             ForEach(Array(model.sortedJourneys.enumerated()), id: \.element.id) { index, journey in
                 JourneyCard(

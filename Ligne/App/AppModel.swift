@@ -67,6 +67,9 @@ final class AppModel {
     // Résultats
     private(set) var journeys: [Journey] = []
     private(set) var journeyLoad: LoadState = .idle
+    /// Pourquoi la dernière recherche a échoué (pas de réseau, aucun itinéraire, service en panne…), pour proposer
+    /// la bonne solution ; nil si elle a abouti ou si l'échec vient d'un réglage (destination, position).
+    private(set) var journeyError: TransitError?
     var sort: JourneySort = .fastest
     var selectedJourneyID: Journey.ID?
 
@@ -313,6 +316,7 @@ final class AppModel {
     }
 
     func searchJourneys() async {
+        journeyError = nil
         guard let destination else {
             journeyLoad = .failed(String(localized: "Choisissez une destination."))
             return
@@ -343,7 +347,18 @@ final class AppModel {
             remember(destination)
         } catch {
             journeys = []
+            journeyError = error as? TransitError ?? (error is URLError ? .network : nil)
             journeyLoad = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Le réseau revient : ce qui avait échoué faute de réseau repart tout seul.
+    func networkCameBack() {
+        if journeyError == .network, destination != nil, !journeyLoad.isLoading {
+            Task { await searchJourneys() }
+        }
+        if case .failed = trafficLoad {
+            Task { await refreshTraffic() }
         }
     }
 

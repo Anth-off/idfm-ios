@@ -91,7 +91,7 @@
 "Affiche le détail du GPS et des capteurs" = "Shows GPS and sensor details";
 "Affiche toutes les étapes du nouvel itinéraire" = "Shows every step of the new route";
 "Afficher les prochains arrêts" = "Show the next stops";
-"Affiché sur la page que suivent tes proches. Le lien expire tout seul après le trajet." = "Shown on the page your contacts follow. The link expires on its own after the trip.";
+"Affiché sur la page que suivent vos proches. Le lien expire tout seul après le trajet." = "Shown on the page your contacts follow. The link expires on its own after the trip.";
 "Affluence signalée par un voyageur : %@" = "Crowding reported by a rider: %@";
 "Aider les autres voyageurs" = "Help other riders";
 "Aider les autres voyageurs ?" = "Help other riders?";
@@ -524,8 +524,8 @@
 "Terminé" = "Done";
 "Théâtre" = "Theatre";
 "Titre : %@%@" = "Pass: %@%@";
-"Ton contact reçoit un lien vers une page web qui montre où tu en es, en direct, sur n'importe quel téléphone. Le lien expire tout seul après le trajet." = "Your contact gets a link to a web page showing where you are, live, on any phone. The link expires on its own after the trip.";
-"Ton prénom" = "Your first name";
+"Votre contact reçoit un lien vers une page web qui montre où vous en êtes, en direct, sur n'importe quel téléphone. Le lien expire tout seul après le trajet." = "Your contact gets a link to a web page showing where you are, live, on any phone. The link expires on its own after the trip.";
+"Votre prénom" = "Your first name";
 "Total du mois : %@ · %lld trajet%@" = "Month total: %@ · %lld trip%@";
 "Touchez ailleurs sur la carte pour revenir au repère." = "Tap elsewhere on the map to go back to the pin.";
 "Touchez pour lire le message en entier" = "Tap to read the full message";
@@ -754,7 +754,7 @@
 /* Vidéo « premium » : retours, vibrations, icônes. */
 "Icônes de la barre d'onglets : Heroicons, de Tailwind Labs, sous licence MIT." = "Tab bar icons: Heroicons, by Tailwind Labs, under the MIT License.";
 "Licences" = "Licenses";
-"Légères quand tu choisis ou tries, plus marquées quand tu valides ou changes d'étape, fortes juste avant l'arrêt où descendre." = "Light when you pick or sort, firmer when you confirm or move to the next step, strong just before the stop where you get off.";
+"Légères quand vous choisissez ou triez, plus marquées quand vous validez ou changez d'étape, fortes juste avant l'arrêt où descendre." = "Light when you pick or sort, firmer when you confirm or move to the next step, strong just before the stop where you get off.";
 "Maison" = "Home";
 "Maison : %@" = "Home: %@";
 "Maison retirée" = "Home removed";
@@ -766,3 +766,21 @@
 "Vibrations" = "Haptics";
 "« %@ » ajouté aux favoris" = "“%@” added to favorites";
 "« %@ » retiré des favoris" = "“%@” removed from favorites";
+"Aucun itinéraire à cette heure-ci" = "No route at this time";
+"Aucun résultat pour « %@ »" = "No results for “%@”";
+"Aucun trajet ce mois-ci" = "No trips this month";
+"Aucun trajet en %@" = "No trips in %@";
+"Autoriser les escaliers" = "Allow stairs";
+"En évitant cette ligne, il n'y a pas de chemin possible. Essayez sans, ou à une autre heure." = "Avoiding this line, there is no possible route. Try without it, or at another time.";
+"La recherche repart toute seule dès que le réseau revient." = "The search restarts on its own as soon as the network is back.";
+"Le service est peut-être fini pour aujourd'hui. Essayez une autre heure, ou un arrêt proche." = "Service may be over for today. Try another time, or a nearby stop.";
+"Le service ne répond pas" = "The service isn't responding";
+"Les infos affichées datent de ce moment-là. Tout se met à jour dès que le réseau revient." = "The information shown dates from then. Everything updates as soon as the network is back.";
+"Ne plus éviter de ligne" = "Stop avoiding lines";
+"Partir dans 30 min" = "Leave in 30 min";
+"Pas de réseau" = "No network";
+"Pas de réseau : l'info trafic revient toute seule dès que le réseau revient." = "No network: service status comes back on its own as soon as the network does.";
+"Pas de réseau depuis %@" = "No network since %@";
+"Réseau retrouvé : tout se met à jour" = "Back online: everything is updating";
+"Sans escaliers, il n'y a pas de chemin possible. Essayez avec, ou à une autre heure." = "Without stairs, there is no possible route. Try with stairs, or at another time.";
+"Vérifiez l'orthographe, ou essayez une gare, une adresse ou un commerce proche." = "Check the spelling, or try a station, an address or a nearby shop.";

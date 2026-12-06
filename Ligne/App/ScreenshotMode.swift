@@ -17,7 +17,7 @@ enum ScreenshotMode {
 
     static var isActive: Bool {
         #if DEBUG
-        if MapCaptureMode.isActive { return true }
+        if MapCaptureMode.isActive || Galerie.page != nil { return true }
         #endif
         return scene != nil
     }
@@ -47,6 +47,8 @@ enum ScreenshotMode {
             MapCaptureMode.prepare()
             return
         }
+        // La galerie ne montre qu'elle-même.
+        if Galerie.page != nil { return }
         #endif
         if !model.forceDemo { model.forceDemo = true }
         model.origin = DemoService.oberkampf

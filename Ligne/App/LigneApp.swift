@@ -128,6 +128,14 @@ struct RootView: View {
         .tint(Theme.text)
         // Changer d'onglet, c'est changer de page : une vibration légère.
         .haptic(.page, trigger: tab)
+        // Le réseau revient : ce qui avait échoué faute de réseau repart tout seul.
+        .onChange(of: Connectivity.shared.reconnections) { _, _ in model.networkCameBack() }
+        #if DEBUG
+        // Galerie de la mascotte et des écrans vides, photographiée par la CI.
+        .overlay {
+            if let page = Galerie.page { GalerieView(page: page) }
+        }
+        #endif
         // Plan B ouvert depuis une notification : l'onglet Trajet.
         .onChange(of: model.resultsRequest) { _, _ in tab = 0 }
         // Guidage en plein écran ; la croix le réduit sans arrêter le trajet.

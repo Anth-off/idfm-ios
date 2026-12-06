@@ -300,10 +300,11 @@ struct PlaceSearchView: View {
                 .foregroundStyle(Theme.muted)
                 .listRowBackground(Color.clear)
         } else if results.isEmpty && state == .loaded {
-            Text("Aucun résultat pour « \(currentText) ».")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.muted)
+            EmptyState(mood: .searching, title: Text("Aucun résultat pour « \(currentText) »"),
+                       message: Text("Vérifiez l'orthographe, ou essayez une gare, une adresse ou un commerce proche."),
+                       mascotSize: 88)
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         }
         ForEach(results.order, id: \.self) { section in
             let items = results.items(section)

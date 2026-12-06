@@ -103,7 +103,7 @@ struct SettingsView: View {
             .onChange(of: strikes) { _, _ in Task { await model.account.sync() } }
 
             Section {
-                TextField("Ton prénom", text: $senderName)
+                TextField("Votre prénom", text: $senderName)
                     .textContentType(.givenName)
                     .autocorrectionDisabled()
             } header: {
@@ -111,7 +111,7 @@ struct SettingsView: View {
             } footer: {
                 Text(model.shareClient == nil
                      ? String(localized: "Le partage envoie un résumé par SMS. Le suivi en direct sur une page web demande le relais Cloudflare.")
-                     : String(localized: "Affiché sur la page que suivent tes proches. Le lien expire tout seul après le trajet."))
+                     : String(localized: "Affiché sur la page que suivent vos proches. Le lien expire tout seul après le trajet."))
             }
 
             Section {
@@ -232,7 +232,7 @@ struct SettingsView: View {
                 Toggle("Vibrations", isOn: $haptics)
                     .onChange(of: haptics) { _, on in if on { Haptic.confirm.play() } }
             } footer: {
-                Text("Légères quand tu choisis ou tries, plus marquées quand tu valides ou changes d'étape, fortes juste avant l'arrêt où descendre.")
+                Text("Légères quand vous choisissez ou triez, plus marquées quand vous validez ou changez d'étape, fortes juste avant l'arrêt où descendre.")
             }
 
             Section {

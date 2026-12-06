@@ -116,7 +116,7 @@ struct ShareTripSheet: View {
 
     private var intro: String {
         if session.canShareLive {
-            return String(localized: "Ton contact reçoit un lien vers une page web qui montre où tu en es, en direct, sur n'importe quel téléphone. Le lien expire tout seul après le trajet.")
+            return String(localized: "Votre contact reçoit un lien vers une page web qui montre où vous en êtes, en direct, sur n'importe quel téléphone. Le lien expire tout seul après le trajet.")
         }
         return String(localized: "Envoie un résumé du trajet par SMS. Pour un suivi en direct sur une page web, il faut activer le relais (voir le README).")
     }
