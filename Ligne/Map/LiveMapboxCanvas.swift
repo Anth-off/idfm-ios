@@ -198,7 +198,7 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
     func attach(_ mapView: MapView, centeredOnUser: Bool) {
         self.mapView = mapView
         store.map = self
-        let map = mapView.mapboxMap
+        let map: MapboxMap = mapView.mapboxMap
 
         // Ornements : la boussole sous l'en-tête (seulement carte tournée), le logo et les mentions en bas à gauche.
         mapView.ornaments.options.scaleBar.visibility = .hidden
@@ -503,7 +503,7 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
     /// laisser immobile à tort.
     private func render(at now: Date) {
         guard styleReady, let mapView else { return }
-        let map = mapView.mapboxMap
+        let map: MapboxMap = mapView.mapboxMap
         let zoom = Double(map.cameraState.zoom)
         let relief = options.relief
         let dark = ambiance.isDark
@@ -621,7 +621,7 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
         let next = Self.ambiance(for: options.light, at: mapView.mapboxMap.cameraState.center)
         guard force || next != ambiance else { return }
         ambiance = next
-        let map = mapView.mapboxMap
+        let map: MapboxMap = mapView.mapboxMap
         map.mapStyle = mapStyle
         guard styleReady else { return }
         // La nuit, la livrée reste lisible (un peu de lumière propre) ; la caisse prend la lumière de la scène.
@@ -634,7 +634,7 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
     private func applyRelief() {
         guard let mapView else { return }
         let relief = options.relief
-        let map = mapView.mapboxMap
+        let map: MapboxMap = mapView.mapboxMap
         mapView.gestures.options.pitchEnabled = relief
         try? map.setCameraBounds(with: cameraBounds)
         if styleReady {
@@ -844,7 +844,7 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
     /// abords), envoyée au magasin à chaque arrêt de la carte et, pendant qu'elle bouge, quand elle a assez changé.
     private func reportRegion(force: Bool) {
         guard let mapView, mapView.bounds.width > 50, mapView.bounds.height > 100 else { return }
-        let map = mapView.mapboxMap
+        let map: MapboxMap = mapView.mapboxMap
         let state = map.cameraState
         let zoom = Double(state.zoom)
         let width = Double(mapView.bounds.width)
@@ -892,7 +892,7 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
 
     private func vehicle(at point: CGPoint) -> String? {
         guard let mapView, !placements.isEmpty else { return nil }
-        let map = mapView.mapboxMap
+        let map: MapboxMap = mapView.mapboxMap
         let zoom = Double(map.cameraState.zoom)
         let models = options.relief && zoom >= LiveMapPolicy.modelMinZoom
         let ids = Array(placements.keys)
