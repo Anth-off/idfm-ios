@@ -139,6 +139,8 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
     private var ambiance: MapAmbiance
     private var weather: MapWeather?
     private var styleReady = false
+    /// La source des véhicules est vide : inutile de la redonner vide à chaque image (la carte peut se reposer).
+    private var sourceEmpty = true
     private var fogShown = false
     private var lastAmbianceCheck = Date.distantPast
 
@@ -265,12 +267,17 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
             var source = GeoJSONSource(id: Self.sourceID)
             source.data = .featureCollection(FeatureCollection(features: []))
             try? map.addSource(source)
+            sourceEmpty = true
         }
         addLayers(map)
         styleReady = true
         applyAmbiance(force: true)
         applyWeather()
         render(at: Date())
+        // La zone pour le serveur, tout de suite : sans cela, une carte qui ne bouge pas (pas de localisation, hors
+        // d'Île-de-France, ou déjà centrée sur vous) attendait d'être au repos, ce qui n'arrive pas pendant que les
+        // véhicules, la pluie ou la neige s'animent : « Chargement des véhicules… » restait affiché.
+        reportRegion(force: true)
     }
 
     private func addLayers(_ map: MapboxMap) {
@@ -592,7 +599,10 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
             features.append(feature)
         }
         for id in stale { entries[id] = nil }
-        map.updateGeoJSONSource(withId: Self.sourceID, geoJSON: .featureCollection(FeatureCollection(features: features)))
+        if !(features.isEmpty && sourceEmpty) {
+            map.updateGeoJSONSource(withId: Self.sourceID, geoJSON: .featureCollection(FeatureCollection(features: features)))
+            sourceEmpty = features.isEmpty
+        }
 
         // La carte suit le véhicule choisi : il reste au même endroit de l'écran, au-dessus de sa fiche.
         if case .vehicle(let id) = follow, let placement = placements[id], !cameraBusy {
@@ -780,6 +790,8 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
         let done: AnimationCompletion = { [weak self] _ in
             guard let self else { return }
             self.cameraAnimations = max(0, self.cameraAnimations - 1)
+            // Où la caméra s'est posée (la carte animée n'est jamais « au repos » pour le dire).
+            if self.cameraAnimations == 0 { self.reportRegion(force: true) }
         }
         if fly {
             mapView.camera.fly(to: camera, duration: duration, completion: done)
@@ -985,6 +997,8 @@ extension LiveMapboxCoordinator: GestureManagerDelegate {
     private func gestureEnded(_ type: GestureType, animating: Bool) {
         guard !animating else { return }
         gestures.remove(type)
+        // Où le geste a laissé la carte (la carte animée n'est jamais « au repos » pour le dire).
+        if type != .singleTap { reportRegion(force: true) }
     }
 }
 

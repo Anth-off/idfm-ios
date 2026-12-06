@@ -9,14 +9,15 @@ final class CarteCapturesTests: XCTestCase {
 
     func testCarte() {
         // Le premier lancement charge les tuiles et les modèles : il attend plus longtemps.
+        // Un nouveau quartier aussi : au simulateur de la CI, ses immeubles en relief mettent du temps à arriver.
         capture("chatelet-jour", wait: 18)
         capture("chatelet-nuit", wait: 12)
-        capture("gare-de-lyon-pluie", wait: 12)
-        capture("defense-neige", wait: 12)
-        capture("seine-brume", wait: 12)
-        capture("gare-du-nord-fiche", wait: 16, again: 4)
-        capture("paris-nuit", wait: 12)
-        capture("a-plat", wait: 12)
+        capture("gare-de-lyon-pluie", wait: 25)
+        capture("defense-neige", wait: 25)
+        capture("seine-brume", wait: 20)
+        capture("gare-du-nord-fiche", wait: 25, again: 4)
+        capture("paris-nuit", wait: 15)
+        capture("a-plat", wait: 15)
     }
 
     /// Une photo après `wait` secondes ; avec `again`, une seconde quelques secondes plus tard (les véhicules avancent).
