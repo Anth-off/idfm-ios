@@ -26,6 +26,13 @@ struct GuidanceMap: View {
     var vehiclePath: [Coordinate] = []
     /// À quai, la rame est dessinée dans le quai : on masque alors la pastille.
     var vehicleAtPlatform = false
+    /// À bord : la carte en relief derrière la rame, puis vue du dessus à l'approche de l'arrêt où descendre ; nil
+    /// ailleurs (à pied, sur le quai, en correspondance : la carte à plat).
+    var ride: RideMapPolicy.View? = nil
+    /// L'arrêt où descendre : en vue du dessus, la rame et lui restent à l'écran.
+    var alighting: Coordinate? = nil
+    /// Le mode de la rame : la caméra recule plus pour un RER que pour un bus.
+    var rideMode: TransitMode? = nil
     /// Ce que la caméra suit, et la partie de l'écran que les panneaux laissent voir.
     var follow = MapFollow()
     /// Pour placer la boussole hors de la carte (à côté des boutons).
@@ -57,6 +64,7 @@ struct GuidanceMap: View {
 
     @State private var cameraTick = MapCameraTick()
     @State private var tracker = CameraTracker()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         MapReader { proxy in
@@ -67,6 +75,8 @@ struct GuidanceMap: View {
                 .onChange(of: follow.visible) { _, _ in keepCentered(proxy, force: true) }
                 .onChange(of: follow.token) { _, _ in keepCentered(proxy, force: true) }
                 .onChange(of: follow.isOn) { _, isOn in if isOn { keepCentered(proxy, force: true) } }
+                // Monté à bord, ou bientôt à l'arrêt où descendre : la carte passe d'une vue à l'autre en douceur.
+                .onChange(of: ride) { _, _ in applyRide() }
         }
     }
 
@@ -76,6 +86,11 @@ struct GuidanceMap: View {
     /// (une carte sans cesse en mouvement ne charge pas ses fonds et fait chauffer l'iPhone).
     private func keepCentered(_ proxy: MapProxy, force: Bool) {
         guard follow.isOn, let target = follow.target, follow.visible.height > 40 else { return }
+        if let end = tracker.transitionEnds, Date() < end {
+            // La caméra passe d'une vue à l'autre à bord : le recentrage attend la fin de ce mouvement.
+            tracker.pending = force || (tracker.pending ?? false)
+            return
+        }
         if let since = tracker.movingSince, Date().timeIntervalSince(since) < 1.2 {
             // Un déplacement est en cours : on recentre à sa fin.
             tracker.pending = force || (tracker.pending ?? false)
@@ -87,8 +102,14 @@ struct GuidanceMap: View {
             // La carte n'a pas encore de caméra : on la pose sur la position, l'ajustement suit à la fin.
             tracker.pending = true
             tracker.movingSince = Date()
-            camera = .camera(MapCamera(centerCoordinate: target.cl, distance: 1600))
+            tracker.ride = ride
+            camera = .camera(rideCamera(target: target, current: nil))
             settleLater(proxy)
+            return
+        }
+        // Une vue à bord pas encore appliquée (le suivi était coupé) : d'abord elle.
+        if tracker.ride != ride {
+            applyRide()
             return
         }
         let desired = CGPoint(x: follow.visible.midX, y: follow.visible.midY)
@@ -97,10 +118,24 @@ struct GuidanceMap: View {
         let dx = point.x - desired.x, dy = point.y - desired.y
         let offset = (dx * dx + dy * dy).squareRoot()
         let zone = force ? 4 : max(28, min(follow.visible.width, follow.visible.height) * 0.12)
-        guard offset > zone,
+        var heading: Double = current.heading
+        var distance: Double = current.distance
+        var reframe = false
+        // En relief, la carte tourne avec la rame dans les courbes.
+        if tracker.ride == .relief, let bearing = rideHeading, abs(RideMapPolicy.shortestTurn(from: heading, to: bearing)) > 10 {
+            heading = bearing
+            reframe = true
+        }
+        // En vue du dessus, elle se rapproche à mesure que la rame arrive, l'arrêt toujours à l'écran.
+        if tracker.ride == .approach, current.pitch < 5, let fit = approachDistance(proxy, current: current),
+           abs(fit / max(1, distance) - 1) > 0.15 {
+            distance = fit
+            reframe = true
+        }
+        guard offset > zone || reframe,
               let newCenter = proxy.convert(CGPoint(x: center.x + dx, y: center.y + dy), from: .global) else { return }
-        let next = MapCameraPosition.camera(MapCamera(centerCoordinate: newCenter, distance: current.distance,
-                                                      heading: current.heading, pitch: current.pitch))
+        let next = MapCameraPosition.camera(MapCamera(centerCoordinate: newCenter, distance: distance,
+                                                      heading: heading, pitch: current.pitch))
         tracker.movingSince = Date()
         if tracker.settled {
             withAnimation(.easeInOut(duration: 0.55)) { camera = next }
@@ -109,6 +144,65 @@ struct GuidanceMap: View {
             tracker.settled = true
             camera = next
         }
+    }
+
+    /// Passe à la vue demandée à bord (relief, vue du dessus, ou à plat en descendant), en un mouvement de caméra
+    /// lent ; le recentrage précis suit à la fin du mouvement.
+    private func applyRide() {
+        guard tracker.ride != ride, follow.isOn, let target = follow.target, tracker.camera != nil else { return }
+        tracker.ride = ride
+        tracker.movingSince = Date()
+        tracker.pending = true
+        tracker.settled = true
+        tracker.transitionEnds = Date().addingTimeInterval(reduceMotion ? 0 : RideMapPolicy.transitionDuration)
+        let next = MapCameraPosition.camera(rideCamera(target: target, current: tracker.camera))
+        if reduceMotion {
+            camera = next
+        } else {
+            withAnimation(.easeInOut(duration: RideMapPolicy.transitionDuration)) { camera = next }
+        }
+    }
+
+    /// La caméra de la vue à bord : inclinée derrière la rame, dans son sens de marche ; vue du dessus à l'approche ;
+    /// à plat ailleurs.
+    private func rideCamera(target: Coordinate, current: MapCamera?) -> MapCamera {
+        let heading: Double = rideHeading ?? current?.heading ?? 0
+        switch tracker.ride {
+        case .relief?:
+            return MapCamera(centerCoordinate: target.cl, distance: RideCamera.reliefDistance(rideMode),
+                             heading: heading, pitch: RideMapPolicy.reliefPitch)
+        case .approach?:
+            return MapCamera(centerCoordinate: target.cl, distance: current?.distance ?? RideCamera.approachStart,
+                             heading: current?.heading ?? heading, pitch: 0)
+        case nil:
+            return MapCamera(centerCoordinate: target.cl, distance: current?.distance ?? 1600,
+                             heading: current?.heading ?? 0, pitch: 0)
+        }
+    }
+
+    /// Le fond de carte : sombre et sobre ; en relief à bord, avec les immeubles et le terrain en trois dimensions.
+    private var mapStyle: MapStyle {
+        let elevation: MapStyle.Elevation = ride == .relief ? .realistic : .flat
+        return .standard(elevation: elevation, emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: false)
+    }
+
+    /// Le cap de la rame (degrés, 0 = nord) : celui de son tracé là où elle est.
+    private var rideHeading: Double? {
+        guard let position = livePosition, let direction = PolylineMath.direction(at: position, on: vehiclePath) else { return nil }
+        return direction.from.bearing(to: direction.to)
+    }
+
+    /// Le recul qui fait tenir la rame et l'arrêt où descendre dans la partie visible, marges comprises. Mesuré à
+    /// l'écran : vue du dessus, leur écart apparent varie comme l'inverse du recul.
+    private func approachDistance(_ proxy: MapProxy, current: MapCamera) -> Double? {
+        guard let vehicle = livePosition, let stop = alighting,
+              let a = proxy.convert(vehicle.cl, to: .global),
+              let b = proxy.convert(stop.cl, to: .global) else { return nil }
+        let width: Double = max(80, Double(follow.visible.width) - 112)
+        let height: Double = max(80, Double(follow.visible.height) - 150)
+        let ratio: Double = max(Double(abs(a.x - b.x)) / width, Double(abs(a.y - b.y)) / height)
+        let fit: Double = current.distance * ratio
+        return min(RideCamera.approachRange.upperBound, max(RideCamera.approachRange.lowerBound, fit))
     }
 
     /// Si la carte ne signale pas la fin de son mouvement, le recentrage demandé entre-temps est fait quand même.
@@ -188,12 +282,13 @@ struct GuidanceMap: View {
                 .annotationTitles(.hidden)
             }
         }
-        .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: false))
+        .mapStyle(mapStyle)
         // La boussole est placée à côté des boutons (portée `scope`) : sous les panneaux, on ne la verrait pas.
         .mapControlVisibility(.hidden)
         .onMapCameraChange(frequency: .onEnd) { context in
             tracker.camera = context.camera
             tracker.movingSince = nil
+            tracker.transitionEnds = nil
             if let force = tracker.pending {
                 tracker.pending = nil
                 keepCentered(proxy, force: force)
@@ -225,9 +320,31 @@ final class MapTouchClock {
     var last = Date.distantPast
 }
 
+/// Les reculs de la caméra à bord (mètres, de la caméra au centre de la carte).
+enum RideCamera {
+    /// En relief : de plus loin pour un RER ou un train (rapides, longs), de plus près pour un bus ou un tram.
+    static func reliefDistance(_ mode: TransitMode?) -> Double {
+        switch mode {
+        case .rer?, .train?: return 1500
+        case .metro?: return 1100
+        case .tram?, .cable?: return 850
+        default: return 750
+        }
+    }
+
+    /// Vue du dessus, avant le premier ajustement.
+    static let approachStart = 1200.0
+    /// Vue du dessus : du plus près (la rame à quai) au plus loin.
+    static let approachRange = 380.0...4000.0
+}
+
 /// L'état de la caméra, hors de SwiftUI : le mettre à jour ne redessine pas la carte.
 private final class CameraTracker {
     var camera: MapCamera?
+    /// La vue à bord appliquée à la caméra (elle peut attendre la fin d'un geste sur la carte).
+    var ride: RideMapPolicy.View?
+    /// La fin du passage d'une vue à l'autre, en cours.
+    var transitionEnds: Date?
     /// Un déplacement lancé par l'app, jusqu'à la fin du mouvement de la carte.
     var movingSince: Date?
     /// Recentrage demandé pendant un mouvement (forcé ou non), fait à la fin de celui-ci.

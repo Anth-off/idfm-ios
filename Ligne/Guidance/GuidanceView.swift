@@ -35,6 +35,21 @@ struct GuidanceView: View {
     @State private var sheetExpanded = UserDefaults.standard.bool(forKey: GuidanceView.sheetExpandedKey)
     private static let sheetExpandedKey = "guidance.sheetExpanded"
 
+    /// À bord : la carte en relief derrière la rame, puis vue du dessus à l'approche de l'arrêt où descendre. À plat
+    /// avec « Réduire les effets et animations » (le relief demande plus à l'iPhone).
+    private func rideView(_ p: TripProgress) -> RideMapPolicy.View? {
+        guard !Effects.shared.reduced else { return nil }
+        return RideMapPolicy.view(for: p, stopState: session.stopState, position: session.livePosition, now: session.now)
+    }
+
+    /// Ce que la carte garde au milieu : la position ; à l'approche de l'arrêt où descendre, le milieu entre la rame
+    /// et lui, pour voir les deux.
+    private func followTarget(_ p: TripProgress, ride: RideMapPolicy.View?) -> Coordinate? {
+        guard ride == .approach, let position = session.livePosition,
+              let stop = p.leg?.alightingStop?.coordinate else { return session.livePosition }
+        return RideMapPolicy.midpoint(position, stop)
+    }
+
     /// La partie de l'écran que la consigne (en haut) et le panneau (en bas) laissent voir.
     private var visibleRect: CGRect {
         guard screenSize.height > 0 else { return .zero }
@@ -45,6 +60,7 @@ struct GuidanceView: View {
     var body: some View {
         let p = session.progress
         let usesGPS = !session.liveIsEstimated && !session.isDemo
+        let ride = rideView(p)
         NavigationStack {
             ZStack(alignment: .top) {
                 GeometryReader { proxy in
@@ -65,7 +81,10 @@ struct GuidanceView: View {
                     vehicle: p.phase == .riding ? p.leg?.line.map { ($0, session.stopState) } : nil,
                     vehiclePath: p.phase == .riding ? (p.leg?.path ?? []) : [],
                     vehicleAtPlatform: false,
-                    follow: MapFollow(target: session.livePosition, visible: visibleRect, isOn: following, token: recenterToken),
+                    ride: ride,
+                    alighting: p.leg?.alightingStop?.coordinate,
+                    rideMode: p.leg?.line?.mode,
+                    follow: MapFollow(target: followTarget(p, ride: ride), visible: visibleRect, isOn: following, token: recenterToken),
                     scope: mapScope,
                     onUserMove: { mapTouch.last = Date() },
                     camera: $camera
