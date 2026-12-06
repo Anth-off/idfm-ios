@@ -59,6 +59,28 @@ for (const bus of buses) {
 }
 console.log(`- trajectoires : ${still} segments de 10 s à l'arrêt sur ${segments} ; ${withStop} bus sur ${buses.length} s'arrêtent au moins une fois en 3 minutes`);
 
+// Le tracé exact (g) et les positions clés le long de lui (k : instant, part du tracé) : deux clés de suite à la même
+// part, c'est un arrêt (le bus y attend entre son arrivée et son départ).
+let exact = 0;
+let points = 0;
+let dwells = 0;
+let dwellSeconds = 0;
+for (const bus of buses) {
+  if (!Array.isArray(bus.g) || !Array.isArray(bus.k)) continue;
+  exact += 1;
+  points += bus.g.length / 2;
+  for (let i = 2; i + 1 < bus.k.length; i += 2) {
+    if (bus.k[i + 1] === bus.k[i - 1] && bus.k[i] > bus.k[i - 2]) {
+      dwells += 1;
+      dwellSeconds += bus.k[i] - bus.k[i - 2];
+    }
+  }
+}
+console.log(`- tracé exact : ${exact} bus sur ${buses.length}` + (exact
+  ? `, ${Math.round(points / exact)} points de tracé en moyenne ; ${dwells} arrêts dans les 3 minutes à venir` +
+    (dwells ? `, ${Math.round(dwellSeconds / dwells)} s en moyenne` : '')
+  : ' (serveur pas encore à jour)'));
+
 // Les fiches : combien d'arrêts à venir ?
 const sample = buses.slice(0, 400);
 const counts = { 0: 0, 1: 0, '2-3': 0, '4+': 0 };
