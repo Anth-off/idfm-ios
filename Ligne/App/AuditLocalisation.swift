@@ -43,6 +43,8 @@ enum AuditLocalisation {
         exchange("startUpdatingLocation", #selector(CLLocationManager.audit_startUpdatingLocation))
         exchange("stopUpdatingLocation", #selector(CLLocationManager.audit_stopUpdatingLocation))
         exchange("requestLocation", #selector(CLLocationManager.audit_requestLocation))
+        exchange("startUpdatingHeading", #selector(CLLocationManager.audit_startUpdatingHeading))
+        exchange("stopUpdatingHeading", #selector(CLLocationManager.audit_stopUpdatingHeading))
         exchange("startMonitoringSignificantLocationChanges", #selector(CLLocationManager.audit_startMonitoringSignificantLocationChanges))
         exchange("stopMonitoringSignificantLocationChanges", #selector(CLLocationManager.audit_stopMonitoringSignificantLocationChanges))
         exchange("startMonitoringVisits", #selector(CLLocationManager.audit_startMonitoringVisits))
@@ -150,6 +152,16 @@ extension CLLocationManager {
     @objc func audit_requestLocation() {
         AuditLocalisation.record(self, "requestLocation")
         audit_requestLocation()
+    }
+
+    @objc func audit_startUpdatingHeading() {
+        AuditLocalisation.record(self, "startUpdatingHeading")
+        audit_startUpdatingHeading()
+    }
+
+    @objc func audit_stopUpdatingHeading() {
+        AuditLocalisation.record(self, "stopUpdatingHeading")
+        audit_stopUpdatingHeading()
     }
 
     @objc func audit_startMonitoringSignificantLocationChanges() {

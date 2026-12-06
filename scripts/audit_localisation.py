@@ -67,13 +67,16 @@ def check(events):
         if tab == "carte" or left_map_at is None or now - left_map_at <= GRACE:
             return
         for state in managers.values():
-            if state["updating"] and not is_app(state["owner"]) and not state.get("flagged"):
+            if (state["updating"] or state["heading"]) and not is_app(state["owner"]) and not state.get("flagged"):
                 state["flagged"] = True
                 problems.append(f"{event['clock']} — {state['owner']} : suit toujours la position "
                                 f"{now - left_map_at:.0f} s après avoir quitté l'onglet Carte")
 
     for event in events:
         action, owner = event["action"], event["owner"]
+        # Une demande refusée par le garde-fou de l'app n'a rien démarré (elle figure dans le résumé).
+        if action.startswith("bloqué"):
+            continue
         stale_library_tracking(event["at"], event)
         if action == "note":
             detail = event["detail"]
@@ -93,7 +96,7 @@ def check(events):
             continue
 
         manager = event["detail"]
-        state = managers.setdefault(manager, {"owner": owner, "updating": False, "background": False})
+        state = managers.setdefault(manager, {"owner": owner, "updating": False, "heading": False, "background": False})
         state["owner"] = owner
         name = action.split(" ")[0]
         if name in ALWAYS_BAD:
@@ -114,7 +117,19 @@ def check(events):
                 problem(event, f"démarre un suivi de la position hors de l'onglet Carte (onglet {tab})")
         elif name == "stopUpdatingLocation":
             state["updating"] = False
-            state.pop("flagged", None)
+            if not state["heading"]:
+                state.pop("flagged", None)
+        elif name == "startUpdatingHeading":
+            state["heading"] = True
+            if event["background"] and not is_app(owner):
+                problem(event, "démarre le suivi du cap (boussole) en arrière-plan")
+            elif tab != "carte" and not is_app(owner):
+                state["flagged"] = True
+                problem(event, f"démarre le suivi du cap (boussole) hors de l'onglet Carte (onglet {tab})")
+        elif name == "stopUpdatingHeading":
+            state["heading"] = False
+            if not state["updating"]:
+                state.pop("flagged", None)
         elif name == "requestLocation" and tab == "carte":
             map_tracked = True
 
@@ -134,8 +149,19 @@ def check(events):
     return problems, inconclusive
 
 
+def blocked_calls(events):
+    """Les demandes refusées par le garde-fou de l'app, comptées par qui et quoi."""
+    counts = {}
+    for event in events:
+        if event["action"].startswith("bloqué"):
+            key = f"{event['owner']} ({event['action'].removeprefix('bloqué : ')})"
+            counts[key] = counts.get(key, 0) + 1
+    return [f"{key} ×{count}" if count > 1 else key for key, count in counts.items()]
+
+
 def report(events, problems, inconclusive):
-    owners = sorted({e["owner"] for e in events if e["action"] != "note"})
+    owners = sorted({e["owner"] for e in events if e["action"] != "note" and not e["action"].startswith("bloqué")})
+    blocked = blocked_calls(events)
     lines = ["### Contrôle de la localisation (simulateur)", ""]
     if problems:
         lines.append(f"❌ {len(problems)} problème(s) : la règle « jamais de localisation hors d'un trajet guidé, "
@@ -147,6 +173,8 @@ def report(events, problems, inconclusive):
         lines.append("✅ Rien ne suit la position hors de l'onglet Carte, ni en arrière-plan.")
     if owners:
         lines += ["", "Qui a touché à la localisation : " + ", ".join(owners) + "."]
+    if blocked:
+        lines += ["", "Refusé par le garde-fou de l'app : " + " ; ".join(blocked) + "."]
     lines += ["", "<details><summary>Relevé complet</summary>", "", "```"]
     lines += [e["raw"] for e in events] or ["(vide)"]
     lines += ["```", "", "</details>"]

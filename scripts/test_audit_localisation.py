@@ -79,6 +79,27 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("hors de l'onglet Carte (onglet trajet)", problems[0])
 
+    def test_guard_blocked_calls_start_nothing(self):
+        """Le garde-fou refuse le suivi de MapboxCommon et met la carte en pause hors de l'onglet : rien à reprocher."""
+        lines = HEALTHY[:6] + [
+            line("10:00:09.400", COMMON, "bloqué : startUpdatingLocation", "gestionnaire common"),
+            line("10:00:09.401", COMMON, "bloqué : startUpdatingLocation", "gestionnaire common"),
+            line("10:00:09.402", COMMON, "bloqué : allowsBackgroundLocationUpdates = oui", "gestionnaire common"),
+        ] + HEALTHY[6:8] + [
+            line("10:00:40.000", PUCK, "bloqué : startUpdatingLocation (onglet Carte pas à l'écran, en attente)", "gestionnaire puck"),
+        ] + HEALTHY[8:]
+        events = audit.parse("\n".join(lines))
+        problems, inconclusive = audit.check(events)
+        self.assertEqual((problems, inconclusive), ([], []))
+        summary = audit.report(events, problems, inconclusive)
+        self.assertIn("Refusé par le garde-fou de l'app : MBXCLDeviceLocationProvider (startUpdatingLocation) ×2", summary)
+
+    def test_heading_outside_the_map_tab(self):
+        lines = HEALTHY[:9] + [line("10:00:36.000", PUCK, "startUpdatingHeading", "gestionnaire puck")] + HEALTHY[9:]
+        problems, _ = self.verdict(lines)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("cap (boussole) hors de l'onglet Carte", problems[0])
+
     def test_app_one_shot_location_on_home_is_allowed(self):
         """« Ma position » pour partir d'où l'on est : une demande ponctuelle de l'app, hors carte, est permise."""
         problems, _ = self.verdict(HEALTHY + [line("10:01:35.000", APP, "requestLocation", "gestionnaire app")])

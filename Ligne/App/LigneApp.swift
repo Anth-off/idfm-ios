@@ -12,6 +12,8 @@ struct LigneApp: App {
         // Contrôle de la localisation au simulateur (CI) : avant toute carte.
         AuditLocalisation.start()
         #endif
+        // La carte en relief (Mapbox) ne suit la position que l'onglet Carte à l'écran, jamais en arrière-plan.
+        GardeLocalisation.install()
         // Les textes de LigneCore dans la langue de l'app (français ou anglais), avant tout le reste.
         L10n.use(language: Bundle.main.preferredLocalizations.first ?? "fr")
         TripJournal.discardIfUnused()
@@ -142,6 +144,7 @@ struct RootView: View {
         }
         // De retour à l'écran après l'arrière-plan : position, temps réel et carte à jour tout de suite.
         .onChange(of: scenePhase) { _, phase in
+            GardeLocalisation.setMapVisible(tab == 4 && phase == .active)
             if phase == .active {
                 Task { await update.check() }
                 Statistiques.appDidBecomeActive()
@@ -164,12 +167,14 @@ struct RootView: View {
         }
         // Les onglets consultés (statistiques d'utilisation anonymes).
         .onChange(of: tab) { _, tab in
+            GardeLocalisation.setMapVisible(tab == 4 && scenePhase == .active)
             Statistiques.screen(Statistiques.tabName(tab))
             #if DEBUG
             AuditLocalisation.note("onglet \(Statistiques.tabName(tab))")
             #endif
         }
         .onAppear {
+            GardeLocalisation.setMapVisible(tab == 4 && UIApplication.shared.applicationState == .active)
             if UIApplication.shared.applicationState == .active {
                 Statistiques.appDidBecomeActive()
                 Statistiques.screen(Statistiques.tabName(tab))
