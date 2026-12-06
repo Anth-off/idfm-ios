@@ -254,6 +254,56 @@ test('tracé faux dans un sens : celui de l\'autre sens, à l\'envers', () => {
   assert.ok(elon > 2.35 && elon < 2.40 && Math.abs(elat - 48.85) < 1e-3, `entre B et C (${elon}, ${elat})`);
 });
 
+// Certains tracés d'IDFM font l'aller et le retour (métro 7 : jusqu'à La Courneuve, puis retour). Une course mêlée par
+// la RATP (B, à 730 m de son terminus C, puis A : la prévision d'une rame 6,6 km derrière) ne fait pas demi-tour à C
+// pour aller à A : elle va à son terminus et y reste, et la fiche ne montre pas A.
+test('tracé aller-retour : pas de demi-tour avant le terminus de la course', () => {
+  const stop = (id, name, lon) => ({ id: 'IDFM:C00001', stop_id: `IDFM:${id}`, stop_name: name, stop_lon: String(lon), stop_lat: '48.85' });
+  const line = (coords) => ({ type: 'Feature', properties: { route_id: 'IDFM:C00001' }, geometry: { type: 'LineString', coordinates: coords } });
+  const east = [];
+  for (let lon = 2.30; lon <= 2.40001; lon += 0.005) east.push([Math.round(lon * 1e5) / 1e5, 48.85]);
+  // L'autre voie, 33 m plus au nord.
+  const west = [...east].reverse().map(([lon]) => [lon, 48.8503]);
+  const net = new Network({
+    lines: [{ id_line: 'C00001', shortname_line: '7', transportmode: 'metro', status: 'active' }],
+    stops: [stop(1, 'A', 2.30), stop(2, 'B', 2.39), stop(3, 'C', 2.40)],
+    shapes: [line(east), line(west), line([...east, ...west.slice(1)])],
+  });
+  const snapshot = new VehicleTracker(net).update(siri([journey('R7', { id: 3, name: 'C' }, [[2, 60], [1, 700]])]), NOW);
+  assert.deepEqual(vehicleDetail(snapshot, 'R7').calls.map((c) => c.name), ['B']);
+  let previous = -Infinity;
+  for (const seconds of [60, 90, 120, 150, 170]) {
+    const [lon, lat] = positionAt(snapshot.vehicles[0], NOW / 1000 + seconds);
+    assert.ok(lon >= previous - 1e-6 && Math.abs(lat - 48.85) < 1e-3, `toujours vers l'est à +${seconds} s (${lon})`);
+    previous = lon;
+  }
+  assert.ok(previous > 2.399, `au terminus C (${previous})`);
+  // Une course propre sur le même tracé garde ses arrêts : A, puis B et C.
+  const clean = new VehicleTracker(net).update(siri([journey('R8', { id: 3, name: 'C' }, [[1, 60], [2, 600], [3, 700]])]), NOW);
+  assert.deepEqual(vehicleDetail(clean, 'R8').calls.map((c) => c.name), ['A', 'B', 'C']);
+});
+
+// Une ligne qui se sépare en B : une branche vers C (à l'est), l'autre vers D (au nord-est), comme le métro 13.
+function forked(kind) {
+  const stop = (id, name, lon, lat) => ({ id: 'IDFM:C00001', stop_id: `IDFM:${id}`, stop_name: name, stop_lon: String(lon), stop_lat: String(lat) });
+  const line = (coords) => ({ type: 'Feature', properties: { route_id: 'IDFM:C00001' }, geometry: { type: 'LineString', coordinates: coords } });
+  return new Network({
+    lines: [{ id_line: 'C00001', shortname_line: '13', ...kind, status: 'active' }],
+    stops: [stop(1, 'A', 2.30, 48.85), stop(2, 'B', 2.35, 48.85), stop(3, 'C', 2.40, 48.85), stop(4, 'D', 2.40, 48.88)],
+    shapes: [line([[2.30, 48.85], [2.35, 48.85], [2.40, 48.85]]), line([[2.30, 48.85], [2.35, 48.85], [2.40, 48.88]])],
+  });
+}
+
+test('métro : un arrêt de l\'autre branche (une autre rame) n\'est pas sur la fiche ; RER : gardé', () => {
+  // Vers C : B dans 1 min, D dans 6 min 40 (la prévision d'une rame vers D), C dans 11 min 40.
+  const calls = [[2, 60], [4, 400], [3, 700]];
+  const metro = new VehicleTracker(forked({ transportmode: 'metro' })).update(siri([journey('B1', { id: 3, name: 'C' }, calls)]), NOW);
+  assert.deepEqual(vehicleDetail(metro, 'B1').calls.map((c) => c.name), ['B', 'C']);
+  // Les prévisions des RER et des trains (SNCF) sont propres, et leur tracé peut s'arrêter avant une branche.
+  const rer = new VehicleTracker(forked({ transportmode: 'rail', networkname: 'RER' })).update(siri([journey('B2', { id: 3, name: 'C' }, calls)]), NOW);
+  assert.deepEqual(vehicleDetail(rer, 'B2').calls.map((c) => c.name), ['B', 'D', 'C']);
+});
+
 test('pas encore en service : rien sur la carte', () => {
   const tracker = new VehicleTracker(network());
   const snapshot = tracker.update(siri([journey('J3', { id: 3, name: 'C' }, [[2, 1800], [3, 1980]])]), NOW);

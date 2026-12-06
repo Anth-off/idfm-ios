@@ -30,8 +30,10 @@ export const STEP = 10;
 export const HORIZON = 180;
 /** Un arrêt à plus de cette distance du tracé n'est pas sur ce tracé (m). */
 const MAX_OFFSET = 250;
+/** Modes ferrés : voies parallèles, et chaque arrêt de la ligne a son propre nom. */
+const RAIL = new Set(['metro', 'rer', 'train', 'tram']);
 /** Modes dont les tracés servent aussi à l'envers (voies parallèles ; pas les bus : sens uniques, boucles). */
-const REVERSIBLE = new Set(['metro', 'rer', 'train', 'tram']);
+const REVERSIBLE = RAIL;
 /** À égalité d'arrêts enchaînés, un tracé de l'autre sens parcouru à l'envers cède la place (m de score). */
 const REVERSED_PENALTY = 150;
 /** Une position GPS de voyageur à plus de cette distance du tracé n'est pas sur la ligne (m). */
@@ -614,14 +616,17 @@ export class VehicleTracker {
    * passé), et parmi eux celui d'où l'on rejoint, dans l'ordre, le plus d'arrêts suivants (`later`) : un tracé qui
    * fait l'aller et le retour passe aussi par le terminus, mais les arrêts suivants y sont derrière. `room` : la
    * distance à parcourir avant le prochain arrêt, quand le dernier arrêt n'est pas connu. `far` : `ahead` est le
-   * terminus, loin, que le tracé peut rejoindre par un plus long chemin (boucles, branches).
+   * terminus, loin, que le tracé peut rejoindre par un plus long chemin (boucles, branches). `terminal` : la course
+   * finit à ce terminus (train, métro, tram) ; sur un tracé qui fait l'aller et le retour, un arrêt suivant qui n'est
+   * qu'après le demi-tour ne compte pas (une autre rame). `end` : où est ce terminus sur le tracé retenu.
    */
-  choosePart(next, ahead, behind, room = 0, later = [], far = false) {
+  choosePart(next, ahead, behind, room = 0, later = [], far = false, terminal = false) {
     let best = null;
     for (const hit of next.stop.on) {
       let score = hit.d + Math.max(0, room - hit.s) * 0.1;
       let consistent = 0;
       let rejected = false;
+      let end = Infinity;
       for (const [ref, sign] of [[ahead, 1], [behind, -1]]) {
         if (!ref?.stop?.on?.length) continue;
         const straight = Math.hypot(ref.stop.x - next.stop.x, ref.stop.y - next.stop.y);
@@ -634,6 +639,7 @@ export class VehicleTracker {
         }
         consistent += 1;
         score += other.d + 0.05 * other.extra;
+        if (sign > 0 && terminal) end = other.s;
       }
       if (rejected || ((ahead?.stop?.on?.length || behind?.stop?.on?.length) && !consistent)) continue;
       let followed = 0;
@@ -641,14 +647,14 @@ export class VehicleTracker {
       let from = next.stop;
       for (const call of later) {
         const step = follow(call.stop, hit.part, s, 1, Math.hypot(call.stop.x - from.x, call.stop.y - from.y));
-        if (!step) continue;
+        if (!step || step.s > end + 30) continue;
         followed += 1;
         s = step.s;
         from = call.stop;
       }
       if (hit.rev) score += REVERSED_PENALTY;
       if (!best || followed > best.followed || (followed === best.followed && score < best.score)) {
-        best = { part: hit.part, s: hit.s, score, followed };
+        best = { part: hit.part, s: hit.s, score, followed, end };
       }
     }
     return best;
@@ -697,11 +703,15 @@ export class VehicleTracker {
     const later = future.slice(1, 7);
     for (const ahead of [...destinations, future[1], null]) {
       if (ahead === undefined) continue;
-      chosen = this.choosePart(first, ahead, behind, room, later, destinations.includes(ahead));
+      const far = destinations.includes(ahead);
+      chosen = this.choosePart(first, ahead, behind, room, later, far, far && RAIL.has(line.mode));
       if (chosen) break;
     }
     if (!chosen) return null;
     const part = network.parts.get(code)[chosen.part];
+    // Au-delà du terminus de la course sur son tracé (un tracé qui fait l'aller et le retour, comme certains du métro 7),
+    // ce n'est plus son parcours : un arrêt qui n'y est qu'après le demi-tour est la prévision d'une autre rame.
+    const beyond = (s) => s > chosen.end + 30;
 
     // Points de passage (distance le long du tracé, heure) dans le sens du tracé, sans retour en arrière ni détour :
     // à chaque arrêt, l'arrivée puis le départ (le véhicule y reste à quai entre les deux).
@@ -723,7 +733,7 @@ export class VehicleTracker {
     for (const anchor of future.slice(1)) {
       const previous = points[points.length - 1];
       const hit = follow(anchor.stop, chosen.part, previous.s, 1, Math.hypot(anchor.stop.x - previous.x, anchor.stop.y - previous.y));
-      if (!hit || anchor.arr < previous.t || !plausible(hit.s - previous.s, (anchor.arr - previous.t) / 1000, line.mode)) continue;
+      if (!hit || beyond(hit.s) || anchor.arr < previous.t || !plausible(hit.s - previous.s, (anchor.arr - previous.t) / 1000, line.mode)) continue;
       stopAt(hit.s, anchor);
       lastAnchor = anchor;
       chain.push(anchor);
@@ -734,11 +744,17 @@ export class VehicleTracker {
       && !plausible(Math.hypot(c.stop.x - future[i - 1].stop.x, c.stop.y - future[i - 1].stop.y), (c.arr - future[i - 1].dep) / 1000, line.mode));
     // Un arrêt de la course qui n'est sur son tracé que derrière le prochain arrêt : déjà passé, c'est la prévision d'une
     // autre rame (RATP : 1 bus sur 3, quelques trams et métros ; jamais un RER ni un train de la SNCF, relevé du
-    // 30 novembre). La fiche ne le montre pas : il y passait pour le prochain arrêt, derrière le véhicule.
+    // 30 novembre). La fiche ne le montre pas : il y passait pour le prochain arrêt, derrière le véhicule. De même pour
+    // un arrêt qui n'est sur le tracé qu'au-delà du terminus de la course, et, en métro et en tram, pour un arrêt absent
+    // du tracé qui mène à son terminus : sur une autre branche (métro 7 et 13), c'est la prévision d'une rame qui y va.
+    // Pas pour les RER et les trains : leurs prévisions sont propres, et leur tracé peut s'arrêter avant une branche.
+    const branches = (line.mode === 'metro' || line.mode === 'tram') && Number.isFinite(chosen.end);
     const passed = (c) => {
       if (c.key === first.key) return false;
-      const hits = network.stop(code, c.key)?.on?.filter((hit) => hit.part === chosen.part) ?? [];
-      return hits.length > 0 && hits.every((hit) => hit.s < chosen.s - 30);
+      const on = network.stop(code, c.key)?.on ?? [];
+      const hits = on.filter((hit) => hit.part === chosen.part);
+      if (!hits.length) return branches && on.length > 0;
+      return hits.every((hit) => hit.s < chosen.s - 30 || beyond(hit.s));
     };
     let waiting = false;
     if (points[0].t > now) {
