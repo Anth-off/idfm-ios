@@ -223,6 +223,14 @@ jobs:
           container=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle" data || true)
           python3 scripts/audit_localisation.py "$container/Library/Caches/audit-localisation.txt" "$GITHUB_STEP_SUMMARY"
 
+      # Le contrôle a autorisé la localisation : sans cette remise à zéro, la carte suivrait la position simulée
+      # (Châtelet) et chaque photo serait prise là, au lieu de son quartier (gare de Lyon, la Défense…).
+      - name: Remettre la localisation à zéro avant les photos
+        run: |
+          bundle=$(awk -F' *= *' '/^LIGNE_BUNDLE_ID/ {print $2; exit}' Config/Ligne.xcconfig)
+          xcrun simctl privacy "$SIM_UDID" reset location "$bundle" || true
+          xcrun simctl location "$SIM_UDID" clear || true
+
       - name: Photographier la carte
         run: |
           xcodebuild test \
