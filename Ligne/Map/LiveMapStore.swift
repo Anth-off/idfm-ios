@@ -292,7 +292,8 @@ final class LiveMapStore {
             guard request == sequence, !Task.isCancelled else { return }
             lastQuery = (box, modes, Date(), response.truncated)
             publish(response)
-            status = .live(count: Self.visibleCount(response, in: region), truncated: response.truncated)
+            // La zone a pu bouger pendant la demande : compter dans celle affichée maintenant.
+            status = .live(count: Self.visibleCount(response, in: self.region ?? region), truncated: response.truncated)
         } catch {
             // Une demande remplacée par une plus récente n'est pas une panne.
             guard request == sequence, !Task.isCancelled else { return }
