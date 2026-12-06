@@ -167,11 +167,13 @@ struct RootView: View {
         }
         // Les onglets consultés (statistiques d'utilisation anonymes).
         .onChange(of: tab) { _, tab in
-            GardeLocalisation.setMapVisible(tab == 4 && scenePhase == .active)
-            Statistiques.screen(Statistiques.tabName(tab))
             #if DEBUG
+            // D'abord l'onglet, puis la reprise (ou la pause) de la carte par le garde-fou : le relevé les voit dans
+            // cet ordre, sinon la reprise semble arriver encore sur l'onglet précédent.
             AuditLocalisation.note("onglet \(Statistiques.tabName(tab))")
             #endif
+            GardeLocalisation.setMapVisible(tab == 4 && scenePhase == .active)
+            Statistiques.screen(Statistiques.tabName(tab))
         }
         .onAppear {
             GardeLocalisation.setMapVisible(tab == 4 && UIApplication.shared.applicationState == .active)
