@@ -33,6 +33,15 @@ export function privacyPage({ contactEmail, developer = 'N0thyTV', appName = 'Mo
 <h2>Sans compte</h2>
 <p>Vos trajets, lieux et favoris restent sur votre iPhone, et votre position sert à calculer et suivre vos trajets sur l'appareil. Les recherches d'itinéraires et les horaires passent par la plateforme PRIM d'Île-de-France Mobilités, sans rien qui vous identifie. La carte en temps réel n'envoie au serveur que la zone affichée et les modes choisis.</p>
 
+<h2>Fond de carte (Mapbox)</h2>
+<p>Sur l'onglet Carte, le fond de carte en relief (rues, bâtiments, arbres) vient de Mapbox. Pour l'afficher, l'iPhone télécharge auprès de Mapbox les morceaux de carte de la zone regardée : Mapbox reçoit donc, comme tout service de cartes, l'adresse IP de l'iPhone, la zone affichée et des informations techniques (modèle, version d'iOS). L'app désactive les statistiques d'usage de Mapbox (« Mapbox Telemetry ») et ne lui transmet ni votre compte ni vos trajets. <a href="https://www.mapbox.com/legal/privacy">Politique de confidentialité de Mapbox</a>.</p>
+
+<h2>Météo sur la carte</h2>
+<p>La pluie, la neige ou la brume de la carte, c'est le temps qu'il fait à Paris, demandé à Open-Meteo par notre serveur pour tous les utilisateurs : l'app n'envoie pas sa position pour cela.</p>
+
+<h2>Suivre un véhicule sur l'écran verrouillé</h2>
+<p>Quand vous suivez un véhicule depuis sa fiche, l'app envoie à notre serveur le numéro de ce véhicule et le jeton qu'Apple fournit pour mettre à jour l'écran verrouillé. Le serveur s'en sert pour envoyer, par les notifications d'Apple, le prochain arrêt, l'heure et le retard, puis l'oublie au terminus, quand vous arrêtez le suivi, ou au bout de 3 heures. Ce jeton n'est relié ni à votre compte ni à votre position, et il n'est jamais écrit sur disque.</p>
+
 <h2>Partage à bord (activé par défaut, désactivable)</h2>
 <p>Pendant un trajet guidé, quand le GPS capte (bus, tram, RER ou train en surface), l'app peut envoyer la position du véhicule où vous êtes : sa ligne, sa direction, son numéro de train et quelques positions GPS. Rien ne vous identifie : ni votre compte, ni un identifiant de l'iPhone, seulement un numéro tiré au hasard pour chaque section du trajet. Le serveur s'en sert pour placer ce véhicule à sa vraie position sur la carte et corriger ses horaires pour tous les voyageurs. Ces positions restent en mémoire au plus 10 minutes ; elles ne sont jamais écrites sur disque ni dans les journaux du serveur. Rien n'est envoyé hors d'un trajet guidé. Ce partage est activé par défaut : la première fois à bord, l'app vous le dit, avec un bouton « Ne pas partager » ; vous pouvez le désactiver à tout moment dans Réglages › Aider les autres voyageurs.</p>
 
