@@ -87,6 +87,12 @@ public struct LiveVehicle: Codable, Identifiable, Hashable, Sendable {
     /// Le cap de la voie là où il est (degrés, 0 = nord), dans le sens de sa course : un véhicule qui ne bouge pas
     /// (à quai, au terminus) est orienté ainsi. Nil d'un serveur plus ancien.
     public var heading: Double?
+    /// Le tracé exact devant lui (route ou voie), comme `p` ; nil d'un serveur plus ancien.
+    public var g: [Int]?
+    /// Son avancement le long de `g` : paires [secondes depuis `kt`, fraction du tracé parcourue].
+    public var k: [Double]?
+    /// L'heure de départ des instants de `k` (secondes depuis 1970).
+    public var kt: Int?
 
     public init(id: String, line: String, dest: String, next: String, nextAt: Int, delay: Int?, t0: Int, p: [Int], heading: Double? = nil) {
         self.id = id
@@ -113,6 +119,9 @@ public struct LiveVehicle: Codable, Identifiable, Hashable, Sendable {
         observed = try? container.decode(LiveObservation.self, forKey: .observed)
         crowd = try? container.decode(ObservedVehicle.Crowd.self, forKey: .crowd)
         heading = (try? container.decode(Double.self, forKey: .heading)).flatMap { $0.isFinite ? $0 : nil }
+        g = try? container.decode([Int].self, forKey: .g)
+        k = try? container.decode([Double].self, forKey: .k)
+        kt = try? container.decode(Int.self, forKey: .kt)
     }
 
     /// Les points de la trajectoire (un toutes les `step` secondes à partir de `t0`).
@@ -247,20 +256,25 @@ public struct LiveVehicleDetail: Codable, Sendable {
     }
 }
 
-/// La position d'un véhicule à un instant, d'après sa trajectoire déjà décodée.
+/// La position d'un véhicule à un instant, d'après sa trajectoire déjà décodée : le long de son tracé exact quand le
+/// serveur le donne (route, voie), sinon entre ses points pris toutes les 10 secondes.
 public struct LiveTrack: Sendable {
     public let points: [Coordinate]
     public let t0: TimeInterval
     public let step: TimeInterval
+    /// Le tracé exact et l'avancement le long de lui ; nil d'un serveur plus ancien.
+    public let path: LivePath?
 
     public init(vehicle: LiveVehicle, step: Int) {
         points = vehicle.track()
         t0 = TimeInterval(vehicle.t0)
         self.step = TimeInterval(max(1, step))
+        path = LivePath(vehicle: vehicle)
     }
 
     /// Position à `date` ; la trajectoire tient au plus 2 minutes après son dernier point, ensuite nil.
     public func position(at date: Date) -> Coordinate? {
+        if let path { return path.position(at: date.timeIntervalSince1970) }
         guard let first = points.first else { return nil }
         let index = (date.timeIntervalSince1970 - t0) / step
         let lastIndex = Double(points.count - 1)
@@ -275,8 +289,13 @@ public struct LiveTrack: Sendable {
                           longitude: a.longitude + (b.longitude - a.longitude) * fraction)
     }
 
-    /// Cap (degrés, 0 = nord) du déplacement à `date`, nil à l'arrêt.
+    /// Cap (degrés, 0 = nord) du déplacement à `date`, nil quand le véhicule ne bougera plus d'ici la fin de sa
+    /// trajectoire (au terminus).
     public func heading(at date: Date) -> Double? {
+        if let path {
+            let time = date.timeIntervalSince1970
+            return path.moves(after: time) ? path.heading(at: time) : nil
+        }
         guard points.count >= 2 else { return nil }
         let index = max(0, min(Double(points.count - 2), (date.timeIntervalSince1970 - t0) / step))
         let low = Int(index)

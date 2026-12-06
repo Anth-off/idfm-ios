@@ -128,10 +128,19 @@ struct ReportSheet: View {
             Button {
                 Task { await send() }
             } label: {
+                // L'avion en papier se change en coche une fois le signalement envoyé.
                 HStack(spacing: 8) {
-                    if sending { ProgressView().tint(Theme.background) }
+                    if sending {
+                        ProgressView().tint(Theme.background)
+                    } else {
+                        Image(systemName: sent ? "checkmark" : "paperplane")
+                            .font(.system(size: 15, weight: .bold))
+                            .contentTransition(.symbolEffect(.replace))
+                    }
                     Text(sent ? String(localized: "Merci, c'est signalé") : String(localized: "Signaler"))
+                        .contentTransition(.opacity)
                 }
+                .animation(.spring(response: 0.35, dampingFraction: 0.7), value: sent)
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(sending || sent)

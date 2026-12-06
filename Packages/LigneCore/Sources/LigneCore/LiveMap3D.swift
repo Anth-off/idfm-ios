@@ -149,6 +149,8 @@ extension LiveTrack {
     /// par chaque point avec la vitesse du moment, et freine jusqu'à l'arrêt quand le véhicule s'arrête (en station),
     /// puis repart en accélérant. Hors de la trajectoire : comme `position(at:)`.
     public func smoothPosition(at date: Date) -> Coordinate? {
+        // Le tracé exact est déjà suivi en douceur.
+        if let path { return path.position(at: date.timeIntervalSince1970) }
         guard let segment = segment(at: date) else { return position(at: date) }
         let (p0, p1, p2, p3, u) = segment
         let u2 = u * u
@@ -164,6 +166,7 @@ extension LiveTrack {
 
     /// Le cap (degrés, 0 = nord) de la courbe adoucie à `date` ; à l'arrêt, celui du prochain déplacement.
     public func smoothHeading(at date: Date) -> Double? {
+        if let path { return path.heading(at: date.timeIntervalSince1970) }
         guard let segment = segment(at: date) else { return heading(at: date) }
         let (p0, p1, p2, p3, u) = segment
         let (m1, m2) = tangents(p0, p1, p2, p3)
