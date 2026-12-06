@@ -14,8 +14,17 @@ const KY = (Math.PI * EARTH) / 180;
 
 /** Vitesse commerciale typique (m/s), quand les heures de passage ne suffisent pas à l'estimer. */
 export const SPEEDS = { metro: 9, rer: 14, train: 16, tram: 5.5, bus: 4.5, cable: 5 };
-// Vitesse moyenne (m/s, à vol d'oiseau) qu'aucun véhicule n'atteint d'un arrêt au suivant : au-delà, deux rames mêlées.
-const MAX_SPEEDS = { metro: 40, rer: 45, train: 50, tram: 25, bus: 30, cable: 15 };
+/**
+ * Vitesse moyenne (m/s) qu'aucun véhicule ne dépasse d'un arrêt au suivant, avec une marge pour les heures arrondies à
+ * la minute (relevé du 30 novembre 2026, données propres : au plus 13 m/s sur la ligne 14, 15 pour les trams, 16 pour
+ * les bus, 30 pour les RER et les trains). Au-delà, ce sont deux rames mêlées dans une même course (RATP).
+ */
+const MAX_SPEEDS = { metro: 20, rer: 33, train: 35, tram: 16, bus: 20, cable: 12 };
+const SPEED_MARGIN = 30;
+/** `distance` (m) parcourue en `seconds` : possible pour ce mode, marge comprise. */
+function plausible(distance, seconds, mode) {
+  return distance <= (MAX_SPEEDS[mode] ?? 20) * (seconds + SPEED_MARGIN);
+}
 /** Pas de temps de la trajectoire envoyée (s) et horizon (s) : l'app suit le véhicule sans attendre. */
 export const STEP = 10;
 export const HORIZON = 180;
@@ -265,14 +274,14 @@ export class Network {
 
 /**
  * Le passage de `stop` sur le tracé `part`, juste après (sign = 1) ou juste avant (sign = -1) la position `s`,
- * sans détour (au plus 1,8 fois la distance à vol d'oiseau, plus 400 m) ; null s'il n'y en a pas.
+ * sans détour (au plus `detour` fois la distance à vol d'oiseau, plus 400 m) ; null s'il n'y en a pas.
  */
-function follow(stop, part, s, sign, straight) {
+function follow(stop, part, s, sign, straight, detour = 1.8) {
   let best = null;
   for (const hit of stop.on) {
     if (hit.part !== part) continue;
     const arc = (hit.s - s) * sign;
-    if (arc <= 0 || arc > straight * 1.8 + 400) continue;
+    if (arc <= 0 || arc > straight * detour + 400) continue;
     if (!best || arc < best.arc) best = { s: hit.s, d: hit.d, arc, extra: arc - straight };
   }
   return best;
@@ -582,9 +591,12 @@ export class VehicleTracker {
    * Le morceau de tracé de la course. Les tracés d'IDFM sont des parcours complets, chacun dans un sens (43 pour
    * le RER A), et certains repassent plusieurs fois au même endroit : on retient le passage au prochain arrêt
    * suivi, plus loin et sans détour, de l'arrêt suivant ou du terminus de la course (et précédé du dernier arrêt
-   * passé). `room` : la distance à parcourir avant le prochain arrêt, quand le dernier arrêt n'est pas connu.
+   * passé), et parmi eux celui d'où l'on rejoint, dans l'ordre, le plus d'arrêts suivants (`later`) : un tracé qui
+   * fait l'aller et le retour passe aussi par le terminus, mais les arrêts suivants y sont derrière. `room` : la
+   * distance à parcourir avant le prochain arrêt, quand le dernier arrêt n'est pas connu. `far` : `ahead` est le
+   * terminus, loin, que le tracé peut rejoindre par un plus long chemin (boucles, branches).
    */
-  choosePart(next, ahead, behind, room = 0) {
+  choosePart(next, ahead, behind, room = 0, later = [], far = false) {
     let best = null;
     for (const hit of next.stop.on) {
       let score = hit.d + Math.max(0, room - hit.s) * 0.1;
@@ -592,7 +604,8 @@ export class VehicleTracker {
       let rejected = false;
       for (const [ref, sign] of [[ahead, 1], [behind, -1]]) {
         if (!ref?.stop?.on?.length) continue;
-        const other = follow(ref.stop, hit.part, hit.s, sign, Math.hypot(ref.stop.x - next.stop.x, ref.stop.y - next.stop.y));
+        const straight = Math.hypot(ref.stop.x - next.stop.x, ref.stop.y - next.stop.y);
+        const other = follow(ref.stop, hit.part, hit.s, sign, straight, sign > 0 && far ? 4 : 1.8);
         if (!other) {
           // Sur ce tracé sans passer au bon endroit dans le bon sens : ce n'est pas le parcours de la course.
           if (ref.stop.on.some((o) => o.part === hit.part)) rejected = true;
@@ -603,7 +616,19 @@ export class VehicleTracker {
         score += other.d + 0.05 * other.extra;
       }
       if (rejected || ((ahead?.stop?.on?.length || behind?.stop?.on?.length) && !consistent)) continue;
-      if (!best || score < best.score) best = { part: hit.part, s: hit.s, score };
+      let followed = 0;
+      let s = hit.s;
+      let from = next.stop;
+      for (const call of later) {
+        const step = follow(call.stop, hit.part, s, 1, Math.hypot(call.stop.x - from.x, call.stop.y - from.y));
+        if (!step) continue;
+        followed += 1;
+        s = step.s;
+        from = call.stop;
+      }
+      if (!best || followed > best.followed || (followed === best.followed && score < best.score)) {
+        best = { part: hit.part, s: hit.s, score, followed };
+      }
     }
     return best;
   }
@@ -632,7 +657,7 @@ export class VehicleTracker {
     const remembered = last && last.t <= now && !upcoming.some((c) => c.key === last.key) ? last : null;
     const reachable = (c) => {
       const seconds = (first.arr - (c.dep ?? c.t)) / 1000;
-      return seconds > 0 && Math.hypot(c.stop.x - first.stop.x, c.stop.y - first.stop.y) / seconds <= (MAX_SPEEDS[line.mode] ?? 30);
+      return seconds > 0 && plausible(Math.hypot(c.stop.x - first.stop.x, c.stop.y - first.stop.y), seconds, line.mode);
     };
     const origins = [index > 0 ? upcoming[index - 1] : null, remembered]
       .map((c) => (c ? withStop({ ...c, past: true }) : null))
@@ -648,9 +673,10 @@ export class VehicleTracker {
       .map((key) => withStop({ key }))
       .filter((a) => a.stop?.on?.length);
     let chosen = null;
+    const later = future.slice(1, 7);
     for (const ahead of [...destinations, future[1], null]) {
       if (ahead === undefined) continue;
-      chosen = this.choosePart(first, ahead, behind, room);
+      chosen = this.choosePart(first, ahead, behind, room, later, destinations.includes(ahead));
       if (chosen) break;
     }
     if (!chosen) return null;
@@ -670,13 +696,21 @@ export class VehicleTracker {
     };
     stopAt(chosen.s, first);
     let lastAnchor = first;
+    // Les arrêts de cette rame : plus loin sur le tracé, plus tard, et atteints à une vitesse possible. Les autres sont
+    // ceux d'une autre rame (la RATP en mêle plusieurs dans une course), ou hors du parcours.
+    const chain = [first];
     for (const anchor of future.slice(1)) {
       const previous = points[points.length - 1];
       const hit = follow(anchor.stop, chosen.part, previous.s, 1, Math.hypot(anchor.stop.x - previous.x, anchor.stop.y - previous.y));
-      if (!hit || anchor.arr < previous.t) continue;
+      if (!hit || anchor.arr < previous.t || !plausible(hit.s - previous.s, (anchor.arr - previous.t) / 1000, line.mode)) continue;
       stopAt(hit.s, anchor);
       lastAnchor = anchor;
+      chain.push(anchor);
     }
+    // Une course qui mêle plusieurs rames : deux arrêts qui se suivent (dans l'ordre des heures) trop loin l'un de l'autre
+    // pour le temps qui les sépare. Sa fiche ne montre alors que les arrêts de cette rame, dans l'ordre du parcours.
+    const mixed = future.some((c, i) => i > 0
+      && !plausible(Math.hypot(c.stop.x - future[i - 1].stop.x, c.stop.y - future[i - 1].stop.y), (c.arr - future[i - 1].dep) / 1000, line.mode));
     let waiting = false;
     if (points[0].t > now) {
       // Pas de dernier arrêt connu : on remonte le tracé depuis le prochain arrêt, à la vitesse de la course
@@ -742,8 +776,8 @@ export class VehicleTracker {
       h,
       // `at` : le départ (l'heure des horaires) ; `arr` : l'arrivée à quai, quand il y reste (RER, trains). Au
       // terminus d'où il part, il est à quai depuis qu'il est montré (10 minutes avant son départ au plus).
-      calls: upcoming.slice(index, index + 12).map((c) => {
-        const arr = waiting && c === next ? c.t - ORIGIN_WAIT : c.arr;
+      calls: (mixed ? chain : upcoming.slice(index)).slice(0, 12).map((c) => {
+        const arr = waiting && c.key === next.key && c.t === next.t ? c.t - ORIGIN_WAIT : c.arr;
         return {
           key: c.key,
           name: network.stops.get(code)?.get(c.key)?.name ?? '',
