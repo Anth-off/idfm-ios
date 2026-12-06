@@ -89,6 +89,7 @@ struct RootView: View {
         TabView(selection: $tab) {
             HomeView()
                 .guidanceMiniBar()
+                .tint(Theme.text)
                 .tabItem { tabLabel("Trajet", icon: "trajet", tag: 0) }
                 .tag(0)
                 .toolbarBackground(Theme.background, for: .tabBar)
@@ -98,6 +99,7 @@ struct RootView: View {
             // s'arrêter net au-dessus d'une bande sombre.
             LiveMapView()
                 .guidanceMiniBar()
+                .tint(Theme.text)
                 .tabItem { tabLabel("Carte", icon: "carte", tag: 4) }
                 .tag(4)
                 .toolbarBackground(.ultraThinMaterial, for: .tabBar)
@@ -105,6 +107,7 @@ struct RootView: View {
 
             NavigationStack { HistoryView() }
                 .guidanceMiniBar()
+                .tint(Theme.text)
                 .tabItem { tabLabel("Mes trajets", icon: "mes-trajets", tag: 1) }
                 .tag(1)
                 .toolbarBackground(Theme.background, for: .tabBar)
@@ -112,6 +115,7 @@ struct RootView: View {
 
             NavigationStack { TrafficView() }
                 .guidanceMiniBar()
+                .tint(Theme.text)
                 .tabItem { tabLabel("Trafic", icon: "trafic", tag: 2) }
                 .tag(2)
                 .badge(model.worstStatuses.count)
@@ -120,12 +124,16 @@ struct RootView: View {
 
             NavigationStack { SettingsView() }
                 .guidanceMiniBar()
+                .tint(Theme.text)
                 .tabItem { tabLabel("Réglages", icon: "reglages", tag: 3) }
                 .tag(3)
                 .toolbarBackground(Theme.background, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
         }
-        .tint(Theme.text)
+        // L'onglet choisi, en bleu (celui de la mascotte et de votre position) : lisible sur la barre sombre comme sur
+        // le verre clair au-dessus de la carte de jour, où le blanc disparaissait. Le contenu des onglets garde le
+        // blanc.
+        .tint(Theme.position)
         // Changer d'onglet, c'est changer de page : une vibration légère.
         .haptic(.page, trigger: tab)
         // Le réseau revient : ce qui avait échoué faute de réseau repart tout seul.
@@ -133,7 +141,7 @@ struct RootView: View {
         #if DEBUG
         // Galerie de la mascotte et des écrans vides, photographiée par la CI.
         .overlay {
-            if let page = Galerie.page { GalerieView(page: page) }
+            if let page = Galerie.page { GalerieView(page: page).tint(Theme.text) }
         }
         #endif
         // Plan B ouvert depuis une notification : l'onglet Trajet.
@@ -145,6 +153,7 @@ struct RootView: View {
         )) {
             if let session = model.guidance {
                 GuidanceView(session: session)
+                    .tint(Theme.text)
                     .statistiques("guidage")
                     .id(session.id)
                     .environment(model)
@@ -218,20 +227,23 @@ struct RootView: View {
                 shownSheet = sheet
             }
         )) { sheet in
-            switch sheet {
-            case .welcome:
-                WelcomeView {
-                    finish(.welcome)
-                    model.location.requestAccess()
-                }
-                .interactiveDismissDisabled()
-            case .whatsNew:
-                WhatsNewView { finish(.whatsNew) }
-            case .update:
-                if let listing = update.available {
-                    UpdateAvailableView(listing: listing, onUpdate: { update.openStore() }, onLater: { update.snooze() })
+            Group {
+                switch sheet {
+                case .welcome:
+                    WelcomeView {
+                        finish(.welcome)
+                        model.location.requestAccess()
+                    }
+                    .interactiveDismissDisabled()
+                case .whatsNew:
+                    WhatsNewView { finish(.whatsNew) }
+                case .update:
+                    if let listing = update.available {
+                        UpdateAvailableView(listing: listing, onUpdate: { update.openStore() }, onLater: { update.snooze() })
+                    }
                 }
             }
+            .tint(Theme.text)
         }
         .onAppear { shownSheet = startSheet }
         .onChange(of: startSheet) { _, next in shownSheet = next }

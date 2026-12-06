@@ -248,12 +248,26 @@ struct Mascot: View {
             mark.draw(Text(verbatim: "?").font(.system(size: 0.16 * S, weight: .black, design: .rounded)).foregroundStyle(Theme.warning),
                       at: CGPoint(x: center.x + 0.33 * S, y: center.y - 0.27 * S))
         case .waving:
-            // La petite main qui fait coucou.
+            // Le bras levé qui fait coucou (seule, la main ressemblait à une pastille de notification), et deux petits
+            // traits de mouvement de part et d'autre.
             let angle = (-50 + (animated ? 25 * sin(t * 2 * .pi / 0.8) : 0)) * .pi / 180
             let pivot = CGPoint(x: center.x + 0.9 * R, y: center.y + 0.1 * R)
             let hand = CGPoint(x: pivot.x + CGFloat(cos(angle)) * 0.2 * S, y: pivot.y + CGFloat(sin(angle)) * 0.2 * S)
+            var arm = Path()
+            arm.move(to: pivot)
+            arm.addLine(to: hand)
+            context.stroke(arm, with: .color(Theme.position), style: StrokeStyle(lineWidth: 0.05 * S, lineCap: .round))
             context.fill(Self.circle(hand, 0.066 * S), with: .color(.white))
             context.fill(Self.circle(hand, 0.05 * S), with: .color(Theme.position))
+            for side in [-1.0, 1.0] {
+                var swoosh = Path()
+                for step in 0...6 {
+                    let a: Double = angle + side * (0.34 + 0.3 * Double(step) / 6)
+                    let point = CGPoint(x: pivot.x + CGFloat(cos(a)) * 0.29 * S, y: pivot.y + CGFloat(sin(a)) * 0.29 * S)
+                    if step == 0 { swoosh.move(to: point) } else { swoosh.addLine(to: point) }
+                }
+                context.stroke(swoosh, with: .color(.white.opacity(0.55)), style: StrokeStyle(lineWidth: 0.022 * S, lineCap: .round))
+            }
         default:
             break
         }
