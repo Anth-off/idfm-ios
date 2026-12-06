@@ -79,12 +79,20 @@ async function probe(label, url) {
   const dwell = [];
   const aimedDwell = [];
   const byLine = new Map();
+  // Combien d'arrêts à venir chaque course donne-t-elle (une course qui n'en donne qu'un laisse la fiche sans prochain
+  // arrêt dès qu'il est passé) ; et les courses d'une ligne étudiée (« 68 » par défaut), en détail.
+  const callCounts = { 1: 0, '2-3': 0, '4-9': 0, '10+': 0 };
+  const studied = [];
+  const wanted = process.env.SONDE_LIGNE || '68';
   for (const journey of journeysOf(siri)) {
     journeys += 1;
     const line = (text(journey.LineRef).match(/C\d{5}/) ?? [''])[0];
     lines.add(line);
     if (journey.RecordedCalls?.RecordedCall?.length) recorded += 1;
     const calls = journey.EstimatedCalls?.EstimatedCall ?? [];
+    const n = calls.length;
+    if (n) callCounts[n === 1 ? 1 : n <= 3 ? '2-3' : n <= 9 ? '4-9' : '10+'] += 1;
+    if (text(journey.PublishedLineName) === wanted && studied.length < 6) studied.push({ line, journey, calls });
     calls.forEach((call, index) => {
       if (call.VehicleAtStop === true || call.VehicleAtStop === 'true') kinds.atStop += 1;
       if (index === 0 || index === calls.length - 1) return;
@@ -125,6 +133,19 @@ async function probe(label, url) {
   console.log(`  - arrêts intermédiaires à venir : arrivée et départ ${number(kinds.both)} (différents ${number(kinds.differ)}),`
     + ` départ seul ${number(kinds.departure)}, arrivée seule ${number(kinds.arrival)}, sans heure ${number(kinds.none)} ;`
     + ` véhicule à quai signalé ${number(kinds.atStop)}`);
+  console.log(`  - arrêts à venir par course : 1 → ${number(callCounts[1])}, 2 à 3 → ${number(callCounts['2-3'])},`
+    + ` 4 à 9 → ${number(callCounts['4-9'])}, 10 et plus → ${number(callCounts['10+'])}`);
+  const now = Date.now();
+  for (const { line, journey, calls } of studied) {
+    const rel = (value) => {
+      const t = time(value);
+      return t === null ? '-' : `${t - now >= 0 ? '+' : ''}${Math.round((t - now) / 1000)} s`;
+    };
+    const shown = calls.slice(0, 6).map((call) => `${text(call.StopPointName) || text(call.StopPointRef).split(':').slice(-2).join(':')}`
+      + ` ${rel(call.ExpectedArrivalTime ?? call.ExpectedDepartureTime ?? call.AimedArrivalTime ?? call.AimedDepartureTime)}`).join(' · ');
+    console.log(`  - ${wanted} (${line}) vers ${text(journey.DestinationName) || text(journey.DirectionName)} :`
+      + ` ${calls.length} arrêts à venir, ${journey.RecordedCalls?.RecordedCall?.length ?? 0} passés ; ${shown}`);
+  }
   console.log(`  - arrêt en gare prévu en temps réel (départ − arrivée) : ${spread(dwell)}`);
   console.log(`  - arrêt en gare théorique : ${spread(aimedDwell)}`);
   for (const [id, label] of Object.entries(KNOWN)) {
