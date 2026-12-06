@@ -27,7 +27,7 @@ function publicUser(user) {
 
 /** Requêtes fréquentes, comptées à l'heure plutôt qu'écrites une à une dans le journal. */
 // Les statistiques d'utilisation ne laissent aucune trace dans le journal (ni adresse, ni heure de requête).
-const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding', '/v1/reliability', '/v1/stats']);
+const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding', '/v1/reliability', '/v1/stats', '/v1/weather']);
 
 /**
  * L'affluence signalée à bord : la ligne, l'arrêt de descente (« Q:22084 » ou « SP:45739 ») et l'heure d'arrivée qui
@@ -78,7 +78,7 @@ export function cleanProbe(body, nowMs) {
  * @param {import('./db.js').Store} deps.store
  * @param {import('./apple.js').AppleAuth} deps.apple
  */
-export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, traffic = null, config = {}, now = () => Date.now(), log = () => {} }) {
+export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, traffic = null, weather = null, config = {}, now = () => Date.now(), log = () => {} }) {
   // Le site web (app web et son API) : servi à la même adresse que l'API des comptes et le relais.
   const site = web ?? createWeb({ relay, appToken: config.appToken ?? null, config, now, log });
   const sessionDays = config.sessionDays ?? 180;
@@ -484,6 +484,13 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       });
       vehicles.state.served = (vehicles.state.served ?? 0) + 1;
       return { status: 200, body };
+    },
+
+    // Le temps qu'il fait à Paris (pluie, neige, brume), pour la carte en relief de l'app. Gardé 10 minutes.
+    'GET /v1/weather': async (req) => {
+      requireAppToken(req);
+      if (!weather) throw new HTTPError(404, 'not_found', 'Météo indisponible sur ce serveur.');
+      return { status: 200, body: await weather.current() };
     },
 
     // Position GPS d'un voyageur à bord, pendant un trajet guidé, s'il l'a accepté : sans compte ni identifiant de

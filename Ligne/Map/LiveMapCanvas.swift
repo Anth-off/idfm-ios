@@ -80,7 +80,7 @@ struct LiveMapCanvas: UIViewRepresentable {
 /// Les pastilles de la carte : ajoutées, déplacées et retirées au fil des réponses du serveur ; et la caméra,
 /// qui suit votre position ou le véhicule dont la fiche est ouverte sans qu'on ait à toucher « Centrer ».
 @MainActor
-final class LiveMapCoordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
+final class LiveMapCoordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate, LiveMapControlling {
     private let store: LiveMapStore
     private weak var map: MKMapView?
     var onSelect: ((LiveMapSelection) -> Void)?
@@ -345,7 +345,7 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate, UIGestureRecognizer
             }
             restartTimerIfRunning()
         }
-        store.regionChanged(region)
+        store.regionChanged(LiveMapRegion(region))
     }
 
     func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
@@ -568,6 +568,25 @@ enum LiveMarkerImages {
             outline(path, observed: observed)
             text.draw(at: CGPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2), withAttributes: attributes)
         }
+    }
+
+    /// La flèche du cap pour la carte en relief : une image carrée centrée sur la pastille (de cette taille), la
+    /// flèche en haut, que le calque fait tourner vers le cap — la même que sur Apple Plans.
+    static func arrowImage(for line: LiveLine, around size: CGSize) -> UIImage {
+        let extent = max(size.width, size.height)
+        let key = "f|\(line.color)|\(Int(extent.rounded()))"
+        if let image = cache[key] { return image }
+        let side = extent + 18
+        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+            let path = UIBezierPath(cgPath: arrowPath(side: side, radius: extent / 2))
+            color(line.color).setFill()
+            path.fill()
+            UIColor.black.withAlphaComponent(0.7).setStroke()
+            path.lineWidth = 1
+            path.stroke()
+        }
+        cache[key] = image
+        return image
     }
 
     /// Une flèche pointée vers le nord, juste au-dessus de la pastille (le calque tourne ensuite vers le cap).

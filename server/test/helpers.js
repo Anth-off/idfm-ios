@@ -12,7 +12,7 @@ export function identityToken(privateKey, claims, kid = 'cle-test') {
   return `${input}.${base64url(sign('RSA-SHA256', Buffer.from(input), privateKey))}`;
 }
 
-export async function setup({ clock = { now: Date.parse('2026-11-30T10:00:00Z') }, appleOptions = {}, config = {} } = {}) {
+export async function setup({ clock = { now: Date.parse('2026-11-30T10:00:00Z') }, appleOptions = {}, config = {}, deps = {} } = {}) {
   const now = () => clock.now;
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'cle-test', alg: 'RS256', use: 'sig' };
@@ -26,7 +26,7 @@ export async function setup({ clock = { now: Date.parse('2026-11-30T10:00:00Z') 
   };
   const store = openStore(':memory:');
   const apple = new AppleAuth({ clientIds: [CLIENT_ID], fetch: fakeFetch, now, ...appleOptions });
-  const server = createServer(createApp({ store, apple, config, now }));
+  const server = createServer(createApp({ store, apple, config, now, ...deps }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
 

@@ -9,6 +9,9 @@
       Range les captures exportées d'un résultat de test (`xcresulttool export attachments`) sous
       leur nom : le test les appelle « 1-accueil », « 2-itineraires »… ; xcresulttool les exporte
       sous un nom technique, avec un manifest.json qui donne le nom lisible.
+
+  captures.py carte EXPORT DOSSIER
+      Copie les photos de la carte en relief (« carte-chatelet-jour »…) sous leur nom lisible (workflow CI).
 """
 
 import json
@@ -77,6 +80,33 @@ def arrange(source, target):
     return sorted(set(names))
 
 
+def gather(source, target, prefix):
+    """Copie les images jointes dont le nom commence par `prefix`, sous ce nom ; renvoie les noms."""
+    os.makedirs(target, exist_ok=True)
+    with open(os.path.join(source, "manifest.json"), encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    names = []
+    for item in attachments(manifest):
+        path = os.path.join(source, item["exportedFileName"])
+        if not os.path.isfile(path):
+            continue
+        with open(path, "rb") as handle:
+            head = handle.read(8)
+        extension = "png" if head.startswith(PNG) else ("jpg" if head.startswith(JPEG) else None)
+        if extension is None:
+            continue
+        readable = item.get("suggestedHumanReadableName") or ""
+        if not readable.startswith(prefix):
+            continue
+        # « carte-chatelet-jour_0_ABCD.png » : le nom donné par le test, sans le numéro ni l'identifiant ajoutés.
+        stem = re.sub(r"_\d+_[0-9A-Fa-f-]+$", "", os.path.splitext(readable)[0])
+        stem = re.sub(r"[^A-Za-z0-9-]+", "_", stem).strip("_")
+        name = f"{stem}.{extension}"
+        shutil.copy(path, os.path.join(target, name))
+        names.append(name)
+    return sorted(set(names))
+
+
 def main(argv):
     if len(argv) == 2 and argv[1] == "simulateur":
         found = simulator(json.load(sys.stdin))
@@ -85,6 +115,10 @@ def main(argv):
             return 1
         print(*found)
         return 0
+    if len(argv) == 4 and argv[1] == "carte":
+        names = gather(argv[2], argv[3], "carte-")
+        print(f"{len(names)} image(s) dans {argv[3]} : {', '.join(names)}")
+        return 0 if names else 1
     if len(argv) == 4 and argv[1] == "ranger":
         names = arrange(argv[2], argv[3])
         print(f"{len(names)} capture(s) dans {argv[3]} : {', '.join(names)}")

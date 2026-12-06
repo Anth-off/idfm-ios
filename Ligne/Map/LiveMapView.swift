@@ -5,31 +5,44 @@ import SwiftUI
 /// Les positions sont estimées par le serveur de l'app d'après les heures de passage en temps réel
 /// d'Île-de-France Mobilités (les véhicules ne transmettent pas leur GPS) ; l'app les fait avancer en douceur
 /// entre deux réponses. Rien ne tourne hors de l'écran : ni requêtes, ni animation, ni localisation.
+///
+/// Avec Mapbox, la carte est en relief : bâtiments, arbres et véhicules en 3D, lumière du jour ou de la nuit selon
+/// l'heure, et le temps qu'il fait (pluie, neige, brume). Touché, un véhicule ouvre sa fiche en bas de la carte,
+/// qui le suit.
 struct LiveMapView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var store = LiveMapStore()
     @State private var onScreen = false
     @State private var selection: LiveMapSelection?
+    /// La liste complète des arrêts du véhicule (bouton « Arrêts » de la fiche).
+    @State private var stopsOf: LiveMapSelection?
     @State private var showsInfo = false
+    @State private var cardHeight: CGFloat = 0
+    @State private var weather: MapWeather?
+    @AppStorage("liveMap.relief") private var relief = true
+    @AppStorage("liveMap.light") private var light: LiveMapOptions.Light = .automatic
+    @AppStorage("liveMap.weather") private var showsWeather = true
 
     private var active: Bool { onScreen && scenePhase == .active }
     private var showsUser: Bool { model.location.isAuthorized }
+    private var usesMapbox: Bool { MapboxConfig.isAvailable }
+    private var options: LiveMapOptions { LiveMapOptions(relief: relief, light: light, weather: showsWeather) }
 
     var body: some View {
         ZStack(alignment: .top) {
-            LiveMapCanvas(store: store, generation: store.generation, active: active, showsUser: active && showsUser,
-                          selectedID: selection?.id, initialCenter: model.location.coordinate) { selected in
-                selection = selected
-            }
-            .ignoresSafeArea(edges: .top)
+            canvas
+                .ignoresSafeArea(edges: .top)
 
             header
         }
-        .overlay(alignment: .bottomTrailing) { buttons }
+        .overlay(alignment: .bottom) { bottom }
         .background(Theme.background)
         .onAppear {
             store.configure(client: model.isDemo ? nil : model.vehicleClient)
+            #if DEBUG
+            if let shot = MapCaptureMode.shot { weather = shot.weather }
+            #endif
             onScreen = true
             store.setActive(active, showsUser: showsUser)
         }
@@ -44,15 +57,124 @@ struct LiveMapView: View {
             guard active else { return }
             await store.run()
         }
-        .sheet(item: $selection) { selected in
+        // Le temps qu'il fait à Paris, toutes les 10 minutes tant que la carte est à l'écran.
+        .task(id: active && usesMapbox && showsWeather) {
+            guard active, usesMapbox, showsWeather, let client = store.client else { return }
+            #if DEBUG
+            if MapCaptureMode.isActive { return }
+            #endif
+            while !Task.isCancelled {
+                if let fresh = try? await client.weather() { weather = fresh }
+                try? await Task.sleep(nanoseconds: 600_000_000_000)
+            }
+        }
+        .sheet(item: $stopsOf) { selected in
             LiveVehicleSheet(selection: selected, client: store.client, following: store.follow == .vehicle(selected.id)) {
+                stopsOf = nil
                 store.center(on: selected.id)
             }
-            .statistiques("vehicule")
-            .presentationDetents([.fraction(0.45), .large])
-            .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.45)))
+            .statistiques("vehicule-arrets")
+            .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+    }
+
+    // MARK: Carte
+
+    @ViewBuilder
+    private var canvas: some View {
+        if usesMapbox {
+            LiveMapboxCanvas(store: store, generation: store.generation, active: active, showsUser: active && showsUser,
+                             selectedID: selection?.id, initialCenter: model.location.coordinate, options: options,
+                             weather: showsWeather ? weather : nil,
+                             bottomInset: selection == nil ? 0 : cardHeight + 24,
+                             onSelect: select)
+        } else {
+            LiveMapCanvas(store: store, generation: store.generation, active: active, showsUser: active && showsUser,
+                          selectedID: selection?.id, initialCenter: model.location.coordinate) { selected in
+                select(selected)
+            }
+        }
+    }
+
+    private func select(_ selected: LiveMapSelection?) {
+        guard selected != selection else { return }
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { selection = selected }
+    }
+
+    // MARK: Bas de l'écran : boutons et fiche du véhicule
+
+    private var bottom: some View {
+        VStack(alignment: .trailing, spacing: 10) {
+            VStack(spacing: 10) {
+                if usesMapbox { optionsMenu }
+                if showsUser { locationButton }
+            }
+            if let selection {
+                LiveVehicleCard(selection: selection, client: store.client,
+                                following: store.follow == .vehicle(selection.id),
+                                onCenter: { store.center(on: selection.id) },
+                                onStops: { stopsOf = selection },
+                                onClose: { select(nil) })
+                    .id(selection.id)
+                    .statistiques("vehicule")
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        cardHeight = height
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
+    }
+
+    /// Relief, lumière et météo de la carte.
+    private var optionsMenu: some View {
+        Menu {
+            Toggle(isOn: $relief.animation()) {
+                Label(String(localized: "Relief 3D"), systemImage: "building.2")
+            }
+            Toggle(isOn: $showsWeather) {
+                Label(String(localized: "Météo en direct"), systemImage: "cloud.sun.rain")
+            }
+            Picker(selection: $light) {
+                ForEach(LiveMapOptions.Light.allCases) { option in
+                    Label(option.title, systemImage: option.symbol).tag(option)
+                }
+            } label: {
+                Label(String(localized: "Lumière"), systemImage: light.symbol)
+            }
+            .pickerStyle(.menu)
+        } label: {
+            roundIcon(relief ? "view.3d" : "map", tint: Theme.text)
+        }
+        .accessibilityLabel(String(localized: "Réglages de la carte"))
+    }
+
+    /// Suivre ma position : la carte vous suit ensuite d'elle-même (flèche pleine) jusqu'à ce qu'on la fasse glisser.
+    private var locationButton: some View {
+        let following = store.follow == .user
+        return Button {
+            store.centerOnUser()
+        } label: {
+            roundIcon(following ? "location.fill" : "location", tint: following ? Theme.position : Theme.text)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(following ? String(localized: "La carte suit votre position") : String(localized: "Suivre ma position"))
+    }
+
+    private func roundIcon(_ symbol: String, tint: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 46, height: 46)
+            .background(.ultraThinMaterial, in: Circle())
+            .background(Theme.surface.opacity(0.7), in: Circle())
+            .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
+            .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
     }
 
     // MARK: En-tête : modes et état
@@ -123,6 +245,12 @@ struct LiveMapView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
+                if let weather, usesMapbox, showsWeather, let temperature = weather.temperature {
+                    Text(verbatim: "· \(Int(temperature.rounded()))°")
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.muted)
+                        .accessibilityLabel(String(localized: "\(Int(temperature.rounded())) degrés à Paris"))
+                }
                 Image(systemName: statusAccessory)
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Theme.faint)
@@ -175,30 +303,6 @@ struct LiveMapView: View {
             let real = store.response.vehicles.filter { $0.observed != nil }.count
             if real > 0 { return String(localized: "\(count) en circulation · \(real) position\(real > 1 ? "s" : "") réelle\(real > 1 ? "s" : "")") }
             return String(localized: "\(count) en circulation · positions estimées")
-        }
-    }
-
-    // MARK: Boutons
-
-    /// Suivre ma position : la carte vous suit ensuite d'elle-même (flèche pleine) jusqu'à ce qu'on la fasse glisser.
-    @ViewBuilder
-    private var buttons: some View {
-        if showsUser {
-            let following = store.follow == .user
-            Button {
-                store.centerOnUser()
-            } label: {
-                Image(systemName: following ? "location.fill" : "location")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(following ? Theme.position : Theme.text)
-                    .frame(width: 46, height: 46)
-                    .background(Theme.surface.opacity(0.96), in: Circle())
-                    .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
-                    .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
-            }
-            .buttonStyle(.plain)
-            .padding(16)
-            .accessibilityLabel(following ? String(localized: "La carte suit votre position") : String(localized: "Suivre ma position"))
         }
     }
 }

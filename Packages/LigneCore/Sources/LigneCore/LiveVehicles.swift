@@ -185,10 +185,22 @@ public struct LiveVehicleDetail: Codable, Sendable {
         public var text: String?
     }
 
+    /// L'arrêt d'où vient le véhicule (le dernier passé).
+    public struct Stop: Codable, Hashable, Sendable {
+        public var name: String
+        public var at: Int
+
+        public init(name: String, at: Int) {
+            self.name = name
+            self.at = at
+        }
+    }
+
     public var id: String
     public var line: Line
     public var dest: String
     public var delay: Int?
+    public var prev: Stop?
     public var calls: [Call]
     public var observed: LiveObservation?
     public var crowd: ObservedVehicle.Crowd?
@@ -199,6 +211,7 @@ public struct LiveVehicleDetail: Codable, Sendable {
         line = try container.decode(Line.self, forKey: .line)
         dest = (try? container.decode(String.self, forKey: .dest)) ?? ""
         delay = try? container.decode(Int.self, forKey: .delay)
+        prev = (try? container.decode(Stop.self, forKey: .prev)).flatMap { $0.name.isEmpty ? nil : $0 }
         calls = ((try? container.decode([Lossy<Call>].self, forKey: .calls)) ?? []).compactMap(\.value).filter { !$0.name.isEmpty }
         observed = try? container.decode(LiveObservation.self, forKey: .observed)
         crowd = try? container.decode(ObservedVehicle.Crowd.self, forKey: .crowd)
@@ -341,11 +354,15 @@ public final class VehicleClient: @unchecked Sendable {
         try await get("v1/vehicle", [URLQueryItem(name: "id", value: id)])
     }
 
+    func fetch<T: Decodable>(_ path: String, _ items: [URLQueryItem] = []) async throws -> T {
+        try await get(path, items)
+    }
+
     private func get<T: Decodable>(_ path: String, _ items: [URLQueryItem]) async throws -> T {
         guard var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
             throw TransitError.notConfigured
         }
-        components.queryItems = items
+        components.queryItems = items.isEmpty ? nil : items
         guard let url = components.url else { throw TransitError.notConfigured }
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.setValue("application/json", forHTTPHeaderField: "Accept")

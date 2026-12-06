@@ -713,3 +713,24 @@
 "Ce qu'en disent les voyageurs sur X" = "What riders are saying on X";
 "Info trafic officielle d'Île-de-France Mobilités, la même que sur les comptes des lignes, relue toutes les deux minutes." = "Official Île-de-France Mobilités traffic info, the same as on the lines' accounts, refreshed every two minutes.";
 "et %lld autres créneaux" = "and %lld more time slots";
+
+/* Carte en relief et fiche du véhicule (1.3). */
+"Fermer la fiche" = "Close the card";
+"Prochain arrêt inconnu" = "Next stop unknown";
+"parti à %@" = "left at %@";
+"Parti de %@" = "Left %@";
+"prochain arrêt %@, %@" = "next stop %1$@, %2$@";
+"Puis" = "Then";
+"Suivi en cours" = "Tracking";
+"Suivre sur l'écran verrouillé" = "Track on the Lock Screen";
+"Arrêter le suivi sur l'écran verrouillé" = "Stop tracking on the Lock Screen";
+"Prochain arrêt, retard et arrivée sur l'écran verrouillé et dans la Dynamic Island" = "Next stop, delay and arrival on the Lock Screen and in the Dynamic Island";
+"Arrêts" = "Stops";
+"Relief 3D" = "3D buildings";
+"Météo en direct" = "Live weather";
+"Lumière" = "Light";
+"Réglages de la carte" = "Map settings";
+"%lld degrés à Paris" = "%lld degrees in Paris";
+"Selon l'heure" = "Time of day";
+"Jour" = "Day";
+"Nuit" = "Night";

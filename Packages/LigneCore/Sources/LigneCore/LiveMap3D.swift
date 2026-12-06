@@ -1,0 +1,375 @@
+import Foundation
+
+// Carte en relief (onglet Carte) : l'ambiance du jour (d'après le soleil), le modèle 3D de chaque véhicule, son
+// mouvement adouci, et la taille des modèles selon le zoom.
+
+/// L'éclairage de la carte : jour, aube, crépuscule ou nuit (les quatre ambiances du style Mapbox Standard).
+public enum MapAmbiance: String, CaseIterable, Sendable {
+    case day, dawn, dusk, night
+
+    /// D'après la hauteur du soleil au-dessus de l'horizon : le jour à partir de 3°, la nuit sous −7° (fin du
+    /// crépuscule civil), l'aube ou le crépuscule entre les deux, selon que le soleil monte ou descend.
+    public static func at(_ date: Date, latitude: Double, longitude: Double) -> MapAmbiance {
+        let sun = SunPosition(date: date, latitude: latitude, longitude: longitude)
+        if sun.altitude >= 3 { return .day }
+        if sun.altitude < -7 { return .night }
+        return sun.isMorning ? .dawn : .dusk
+    }
+
+    /// Vitres et feux des véhicules allumés.
+    public var isDark: Bool { self == .night || self == .dusk }
+}
+
+/// La position du soleil (formules simplifiées de l'almanach, précises à mieux qu'un demi-degré).
+public struct SunPosition: Sendable {
+    /// Hauteur au-dessus de l'horizon, en degrés.
+    public let altitude: Double
+    /// Avant midi solaire.
+    public let isMorning: Bool
+
+    public init(date: Date, latitude: Double, longitude: Double) {
+        let rad = Double.pi / 180
+        let n = date.timeIntervalSince1970 / 86_400 + 2_440_587.5 - 2_451_545.0
+        let meanLongitude = Self.degrees(280.460 + 0.985_647_4 * n)
+        let anomaly = Self.degrees(357.528 + 0.985_600_3 * n) * rad
+        let eclipticLongitude = (meanLongitude + 1.915 * sin(anomaly) + 0.020 * sin(2 * anomaly)) * rad
+        let obliquity = (23.439 - 0.000_000_4 * n) * rad
+        let rightAscension = atan2(cos(obliquity) * sin(eclipticLongitude), cos(eclipticLongitude)) / rad
+        let declination = asin(sin(obliquity) * sin(eclipticLongitude))
+        let siderealHours = (18.697_374_558 + 24.065_709_824_419_08 * n).truncatingRemainder(dividingBy: 24)
+        var hourAngle = Self.degrees(siderealHours * 15 + longitude - rightAscension)
+        if hourAngle > 180 { hourAngle -= 360 }
+        let lat = latitude * rad
+        let sine = sin(lat) * sin(declination) + cos(lat) * cos(declination) * cos(hourAngle * rad)
+        altitude = asin(max(-1, min(1, sine))) / rad
+        isMorning = hourAngle < 0
+    }
+
+    private static func degrees(_ value: Double) -> Double {
+        let r = value.truncatingRemainder(dividingBy: 360)
+        return r < 0 ? r + 360 : r
+    }
+}
+
+/// Le modèle 3D d'un véhicule (fichiers `<nom>.glb`, `<nom>-nuit.glb`, `<nom>-livree.glb` de l'app, dessinés par
+/// scripts/modeles3d.py) et sa longueur en mètres.
+public struct LiveVehicleModel: Equatable, Sendable {
+    public let name: String
+    public let length: Double
+
+    public static let bus = LiveVehicleModel(name: "bus", length: 12.0)
+    public static let tram = LiveVehicleModel(name: "tram", length: 32.92)
+    public static let metro3 = LiveVehicleModel(name: "metro3", length: 46.3)
+    public static let metro5 = LiveVehicleModel(name: "metro5", length: 77.5)
+    public static let metro6 = LiveVehicleModel(name: "metro6", length: 93.1)
+    public static let metro8 = LiveVehicleModel(name: "metro8", length: 124.3)
+    public static let rer = LiveVehicleModel(name: "rer", length: 114.4)
+    public static let rerB = LiveVehicleModel(name: "rerb", length: 209.0)
+    public static let train = LiveVehicleModel(name: "train", length: 115.0)
+    public static let cabin = LiveVehicleModel(name: "cabine", length: 2.2)
+
+    public static let all: [LiveVehicleModel] = [.bus, .tram, .metro3, .metro5, .metro6, .metro8, .rer, .rerB, .train, .cabin]
+
+    /// Métro : 3 voitures (3bis, 7bis), 6 (1, 4), 8 (14), 5 sinon. RER B : un niveau, 8 voitures ; les autres RER à
+    /// deux niveaux. Câble 1 : une cabine.
+    public static func of(_ line: LiveLine) -> LiveVehicleModel {
+        let code = line.code.uppercased()
+        switch line.transitMode {
+        case .metro:
+            switch code {
+            case "3B", "3BIS", "7B", "7BIS": return .metro3
+            case "1", "4": return .metro6
+            case "14": return .metro8
+            default: return .metro5
+            }
+        case .rer: return code == "B" ? .rerB : .rer
+        case .train: return .train
+        case .tram: return .tram
+        case .cable: return .cabin
+        case .bus, .other: return .bus
+        }
+    }
+}
+
+extension LiveMapPolicy {
+    /// En deçà de ce zoom (Mapbox), les véhicules sont des points ; puis des pastilles ; puis, de près, en relief.
+    public static let badgeMinZoom = 12.5
+    public static let modelMinZoom = 15.0
+
+    /// Mètres par point d'écran au zoom `zoom` (tuiles de 512 points), à la latitude donnée.
+    public static func metersPerPoint(zoom: Double, latitude: Double) -> Double {
+        40_075_016.686 * cos(latitude * .pi / 180) / (512 * pow(2, zoom))
+    }
+
+    /// La largeur de la carte, en degrés de longitude, vue d'aplomb au zoom `zoom`.
+    public static func flatSpan(zoom: Double, widthPoints: Double) -> Double {
+        360 * widthPoints / (512 * pow(2, zoom))
+    }
+
+    /// Les petits véhicules grossissent quand on s'éloigne, pour mesurer au moins 28 points à l'écran (au plus
+    /// 2,5 fois leur taille) : un bus de 12 m ne ferait sinon que quelques points au zoom 15. Les longues rames
+    /// gardent leur taille réelle.
+    public static func modelScale(zoom: Double, length: Double, latitude: Double) -> Double {
+        let points = length / metersPerPoint(zoom: zoom, latitude: latitude)
+        return max(1, min(2.5, 28 / max(points, 0.1)))
+    }
+
+    /// Le pas de l'animation des véhicules (secondes) : 30 images par seconde de près, quand ils sont en relief
+    /// (ou quand la carte suit l'un d'eux) ; 4 par seconde pour les pastilles ; une par seconde pour les points.
+    /// Deux fois moins en effets réduits.
+    public static func frameInterval(zoom: Double, models: Bool, following: Bool, reduced: Bool) -> TimeInterval {
+        let base: TimeInterval
+        if (models && zoom >= modelMinZoom) || following {
+            base = 1.0 / 30
+        } else if zoom >= badgeMinZoom {
+            base = 0.25
+        } else {
+            base = 1
+        }
+        return reduced ? base * 2 : base
+    }
+
+    /// La zone visible d'une carte inclinée va jusqu'à l'horizon : on n'en garde, autour du centre, qu'un carré de
+    /// six fois la largeur de la carte vue d'aplomb (plafonné à 0,4°), pour une réponse du serveur raisonnable.
+    public static func cappedSpan(visibleLongitudeSpan: Double, visibleLatitudeSpan: Double, zoom: Double,
+                                  widthPoints: Double, latitude: Double) -> (longitude: Double, latitude: Double) {
+        let flat = 360 * widthPoints / (512 * pow(2, zoom))
+        let cap = min(0.4, max(0.004, flat * 6))
+        let latitudeCap = cap * cos(latitude * .pi / 180)
+        return (min(visibleLongitudeSpan, cap), min(visibleLatitudeSpan, latitudeCap))
+    }
+}
+
+extension LiveTrack {
+    /// La position à `date`, adoucie : la trajectoire (un point toutes les 10 s) est suivie par une courbe qui passe
+    /// par chaque point avec la vitesse du moment, et freine jusqu'à l'arrêt quand le véhicule s'arrête (en station),
+    /// puis repart en accélérant. Hors de la trajectoire : comme `position(at:)`.
+    public func smoothPosition(at date: Date) -> Coordinate? {
+        guard let segment = segment(at: date) else { return position(at: date) }
+        let (p0, p1, p2, p3, u) = segment
+        let u2 = u * u
+        let u3 = u2 * u
+        let h00 = 2 * u3 - 3 * u2 + 1
+        let h10 = u3 - 2 * u2 + u
+        let h01 = -2 * u3 + 3 * u2
+        let h11 = u3 - u2
+        let (m1, m2) = tangents(p0, p1, p2, p3)
+        return Coordinate(latitude: h00 * p1.latitude + h10 * m1.latitude + h01 * p2.latitude + h11 * m2.latitude,
+                          longitude: h00 * p1.longitude + h10 * m1.longitude + h01 * p2.longitude + h11 * m2.longitude)
+    }
+
+    /// Le cap (degrés, 0 = nord) de la courbe adoucie à `date` ; à l'arrêt, celui du prochain déplacement.
+    public func smoothHeading(at date: Date) -> Double? {
+        guard let segment = segment(at: date) else { return heading(at: date) }
+        let (p0, p1, p2, p3, u) = segment
+        let (m1, m2) = tangents(p0, p1, p2, p3)
+        let d00 = 6 * u * u - 6 * u
+        let d10 = 3 * u * u - 4 * u + 1
+        let d01 = -6 * u * u + 6 * u
+        let d11 = 3 * u * u - 2 * u
+        let dLat = d00 * p1.latitude + d10 * m1.latitude + d01 * p2.latitude + d11 * m2.latitude
+        let dLon = d00 * p1.longitude + d10 * m1.longitude + d01 * p2.longitude + d11 * m2.longitude
+        let dx = dLon * cos(p1.latitude * .pi / 180)
+        if abs(dx) + abs(dLat) < 2e-6 { return heading(at: date) }
+        return (atan2(dx, dLat) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+    }
+
+    /// Les quatre points autour de `date` (le précédent, les deux qui l'encadrent, le suivant) et la fraction
+    /// parcourue entre les deux du milieu ; nil hors de la trajectoire ou à l'arrêt.
+    private func segment(at date: Date) -> (Coordinate, Coordinate, Coordinate, Coordinate, Double)? {
+        guard points.count >= 2 else { return nil }
+        let index = (date.timeIntervalSince1970 - t0) / step
+        let lastIndex = Double(points.count - 1)
+        guard index > 0, index < lastIndex else { return nil }
+        let low = Int(index)
+        let p1 = points[low]
+        let p2 = points[low + 1]
+        guard Self.moves(p1, p2) else { return nil }
+        // Aux bouts de la trajectoire, le véhicule roule : on prolonge le segment plutôt que de le faire freiner.
+        let p0 = low > 0 ? points[low - 1] : Coordinate(latitude: 2 * p1.latitude - p2.latitude, longitude: 2 * p1.longitude - p2.longitude)
+        let p3 = low + 2 < points.count ? points[low + 2] : Coordinate(latitude: 2 * p2.latitude - p1.latitude, longitude: 2 * p2.longitude - p1.longitude)
+        return (p0, p1, p2, p3, index - Double(low))
+    }
+
+    /// Vitesse aux deux bouts du segment : nulle à côté d'un arrêt, sinon celle des points voisins.
+    private func tangents(_ p0: Coordinate, _ p1: Coordinate, _ p2: Coordinate, _ p3: Coordinate) -> (Coordinate, Coordinate) {
+        let zero = Coordinate(latitude: 0, longitude: 0)
+        let m1 = Self.moves(p0, p1) ? Coordinate(latitude: (p2.latitude - p0.latitude) / 2, longitude: (p2.longitude - p0.longitude) / 2) : zero
+        let m2 = Self.moves(p2, p3) ? Coordinate(latitude: (p3.latitude - p1.latitude) / 2, longitude: (p3.longitude - p1.longitude) / 2) : zero
+        return (m1, m2)
+    }
+
+    /// Plus de ~1,5 m entre deux points (10 s) : le véhicule roule.
+    static func moves(_ a: Coordinate, _ b: Coordinate) -> Bool {
+        abs(b.latitude - a.latitude) + abs(b.longitude - a.longitude) * cos(a.latitude * .pi / 180) > 1.4e-5
+    }
+}
+
+extension LiveLine {
+    /// La couleur de la ligne au format « #RRGGBB » pour le style de la carte (gris si elle est illisible).
+    public var cssColor: String {
+        Self.css(color)
+    }
+
+    static func css(_ hex: String) -> String {
+        let clean = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard clean.count == 6, UInt32(clean, radix: 16) != nil else { return "#8A93A3" }
+        return "#" + clean.uppercased()
+    }
+
+    /// L'ordre d'affichage sur la carte : RER et trains au-dessus, puis métros, trams et câble, puis bus.
+    public var mapPriority: Int {
+        switch transitMode {
+        case .rer, .train: return 4
+        case .metro: return 3
+        case .tram, .cable: return 2
+        case .bus, .other: return 1
+        }
+    }
+
+    /// Le rayon du point qui représente le véhicule de loin (points d'écran).
+    public var mapDotRadius: Double {
+        switch transitMode {
+        case .rer, .train: return 6.5
+        case .metro: return 5.5
+        case .tram, .cable: return 5
+        case .bus, .other: return 4
+        }
+    }
+}
+
+extension Coordinate {
+    /// Le point situé à `meters` mètres dans la direction `bearing` (degrés, 0 = nord) ; approximation plane,
+    /// juste à l'échelle d'un véhicule ou d'un quartier.
+    public func offset(meters: Double, bearing: Double) -> Coordinate {
+        let rad = bearing * .pi / 180
+        let north = meters * cos(rad)
+        let east = meters * sin(rad)
+        return Coordinate(latitude: latitude + north / 111_320,
+                          longitude: longitude + east / (111_320 * cos(latitude * .pi / 180)))
+    }
+}
+
+/// Quel véhicule a été touché : de près, le long de sa caisse (un segment de l'arrière à l'avant, à l'écran) ;
+/// de loin, sa pastille.
+public enum LiveMapHitTest {
+    /// Distance (points) du point `p` au segment `a`–`b`.
+    public static func distance(_ p: (x: Double, y: Double), toSegment a: (x: Double, y: Double),
+                                _ b: (x: Double, y: Double)) -> Double {
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let length2 = dx * dx + dy * dy
+        var t = 0.0
+        if length2 > 0 { t = max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2)) }
+        let x = a.x + t * dx - p.x
+        let y = a.y + t * dy - p.y
+        return (x * x + y * y).squareRoot()
+    }
+
+    /// Parmi les candidats (identifiant, distance en points, priorité), le plus proche à moins de `tolerance` ;
+    /// à distance presque égale, le plus prioritaire (un RER plutôt que le bus qui passe dessous).
+    public static func best(_ candidates: [(id: String, distance: Double, priority: Int)], tolerance: Double) -> String? {
+        candidates
+            .filter { $0.distance <= tolerance }
+            .min { a, b in
+                if abs(a.distance - b.distance) > 4 { return a.distance < b.distance }
+                if a.priority != b.priority { return a.priority > b.priority }
+                return a.distance < b.distance
+            }?.id
+    }
+}
+
+/// Le temps qu'il fait à Paris, pour la carte (serveur de l'app, d'après Open-Meteo) : pluie, neige ou brume, et
+/// leur intensité, de 0 (à peine) à 1 (forte).
+public struct MapWeather: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case clear, rain, snow, fog
+    }
+
+    public var kind: Kind
+    public var intensity: Double
+    public var temperature: Double?
+
+    public init(kind: Kind, intensity: Double, temperature: Double? = nil) {
+        self.kind = kind
+        self.intensity = max(0, min(1, intensity))
+        self.temperature = temperature
+    }
+
+    /// Un temps inconnu (nouvelle valeur du serveur) se lit comme un temps sec.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let raw = (try? container.decode(String.self, forKey: .kind)) ?? ""
+        kind = Kind(rawValue: raw) ?? .clear
+        intensity = max(0, min(1, (try? container.decode(Double.self, forKey: .intensity)) ?? 0.5))
+        temperature = try? container.decode(Double.self, forKey: .temperature)
+    }
+
+    /// Il pleut, il neige ou il y a de la brume : quelque chose à montrer sur la carte.
+    public var isVisible: Bool { kind != .clear && intensity > 0.05 }
+}
+
+extension VehicleClient {
+    /// Le temps qu'il fait à Paris (gardé dix minutes par le serveur).
+    public func weather() async throws -> MapWeather {
+        try await fetch("v1/weather")
+    }
+}
+
+/// La progression d'un véhicule, pour sa fiche sur la carte : l'arrêt d'où il vient, les prochains (le premier est
+/// celui où il va), et où il en est entre les deux d'après les heures de passage.
+public struct LiveVehicleProgress: Equatable, Sendable {
+    public struct Stop: Equatable, Sendable {
+        public let name: String
+        public let at: Date
+        public let delay: Int?
+
+        public init(name: String, at: Date, delay: Int? = nil) {
+            self.name = name
+            self.at = at
+            self.delay = delay
+        }
+    }
+
+    public let previous: Stop?
+    public let upcoming: [Stop]
+    /// La part du chemin faite entre l'arrêt d'où il vient et le prochain (0 à 1) ; nil sans arrêt d'où il vient.
+    public let fraction: Double?
+
+    /// Un arrêt dont l'heure est passée depuis plus de 30 s est derrière le véhicule.
+    public init(vehicle: LiveVehicle, detail: LiveVehicleDetail?, now: Date, limit: Int = 3) {
+        let calls = detail?.calls ?? []
+        let threshold = now.addingTimeInterval(-30)
+        var ahead = calls
+            .filter { Date(timeIntervalSince1970: TimeInterval($0.at)) > threshold }
+            .map { Stop(name: $0.name, at: Date(timeIntervalSince1970: TimeInterval($0.at)), delay: $0.delay) }
+        if ahead.isEmpty, !vehicle.next.isEmpty, Date(timeIntervalSince1970: TimeInterval(vehicle.nextAt)) > threshold {
+            ahead = [Stop(name: vehicle.next, at: Date(timeIntervalSince1970: TimeInterval(vehicle.nextAt)), delay: vehicle.delay)]
+        }
+        // D'où il vient : le dernier arrêt passé de la liste, sinon celui que le serveur a retenu.
+        let passed = calls.last { Date(timeIntervalSince1970: TimeInterval($0.at)) <= threshold }
+        var previous: Stop?
+        if let passed, passed.at >= (detail?.prev?.at ?? .min) {
+            previous = Stop(name: passed.name, at: Date(timeIntervalSince1970: TimeInterval(passed.at)), delay: passed.delay)
+        } else if let prev = detail?.prev {
+            previous = Stop(name: prev.name, at: Date(timeIntervalSince1970: TimeInterval(prev.at)))
+        }
+        if let first = ahead.first, previous?.name == first.name { previous = nil }
+        self.previous = previous
+        upcoming = Array(ahead.prefix(limit))
+        if let previous, let next = ahead.first, next.at > previous.at {
+            fraction = max(0, min(1, now.timeIntervalSince(previous.at) / next.at.timeIntervalSince(previous.at)))
+        } else {
+            fraction = nil
+        }
+    }
+
+    /// Le temps avant un passage, en peu de mots : « à quai » ou « 2 min » (au-delà d'une heure, l'heure seule
+    /// suffit, l'appelant l'affiche).
+    public static func eta(_ date: Date, now: Date) -> String? {
+        let seconds = date.timeIntervalSince(now)
+        if seconds < 30 { return tr("à quai") }
+        if seconds >= 3600 { return nil }
+        return tr("%@ min", max(1, Int((seconds / 60).rounded())))
+    }
+}

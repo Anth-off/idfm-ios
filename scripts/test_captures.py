@@ -63,5 +63,24 @@ class ArrangeTests(unittest.TestCase):
             self.assertEqual(handle.read(), PNG)
 
 
+class GatherTests(unittest.TestCase):
+    def test_map_photos_keep_the_name_given_by_the_test(self):
+        source, target = tempfile.mkdtemp(), tempfile.mkdtemp()
+        files = {"A1.png": PNG, "B2.png": PNG, "C3.png": PNG, "D4.txt": b"journal"}
+        for name, data in files.items():
+            with open(os.path.join(source, name), "wb") as handle:
+                handle.write(data)
+        manifest = [{"testIdentifier": "CarteCapturesTests/testCarte()", "attachments": [
+            {"exportedFileName": "A1.png", "suggestedHumanReadableName": "carte-chatelet-jour_0_8C1F2A3B-0D4E-4F5A-9B6C-7D8E9F0A1B2C.png"},
+            {"exportedFileName": "B2.png", "suggestedHumanReadableName": "carte-gare-du-nord-fiche-suite_1_ABCD.png"},
+            {"exportedFileName": "C3.png", "suggestedHumanReadableName": "Screenshot at launch.png"},
+            {"exportedFileName": "D4.txt", "suggestedHumanReadableName": "carte-journal_0_9999.txt"},
+        ]}]
+        with open(os.path.join(source, "manifest.json"), "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle)
+        self.assertEqual(captures.gather(source, target, "carte-"),
+                         ["carte-chatelet-jour.png", "carte-gare-du-nord-fiche-suite.png"])
+
+
 if __name__ == "__main__":
     unittest.main()

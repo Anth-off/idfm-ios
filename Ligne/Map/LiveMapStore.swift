@@ -42,6 +42,69 @@ struct LiveMapSelection: Identifiable, Equatable {
     var id: String { vehicle.id }
 }
 
+/// La zone de la carte à l'écran, pour le serveur : son centre et la taille de la zone à demander (degrés), et
+/// l'échelle de la carte (sa largeur vue d'aplomb, en degrés de longitude), qui décide des bus. Sur une carte
+/// inclinée, la zone visible va jusqu'à l'horizon : on n'en demande que les abords.
+struct LiveMapRegion: Equatable {
+    var center: Coordinate
+    var latitudeSpan: Double
+    var longitudeSpan: Double
+    var scaleSpan: Double
+
+    init(center: Coordinate, latitudeSpan: Double, longitudeSpan: Double, scaleSpan: Double) {
+        self.center = center
+        self.latitudeSpan = latitudeSpan
+        self.longitudeSpan = longitudeSpan
+        self.scaleSpan = scaleSpan
+    }
+
+    init(_ region: MKCoordinateRegion) {
+        self.init(center: Coordinate(latitude: region.center.latitude, longitude: region.center.longitude),
+                  latitudeSpan: region.span.latitudeDelta, longitudeSpan: region.span.longitudeDelta,
+                  scaleSpan: region.span.longitudeDelta)
+    }
+}
+
+/// La carte à l'écran (en relief avec Mapbox, ou Apple Plans), pilotée par le magasin.
+@MainActor
+protocol LiveMapControlling: AnyObject {
+    func setActive(_ active: Bool)
+    func setShowsUser(_ shows: Bool)
+    func center(on id: String)
+    func centerOnUser()
+}
+
+/// Les réglages de la carte en relief (menu de l'onglet Carte), gardés d'une ouverture à l'autre.
+struct LiveMapOptions: Equatable {
+    enum Light: String, CaseIterable, Identifiable {
+        case automatic, day, night
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .automatic: return String(localized: "Selon l'heure")
+            case .day: return String(localized: "Jour")
+            case .night: return String(localized: "Nuit")
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .automatic: return "clock"
+            case .day: return "sun.max"
+            case .night: return "moon.stars"
+            }
+        }
+    }
+
+    /// Bâtiments, arbres et véhicules en 3D, carte inclinée ; sinon à plat, avec les pastilles.
+    var relief: Bool
+    var light: Light
+    /// Pluie, neige ou brume sur la carte, d'après le temps qu'il fait à Paris.
+    var weather: Bool
+}
+
 /// L'état de la carte en temps réel : la zone affichée, les modes choisis et la dernière réponse du serveur.
 /// Le serveur n'est interrogé que pendant que la carte est à l'écran (toutes les 30 s, et quand la zone change).
 @MainActor
@@ -74,8 +137,8 @@ final class LiveMapStore {
 
     /// La carte à l'écran et l'app au premier plan.
     @ObservationIgnored private(set) var isActive = false
-    @ObservationIgnored weak var map: LiveMapCoordinator?
-    @ObservationIgnored private var region: MKCoordinateRegion?
+    @ObservationIgnored weak var map: LiveMapControlling?
+    @ObservationIgnored private var region: LiveMapRegion?
     @ObservationIgnored private var lastQuery: (box: LiveBox, modes: Set<String>, date: Date, truncated: Bool)?
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var sequence = 0
@@ -113,7 +176,7 @@ final class LiveMapStore {
     }
 
     /// Appelé par la carte à la fin de chaque déplacement.
-    func regionChanged(_ region: MKCoordinateRegion) {
+    func regionChanged(_ region: LiveMapRegion) {
         self.region = region
         scheduleRefresh(force: false, delay: 0.35)
     }
@@ -153,8 +216,9 @@ final class LiveMapStore {
 
     private func refresh(force: Bool) async {
         guard isActive, let client, let region else { return }
-        let lonSpan = region.span.longitudeDelta
-        let modes = LiveMapPolicy.modes(selected: selected, longitudeSpan: lonSpan)
+        let lonSpan = region.longitudeSpan
+        let latSpan = region.latitudeSpan
+        let modes = LiveMapPolicy.modes(selected: selected, longitudeSpan: region.scaleSpan)
         busesNeedZoom = selected.contains("bus") && !modes.contains("bus")
         guard !modes.isEmpty else {
             sequence += 1
@@ -164,14 +228,14 @@ final class LiveMapStore {
             return
         }
         let visible = LiveMapPolicy.box(latitude: region.center.latitude, longitude: region.center.longitude,
-                                        latitudeSpan: region.span.latitudeDelta, longitudeSpan: lonSpan, margin: 0)
+                                        latitudeSpan: latSpan, longitudeSpan: lonSpan, margin: 0)
         // La zone visible est déjà couverte par une réponse récente et complète : rien à demander.
         if !force, let last = lastQuery, last.modes == modes, !last.truncated, last.box.contains(visible),
            Date().timeIntervalSince(last.date) < LiveMapPolicy.refreshInterval {
             return
         }
         let box = LiveMapPolicy.box(latitude: region.center.latitude, longitude: region.center.longitude,
-                                    latitudeSpan: region.span.latitudeDelta, longitudeSpan: lonSpan)
+                                    latitudeSpan: latSpan, longitudeSpan: lonSpan)
         sequence += 1
         let request = sequence
         if case .live = status {} else { status = .loading }

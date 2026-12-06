@@ -38,6 +38,10 @@ on:
         description: "Clé publique RSA (PEM en base64) qui chiffre les commentaires : le dépôt est public"
         type: string
         default: ""
+      carte:
+        description: "Photos de la carte en relief seulement : l'app au simulateur sur les vraies données (jeton Mapbox), en artefact"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -46,7 +50,7 @@ concurrency:
 jobs:
   relais:
     name: Tests du relais PRIM, du serveur et des scripts
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +72,7 @@ jobs:
 
   site:
     name: Site web (types, tests, construction)
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -90,7 +94,7 @@ jobs:
 
   app:
     name: Tests LigneCore et compilation de l'app
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -133,6 +137,95 @@ jobs:
             -scheme Captures \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
+
+  # Lancement manuel avec « carte » : la carte en relief (Mapbox) photographiée au simulateur sur les vraies données du
+  # serveur de l'app — Châtelet de jour et de nuit, pluie, neige, brume, fiche d'un véhicule, vue d'ensemble, carte à plat.
+  # Les photos sont gardées en artefact ; rien n'est déployé.
+  carte:
+    name: Photos de la carte en relief (simulateur)
+    if: ${{ inputs.carte }}
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choisir le dernier Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Écrire Config/Secrets.xcconfig (serveur de l'app, jeton Mapbox)
+        env:
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+          HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
+          ACCOUNT_HOST: ${{ vars.LIGNE_ACCOUNT_HOST }}
+          PROXY_HOST: ${{ vars.LIGNE_PROXY_HOST }}
+          LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+        run: |
+          if [ -z "$MAPBOX_ACCESS_TOKEN" ]; then
+            echo "::error::Secret MAPBOX_ACCESS_TOKEN absent (jeton public Mapbox, « pk. ») : pas de carte en relief à photographier."
+            exit 1
+          fi
+          if [ -z "$ACCOUNT_HOST" ] && [[ "$HETZNER_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            ACCOUNT_HOST="${HETZNER_HOST//./-}.sslip.io"
+          fi
+          PROXY_HOST="${PROXY_HOST:-$ACCOUNT_HOST}"
+          token="${LIGNE_PROXY_TOKEN:-$(printf 'ligne-app:%s' "$PRIM_API_KEY" | shasum -a 256 | cut -c1-40)}"
+          echo "::add-mask::$token"
+          {
+            echo "LIGNE_PROXY_HOST = $PROXY_HOST"
+            echo "LIGNE_PROXY_TOKEN = $token"
+            echo "LIGNE_ACCOUNT_HOST = $ACCOUNT_HOST"
+            echo "LIGNE_MAPBOX_TOKEN = $MAPBOX_ACCESS_TOKEN"
+          } > Config/Secrets.xcconfig
+          echo "Serveur de l'app : $ACCOUNT_HOST"
+
+      - name: Générer le projet Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Démarrer le simulateur
+        run: |
+          simulator=$(xcrun simctl list runtimes available -j | python3 scripts/captures.py simulateur)
+          runtime=${simulator% *}
+          devicetype=${simulator#* }
+          udid=$(xcrun simctl create "Carte" "$devicetype" "$runtime")
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl ui "$udid" appearance dark
+          echo "Simulateur : $devicetype, $runtime"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Photographier la carte
+        run: |
+          xcodebuild test \
+            -project Ligne.xcodeproj \
+            -scheme Captures \
+            -destination "id=$SIM_UDID" \
+            -only-testing:LigneUITests/CarteCapturesTests \
+            -testLanguage fr \
+            -testRegion FR \
+            -resultBundlePath "$RUNNER_TEMP/Carte.xcresult"
+
+      - name: Ranger les photos
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/Carte.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Carte.xcresult" --output-path "$RUNNER_TEMP/pieces"
+            python3 scripts/captures.py carte "$RUNNER_TEMP/pieces" "$RUNNER_TEMP/carte" || true
+          fi
+
+      - name: Garder les photos (artefact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: carte
+          path: ${{ runner.temp }}/carte
+          if-no-files-found: warn
+
+      - name: Nettoyer
+        if: always()
+        run: rm -f Config/Secrets.xcconfig
 
   # Lancement manuel avec « sonde » : réponses brutes de PRIM pour quelques gares, en artefact (aucun déploiement).
   sonde:

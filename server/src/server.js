@@ -13,6 +13,7 @@ import { loadLineColors } from './opendata.js';
 import { InfoTrafic } from './trafic.js';
 import { PlanB } from './planb.js';
 import { startVehicleService } from './vehicles-service.js';
+import { Weather } from './weather.js';
 import { STATS_RETENTION } from './usage.js';
 
 function env(name, fallback = null) {
@@ -76,6 +77,9 @@ const vehicles = env('PRIM_API_KEY') && env('VEHICLES') !== 'off'
   })
   : null;
 
+// La météo de Paris pour la carte en relief (Open-Meteo, gardée 10 minutes).
+const weather = new Weather({ log });
+
 const handle = createApp({
   store,
   apple,
@@ -83,6 +87,7 @@ const handle = createApp({
   relay,
   vehicles,
   traffic,
+  weather,
   config: {
     sessionDays: Number(env('SESSION_DAYS', '180')),
     trustProxy: env('TRUST_PROXY') === '1',

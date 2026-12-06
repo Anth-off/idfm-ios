@@ -15,13 +15,17 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: $(LIGNE_TEAM_ID)
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.2"
+    MARKETING_VERSION: "1.3"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
 
 packages:
   LigneCore:
     path: Packages/LigneCore
+  # La carte en relief (bâtiments, arbres, véhicules en 3D, jour et nuit, météo).
+  MapboxMaps:
+    url: https://github.com/mapbox/mapbox-maps-ios.git
+    exactVersion: 11.26.0
 
 targets:
   Ligne:
@@ -29,9 +33,18 @@ targets:
     platform: iOS
     sources:
       - path: Ligne
+        excludes:
+          - "Map/Modeles"
+          - "Map/Modeles/**"
+      # Les modèles 3D des véhicules (glTF binaire), copiés tels quels dans le dossier Modeles de l'app.
+      - path: Ligne/Map/Modeles
+        type: folder
+        buildPhase: resources
       - path: Shared
     dependencies:
       - package: LigneCore
+      - package: MapboxMaps
+        product: MapboxMaps
       - target: LigneWidgets
     info:
       path: Ligne/Info.plist
@@ -69,6 +82,8 @@ targets:
         LignePrimKey: $(LIGNE_PRIM_KEY)
         LigneAccountHost: $(LIGNE_ACCOUNT_HOST)
         LigneAdminToken: $(LIGNE_ADMIN_TOKEN)
+        # Jeton public Mapbox (pk.…) ; vide : l'onglet Carte garde Apple Plans.
+        MBXAccessToken: $(LIGNE_MAPBOX_TOKEN)
     entitlements:
       path: Ligne/Ligne.entitlements
       properties:

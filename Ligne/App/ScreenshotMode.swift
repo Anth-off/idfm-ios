@@ -15,10 +15,18 @@ enum ScreenshotMode {
         return Scene(rawValue: arguments[index + 1])
     }()
 
-    static var isActive: Bool { scene != nil }
+    static var isActive: Bool {
+        #if DEBUG
+        if MapCaptureMode.isActive { return true }
+        #endif
+        return scene != nil
+    }
 
     /// Onglet ouvert au lancement.
     static var initialTab: Int {
+        #if DEBUG
+        if MapCaptureMode.isActive { return 4 }
+        #endif
         switch scene {
         case .history, .stats: return 1
         case .traffic: return 2
@@ -33,6 +41,13 @@ enum ScreenshotMode {
         defaults.set(true, forKey: WelcomeView.seenKey)
         defaults.set(WhatsNewView.version, forKey: WhatsNewView.seenKey)
         defaults.set(true, forKey: "calendar.offered")
+        #if DEBUG
+        // Photos de la carte en relief : les vraies données, pas la démo.
+        if MapCaptureMode.isActive {
+            MapCaptureMode.prepare()
+            return
+        }
+        #endif
         if !model.forceDemo { model.forceDemo = true }
         model.origin = DemoService.oberkampf
         model.destination = DemoService.laDefense

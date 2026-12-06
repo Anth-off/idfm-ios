@@ -558,6 +558,10 @@ export class VehicleTracker {
     if (!future.length) return null;
     const first = future[0];
     const behind = last && last.t <= now && !upcoming.some((c) => c.key === last.key) ? withStop({ ...last, past: true }) : null;
+    // L'arrêt d'où il vient (pour la fiche : « parti de … ») : le dernier passé de la course, ou celui gardé en mémoire.
+    const passed = upcoming.filter((c) => c.t < next.t);
+    const from = passed.length ? passed[passed.length - 1] : (last && last.t <= now ? last : null);
+    const fromName = from ? network.stops.get(code)?.get(from.key)?.name ?? '' : '';
     const room = behind?.stop?.on?.length ? 0 : ((SPEEDS[line.mode] ?? 6) * Math.max(0, first.t - now)) / 1000;
     // Le sens : vers le terminus de la course (par son identifiant, puis par son nom), le plus sûr (la RATP mêle
     // parfois les prévisions de deux rames) ; sinon vers l'arrêt suivant.
@@ -636,6 +640,7 @@ export class VehicleTracker {
       next: first.stop.name,
       nextAt: Math.round(first.t / 1000),
       delay: first.aimed ? Math.round((first.t - first.aimed) / 1000) : null,
+      ...(fromName && from.key !== first.key ? { prev: { name: fromName, at: Math.round(from.t / 1000) } } : {}),
       t0,
       p,
       calls: upcoming.filter((c) => c.t >= next.t).slice(0, 12).map((c) => ({
@@ -894,6 +899,7 @@ export function vehicleDetail(snapshot, id, nowSec = Math.round(Date.now() / 100
     line: { id: vehicle.line, ...(line ?? {}) },
     dest: vehicle.dest,
     delay: vehicle.delay,
+    ...(vehicle.prev ? { prev: vehicle.prev } : {}),
     calls: vehicle.calls.map(({ name, at, delay }) => ({ name, at, delay })),
     ...(isObserved(vehicle, nowSec) ? { observed: vehicle.observed } : {}),
     ...(isCrowded(vehicle, nowSec) ? { crowd: vehicle.crowd } : {}),

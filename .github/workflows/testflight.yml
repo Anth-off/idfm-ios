@@ -134,6 +134,7 @@ jobs:
             -project Ligne.xcodeproj \
             -scheme Captures \
             -destination "id=$SIM_UDID" \
+            -only-testing:LigneUITests/CapturesTests \
             -testLanguage fr \
             -testRegion FR \
             -resultBundlePath "$RUNNER_TEMP/Captures.xcresult"
@@ -243,6 +244,8 @@ jobs:
           HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
           LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
           PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+          # Jeton public Mapbox (pk.…) : la carte en relief de l'onglet Carte ; absent, la carte reste Apple Plans.
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
         run: |
           prim_key=""
           token=""
@@ -284,7 +287,15 @@ jobs:
             echo "LIGNE_ACCOUNT_HOST = $ACCOUNT_HOST"
             echo "LIGNE_OUTILS = $outils"
             echo "LIGNE_ADMIN_TOKEN = $admin"
+            echo "LIGNE_MAPBOX_TOKEN = $MAPBOX_ACCESS_TOKEN"
           } > Config/Secrets.xcconfig
+          if [ -n "$MAPBOX_ACCESS_TOKEN" ]; then
+            echo "Carte : en relief (Mapbox)"
+            echo "CARTE=en relief (Mapbox)" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret MAPBOX_ACCESS_TOKEN absent : l'onglet Carte de ce build reste sur Apple Plans."
+            echo "CARTE=Apple Plans (pas de secret MAPBOX_ACCESS_TOKEN)" >> "$GITHUB_ENV"
+          fi
           echo "Version : $variante"
           echo "VARIANTE=$variante" >> "$GITHUB_ENV"
           if [ -n "$ACCOUNT_HOST" ]; then
@@ -390,6 +401,7 @@ jobs:
           {
             echo "### Build ${{ github.run_number }} envoyé : version $VARIANTE"
             echo "- App : \`$LIGNE_BUNDLE_ID\` · données : $DATA_MODE"
+            echo "- Carte : $CARTE"
             echo "- Groupe de test interne « Équipe Ligne » : reçoit ce build dès qu'Apple a fini de le traiter (souvent 10 à 30 minutes)."
             if [ "$APPSTORE" = true ]; then
               echo "- Une fois traité, il est choisi pour la version de l'App Store (job « Build traité »)."

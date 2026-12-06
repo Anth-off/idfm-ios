@@ -93,6 +93,18 @@ test('le dernier arrêt passé sert de départ à la réponse suivante', () => {
   const snapshot = tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[3, 240]])]), NOW + 90_000);
   const [lon] = positionAt(snapshot.vehicles[0], NOW / 1000 + 90);
   assert.ok(Math.abs(lon - (2.35 + 0.05 * (30 / 180))) < 0.002, `un sixième du chemin entre B et C (${lon})`);
+  // La fiche dit d'où il vient : B, passé à +60 s.
+  assert.deepEqual(vehicleDetail(snapshot, 'J1').prev, { name: 'B', at: NOW / 1000 + 60 });
+});
+
+test('l\'arrêt d\'où vient le véhicule : celui qu\'il vient de quitter, sinon aucun', () => {
+  const tracker = new VehicleTracker(network());
+  // A est passé il y a 30 s (encore annoncé), B dans une minute.
+  const snapshot = tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[1, -30], [2, 60], [3, 240]])]), NOW);
+  assert.deepEqual(vehicleDetail(snapshot, 'J1').prev, { name: 'A', at: NOW / 1000 - 30 });
+  // Au départ du terminus : rien avant.
+  const first = new VehicleTracker(network()).update(siri([journey('J2', { id: 3, name: 'C' }, [[1, 30], [2, 150]])]), NOW);
+  assert.equal(vehicleDetail(first, 'J2')?.prev, undefined);
 });
 
 test('pas encore en service : rien sur la carte', () => {

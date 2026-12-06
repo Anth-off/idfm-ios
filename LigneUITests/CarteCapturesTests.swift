@@ -1,0 +1,42 @@
+import XCTest
+
+/// Photos de la carte en relief (Mapbox) au simulateur, sur les vraies données : lancées à la demande par la CI
+/// (« carte »), pour voir le rendu sans iPhone. Elles ne font pas partie des captures de l'App Store.
+final class CarteCapturesTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = true
+    }
+
+    func testCarte() {
+        // Le premier lancement charge les tuiles et les modèles : il attend plus longtemps.
+        capture("chatelet-jour", wait: 18)
+        capture("chatelet-nuit", wait: 12)
+        capture("gare-de-lyon-pluie", wait: 12)
+        capture("defense-neige", wait: 12)
+        capture("seine-brume", wait: 12)
+        capture("gare-du-nord-fiche", wait: 16, again: 4)
+        capture("paris-nuit", wait: 12)
+        capture("a-plat", wait: 12)
+    }
+
+    /// Une photo après `wait` secondes ; avec `again`, une seconde quelques secondes plus tard (les véhicules avancent).
+    private func capture(_ name: String, wait: TimeInterval, again: TimeInterval? = nil) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-carte", name, "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
+        app.launch()
+        Thread.sleep(forTimeInterval: wait)
+        attach("carte-\(name)")
+        if let again {
+            Thread.sleep(forTimeInterval: again)
+            attach("carte-\(name)-suite")
+        }
+        app.terminate()
+    }
+
+    private func attach(_ name: String) {
+        let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

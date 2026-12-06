@@ -30,4 +30,8 @@ LIGNE_OUTILS =
 // Clé du tableau de bord des statistiques (version TestFlight seulement ; vide dans la version App Store).
 LIGNE_ADMIN_TOKEN =
 
+// Jeton public Mapbox (commence par « pk. ») pour la carte en relief de l'onglet Carte. Vide : carte Apple Plans.
+// Le workflow TestFlight l'écrit dans Secrets.xcconfig depuis le secret MAPBOX_ACCESS_TOKEN.
+LIGNE_MAPBOX_TOKEN =
+
 #include? "Secrets.xcconfig"
