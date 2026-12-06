@@ -1,7 +1,8 @@
 // Sonde de la requête globale de PRIM (SIRI Estimated Timetable, tout le réseau en une réponse), demandée de
-// l'intérieur du serveur avec sa clé : avec et sans `LineRef=ALL`, le statut, la taille, les courses, les lignes, le
-// quota qui reste, et les heures données aux arrêts (arrivée, départ : le temps d'arrêt en gare). Deux requêtes ; rien
-// de secret n'est écrit. Sur le serveur, sans même que ce fichier y soit déployé :
+// l'intérieur du serveur avec sa clé, comme la carte en temps réel (`LineRef=ALL` : sans lui, PRIM répond vide depuis
+// décembre 2026) : le statut, la taille, les courses, les lignes, le quota qui reste, et les heures données aux arrêts
+// (arrivée, départ : le temps d'arrêt en gare). Une requête ; rien de secret n'est écrit. Sur le serveur, sans même
+// que ce fichier y soit déployé :
 //   docker compose exec -T api node --input-type=module - < src/sonde-globale.js
 const BASE = 'https://prim.iledefrance-mobilites.fr/marketplace/estimated-timetable';
 const key = process.env.PRIM_API_KEY || '';
@@ -135,6 +136,5 @@ async function probe(label, url) {
 if (!key) {
   console.log('- Requête globale de PRIM : pas de clé PRIM sur le serveur');
 } else {
-  await probe('Requête globale avec LineRef=ALL', `${BASE}?LineRef=ALL`);
-  await probe('Requête globale sans paramètre (celle du serveur aujourd\'hui)', BASE);
+  await probe('Requête globale (LineRef=ALL)', `${BASE}?LineRef=ALL`);
 }
