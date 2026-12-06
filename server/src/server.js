@@ -44,10 +44,14 @@ const prim = new Prim({
     fetch: (url, init) => relay.handle(new Request(url, { headers: init?.headers })),
   } : {}),
 });
+// Les notifications (alertes, Live Activity du véhicule suivi) : la clé APNs (.p8) de l'équipe, sinon celle de
+// « Sign in with Apple » si elle a aussi le service APNs.
+const pushKeyFile = env('APPLE_PUSH_KEY_FILE');
+const pushKey = env('APPLE_PUSH_KEY') ?? (pushKeyFile ? readFileSync(pushKeyFile, 'utf8') : null);
 const push = new APNs({
   teamId: env('APPLE_TEAM_ID'),
-  keyId: env('APPLE_PUSH_KEY_ID') ?? env('APPLE_KEY_ID'),
-  privateKey: env('APPLE_PUSH_KEY') ?? privateKey,
+  keyId: pushKey ? env('APPLE_PUSH_KEY_ID') : (env('APPLE_PUSH_KEY_ID') ?? env('APPLE_KEY_ID')),
+  privateKey: pushKey ?? privateKey,
   topic: clientIds[0],
 });
 // Info trafic de toutes les lignes, bus compris (PRIM « Info trafic », une requête toutes les 2 minutes) : pour l'onglet

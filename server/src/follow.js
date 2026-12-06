@@ -3,8 +3,12 @@
 // dès qu'ils changent, puis ferme la Live Activity au terminus. Sans compte ; rien n'est écrit sur disque : un jeton
 // n'est gardé que le temps du suivi (3 heures au plus). Après un redémarrage du serveur, l'app redonne son jeton.
 
-/** Un arrêt dont l'heure est passée depuis plus de 30 s est derrière le véhicule (comme dans l'app). */
+/**
+ * Un arrêt est derrière le véhicule une fois quitté : à son départ quand il y reste à quai (son arrivée est connue à
+ * part), sinon 30 s après son heure de passage (comme dans l'app).
+ */
 const BEHIND = 30;
+const isBehind = (call, nowSec) => call.at <= (Number.isFinite(call.arr) ? nowSec : nowSec - BEHIND);
 
 /**
  * Ce qu'affiche la Live Activity, d'après le détail du véhicule (`vehicleDetail`) : les mêmes règles que la fiche de
@@ -12,18 +16,22 @@ const BEHIND = 30;
  */
 export function activityState(detail, nowSec) {
   const calls = (detail?.calls ?? []).filter((call) => call && typeof call.name === 'string' && Number.isFinite(call.at));
-  const ahead = calls.filter((call) => call.at > nowSec - BEHIND);
-  const passed = calls.filter((call) => call.at <= nowSec - BEHIND).at(-1) ?? null;
+  const ahead = calls.filter((call) => !isBehind(call, nowSec));
+  const passed = calls.filter((call) => isBehind(call, nowSec)).at(-1) ?? null;
   const prev = detail?.prev && typeof detail.prev.name === 'string' && Number.isFinite(detail.prev.at) ? detail.prev : null;
   let previous = passed && passed.at >= (prev?.at ?? -Infinity) ? passed : prev;
   const next = ahead[0] ?? null;
   if (previous && next && previous.name === next.name) previous = null;
+  // À quai au prochain arrêt (arrivé, pas encore reparti ; au terminus d'où il part, en attendant son départ).
+  const docked = Boolean(next && Number.isFinite(next.arr) && next.arr <= nowSec);
   return {
     previous: previous?.name ?? null,
     previousAt: previous?.at ?? null,
     next: next?.name ?? null,
     // L'arrivée à quai quand le véhicule y reste (RER, trains), sinon l'heure de passage.
     nextAt: next ? (Number.isFinite(next.arr) ? next.arr : next.at) : null,
+    // À quai : l'heure de son départ.
+    departAt: docked ? next.at : null,
     later: ahead.slice(1, 3).map((call) => call.name),
     delay: Number.isFinite(detail?.delay) ? Math.round(detail.delay) : null,
     done: !next,
@@ -36,6 +44,7 @@ function stateKey(state) {
     state.previous, state.next, state.later, state.done,
     state.delay === null ? null : Math.round(state.delay / 60),
     state.nextAt === null ? null : Math.round(state.nextAt / 45),
+    state.departAt === null || state.departAt === undefined ? null : Math.round(state.departAt / 45),
   ]);
 }
 

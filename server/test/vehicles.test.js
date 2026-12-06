@@ -84,6 +84,8 @@ test('dans l\'autre sens, le véhicule suit le tracé vers l\'ouest', () => {
   const [after] = positionAt(vehicle, NOW / 1000 + 120);
   assert.ok(now > 2.35, `à l'est de B (${now})`);
   assert.ok(after < 2.35, `puis à l'ouest de B (${after})`);
+  // Le cap de la voie, dans le sens de la course : plein ouest.
+  assert.equal(queryVehicles(snapshot, { bbox: [2.2, 48.8, 2.5, 48.9], nowSec: NOW / 1000 }).vehicles[0].heading, 270);
 });
 
 test('le dernier arrêt passé sert de départ à la réponse suivante', () => {
@@ -177,6 +179,29 @@ test('au terminus de sa course, le véhicule reste à quai, même si le tracé c
     const [lon] = positionAt(vehicle, NOW / 1000 + seconds);
     assert.ok(Math.abs(lon - 2.35) < 0.0005, `au terminus B à +${seconds} s (${lon})`);
   }
+});
+
+test('au terminus d\'où il part : à quai jusqu\'au départ, le long de la voie', () => {
+  // Départ de A dans 5 minutes (heure de départ seule, comme le premier arrêt d'un RER), puis B et C.
+  const tracker = new VehicleTracker(network());
+  const snapshot = tracker.update(siri([
+    journeyTimes('O1', { id: 3, name: 'C' }, [[1, null, 300], [2, 420, 430], [3, 540, null]]),
+    journeyTimes('O2', { id: 11, name: 'A' }, [[13, null, 300], [12, 420, 430], [11, 540, null]]),
+  ]), NOW);
+  const east = snapshot.vehicles.find((v) => v.id === 'O1');
+  for (const seconds of [0, 150, 290]) {
+    const [lon] = positionAt(east, NOW / 1000 + seconds);
+    assert.ok(Math.abs(lon - 2.30) < 0.0005, `à quai à A à +${seconds} s (${lon})`);
+  }
+  // À quai depuis qu'il est montré (10 minutes avant son départ au plus) ; l'heure de départ ne change pas.
+  assert.deepEqual(vehicleDetail(snapshot, 'O1').calls[0], { name: 'A', at: NOW / 1000 + 300, arr: NOW / 1000 + 300 - 600, delay: null });
+  // Immobile, il est orienté le long de la voie, vers où il va : l'est pour l'un, l'ouest pour l'autre.
+  const bbox = [2.2, 48.8, 2.5, 48.9];
+  const served = Object.fromEntries(queryVehicles(snapshot, { bbox, nowSec: NOW / 1000 }).vehicles.map((v) => [v.id, v]));
+  assert.equal(served.O1.heading, 90);
+  assert.equal(served.O2.heading, 270);
+  // Un arrêt en cours de route n'a pas d'arrivée inventée.
+  assert.deepEqual(vehicleDetail(snapshot, 'O1').calls[1], { name: 'B', at: NOW / 1000 + 430, arr: NOW / 1000 + 420, delay: null });
 });
 
 test('pas encore en service : rien sur la carte', () => {

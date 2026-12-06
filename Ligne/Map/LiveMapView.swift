@@ -127,6 +127,7 @@ struct LiveMapView: View {
                 LiveVehicleCard(selection: selection, client: store.client,
                                 following: store.follow == .vehicle(selection.id),
                                 liveActivityOn: followed,
+                                followNotice: follow.notice,
                                 onCenter: { store.center(on: selection.id) },
                                 onStops: { stopsOf = selection },
                                 onClose: { select(nil) },

@@ -13,6 +13,8 @@ final class VehicleFollow {
 
     /// Le véhicule suivi (nil : aucun).
     private(set) var vehicleID: String?
+    /// Pourquoi le suivi demandé n'a pas pu démarrer, pour la fiche (quelques secondes) ; nil : rien à dire.
+    private(set) var notice: String?
 
     /// Le serveur de l'app (nil en démonstration ou sans serveur : rien ne mettrait la Live Activity à jour).
     @ObservationIgnored var client: VehicleClient?
@@ -50,6 +52,7 @@ final class VehicleFollow {
     private func start(_ selection: LiveMapSelection, detail: LiveVehicleDetail?) {
         guard canFollow else { return }
         stop()
+        notice = nil
         let line = selection.line.info
         let destination = detail.map(\.dest).flatMap { $0.isEmpty ? nil : $0 } ?? selection.vehicle.dest
         let attributes = VehicleActivityAttributes(
@@ -75,6 +78,16 @@ final class VehicleFollow {
             Statistiques.action("suivi-vehicule")
         } catch {
             // Refusée par iOS (trop de Live Activities en cours, ou désactivées) : rien n'est suivi.
+            tell(String(localized: "iOS n'a pas accepté le suivi sur l'écran verrouillé. Vérifiez que les Activités en direct sont autorisées pour Mon Réseau IDF dans Réglages."))
+        }
+    }
+
+    /// Un message sur la fiche, effacé au bout de 8 secondes.
+    private func tell(_ message: String) {
+        notice = message
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if self?.notice == message { self?.notice = nil }
         }
     }
 
@@ -151,8 +164,12 @@ final class VehicleFollow {
                 // Le serveur ne voit plus ce véhicule (arrivé, ou sorti des données) : la Live Activity se ferme.
                 self?.finish(activity)
             } catch FollowError.unavailable {
-                // Le serveur ne peut pas la tenir à jour : mieux vaut pas de Live Activity qu'une Live Activity figée.
-                if self?.activity?.id == activity.id { self?.stop() }
+                // Le serveur ne peut pas la tenir à jour : mieux vaut pas de Live Activity qu'une Live Activity figée,
+                // et le dire plutôt que de la faire disparaître sans un mot.
+                if self?.activity?.id == activity.id {
+                    self?.stop()
+                    self?.tell(String(localized: "Le suivi sur l'écran verrouillé n'est pas disponible pour le moment : le serveur ne peut pas encore le mettre à jour."))
+                }
             } catch {
                 // Serveur injoignable : la Live Activity garde son dernier état (« pas à jour » au bout de 10 minutes) ;
                 // nouvel essai au prochain retour dans l'app.
@@ -209,6 +226,8 @@ extension VehicleActivityAttributes.ContentState {
             next: next?.name,
             // L'arrivée à quai quand le véhicule y reste (RER, trains), comme le serveur.
             nextAt: next?.arrivesAt.timeIntervalSince1970,
+            // À quai (en gare, ou au terminus d'où il part) : l'heure de son départ.
+            departAt: progress.docked ? next?.at.timeIntervalSince1970 : nil,
             later: progress.upcoming.dropFirst().prefix(2).map(\.name),
             delay: delay,
             // Le terminus, c'est le serveur qui le dira : sans prochain arrêt connu, on attend sa première mise à jour.

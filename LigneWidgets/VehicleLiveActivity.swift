@@ -176,10 +176,18 @@ struct VehicleCountdown: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: size * 0.7, weight: .bold))
         } else {
-            Text("À quai")
-                .font(.system(size: compact ? size : size * 0.6, weight: .heavy).width(.condensed))
-                .foregroundStyle(Color(hex: "3DDC97"))
-                .lineLimit(1)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text("À quai")
+                    .font(.system(size: compact ? size : size * 0.6, weight: .heavy).width(.condensed))
+                    .foregroundStyle(Color(hex: "3DDC97"))
+                    .lineLimit(1)
+                // En gare, ou au terminus d'où il part : l'heure de son départ.
+                if !compact, let depart = state.departDate, depart > Date() {
+                    Text("départ \(depart, style: .time)")
+                        .font(.system(size: max(11, size * 0.4), weight: .semibold).monospacedDigit())
+                        .lineLimit(1)
+                }
+            }
         }
     }
 }
@@ -200,7 +208,8 @@ struct VehicleProgressBar: View {
             .progressViewStyle(.linear)
             .tint(tint)
         } else {
-            ProgressView(value: state.done ? 1 : 0)
+            // Au terminus (ou à quai à celui d'où il part, sans arrêt avant) : barre pleine.
+            ProgressView(value: state.done || state.docked(at: Date()) ? 1 : 0)
                 .progressViewStyle(.linear)
                 .tint(tint)
         }

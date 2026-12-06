@@ -377,6 +377,9 @@ public struct LiveVehicleProgress: Equatable, Sendable {
     /// La part du chemin faite entre l'arrêt d'où il vient et le prochain (0 à 1). Sans arrêt d'où il vient, estimée
     /// d'après le temps qu'il lui reste jusqu'au prochain ; nil sans prochain arrêt.
     public let fraction: Double?
+    /// À quai au prochain arrêt : arrivé, pas encore reparti (RER et trains en gare, ou au terminus d'où il part).
+    /// Son départ est alors `upcoming.first?.at`.
+    public let docked: Bool
 
     /// Un arrêt est derrière le véhicule une fois quitté : à son départ quand le véhicule y reste à quai (son arrivée
     /// est connue à part), sinon 30 s après son heure de passage.
@@ -403,8 +406,11 @@ public struct LiveVehicleProgress: Equatable, Sendable {
         if let first = ahead.first, previous?.name == first.name { previous = nil }
         self.previous = previous
         upcoming = Array(ahead.prefix(limit))
+        docked = ahead.first?.arrival.map { $0 <= now } ?? false
         if let next = ahead.first {
-            if let previous, next.arrivesAt > previous.at {
+            if docked {
+                fraction = 1
+            } else if let previous, next.arrivesAt > previous.at {
                 fraction = max(0, min(1, now.timeIntervalSince(previous.at) / next.arrivesAt.timeIntervalSince(previous.at)))
             } else {
                 // Sans arrêt d'où il vient : le trajet jusqu'au prochain dure à peu près autant que le suivant (2 min
@@ -422,11 +428,13 @@ public struct LiveVehicleProgress: Equatable, Sendable {
         }
     }
 
-    /// Le temps avant un passage, en peu de mots : « à quai » ou « 2 min » (au-delà d'une heure, l'heure seule
-    /// suffit, l'appelant l'affiche).
+    /// Le temps avant un passage, en peu de mots : « à quai » une fois l'heure venue, « à l'approche » dans les 30
+    /// dernières secondes, sinon « 2 min » (au-delà d'une heure, l'heure seule suffit, l'appelant l'affiche). Comme
+    /// la barre et la carte : le véhicule est à quai à l'heure d'arrivée, pas avant.
     public static func eta(_ date: Date, now: Date) -> String? {
         let seconds = date.timeIntervalSince(now)
-        if seconds < 30 { return tr("à quai") }
+        if seconds <= 0 { return tr("à quai") }
+        if seconds < 30 { return tr("à l'approche") }
         if seconds >= 3600 { return nil }
         return tr("%@ min", max(1, Int((seconds / 60).rounded())))
     }

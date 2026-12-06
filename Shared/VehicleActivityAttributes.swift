@@ -13,6 +13,8 @@ struct VehicleActivityAttributes: ActivityAttributes {
         /// Le prochain arrêt et l'heure d'arrivée prévue (temps réel).
         var next: String?
         var nextAt: Double?
+        /// À quai au prochain arrêt (arrivé, ou au terminus d'où il part) : l'heure de son départ ; nil sinon.
+        var departAt: Double?
         /// Les deux arrêts d'après.
         var later: [String]
         /// Retard en secondes (négatif : en avance) ; nil si inconnu.
@@ -20,11 +22,13 @@ struct VehicleActivityAttributes: ActivityAttributes {
         /// Au terminus (ou perdu de vue) : la Live Activity se ferme peu après.
         var done: Bool
 
-        init(previous: String?, previousAt: Double?, next: String?, nextAt: Double?, later: [String], delay: Int?, done: Bool) {
+        init(previous: String?, previousAt: Double?, next: String?, nextAt: Double?, departAt: Double? = nil,
+             later: [String], delay: Int?, done: Bool) {
             self.previous = previous
             self.previousAt = previousAt
             self.next = next
             self.nextAt = nextAt
+            self.departAt = departAt
             self.later = later
             self.delay = delay
             self.done = done
@@ -37,6 +41,7 @@ struct VehicleActivityAttributes: ActivityAttributes {
             previousAt = try container.decodeIfPresent(Double.self, forKey: .previousAt)
             next = try container.decodeIfPresent(String.self, forKey: .next)
             nextAt = try container.decodeIfPresent(Double.self, forKey: .nextAt)
+            departAt = try? container.decodeIfPresent(Double.self, forKey: .departAt)
             later = (try? container.decodeIfPresent([String].self, forKey: .later)) ?? []
             if let seconds = try? container.decodeIfPresent(Int.self, forKey: .delay) {
                 delay = seconds
@@ -48,6 +53,12 @@ struct VehicleActivityAttributes: ActivityAttributes {
 
         var previousDate: Date? { previousAt.map { Date(timeIntervalSince1970: $0) } }
         var nextDate: Date? { nextAt.map { Date(timeIntervalSince1970: $0) } }
+        var departDate: Date? { departAt.map { Date(timeIntervalSince1970: $0) } }
+        /// À quai au prochain arrêt, à l'instant `now` : arrivé, pas encore reparti.
+        func docked(at now: Date) -> Bool {
+            guard !done, let next = nextDate, next <= now else { return false }
+            return departDate.map { $0 > now } ?? true
+        }
     }
 
     var vehicleID: String

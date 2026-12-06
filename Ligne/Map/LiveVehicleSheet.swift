@@ -168,8 +168,12 @@ struct LiveVehicleSheet: View {
     }
 
     private func row(_ call: LiveVehicleDetail.Call, first: Bool, last: Bool, now: Date) -> some View {
-        // L'arrivée à quai quand le véhicule y reste (RER, trains), sinon l'heure de passage.
-        let date = Date(timeIntervalSince1970: TimeInterval(call.arr ?? call.at))
+        // L'arrivée à quai quand le véhicule y reste (RER, trains), sinon l'heure de passage ; une fois à quai (en gare,
+        // ou au terminus d'où il part), l'heure de son départ.
+        let arrival = call.arr.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+        let docked = arrival.map { $0 <= now } ?? false
+        let date = docked ? Date(timeIntervalSince1970: TimeInterval(call.at)) : (arrival ?? Date(timeIntervalSince1970: TimeInterval(call.at)))
+        let when = docked ? String(localized: "à quai · départ") : relative(date, now: now)
         let color = Color(hex: line.colorHex)
         return HStack(alignment: .center, spacing: 12) {
             ZStack {
@@ -192,14 +196,14 @@ struct LiveVehicleSheet: View {
                 Text(LigneFormat.time(date))
                     .font(.system(size: 15, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Theme.text)
-                Text(relative(date, now: now))
+                Text(when)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.muted)
+                    .foregroundStyle(docked ? Theme.live : Theme.muted)
             }
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(call.name), \(LigneFormat.time(date)), \(relative(date, now: now))")
+        .accessibilityLabel("\(call.name), \(LigneFormat.time(date)), \(when)")
     }
 
     private func relative(_ date: Date, now: Date) -> String {

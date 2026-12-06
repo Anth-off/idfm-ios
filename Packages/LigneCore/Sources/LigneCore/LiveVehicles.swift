@@ -84,8 +84,11 @@ public struct LiveVehicle: Codable, Identifiable, Hashable, Sendable {
     public var observed: LiveObservation?
     /// Affluence signalée à bord, sinon nil.
     public var crowd: ObservedVehicle.Crowd?
+    /// Le cap de la voie là où il est (degrés, 0 = nord), dans le sens de sa course : un véhicule qui ne bouge pas
+    /// (à quai, au terminus) est orienté ainsi. Nil d'un serveur plus ancien.
+    public var heading: Double?
 
-    public init(id: String, line: String, dest: String, next: String, nextAt: Int, delay: Int?, t0: Int, p: [Int]) {
+    public init(id: String, line: String, dest: String, next: String, nextAt: Int, delay: Int?, t0: Int, p: [Int], heading: Double? = nil) {
         self.id = id
         self.line = line
         self.dest = dest
@@ -94,6 +97,7 @@ public struct LiveVehicle: Codable, Identifiable, Hashable, Sendable {
         self.delay = delay
         self.t0 = t0
         self.p = p
+        self.heading = heading
     }
 
     public init(from decoder: Decoder) throws {
@@ -108,6 +112,7 @@ public struct LiveVehicle: Codable, Identifiable, Hashable, Sendable {
         p = try container.decode([Int].self, forKey: .p)
         observed = try? container.decode(LiveObservation.self, forKey: .observed)
         crowd = try? container.decode(ObservedVehicle.Crowd.self, forKey: .crowd)
+        heading = (try? container.decode(Double.self, forKey: .heading)).flatMap { $0.isFinite ? $0 : nil }
     }
 
     /// Les points de la trajectoire (un toutes les `step` secondes à partir de `t0`).

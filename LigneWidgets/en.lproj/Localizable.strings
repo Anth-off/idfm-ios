@@ -13,3 +13,4 @@
 "+%lld min" = "+%lld min";
 "%lld min d'avance" = "%lld min early";
 "À l'heure" = "On time";
+"départ %@" = "departs %@";

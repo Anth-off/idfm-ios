@@ -153,8 +153,8 @@ export class Part {
     return hits;
   }
 
-  /** [lon, lat] du point à `s` mètres du début du tracé. */
-  at(s) {
+  /** [x, y] (mètres) du point à `s` mètres du début du tracé. */
+  xy(s) {
     const cum = this.cum;
     const clamped = Math.max(0, Math.min(this.length, s));
     let low = 0;
@@ -166,9 +166,31 @@ export class Part {
     }
     const span = cum[high] - cum[low];
     const t = span > 0 ? (clamped - cum[low]) / span : 0;
-    const x = this.x[low] + t * (this.x[high] - this.x[low]);
-    const y = this.y[low] + t * (this.y[high] - this.y[low]);
+    return [this.x[low] + t * (this.x[high] - this.x[low]), this.y[low] + t * (this.y[high] - this.y[low])];
+  }
+
+  /** [lon, lat] du point à `s` mètres du début du tracé. */
+  at(s) {
+    const [x, y] = this.xy(s);
     return [x / KX, y / KY];
+  }
+
+  /**
+   * Le cap du tracé à `s` (degrés depuis le nord, sens horaire), dans le sens où il avance : celui d'un véhicule
+   * arrêté à cet endroit (à quai, au terminus), le long de la voie. Aux bouts du tracé, d'après ses derniers mètres.
+   */
+  bearing(s, span = 15) {
+    if (!(this.length > 1)) return null;
+    let from = Math.max(0, s - span);
+    let to = Math.min(this.length, s + span);
+    if (to - from < span) {
+      if (from <= 0) to = Math.min(this.length, 2 * span);
+      else from = Math.max(0, this.length - 2 * span);
+    }
+    const [ax, ay] = this.xy(from);
+    const [bx, by] = this.xy(to);
+    if (Math.hypot(bx - ax, by - ay) < 0.5) return null;
+    return Math.round(((Math.atan2(bx - ax, by - ay) * 180) / Math.PI + 360) % 360) % 360;
   }
 }
 
@@ -274,6 +296,8 @@ function callTime(call) {
 export const DWELL = { metro: 20_000, tram: 20_000 };
 /** Au-delà, l'écart entre l'arrivée et le départ n'est pas un arrêt en station (erreur de données) : ignoré. */
 const MAX_DWELL = 30 * 60_000;
+/** Au terminus d'où il part, un véhicule attend à quai au plus 10 minutes avant son départ (il n'est pas montré avant). */
+const ORIGIN_WAIT = 600_000;
 
 /**
  * L'arrivée et le départ (ms) d'un passage dont `t` est l'heure (départ, sinon arrivée) : les heures estimées quand
@@ -345,15 +369,21 @@ function tAt(points, s, speed) {
   return last.t + ((s - last.s) / speed) * 1000;
 }
 
-/** La trajectoire : une position toutes les 10 s pendant 3 minutes, à partir de maintenant. */
+/**
+ * La trajectoire : une position toutes les 10 s pendant 3 minutes, à partir de maintenant, et le cap de la voie à
+ * chacune (`h`, dans le sens de la course) : l'app oriente ainsi un véhicule qui ne bouge pas (à quai, au terminus).
+ */
 function sampleTrack(part, points, now) {
   const t0 = Math.floor(now / 1000 / STEP) * STEP;
   const p = [];
+  const h = [];
   for (let k = 0; k * STEP <= HORIZON; k++) {
-    const [lon, lat] = part.at(sAt(points, (t0 + k * STEP) * 1000));
+    const s = sAt(points, (t0 + k * STEP) * 1000);
+    const [lon, lat] = part.at(s);
     p.push(Math.round(lon * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5);
+    h.push(part.bearing(s));
   }
-  return { t0, p };
+  return { t0, p, h };
 }
 
 const slotFormat = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'short', hour: '2-digit', hourCycle: 'h23' });
@@ -589,7 +619,7 @@ export class VehicleTracker {
     if (index < 0) index = upcoming.length - 1;
     const next = upcoming[index];
     // Pas encore en service : départ du terminus dans plus de 10 minutes, ou premier passage dans plus de 20.
-    if (next.origin && next.t - now > 600_000) return null;
+    if (next.origin && next.t - now > ORIGIN_WAIT) return null;
     if (next.arr - now > 1_200_000) return null;
 
     const withStop = (a) => ({ ...a, stop: network.stop(code, a.key) });
@@ -647,6 +677,7 @@ export class VehicleTracker {
       stopAt(hit.s, anchor);
       lastAnchor = anchor;
     }
+    let waiting = false;
     if (points[0].t > now) {
       // Pas de dernier arrêt connu : on remonte le tracé depuis le prochain arrêt, à la vitesse de la course
       // (d'après les deux prochains passages) ou à une vitesse typique. Au terminus, le véhicule attend à quai.
@@ -659,7 +690,9 @@ export class VehicleTracker {
         break;
       }
       if (next.origin) {
+        // Au terminus d'où il part : il attend à quai jusqu'à son départ.
         points.unshift({ s: a.s, t: now });
+        if (first.key === next.key) waiting = true;
       } else {
         const back = (speed * (a.t - now)) / 1000;
         if (back > a.s) {
@@ -693,7 +726,7 @@ export class VehicleTracker {
     }
 
     // La trajectoire : une position toutes les 10 s pendant 3 minutes.
-    const { t0, p } = sampleTrack(part, points, now);
+    const { t0, p, h } = sampleTrack(part, points, now);
     const vehicle = {
       id,
       line: code,
@@ -706,14 +739,19 @@ export class VehicleTracker {
       ...(fromName && from.key !== first.key ? { prev: { name: fromName, at: Math.round((from.dep ?? from.t) / 1000) } } : {}),
       t0,
       p,
-      // `at` : le départ (l'heure des horaires) ; `arr` : l'arrivée à quai, quand il y reste (RER, trains).
-      calls: upcoming.slice(index, index + 12).map((c) => ({
-        key: c.key,
-        name: network.stops.get(code)?.get(c.key)?.name ?? '',
-        at: Math.round(c.t / 1000),
-        ...(Math.round(c.arr / 1000) < Math.round(c.t / 1000) ? { arr: Math.round(c.arr / 1000) } : {}),
-        delay: c.aimed ? Math.round((c.t - c.aimed) / 1000) : null,
-      })),
+      h,
+      // `at` : le départ (l'heure des horaires) ; `arr` : l'arrivée à quai, quand il y reste (RER, trains). Au
+      // terminus d'où il part, il est à quai depuis qu'il est montré (10 minutes avant son départ au plus).
+      calls: upcoming.slice(index, index + 12).map((c) => {
+        const arr = waiting && c === next ? c.t - ORIGIN_WAIT : c.arr;
+        return {
+          key: c.key,
+          name: network.stops.get(code)?.get(c.key)?.name ?? '',
+          at: Math.round(c.t / 1000),
+          ...(Math.round(arr / 1000) < Math.round(c.t / 1000) ? { arr: Math.round(arr / 1000) } : {}),
+          delay: c.aimed ? Math.round((c.t - c.aimed) / 1000) : null,
+        };
+      }),
     };
     return { vehicle, part: chosen.part, points };
   }
@@ -837,7 +875,7 @@ export class VehicleTracker {
       if (point.s <= s + 1) continue;
       points.push({ s: point.s, t: Math.max(points[points.length - 1].t, point.t + shift) });
     }
-    const { t0, p } = sampleTrack(part, points, now);
+    const { t0, p, h } = sampleTrack(part, points, now);
     // Les arrêts que les horaires lui faisaient atteindre après cet endroit sont décalés ; `was` garde l'heure
     // annoncée, pour retrouver ces passages dans les horaires de l'app.
     const modelAt = observation.at - shift;
@@ -859,6 +897,7 @@ export class VehicleTracker {
       delay: base.delay === null ? null : Math.round(base.delay + shift / 1000),
       t0,
       p,
+      h,
       calls,
       observed: { at: Math.round(observation.at / 1000), shift: Math.round(shift / 1000) },
     };
@@ -920,6 +959,8 @@ export function queryVehicles(snapshot, { bbox, modes = null, nowSec = Math.roun
       delay: vehicle.delay,
       t0: vehicle.t0 + skip * STEP,
       p: encodeTrack(vehicle.p.slice(skip * 2, end * 2)),
+      // Le cap de la voie là où il est (sens de la course) : l'app oriente ainsi un véhicule qui ne bouge pas.
+      ...(Number.isFinite(vehicle.h?.[skip]) ? { heading: vehicle.h[skip] } : {}),
       // Position réelle : recalé sur le GPS d'un voyageur à bord il y a moins de 3 minutes.
       ...(isObserved(vehicle, nowSec) ? { observed: vehicle.observed } : {}),
       ...(isCrowded(vehicle, nowSec) ? { crowd: vehicle.crowd } : {}),

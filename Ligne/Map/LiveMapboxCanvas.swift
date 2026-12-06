@@ -415,7 +415,8 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
                 entries[vehicle.id] = entry
                 imageSources[entry.badgeID] = (line, vehicle.observed != nil)
             } else {
-                let entry = Entry(vehicle: vehicle, line: line, track: track, heading: track.heading(at: now) ?? 0, now: now)
+                // Immobile (à quai, au terminus) : le cap de la voie donné par le serveur, pas le nord.
+                let entry = Entry(vehicle: vehicle, line: line, track: track, heading: track.heading(at: now) ?? vehicle.heading ?? 0, now: now)
                 entries[vehicle.id] = entry
                 imageSources[entry.badgeID] = (line, vehicle.observed != nil)
             }
@@ -551,7 +552,9 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
                 if id != selectedID { stale.append(id) }
                 continue
             }
-            var heading = entry.track.smoothHeading(at: now) ?? entry.heading
+            // À l'arrêt pendant toute la trajectoire : le long de la voie, dans le sens de la course (cap du serveur),
+            // sinon le dernier cap connu.
+            var heading = entry.track.smoothHeading(at: now) ?? entry.vehicle.heading ?? entry.heading
             let blend = now.timeIntervalSince(entry.updatedAt) / Self.blendDuration
             if blend < 1, let previous = entry.previous, let old = previous.smoothPosition(at: now) {
                 let t = blend * blend * (3 - 2 * blend)

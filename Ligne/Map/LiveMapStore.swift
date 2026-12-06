@@ -190,6 +190,11 @@ final class LiveMapStore {
     /// Appelé par la carte à la fin de chaque déplacement.
     func regionChanged(_ region: LiveMapRegion) {
         self.region = region
+        // Le nombre affiché suit la carte tout de suite (après un zoom, la réponse couvre encore l'ancienne zone).
+        if case .live(let shown, let truncated) = status {
+            let count = Self.visibleCount(response, in: region)
+            if count != shown { status = .live(count: count, truncated: truncated) }
+        }
         // Une demande en cours couvre déjà cette zone : la laisser aboutir. La relancer à chaque redite de la carte
         // (au repos, fin d'un geste) pouvait l'annuler sans fin : « Chargement des véhicules… » restait affiché.
         if let flight = inFlight, flight.sequence == sequence {
@@ -287,12 +292,28 @@ final class LiveMapStore {
             guard request == sequence, !Task.isCancelled else { return }
             lastQuery = (box, modes, Date(), response.truncated)
             publish(response)
-            status = .live(count: response.vehicles.count, truncated: response.truncated)
+            status = .live(count: Self.visibleCount(response, in: region), truncated: response.truncated)
         } catch {
             // Une demande remplacée par une plus récente n'est pas une panne.
             guard request == sequence, !Task.isCancelled else { return }
             status = .failed((error as? LocalizedError)?.errorDescription ?? "La carte en temps réel est indisponible pour le moment.")
         }
+    }
+
+    /// Les véhicules de la réponse qui sont maintenant dans la partie visible de la carte : la réponse couvre une zone
+    /// un peu plus grande (et, juste après un zoom, toute l'ancienne).
+    static func visibleCount(_ response: LiveVehicles, in region: LiveMapRegion, now: Date = Date()) -> Int {
+        let visible = LiveMapPolicy.box(latitude: region.center.latitude, longitude: region.center.longitude,
+                                        latitudeSpan: region.latitudeSpan, longitudeSpan: region.longitudeSpan, margin: 0)
+        var count = 0
+        for vehicle in response.vehicles {
+            guard let position = LiveTrack(vehicle: vehicle, step: response.step).position(at: now) else { continue }
+            if position.longitude >= visible.west, position.longitude <= visible.east,
+               position.latitude >= visible.south, position.latitude <= visible.north {
+                count += 1
+            }
+        }
+        return count
     }
 
     private func publish(_ response: LiveVehicles) {

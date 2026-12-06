@@ -723,6 +723,10 @@
 "Puis" = "Then";
 "Suivi en cours" = "Tracking";
 "Suivre sur l'écran verrouillé" = "Track on the Lock Screen";
+"Le suivi sur l'écran verrouillé n'est pas disponible pour le moment : le serveur ne peut pas encore le mettre à jour." = "Lock Screen tracking isn't available right now: the server can't update it yet.";
+"iOS n'a pas accepté le suivi sur l'écran verrouillé. Vérifiez que les Activités en direct sont autorisées pour Mon Réseau IDF dans Réglages." = "iOS didn't allow Lock Screen tracking. Check that Live Activities are allowed for Mon Réseau IDF in Settings.";
+"départ %@" = "departs %@";
+"à quai · départ" = "at platform · departs";
 "Arrêter le suivi sur l'écran verrouillé" = "Stop tracking on the Lock Screen";
 "Prochain arrêt, retard et arrivée sur l'écran verrouillé et dans la Dynamic Island" = "Next stop, delay and arrival on the Lock Screen and in the Dynamic Island";
 "Arrêts" = "Stops";

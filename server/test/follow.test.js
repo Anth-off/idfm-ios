@@ -25,7 +25,7 @@ function detail({ delay = 60, prev = { name: "Place d'Italie", at: T0 - 60 } } =
 
 test('suivi : ce qu\'affiche la Live Activity, comme la fiche de l\'app', () => {
   assert.deepEqual(activityState(detail(), T0), {
-    previous: "Place d'Italie", previousAt: T0 - 60, next: 'Tolbiac', nextAt: T0 + 60,
+    previous: "Place d'Italie", previousAt: T0 - 60, next: 'Tolbiac', nextAt: T0 + 60, departAt: null,
     later: ['Maison Blanche', "Porte d'Italie"], delay: 60, done: false,
   });
   // Tolbiac passé depuis plus de 30 s : c'est d'où il vient.
@@ -38,7 +38,19 @@ test('suivi : ce qu\'affiche la Live Activity, comme la fiche de l\'app', () => 
   const rer = detail();
   rer.calls[0] = { ...rer.calls[0], arr: T0 + 20 };
   assert.equal(activityState(rer, T0).nextAt, T0 + 20);
+  assert.equal(activityState(rer, T0).departAt, null, 'pas encore arrivé');
   assert.equal(activityState(rer, T0 + 40).next, 'Tolbiac', 'à quai jusqu\'à son départ');
+  assert.equal(activityState(rer, T0 + 40).departAt, T0 + 60, 'à quai : l\'heure de son départ');
+  // Reparti : l'arrêt est derrière lui dès son départ (son arrivée était connue à part).
+  assert.equal(activityState(rer, T0 + 61).next, 'Maison Blanche');
+  assert.equal(activityState(rer, T0 + 61).previous, 'Tolbiac');
+  // Au terminus d'où il part : à quai en attendant son départ.
+  const origin = detail({ prev: null });
+  origin.calls[0] = { ...origin.calls[0], arr: T0 + 60 - 600 };
+  const waiting = activityState(origin, T0);
+  assert.equal(waiting.next, 'Tolbiac');
+  assert.equal(waiting.previous, null);
+  assert.equal(waiting.departAt, T0 + 60);
   // Plus aucun arrêt devant : terminus.
   const end = activityState(detail(), T0 + 400);
   assert.equal(end.done, true);

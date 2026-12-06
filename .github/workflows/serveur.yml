@@ -52,6 +52,10 @@ jobs:
       APPLE_TEAM_ID: ${{ vars.LIGNE_TEAM_ID || '9P86WD9PWT' }}
       APPLE_KEY_ID: ${{ vars.APPLE_SIGNIN_KEY_ID }}
       APPLE_KEY_P8: ${{ secrets.APPLE_SIGNIN_KEY_P8 }}
+      # Clé des notifications Apple (APNs, fichier AuthKey_XXXXXXXXXX.p8 du compte développeur) et son identifiant
+      # (les 10 caractères XXXXXXXXXX) : Live Activity du véhicule suivi et alertes poussées.
+      APNS_KEY_P8: ${{ secrets.APNS_KEY_P8 }}
+      APNS_KEY_ID: ${{ secrets.APNS_KEY_ID || vars.APNS_KEY_ID }}
       PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
       LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
       # Requêtes PRIM par jour pour le site web (le reste du quota reste à l'app iPhone) ; 500 si vide.
@@ -155,10 +159,14 @@ jobs:
               # Clé du tableau de bord des statistiques : la même que celle donnée à la version TestFlight seulement.
               echo "ADMIN_TOKEN=$(printf 'ligne-admin:%s' "$PRIM_API_KEY" | sha256sum | cut -c1-40)"
             fi
+            if [ -n "$APPLE_TEAM_ID" ]; then echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"; fi
             if [ -n "$APPLE_KEY_P8" ] && [ -n "$APPLE_KEY_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then
-              echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
               echo "APPLE_KEY_ID=$APPLE_KEY_ID"
               echo "APPLE_PRIVATE_KEY_FILE=/run/secrets/AuthKey.p8"
+            fi
+            if [ -n "$APNS_KEY_P8" ] && [ -n "$APNS_KEY_ID" ]; then
+              echo "APPLE_PUSH_KEY_ID=$(printf '%s' "$APNS_KEY_ID" | tr -d '[:space:]')"
+              echo "APPLE_PUSH_KEY_FILE=/run/secrets/ApnsKey.p8"
             fi
           } | $SSH "cat > $DIR/.env && chmod 600 $DIR/.env"
           if [ -n "$APPLE_KEY_P8" ] && [ -n "$APPLE_KEY_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then
@@ -166,6 +174,22 @@ jobs:
             echo "Clé « Sign in with Apple » installée : la suppression de compte révoquera l'accès Apple."
           else
             echo "::notice::Pas de clé « Sign in with Apple » (secret APPLE_SIGNIN_KEY_P8 + variables APPLE_SIGNIN_KEY_ID et LIGNE_TEAM_ID) : la connexion marche, la révocation à la suppression non."
+          fi
+          # La clé des notifications Apple : vérifiée (une clé privée lisible), puis installée à côté de l'autre.
+          if [ -n "$APNS_KEY_P8" ] && [ -n "$APNS_KEY_ID" ]; then
+            # Remise en forme d'un collage abîmé (une seule ligne, sans BEGIN/END, fins de ligne Windows…).
+            python3 -c 'import os, sys; sys.path.insert(0, "scripts"); from normalize_p8 import normalize; open(sys.argv[1], "w").write(normalize(os.environ["APNS_KEY_P8"]) or "")' "$RUNNER_TEMP/apns.p8"
+            chmod 600 "$RUNNER_TEMP/apns.p8"
+            if ! openssl pkey -in "$RUNNER_TEMP/apns.p8" -noout 2>/dev/null; then
+              echo "::error::Le secret APNS_KEY_P8 n'est pas une clé lisible : collez tout le contenu du fichier AuthKey_….p8, lignes BEGIN et END comprises."
+              rm -f "$RUNNER_TEMP/apns.p8"
+              exit 1
+            fi
+            $SSH "cat > $DIR/secrets/ApnsKey.p8 && chown 1000:1000 $DIR/secrets/ApnsKey.p8 && chmod 600 $DIR/secrets/ApnsKey.p8" < "$RUNNER_TEMP/apns.p8"
+            rm -f "$RUNNER_TEMP/apns.p8"
+            echo "Clé des notifications Apple installée : Live Activity du véhicule suivi et alertes poussées."
+          else
+            echo "::notice::Pas de clé des notifications Apple (secrets APNS_KEY_P8 et APNS_KEY_ID) : la Live Activity du véhicule suivi ne peut pas être mise à jour."
           fi
 
       - name: Démarrer

@@ -11,6 +11,8 @@ struct LiveVehicleCard: View {
     let following: Bool
     /// Le véhicule est suivi sur l'écran verrouillé et dans la Dynamic Island.
     var liveActivityOn = false
+    /// Pourquoi le suivi sur l'écran verrouillé n'a pas pu démarrer (nil : rien à dire).
+    var followNotice: String?
     var onCenter: () -> Void
     var onStops: () -> Void
     var onClose: () -> Void
@@ -41,7 +43,15 @@ struct LiveVehicleCard: View {
                 }
             }
             actions
+            if let followNotice {
+                Label(followNotice, systemImage: "exclamationmark.circle")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: followNotice)
         .padding(16)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .background(Theme.background.opacity(0.55), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
@@ -182,7 +192,8 @@ struct LiveVehicleCard: View {
                                 .font(.system(size: 14, weight: .bold).monospacedDigit())
                                 .foregroundStyle(Theme.live)
                         }
-                        Text(LigneFormat.time(next.arrivesAt))
+                        // À quai (en gare, ou au terminus d'où il part) : l'heure de son départ.
+                        Text(progress.docked ? String(localized: "départ \(LigneFormat.time(next.at))") : LigneFormat.time(next.arrivesAt))
                             .font(.system(size: 13, weight: .semibold).monospacedDigit())
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -199,6 +210,7 @@ struct LiveVehicleCard: View {
         if let next = progress.upcoming.first {
             let eta = LiveVehicleProgress.eta(next.arrivesAt, now: now) ?? LigneFormat.time(next.arrivesAt)
             parts.append(String(localized: "prochain arrêt \(next.name), \(eta)"))
+            if progress.docked { parts.append(String(localized: "départ \(LigneFormat.time(next.at))")) }
         }
         return parts.joined(separator: ", ")
     }
