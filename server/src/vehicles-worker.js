@@ -61,12 +61,17 @@ async function pollLine() {
   if (!fallback || !tracker) return;
   newDay();
   // La nuit, pas de métro : on attend 5 h. Quota du jour presque épuisé : on attend le lendemain.
+  // Au réveil, la carte se remplit vite (un premier tour rapide), comme au démarrage.
   const night = nightPause(Date.now());
   if (night) {
+    filled = false;
+    queue = [];
     scheduleLine(night);
     return;
   }
   if (quotaLeft(remaining, usage.requests) <= RESERVE) {
+    filled = false;
+    queue = [];
     scheduleLine(untilNextDay(Date.now()) + 60_000);
     return;
   }
