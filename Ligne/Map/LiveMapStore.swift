@@ -152,6 +152,8 @@ final class LiveMapStore {
     @ObservationIgnored private var lastQuery: (box: LiveBox, modes: Set<String>, date: Date, truncated: Bool)?
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var sequence = 0
+    /// La demande en cours au serveur : la zone qu'elle couvre, ses modes, son numéro.
+    @ObservationIgnored private var inFlight: (box: LiveBox, modes: Set<String>, sequence: Int)?
 
     private static let modesKey = "liveMap.modes"
 
@@ -188,7 +190,21 @@ final class LiveMapStore {
     /// Appelé par la carte à la fin de chaque déplacement.
     func regionChanged(_ region: LiveMapRegion) {
         self.region = region
+        // Une demande en cours couvre déjà cette zone : la laisser aboutir. La relancer à chaque redite de la carte
+        // (au repos, fin d'un geste) pouvait l'annuler sans fin : « Chargement des véhicules… » restait affiché.
+        if let flight = inFlight, flight.sequence == sequence {
+            let query = query(for: region)
+            if flight.modes == query.modes, flight.box.contains(query.visible) { return }
+        }
         scheduleRefresh(force: false, delay: 0.35)
+    }
+
+    /// Les modes à demander pour cette zone (les bus seulement de près) et ce qu'on en voit.
+    private func query(for region: LiveMapRegion) -> (modes: Set<String>, visible: LiveBox) {
+        let modes = LiveMapPolicy.modes(selected: selected, longitudeSpan: region.scaleSpan)
+        let visible = LiveMapPolicy.box(latitude: region.center.latitude, longitude: region.center.longitude,
+                                        latitudeSpan: region.latitudeSpan, longitudeSpan: region.longitudeSpan, margin: 0)
+        return (modes, visible)
     }
 
     /// Tant que la carte est à l'écran : une réponse fraîche toutes les 30 s.
@@ -263,6 +279,8 @@ final class LiveMapStore {
                                     latitudeSpan: latSpan, longitudeSpan: lonSpan)
         sequence += 1
         let request = sequence
+        inFlight = (box, modes, request)
+        defer { if inFlight?.sequence == request { inFlight = nil } }
         if case .live = status {} else { status = .loading }
         do {
             let response = try await client.vehicles(in: box, modes: modes, limit: LiveMapPolicy.limit(for: modes))

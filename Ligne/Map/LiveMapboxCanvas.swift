@@ -162,7 +162,8 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
     /// Centrer la carte sur la première position connue, tant qu'on ne l'a pas fait glisser.
     private var shouldCenterOnUser = true
     private var centerOnNextFix = false
-    private var lastRegion: (center: CLLocationCoordinate2D, zoom: Double, date: Date)?
+    /// La dernière zone envoyée au magasin, et la vue d'où elle venait (centre, zoom, cap, inclinaison, taille).
+    private var lastRegion: (center: CLLocationCoordinate2D, zoom: Double, date: Date, view: [Double])?
 
     /// Ce que la carte suit : un glissement d'un doigt l'arrête (pincer pour zoomer, non).
     private var follow: LiveMapFollow? {
@@ -886,11 +887,16 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
         let width = Double(mapView.bounds.width)
         let flat = LiveMapPolicy.flatSpan(zoom: zoom, widthPoints: width)
         let now = Date()
+        let view = [state.center.latitude, state.center.longitude, zoom, Double(state.bearing), Double(state.pitch),
+                    width, Double(mapView.bounds.height)]
+        // Exactement la même vue, redite (carte de nouveau au repos, geste sans mouvement) : rien de neuf à demander ;
+        // la redire relancerait la demande en cours au serveur.
+        if let last = lastRegion, last.view == view { return }
         if !force, let last = lastRegion {
             let moved = abs(state.center.latitude - last.center.latitude) + abs(state.center.longitude - last.center.longitude)
             guard now.timeIntervalSince(last.date) > 0.5, moved > flat * 0.6 || abs(zoom - last.zoom) > 0.6 else { return }
         }
-        lastRegion = (state.center, zoom, now)
+        lastRegion = (state.center, zoom, now, view)
         let visible = map.coordinateBounds(for: mapView.bounds)
         let span = LiveMapPolicy.cappedSpan(visibleLongitudeSpan: visible.east - visible.west,
                                             visibleLatitudeSpan: visible.north - visible.south,
