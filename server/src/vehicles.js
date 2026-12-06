@@ -711,6 +711,14 @@ export class VehicleTracker {
     // pour le temps qui les sépare. Sa fiche ne montre alors que les arrêts de cette rame, dans l'ordre du parcours.
     const mixed = future.some((c, i) => i > 0
       && !plausible(Math.hypot(c.stop.x - future[i - 1].stop.x, c.stop.y - future[i - 1].stop.y), (c.arr - future[i - 1].dep) / 1000, line.mode));
+    // Un arrêt de la course qui n'est sur son tracé que derrière le prochain arrêt : déjà passé, c'est la prévision d'une
+    // autre rame (RATP : 1 bus sur 3, quelques trams et métros ; jamais un RER ni un train de la SNCF, relevé du
+    // 30 novembre). La fiche ne le montre pas : il y passait pour le prochain arrêt, derrière le véhicule.
+    const passed = (c) => {
+      if (c.key === first.key) return false;
+      const hits = network.stop(code, c.key)?.on?.filter((hit) => hit.part === chosen.part) ?? [];
+      return hits.length > 0 && hits.every((hit) => hit.s < chosen.s - 30);
+    };
     let waiting = false;
     if (points[0].t > now) {
       // Pas de dernier arrêt connu : on remonte le tracé depuis le prochain arrêt, à la vitesse de la course
@@ -776,7 +784,7 @@ export class VehicleTracker {
       h,
       // `at` : le départ (l'heure des horaires) ; `arr` : l'arrivée à quai, quand il y reste (RER, trains). Au
       // terminus d'où il part, il est à quai depuis qu'il est montré (10 minutes avant son départ au plus).
-      calls: (mixed ? chain : upcoming.slice(index)).slice(0, 12).map((c) => {
+      calls: (mixed ? chain : upcoming.slice(index).filter((c) => !passed(c))).slice(0, 12).map((c) => {
         const arr = waiting && c.key === next.key && c.t === next.t ? c.t - ORIGIN_WAIT : c.arr;
         return {
           key: c.key,

@@ -220,6 +220,10 @@ test('deux rames mêlées dans une course (RATP) : la fiche ne garde que les arr
   assert.deepEqual(vehicleDetail(ahead, 'M3').calls.map((c) => c.name), ['B']);
   const [lon] = positionAt(ahead.vehicles[0], NOW / 1000 + 100);
   assert.ok(lon < 2.36, `encore près de B à +100 s (${lon})`);
+  // A annoncé 9 min après B, à une vitesse possible, mais A est derrière la rame sur son tracé (déjà passé) : c'est la
+  // prévision de la rame suivante. La fiche ne le montre pas.
+  const passed = new VehicleTracker(network()).update(siri([journey('M5', { id: 3, name: 'C' }, [[2, 60], [1, 600], [3, 1000]])]), NOW);
+  assert.deepEqual(vehicleDetail(passed, 'M5').calls.map((c) => c.name), ['B', 'C']);
   // Une course propre garde tous ses arrêts.
   const clean = new VehicleTracker(network()).update(siri([journey('M4', { id: 3, name: 'C' }, [[2, 60], [3, 400]])]), NOW);
   assert.deepEqual(vehicleDetail(clean, 'M4').calls.map((c) => c.name), ['B', 'C']);
