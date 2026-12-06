@@ -22,7 +22,8 @@ export function activityState(detail, nowSec) {
     previous: previous?.name ?? null,
     previousAt: previous?.at ?? null,
     next: next?.name ?? null,
-    nextAt: next?.at ?? null,
+    // L'arrivée à quai quand le véhicule y reste (RER, trains), sinon l'heure de passage.
+    nextAt: next ? (Number.isFinite(next.arr) ? next.arr : next.at) : null,
     later: ahead.slice(1, 3).map((call) => call.name),
     delay: Number.isFinite(detail?.delay) ? Math.round(detail.delay) : null,
     done: !next,

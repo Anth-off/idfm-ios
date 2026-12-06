@@ -6,6 +6,9 @@ import { loadNetwork } from './opendata.js';
 import { VehicleTracker } from './vehicles.js';
 
 const PRIM = 'https://prim.iledefrance-mobilites.fr/marketplace/estimated-timetable';
+// La requête globale : depuis décembre 2026, PRIM répond vide sans `LineRef=ALL` (constaté le 6 décembre : 0 octet sans
+// le paramètre, 9 360 courses sur 657 lignes avec).
+const GLOBAL = `${PRIM}?LineRef=ALL`;
 const { primKey, dir, interval = 90_000 } = workerData;
 const log = (line) => parentPort.postMessage({ type: 'log', line });
 
@@ -121,8 +124,8 @@ async function poll() {
   polling = true;
   lastGlobal = Date.now();
   try {
-    const siri = await fetchSiri(PRIM);
-    // Réponse globale vide (constaté en décembre 2026, alors que les requêtes par ligne répondent) : secours.
+    const siri = await fetchSiri(GLOBAL);
+    // Réponse globale vide (PRIM en panne, ou qui change encore ses paramètres) : secours, ligne par ligne.
     if (journeysOf(siri).length === 0) {
       if (!fallback) {
         fallback = true;

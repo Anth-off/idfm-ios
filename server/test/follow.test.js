@@ -34,6 +34,11 @@ test('suivi : ce qu\'affiche la Live Activity, comme la fiche de l\'app', () => 
   assert.equal(later.next, 'Maison Blanche');
   // Passé depuis moins de 30 s : encore « à quai ».
   assert.equal(activityState(detail(), T0 + 80).next, 'Tolbiac');
+  // Un RER à quai de son arrivée à son départ : l'heure annoncée est son arrivée.
+  const rer = detail();
+  rer.calls[0] = { ...rer.calls[0], arr: T0 + 20 };
+  assert.equal(activityState(rer, T0).nextAt, T0 + 20);
+  assert.equal(activityState(rer, T0 + 40).next, 'Tolbiac', 'à quai jusqu\'à son départ');
   // Plus aucun arrêt devant : terminus.
   const end = activityState(detail(), T0 + 400);
   assert.equal(end.done, true);

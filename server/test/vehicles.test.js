@@ -89,12 +89,13 @@ test('dans l\'autre sens, le véhicule suit le tracé vers l\'ouest', () => {
 test('le dernier arrêt passé sert de départ à la réponse suivante', () => {
   const tracker = new VehicleTracker(network());
   tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[2, 60], [3, 240]])]), NOW);
-  // 90 s plus tard, B n'est plus annoncé : la rame est entre B (passée à +60 s) et C (+240 s).
+  // 90 s plus tard, B n'est plus annoncé : la rame est entre B (à quai à +60 s, repartie 20 s plus tard, l'arrêt
+  // habituel du métro) et C (+240 s).
   const snapshot = tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[3, 240]])]), NOW + 90_000);
   const [lon] = positionAt(snapshot.vehicles[0], NOW / 1000 + 90);
-  assert.ok(Math.abs(lon - (2.35 + 0.05 * (30 / 180))) < 0.002, `un sixième du chemin entre B et C (${lon})`);
-  // La fiche dit d'où il vient : B, passé à +60 s.
-  assert.deepEqual(vehicleDetail(snapshot, 'J1').prev, { name: 'B', at: NOW / 1000 + 60 });
+  assert.ok(Math.abs(lon - (2.35 + 0.05 * (10 / 160))) < 0.002, `un seizième du chemin entre B et C (${lon})`);
+  // La fiche dit d'où il vient : B, quitté à +80 s.
+  assert.deepEqual(vehicleDetail(snapshot, 'J1').prev, { name: 'B', at: NOW / 1000 + 80 });
   // Et où il est maintenant (la Live Activity touchée y ramène la carte), arrondi au mètre près.
   const [detailLon, detailLat] = vehicleDetail(snapshot, 'J1', NOW / 1000 + 90).pos;
   assert.ok(Math.abs(detailLon - lon) < 2e-5, `même position que la carte (${detailLon})`);
@@ -103,12 +104,75 @@ test('le dernier arrêt passé sert de départ à la réponse suivante', () => {
 
 test('l\'arrêt d\'où vient le véhicule : celui qu\'il vient de quitter, sinon aucun', () => {
   const tracker = new VehicleTracker(network());
-  // A est passé il y a 30 s (encore annoncé), B dans une minute.
+  // La rame était à A il y a 30 s (encore annoncé) et l'a quitté 20 s plus tard ; B dans une minute.
   const snapshot = tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[1, -30], [2, 60], [3, 240]])]), NOW);
-  assert.deepEqual(vehicleDetail(snapshot, 'J1').prev, { name: 'A', at: NOW / 1000 - 30 });
+  assert.deepEqual(vehicleDetail(snapshot, 'J1').prev, { name: 'A', at: NOW / 1000 - 10 });
   // Au départ du terminus : rien avant.
   const first = new VehicleTracker(network()).update(siri([journey('J2', { id: 3, name: 'C' }, [[1, 30], [2, 150]])]), NOW);
   assert.equal(vehicleDetail(first, 'J2')?.prev, undefined);
+});
+
+// Une course dont chaque arrêt a son heure d'arrivée et son heure de départ (null : absente), comme les RER.
+function journeyTimes(id, destination, calls) {
+  const iso = (seconds) => new Date(NOW + seconds * 1000).toISOString();
+  return {
+    ...journey(id, destination, []),
+    EstimatedCalls: {
+      EstimatedCall: calls.map(([stopId, arrival, departure]) => ({
+        StopPointRef: { value: `STIF:StopPoint:Q:${stopId}:` },
+        ...(arrival !== null ? { ExpectedArrivalTime: iso(arrival) } : {}),
+        ...(departure !== null ? { ExpectedDepartureTime: iso(departure) } : {}),
+      })),
+    },
+  };
+}
+
+test('arrêt en gare : le véhicule reste à quai entre son arrivée et son départ', () => {
+  const tracker = new VehicleTracker(network());
+  // Comme un RER : à B de +60 à +110 s (50 s d'arrêt), puis C à +240 s, son terminus (arrivée seule).
+  const snapshot = tracker.update(siri([journeyTimes('R1', { id: 3, name: 'C' }, [[2, 60, 110], [3, 240, null]])]), NOW);
+  const vehicle = snapshot.vehicles[0];
+  for (const seconds of [60, 80, 100, 110]) {
+    const [lon] = positionAt(vehicle, NOW / 1000 + seconds);
+    assert.ok(Math.abs(lon - 2.35) < 0.0005, `à quai à B à +${seconds} s (${lon})`);
+  }
+  const [before] = positionAt(vehicle, NOW / 1000 + 30);
+  assert.ok(before < 2.349, `en approche de B à +30 s (${before})`);
+  const [after] = positionAt(vehicle, NOW / 1000 + 175);
+  assert.ok(Math.abs(after - 2.375) < 0.002, `à mi-chemin de C, 65 s après son départ de B (${after})`);
+  // La fiche : le départ de B (l'heure des horaires) et son arrivée à quai.
+  const detail = vehicleDetail(snapshot, 'R1');
+  assert.deepEqual(detail.calls[0], { name: 'B', at: NOW / 1000 + 110, arr: NOW / 1000 + 60, delay: null });
+  assert.deepEqual(detail.calls[1], { name: 'C', at: NOW / 1000 + 240, delay: null });
+  // À quai à B : B reste son prochain arrêt jusqu'au départ.
+  const docked = new VehicleTracker(network()).update(siri([journeyTimes('R1', { id: 3, name: 'C' }, [[2, -20, 30], [3, 160, null]])]), NOW);
+  assert.equal(docked.vehicles[0].next, 'B');
+  const [atB] = positionAt(docked.vehicles[0], NOW / 1000);
+  assert.ok(Math.abs(atB - 2.35) < 0.0005, `à quai à B (${atB})`);
+});
+
+test('arrêt en station : une seule heure (métro), le véhicule repart 20 s après', () => {
+  const tracker = new VehicleTracker(network());
+  const snapshot = tracker.update(siri([journey('M1', { id: 3, name: 'C' }, [[2, 60], [3, 240]])]), NOW);
+  const vehicle = snapshot.vehicles[0];
+  const [arrived] = positionAt(vehicle, NOW / 1000 + 60);
+  const [stillThere] = positionAt(vehicle, NOW / 1000 + 80);
+  const [gone] = positionAt(vehicle, NOW / 1000 + 100);
+  assert.ok(Math.abs(arrived - 2.35) < 0.0005 && Math.abs(stillThere - 2.35) < 0.0005, `à quai de +60 à +80 s (${arrived}, ${stillThere})`);
+  assert.ok(gone > 2.352, `reparti à +100 s (${gone})`);
+  // L'heure annoncée reste celle de PRIM : pas d'heure d'arrivée à part.
+  assert.deepEqual(vehicleDetail(snapshot, 'M1').calls[0], { name: 'B', at: NOW / 1000 + 60, delay: null });
+});
+
+test('au terminus de sa course, le véhicule reste à quai, même si le tracé continue', () => {
+  // Une course qui s'arrête à B, sur le tracé A → C.
+  const tracker = new VehicleTracker(network());
+  const snapshot = tracker.update(siri([journeyTimes('T1', { id: 2, name: 'B' }, [[1, -40, -30], [2, 60, null]])]), NOW);
+  const vehicle = snapshot.vehicles[0];
+  for (const seconds of [60, 100, 150]) {
+    const [lon] = positionAt(vehicle, NOW / 1000 + seconds);
+    assert.ok(Math.abs(lon - 2.35) < 0.0005, `au terminus B à +${seconds} s (${lon})`);
+  }
 });
 
 test('pas encore en service : rien sur la carte', () => {
@@ -191,8 +255,9 @@ test('le GPS d\'un voyageur recale sa rame : position réelle et heures de passa
   assert.equal(vehicle.id, 'J1');
   const [lon] = positionAt(vehicle, NOW / 1000);
   assert.ok(Math.abs(lon - 2.32) < 0.0005, `à la position du GPS (${lon})`);
-  // Estimée à 2,333 à 20 m/s (d'après les heures de B et C), elle n'est qu'à 2,32 : 976 m, soit 48 s de retard.
-  assert.ok(Math.abs(vehicle.observed.shift - 48) <= 3, `en retard (${vehicle.observed.shift} s)`);
+  // Estimée à 2,331 à 23 m/s (de son départ de B, 20 s après son arrivée, à C), elle n'est qu'à 2,32 : 824 m,
+  // soit 36 s de retard.
+  assert.ok(Math.abs(vehicle.observed.shift - 37) <= 3, `en retard (${vehicle.observed.shift} s)`);
   const b = vehicle.calls[0];
   assert.equal(b.key, 'Q:2');
   assert.equal(b.was, NOW / 1000 + 60, 'heure annoncée gardée');
