@@ -7,6 +7,7 @@ import { APNs } from './apns.js';
 import { AppleAuth } from './apple.js';
 import { createApp } from './app.js';
 import { openStore } from './db.js';
+import { Follows } from './follow.js';
 import { Prim } from './prim.js';
 import { createRelay } from './relay.js';
 import { loadLineColors } from './opendata.js';
@@ -80,6 +81,10 @@ const vehicles = env('PRIM_API_KEY') && env('VEHICLES') !== 'off'
 // La météo de Paris pour la carte en relief (Open-Meteo, gardée 10 minutes).
 const weather = new Weather({ log });
 
+// Véhicules suivis sur l'écran verrouillé (Live Activity) : prochain arrêt et retard poussés à chaque changement.
+const follows = vehicles ? new Follows({ vehicles, push, log }) : null;
+follows?.start();
+
 const handle = createApp({
   store,
   apple,
@@ -88,6 +93,7 @@ const handle = createApp({
   vehicles,
   traffic,
   weather,
+  follows,
   config: {
     sessionDays: Number(env('SESSION_DAYS', '180')),
     trustProxy: env('TRUST_PROXY') === '1',
@@ -130,6 +136,12 @@ const cleanup = setInterval(() => {
     map.probes = 0;
     map.crowding = 0;
   }
+  if (follows) {
+    const stats = follows.drainStats();
+    if (stats.follows || stats.sent || stats.failed) {
+      log(`Suivi sur l'écran verrouillé : ${stats.follows} véhicule(s) suivi(s), ${stats.sent} mise(s) à jour envoyée(s) dans l'heure${stats.failed ? `, ${stats.failed} en échec` : ''}`);
+    }
+  }
   // Ponctualité : une fois par jour, l'ancien pèse 3 % de moins.
   const day = new Date().toISOString().slice(0, 10);
   if (day !== lastDecay) {
@@ -149,6 +161,7 @@ function stop(signal) {
   log(`${signal} : arrêt`);
   engine.stop();
   vehicles?.stop();
+  follows?.stop();
   push.close();
   server.close(() => {
     store.close();

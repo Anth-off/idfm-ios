@@ -6,6 +6,7 @@ import WidgetKit
 struct LigneWidgetsBundle: WidgetBundle {
     var body: some Widget {
         TripLiveActivity()
+        VehicleLiveActivity()
     }
 }
 

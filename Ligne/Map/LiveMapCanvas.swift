@@ -90,6 +90,8 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate, UIGestureRecognizer
     /// Numéros de ligne et flèches (de près), ou simples points (de loin).
     private var badges = false
     private var selectedID: String?
+    /// Le véhicule à retrouver (Live Activity touchée) : sa fiche s'ouvre dès qu'il est sur la carte.
+    private var pendingFocus: String?
     /// Centrer la carte sur la première position connue, tant qu'on n'a pas fait glisser la carte.
     private var shouldCenterOnUser = true
     private var centerOnNextFix = false
@@ -152,6 +154,26 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate, UIGestureRecognizer
         if !gone.isEmpty { map.removeAnnotations(gone) }
         if !added.isEmpty { map.addAnnotations(added) }
         tick()
+        if let id = pendingFocus, let annotation = annotations[id] {
+            pendingFocus = nil
+            // Hors de la mise à jour de la vue en cours.
+            Task { @MainActor [weak map] in map?.selectAnnotation(annotation, animated: true) }
+        }
+    }
+
+    func focus(on id: String, near position: Coordinate?) {
+        guard let map else { return }
+        if let annotation = annotations[id] {
+            map.selectAnnotation(annotation, animated: true)
+            return
+        }
+        pendingFocus = id
+        guard let position else { return }
+        shouldCenterOnUser = false
+        centerOnNextFix = false
+        follow = nil
+        map.setRegion(MKCoordinateRegion(center: position.cl, span: MKCoordinateSpan(latitudeDelta: 0.022, longitudeDelta: 0.03)),
+                      animated: true)
     }
 
     /// Le point bleu de MapKit (et donc la localisation) seulement carte à l'écran : jamais en arrière-plan.

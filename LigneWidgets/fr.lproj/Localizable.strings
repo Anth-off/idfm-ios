@@ -4,3 +4,13 @@
 "Arrivée " = "Arrivée ";
 "Arrivée %@" = "Arrivée %@";
 "✓" = "✓";
+"vers %@" = "vers %@";
+"Depuis %@" = "Depuis %@";
+"Terminus" = "Terminus";
+"Prochain arrêt · vers %@" = "Prochain arrêt · vers %@";
+"Pas de nouvelles du véhicule depuis quelques minutes" = "Pas de nouvelles du véhicule depuis quelques minutes";
+"Puis %@" = "Puis %@";
+"À quai" = "À quai";
+"+%lld min" = "+%lld min";
+"%lld min d'avance" = "%lld min d'avance";
+"À l'heure" = "À l'heure";

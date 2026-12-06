@@ -309,7 +309,32 @@ public struct MapWeather: Codable, Equatable, Sendable {
     public var isVisible: Bool { kind != .clear && intensity > 0.05 }
 }
 
+/// Suivre un véhicule sur l'écran verrouillé : ce que le serveur a répondu.
+public enum FollowError: Error, Equatable {
+    /// Le véhicule a fini sa course (ou n'est plus sur la carte).
+    case vehicleGone
+    /// Le serveur ne peut pas mettre la Live Activity à jour (pas de clé Apple, ou en panne) : elle avance seule.
+    case unavailable
+}
+
 extension VehicleClient {
+    /// Le serveur met la Live Activity de ce jeton à jour (prochain arrêt, retard) jusqu'au terminus.
+    /// `environment` : « sandbox » (version de développement) ou « production ».
+    public func follow(vehicle: String, token: String, environment: String) async throws {
+        let status = try await send("POST", "v1/follow", body: ["vehicle": vehicle, "token": token, "environment": environment])
+        switch status {
+        case 200..<300: return
+        case 401: throw TransitError.unauthorized
+        case 404: throw FollowError.vehicleGone
+        default: throw FollowError.unavailable
+        }
+    }
+
+    /// Fin du suivi (Live Activity fermée).
+    public func unfollow(token: String) async throws {
+        _ = try await send("DELETE", "v1/follow", body: ["token": token])
+    }
+
     /// Le temps qu'il fait à Paris (gardé dix minutes par le serveur).
     public func weather() async throws -> MapWeather {
         try await fetch("v1/weather")

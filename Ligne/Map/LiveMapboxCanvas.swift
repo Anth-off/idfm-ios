@@ -150,6 +150,8 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
     private var active = false
     private var showsUser = false
     private var selectedID: String?
+    /// Le véhicule à retrouver (Live Activity touchée) : sa fiche s'ouvre dès qu'il est sur la carte.
+    private var pendingFocus: String?
     private var bottomInset: CGFloat = 0
 
     /// Gestes en cours (la caméra ne suit pas pendant un glissement ni pendant ses animations).
@@ -413,6 +415,28 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
             entries[id] = nil
         }
         render(at: now)
+        if let id = pendingFocus, entries[id] != nil {
+            pendingFocus = nil
+            // Hors de la mise à jour de la vue SwiftUI en cours.
+            Task { @MainActor [weak self] in self?.open(id) }
+        }
+    }
+
+    /// Le véhicule d'une Live Activity touchée : la carte vole jusqu'à lui ; sa fiche s'ouvre dès qu'il est dessiné.
+    func focus(on id: String, near position: LigneCore.Coordinate?) {
+        if entries[id] != nil {
+            open(id)
+            return
+        }
+        pendingFocus = id
+        guard let mapView, let position else { return }
+        shouldCenterOnUser = false
+        centerOnNextFix = false
+        follow = nil
+        let zoom = max(Double(mapView.mapboxMap.cameraState.zoom), options.relief ? 16.2 : 15.5)
+        let camera = CameraOptions(center: CLLocationCoordinate2D(latitude: position.latitude, longitude: position.longitude),
+                                   zoom: CGFloat(zoom), pitch: options.relief ? Self.reliefPitch : 0)
+        animateCamera(camera, duration: 1.6, fly: true)
     }
 
     #if DEBUG

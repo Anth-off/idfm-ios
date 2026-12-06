@@ -72,6 +72,8 @@ protocol LiveMapControlling: AnyObject {
     func setShowsUser(_ shows: Bool)
     func center(on id: String)
     func centerOnUser()
+    /// Le véhicule d'une Live Activity touchée : la carte va là où il est et ouvre sa fiche dès qu'il apparaît.
+    func focus(on id: String, near position: Coordinate?)
 }
 
 /// Les réglages de la carte en relief (menu de l'onglet Carte), gardés d'une ouverture à l'autre.
@@ -137,7 +139,15 @@ final class LiveMapStore {
 
     /// La carte à l'écran et l'app au premier plan.
     @ObservationIgnored private(set) var isActive = false
-    @ObservationIgnored weak var map: LiveMapControlling?
+    @ObservationIgnored weak var map: LiveMapControlling? {
+        didSet {
+            // Un véhicule demandé avant que la carte soit prête (app ouverte depuis la Live Activity).
+            guard map != nil, let pending = pendingFocus else { return }
+            pendingFocus = nil
+            Task { @MainActor [weak self] in self?.map?.focus(on: pending.id, near: pending.position) }
+        }
+    }
+    @ObservationIgnored private var pendingFocus: (id: String, position: Coordinate?)?
     @ObservationIgnored private var region: LiveMapRegion?
     @ObservationIgnored private var lastQuery: (box: LiveBox, modes: Set<String>, date: Date, truncated: Bool)?
     @ObservationIgnored private var pending: Task<Void, Never>?
@@ -203,6 +213,21 @@ final class LiveMapStore {
 
     func centerOnUser() {
         map?.centerOnUser()
+    }
+
+    /// Toucher la Live Activity d'un véhicule suivi : la carte le retrouve (où il est maintenant, d'après le serveur)
+    /// et ouvre sa fiche.
+    func focus(on id: String) {
+        guard let client else { return }
+        Task { [weak self] in
+            let detail = try? await client.detail(id: id)
+            guard let self else { return }
+            if let map = self.map {
+                map.focus(on: id, near: detail?.pos)
+            } else {
+                self.pendingFocus = (id, detail?.pos)
+            }
+        }
     }
 
     private func scheduleRefresh(force: Bool, delay: TimeInterval) {

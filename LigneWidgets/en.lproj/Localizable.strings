@@ -3,3 +3,13 @@
 "Arrivée " = "Arrival ";
 "Arrivée %@" = "Arrival %@";
 "✓" = "✓";
+"vers %@" = "to %@";
+"Depuis %@" = "From %@";
+"Terminus" = "Last stop";
+"Prochain arrêt · vers %@" = "Next stop · to %@";
+"Pas de nouvelles du véhicule depuis quelques minutes" = "No news from this vehicle for a few minutes";
+"Puis %@" = "Then %@";
+"À quai" = "Now";
+"+%lld min" = "+%lld min";
+"%lld min d'avance" = "%lld min early";
+"À l'heure" = "On time";

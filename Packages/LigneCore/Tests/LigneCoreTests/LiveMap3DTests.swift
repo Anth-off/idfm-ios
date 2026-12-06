@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import LigneCore
 
 /// La carte en relief : l'ambiance d'après le soleil, le modèle de chaque véhicule, sa taille et son mouvement adouci.
@@ -195,5 +198,74 @@ final class LiveMap3DTests: XCTestCase {
         XCTAssertEqual(LiveVehicleProgress.eta(now.addingTimeInterval(50), now: now), "1 min")
         XCTAssertEqual(LiveVehicleProgress.eta(now.addingTimeInterval(150), now: now), "3 min")
         XCTAssertNil(LiveVehicleProgress.eta(now.addingTimeInterval(4000), now: now))
+    }
+
+    // MARK: Suivi sur l'écran verrouillé
+
+    func testFollowingAVehicleOnTheLockScreen() async throws {
+        var seen: [URLRequest] = []
+        var bodies: [Data] = []
+        var status = 200
+        StubURLProtocol.handler = { request in
+            seen.append(request)
+            bodies.append(Self.body(of: request) ?? Data())
+            return (status, Data("{}".utf8))
+        }
+        defer { StubURLProtocol.handler = nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let client = VehicleClient(baseURL: URL(string: "https://serveur.example")!, token: "jeton", session: URLSession(configuration: config))
+
+        try await client.follow(vehicle: "v1", token: "abcd", environment: "sandbox")
+        let request = try XCTUnwrap(seen.first)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.absoluteString, "https://serveur.example/v1/follow")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Ligne-Token"), "jeton")
+        let sent = try JSONSerialization.jsonObject(with: try XCTUnwrap(bodies.first)) as? [String: String]
+        XCTAssertEqual(sent, ["vehicle": "v1", "token": "abcd", "environment": "sandbox"])
+
+        status = 404
+        do {
+            try await client.follow(vehicle: "v1", token: "abcd", environment: "sandbox")
+            XCTFail("véhicule disparu")
+        } catch {
+            XCTAssertEqual(error as? FollowError, .vehicleGone)
+        }
+        status = 503
+        do {
+            try await client.follow(vehicle: "v1", token: "abcd", environment: "production")
+            XCTFail("serveur sans notifications")
+        } catch {
+            XCTAssertEqual(error as? FollowError, .unavailable)
+        }
+
+        status = 204
+        try await client.unfollow(token: "abcd")
+        XCTAssertEqual(seen.last?.httpMethod, "DELETE")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: try XCTUnwrap(bodies.last)) as? [String: String], ["token": "abcd"])
+    }
+
+    func testWhereTheVehicleIsNow() throws {
+        let json = #"{"id":"v1","line":{"id":"L"},"dest":"Villejuif","calls":[],"pos":[2.3522,48.8566]}"#
+        let detail = try JSONDecoder().decode(LiveVehicleDetail.self, from: Data(json.utf8))
+        XCTAssertEqual(detail.pos, Coordinate(latitude: 48.8566, longitude: 2.3522))
+        let odd = try JSONDecoder().decode(LiveVehicleDetail.self, from: Data(#"{"id":"v1","line":{"id":"L"},"pos":[2.3]}"#.utf8))
+        XCTAssertNil(odd.pos)
+    }
+
+    /// Le corps d'une requête : URLSession le passe en flux au protocole de test.
+    static func body(of request: URLRequest) -> Data? {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
     }
 }

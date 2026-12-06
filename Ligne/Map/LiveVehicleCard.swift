@@ -14,8 +14,8 @@ struct LiveVehicleCard: View {
     var onCenter: () -> Void
     var onStops: () -> Void
     var onClose: () -> Void
-    /// Suivre ce véhicule sur l'écran verrouillé (nil : bouton caché).
-    var onLiveActivity: (() -> Void)?
+    /// Suivre ce véhicule sur l'écran verrouillé, avec ce qu'affiche la fiche (nil : bouton caché).
+    var onLiveActivity: ((LiveVehicleDetail?) -> Void)?
 
     @State private var detail: LiveVehicleDetail?
 
@@ -236,7 +236,7 @@ struct LiveVehicleCard: View {
     private var actions: some View {
         HStack(spacing: 10) {
             if let onLiveActivity {
-                Button(action: onLiveActivity) {
+                Button { onLiveActivity(detail) } label: {
                     Label(liveActivityOn ? String(localized: "Suivi en cours") : String(localized: "Suivre sur l'écran verrouillé"),
                           systemImage: liveActivityOn ? "checkmark.circle.fill" : "bell.badge")
                         .font(.system(size: 14, weight: .semibold))

@@ -50,6 +50,12 @@ struct RootView: View {
         return nil
     }
 
+    /// Le véhicule suivi sur l'écran verrouillé : sa Live Activity est reprise, et le serveur reçoit de nouveau son jeton.
+    private func resumeVehicleFollow() {
+        VehicleFollow.shared.client = model.isDemo ? nil : model.vehicleClient
+        VehicleFollow.shared.resume()
+    }
+
     /// Une fenêtre fermée d'un glissement compte comme lue (nouveautés) ou reportée (mise à jour).
     private func finish(_ sheet: StartSheet) {
         switch sheet {
@@ -120,7 +126,15 @@ struct RootView: View {
         }
         // Toucher la Live Activity ou la Dynamic Island ramène au guidage.
         .onOpenURL { url in
-            if url.scheme == "ligne", url.host == "guidance" { model.expandGuidance() }
+            guard url.scheme == "ligne" else { return }
+            if url.host == "guidance" { model.expandGuidance() }
+            // La Live Activity d'un véhicule suivi : la carte, sur ce véhicule.
+            if url.host == "carte" {
+                let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first { $0.name == "vehicule" }?.value
+                tab = 4
+                if let id, !id.isEmpty { model.mapFocus = id }
+            }
         }
         // De retour à l'écran après l'arrière-plan : position, temps réel et carte à jour tout de suite.
         .onChange(of: scenePhase) { _, phase in
@@ -131,6 +145,7 @@ struct RootView: View {
                 model.resumeActiveTripIfNeeded()
                 model.releaseIfIdle()
                 model.guidance?.refreshNow()
+                resumeVehicleFollow()
                 // Le profil se met à jour à chaque retour dans l'app (changements faits sur un autre appareil),
                 // et les alertes du serveur sont relevées.
                 Task {
@@ -151,7 +166,10 @@ struct RootView: View {
                 Statistiques.screen(Statistiques.tabName(tab))
             }
             model.resumeActiveTripIfNeeded()
-            if UIApplication.shared.applicationState != .background { model.releaseIfIdle() }
+            if UIApplication.shared.applicationState != .background {
+                model.releaseIfIdle()
+                resumeVehicleFollow()
+            }
             model.account.checkAppleCredential()
             if model.account.isSignedIn { Task { await model.account.enableNotifications() } }
         }

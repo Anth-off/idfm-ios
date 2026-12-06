@@ -47,7 +47,6 @@ export class APNs {
 
   /** Envoie une alerte à un appareil ; `gone` : l'appareil n'existe plus, à oublier. */
   send(device, alert) {
-    if (!this.configured) return Promise.resolve({ ok: false, status: 0, reason: 'non configuré' });
     const payload = JSON.stringify({
       aps: { alert: { title: alert.title, body: alert.body }, sound: 'default', 'thread-id': alert.kind },
       alertId: alert.id,
@@ -55,6 +54,20 @@ export class APNs {
       // Plan B : de quoi ouvrir l'itinéraire de remplacement d'un toucher (gares de départ et d'arrivée, lignes évitées).
       ...(alert.planB ? { planB: { origin: alert.planB.origin, destination: alert.planB.destination, avoid: alert.planB.avoid } } : {}),
     });
+    return this.post(device, { 'apns-topic': this.topic, 'apns-push-type': 'alert', 'apns-priority': '10' }, payload);
+  }
+
+  /**
+   * Met à jour (ou termine) une Live Activity par son jeton : `state` remplace son contenu. `gone` : la Live Activity
+   * n'existe plus (fermée sur l'iPhone), à oublier.
+   */
+  sendActivity(device, options) {
+    const { headers, payload } = activityRequest(this.topic, options, Math.floor(this.now() / 1000));
+    return this.post(device, headers, payload);
+  }
+
+  post(device, headers, payload) {
+    if (!this.configured) return Promise.resolve({ ok: false, status: 0, reason: 'non configuré' });
     return new Promise((resolve) => {
       let request;
       try {
@@ -62,9 +75,7 @@ export class APNs {
           ':method': 'POST',
           ':path': `/3/device/${device.token}`,
           authorization: `bearer ${this.token()}`,
-          'apns-topic': this.topic,
-          'apns-push-type': 'alert',
-          'apns-priority': '10',
+          ...headers,
           'content-type': 'application/json',
         });
       } catch (error) {
@@ -94,4 +105,25 @@ export class APNs {
     for (const session of this.sessions.values()) session.close();
     this.sessions.clear();
   }
+}
+
+/**
+ * La notification d'une Live Activity (ActivityKit) : sujet « <app>.push-type.liveactivity », contenu dans
+ * `content-state` (les clés du ContentState de l'app), dates en secondes depuis 1970.
+ */
+export function activityRequest(topic, { event = 'update', state, priority = 5, staleDate = null, dismissalDate = null, alert = null }, nowSec) {
+  const aps = { timestamp: nowSec, event, 'content-state': state };
+  if (staleDate) aps['stale-date'] = staleDate;
+  if (dismissalDate) aps['dismissal-date'] = dismissalDate;
+  if (alert) aps.alert = alert;
+  return {
+    headers: {
+      'apns-topic': `${topic}.push-type.liveactivity`,
+      'apns-push-type': 'liveactivity',
+      'apns-priority': String(priority === 10 ? 10 : 5),
+      // iPhone injoignable (tunnel) : Apple garde la dernière mise à jour 5 minutes, la fin une heure.
+      'apns-expiration': String(nowSec + (event === 'end' ? 3600 : 300)),
+    },
+    payload: JSON.stringify({ aps }),
+  };
 }

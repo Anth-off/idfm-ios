@@ -61,6 +61,8 @@ final class AppModel {
     var avoidedLines: [LineInfo] = []
     /// Demande d'ouvrir l'onglet Trajet sur ses résultats (plan B depuis une notification).
     private(set) var resultsRequest = 0
+    /// Le véhicule à retrouver sur la carte (Live Activity touchée) ; la carte le prend en charge et l'efface.
+    var mapFocus: String?
 
     // Résultats
     private(set) var journeys: [Journey] = []

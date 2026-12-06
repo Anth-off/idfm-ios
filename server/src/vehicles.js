@@ -894,12 +894,15 @@ export function vehicleDetail(snapshot, id, nowSec = Math.round(Date.now() / 100
   const vehicle = snapshot?.vehicles?.find((v) => v.id === id);
   if (!vehicle) return null;
   const line = snapshot.lines?.[vehicle.line];
+  // Où il est maintenant [longitude, latitude] : l'app y emmène la carte (Live Activity touchée).
+  const position = positionAt(vehicle, nowSec);
   return {
     id: vehicle.id,
     line: { id: vehicle.line, ...(line ?? {}) },
     dest: vehicle.dest,
     delay: vehicle.delay,
     ...(vehicle.prev ? { prev: vehicle.prev } : {}),
+    ...(position ? { pos: position.map((value) => Math.round(value * 1e5) / 1e5) } : {}),
     calls: vehicle.calls.map(({ name, at, delay }) => ({ name, at, delay })),
     ...(isObserved(vehicle, nowSec) ? { observed: vehicle.observed } : {}),
     ...(isCrowded(vehicle, nowSec) ? { crowd: vehicle.crowd } : {}),

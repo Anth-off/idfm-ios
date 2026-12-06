@@ -204,6 +204,8 @@ public struct LiveVehicleDetail: Codable, Sendable {
     public var calls: [Call]
     public var observed: LiveObservation?
     public var crowd: ObservedVehicle.Crowd?
+    /// Où il est maintenant (pour y emmener la carte depuis la Live Activity).
+    public var pos: Coordinate?
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -215,6 +217,13 @@ public struct LiveVehicleDetail: Codable, Sendable {
         calls = ((try? container.decode([Lossy<Call>].self, forKey: .calls)) ?? []).compactMap(\.value).filter { !$0.name.isEmpty }
         observed = try? container.decode(LiveObservation.self, forKey: .observed)
         crowd = try? container.decode(ObservedVehicle.Crowd.self, forKey: .crowd)
+        // [longitude, latitude], comme les trajectoires.
+        if let values = try? container.decode([Double].self, forKey: .pos), values.count == 2,
+           abs(values[1]) <= 90, abs(values[0]) <= 180 {
+            pos = Coordinate(latitude: values[1], longitude: values[0])
+        } else {
+            pos = nil
+        }
     }
 }
 
@@ -356,6 +365,21 @@ public final class VehicleClient: @unchecked Sendable {
 
     func fetch<T: Decodable>(_ path: String, _ items: [URLQueryItem] = []) async throws -> T {
         try await get(path, items)
+    }
+
+    /// Une demande qui envoie du JSON et n'attend que son statut (suivi sur l'écran verrouillé).
+    func send(_ method: String, _ path: String, body: [String: String]) async throws -> Int {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path), timeoutInterval: 20)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { request.setValue(token, forHTTPHeaderField: "X-Ligne-Token") }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        do {
+            let (_, response) = try await session.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode ?? 0
+        } catch {
+            throw TransitError.network
+        }
     }
 
     private func get<T: Decodable>(_ path: String, _ items: [URLQueryItem]) async throws -> T {

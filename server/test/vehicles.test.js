@@ -95,6 +95,10 @@ test('le dernier arrêt passé sert de départ à la réponse suivante', () => {
   assert.ok(Math.abs(lon - (2.35 + 0.05 * (30 / 180))) < 0.002, `un sixième du chemin entre B et C (${lon})`);
   // La fiche dit d'où il vient : B, passé à +60 s.
   assert.deepEqual(vehicleDetail(snapshot, 'J1').prev, { name: 'B', at: NOW / 1000 + 60 });
+  // Et où il est maintenant (la Live Activity touchée y ramène la carte), arrondi au mètre près.
+  const [detailLon, detailLat] = vehicleDetail(snapshot, 'J1', NOW / 1000 + 90).pos;
+  assert.ok(Math.abs(detailLon - lon) < 2e-5, `même position que la carte (${detailLon})`);
+  assert.ok(detailLat > 48 && detailLat < 49);
 });
 
 test('l\'arrêt d\'où vient le véhicule : celui qu\'il vient de quitter, sinon aucun', () => {

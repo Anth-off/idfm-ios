@@ -40,12 +40,16 @@ struct LiveMapView: View {
         .background(Theme.background)
         .onAppear {
             store.configure(client: model.isDemo ? nil : model.vehicleClient)
+            if VehicleFollow.shared.client == nil { VehicleFollow.shared.client = store.client }
             #if DEBUG
             if let shot = MapCaptureMode.shot { weather = shot.weather }
             #endif
             onScreen = true
             store.setActive(active, showsUser: showsUser)
+            focusRequested()
         }
+        // La Live Activity d'un véhicule suivi, touchée : la carte va sur lui et ouvre sa fiche.
+        .onChange(of: model.mapFocus) { _, _ in focusRequested() }
         .onDisappear {
             onScreen = false
             store.setActive(false, showsUser: false)
@@ -102,6 +106,13 @@ struct LiveMapView: View {
         withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { selection = selected }
     }
 
+    /// Le véhicule demandé par la Live Activity : pris en charge une fois (la carte s'en occupe ensuite).
+    private func focusRequested() {
+        guard onScreen, let id = model.mapFocus else { return }
+        model.mapFocus = nil
+        store.focus(on: id)
+    }
+
     // MARK: Bas de l'écran : boutons et fiche du véhicule
 
     private var bottom: some View {
@@ -111,11 +122,17 @@ struct LiveMapView: View {
                 if showsUser { locationButton }
             }
             if let selection {
+                let follow = VehicleFollow.shared
+                let followed = follow.isFollowing(selection.id)
                 LiveVehicleCard(selection: selection, client: store.client,
                                 following: store.follow == .vehicle(selection.id),
+                                liveActivityOn: followed,
                                 onCenter: { store.center(on: selection.id) },
                                 onStops: { stopsOf = selection },
-                                onClose: { select(nil) })
+                                onClose: { select(nil) },
+                                onLiveActivity: followed || follow.canFollow
+                                    ? { detail in follow.toggle(selection, detail: detail) }
+                                    : nil)
                     .id(selection.id)
                     .statistiques("vehicule")
                     .onGeometryChange(for: CGFloat.self) { proxy in

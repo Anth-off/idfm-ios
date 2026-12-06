@@ -78,7 +78,7 @@ export function cleanProbe(body, nowMs) {
  * @param {import('./db.js').Store} deps.store
  * @param {import('./apple.js').AppleAuth} deps.apple
  */
-export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, traffic = null, weather = null, config = {}, now = () => Date.now(), log = () => {} }) {
+export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, traffic = null, weather = null, follows = null, config = {}, now = () => Date.now(), log = () => {} }) {
   // Le site web (app web et son API) : servi à la même adresse que l'API des comptes et le relais.
   const site = web ?? createWeb({ relay, appToken: config.appToken ?? null, config, now, log });
   const sessionDays = config.sessionDays ?? 180;
@@ -104,6 +104,7 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
   // Une app envoie la position de sa rame toutes les 20 s ; une adresse partagée (CGNAT) en porte beaucoup.
   const probeLimiter = new RateLimiter({ max: config.probeRateLimit ?? 300, windowMs: 60_000, now });
   const statsLimiter = new RateLimiter({ max: config.statsRateLimit ?? 120, windowMs: 60_000, now });
+  const followLimiter = new RateLimiter({ max: config.followRateLimit ?? 60, windowMs: 60_000, now });
 
   function clientAddress(req) {
     if (trustProxy) {
@@ -574,6 +575,29 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       if (!detail) throw new HTTPError(404, 'not_found', 'Véhicule introuvable (il a peut-être fini sa course).');
       return { status: 200, body: detail };
     },
+
+    // Suivre un véhicule sur l'écran verrouillé : le jeton de la Live Activity de l'app et le véhicule. Le serveur
+    // pousse ensuite son prochain arrêt et son retard jusqu'au terminus (3 heures au plus). Sans compte.
+    'POST /v1/follow': async (req) => {
+      requireAppToken(req);
+      if (!follows?.configured) throw new HTTPError(503, 'unavailable', 'Suivi sur l\'écran verrouillé indisponible pour le moment.');
+      if (!followLimiter.allow(clientAddress(req))) throw new HTTPError(429, 'rate_limited', 'Trop de demandes de suivi');
+      const body = await readJSON(req);
+      const token = followToken(body);
+      if (typeof body.vehicle !== 'string' || !body.vehicle || body.vehicle.length > 200) {
+        throw new HTTPError(400, 'invalid_vehicle', 'Véhicule invalide');
+      }
+      const followed = follows.add({ token, vehicle: body.vehicle, environment: body.environment });
+      if (!followed) throw new HTTPError(404, 'not_found', 'Véhicule introuvable (il a peut-être fini sa course).');
+      return { status: 200, body: followed };
+    },
+
+    // Fin du suivi (Live Activity fermée sur l'iPhone, ou bouton de la fiche).
+    'DELETE /v1/follow': async (req) => {
+      requireAppToken(req);
+      follows?.remove(followToken(await readJSON(req)));
+      return { status: 204 };
+    },
   };
 
   /** Le tableau de bord : la clé d'administration (seulement dans la version TestFlight). Sans clé configurée sur le
@@ -585,6 +609,13 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
     const a = Buffer.from(typeof given === 'string' ? given : '');
     const b = Buffer.from(expected);
     if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HTTPError(401, 'unauthorized', 'Clé d\'administration invalide.');
+  }
+
+  /** Le jeton d'une Live Activity (ActivityKit), en hexadécimal. */
+  function followToken(body) {
+    const token = typeof body?.token === 'string' ? body.token.toLowerCase() : '';
+    if (!/^[0-9a-f]{32,512}$/.test(token)) throw new HTTPError(400, 'invalid_token', 'Jeton de Live Activity invalide');
+    return token;
   }
 
   /** L'app s'identifie par son jeton (le même que pour le relais PRIM), quand le serveur en a un. */
