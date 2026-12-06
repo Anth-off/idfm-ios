@@ -229,6 +229,31 @@ test('deux rames mêlées dans une course (RATP) : la fiche ne garde que les arr
   assert.deepEqual(vehicleDetail(clean, 'M4').calls.map((c) => c.name), ['B', 'C']);
 });
 
+// Le tracé d'un sens est faux (comme celui du RER A vers l'ouest, qui part dans les tunnels des autres RER entre
+// Auber et Charles de Gaulle - Étoile), celui de l'autre sens est juste : la rame vers A prend le second à l'envers.
+test('tracé faux dans un sens : celui de l\'autre sens, à l\'envers', () => {
+  const stop = (id, name, lon) => ({ id: 'IDFM:C00001', stop_id: `IDFM:${id}`, stop_name: name, stop_lon: String(lon), stop_lat: '48.85' });
+  const line = (coords) => ({ type: 'Feature', properties: { route_id: 'IDFM:C00001' }, geometry: { type: 'LineString', coordinates: coords } });
+  const east = [];
+  for (let lon = 2.30; lon <= 2.40001; lon += 0.005) east.push([Math.round(lon * 1e5) / 1e5, 48.85]);
+  // Vers l'ouest : après B, un détour de 11 km vers le nord avant A.
+  const west = [[2.40, 48.85], [2.375, 48.85], [2.35, 48.85], [2.35, 48.90], [2.33, 48.90], [2.33, 48.85], [2.30, 48.85]];
+  const net = new Network({
+    lines: [{ id_line: 'C00001', shortname_line: '99', transportmode: 'metro', status: 'active' }],
+    stops: [stop(1, 'A', 2.30), stop(2, 'B', 2.35), stop(3, 'C', 2.40)],
+    shapes: [line(east), line(west)],
+  });
+  const snapshot = new VehicleTracker(net).update(siri([journey('W1', { id: 1, name: 'A' }, [[2, 60], [1, 300]])]), NOW);
+  const vehicle = snapshot.vehicles[0];
+  assert.deepEqual(vehicleDetail(snapshot, 'W1').calls.map((c) => c.name), ['B', 'A']);
+  const [lon, lat] = positionAt(vehicle, NOW / 1000 + 200);
+  assert.ok(lon > 2.30 && lon < 2.35 && Math.abs(lat - 48.85) < 1e-3, `entre B et A, sur la voie (${lon}, ${lat})`);
+  // Vers l'est, le bon tracé reste le sien (pas l'autre à l'envers).
+  const eastbound = new VehicleTracker(net).update(siri([journey('E1', { id: 3, name: 'C' }, [[2, 60], [3, 300]])]), NOW);
+  const [elon, elat] = positionAt(eastbound.vehicles[0], NOW / 1000 + 200);
+  assert.ok(elon > 2.35 && elon < 2.40 && Math.abs(elat - 48.85) < 1e-3, `entre B et C (${elon}, ${elat})`);
+});
+
 test('pas encore en service : rien sur la carte', () => {
   const tracker = new VehicleTracker(network());
   const snapshot = tracker.update(siri([journey('J3', { id: 3, name: 'C' }, [[2, 1800], [3, 1980]])]), NOW);

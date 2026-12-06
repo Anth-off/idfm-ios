@@ -30,6 +30,10 @@ export const STEP = 10;
 export const HORIZON = 180;
 /** Un arrêt à plus de cette distance du tracé n'est pas sur ce tracé (m). */
 const MAX_OFFSET = 250;
+/** Modes dont les tracés servent aussi à l'envers (voies parallèles ; pas les bus : sens uniques, boucles). */
+const REVERSIBLE = new Set(['metro', 'rer', 'train', 'tram']);
+/** À égalité d'arrêts enchaînés, un tracé de l'autre sens parcouru à l'envers cède la place (m de score). */
+const REVERSED_PENALTY = 150;
 /** Une position GPS de voyageur à plus de cette distance du tracé n'est pas sur la ligne (m). */
 const GPS_OFFSET = 120;
 /** Durée pendant laquelle la position GPS d'un voyageur recale encore son véhicule (ms) : sous terre, plus de GPS. */
@@ -131,6 +135,13 @@ export class Part {
   static fromLonLat(coords, tolerance = 4) {
     const points = simplify(coords.map(([lon, lat]) => [lon * KX, lat * KY]), tolerance);
     return new Part(Float64Array.from(points, (p) => p[0]), Float64Array.from(points, (p) => p[1]));
+  }
+
+  /** Le même tracé parcouru dans l'autre sens. */
+  reversed() {
+    const part = new Part(Float64Array.from(this.x).reverse(), Float64Array.from(this.y).reverse());
+    part.reverse = true;
+    return part;
   }
 
   /**
@@ -235,6 +246,15 @@ export class Network {
       const parts = lists.filter((c) => Array.isArray(c) && c.length >= 2).map((c) => Part.fromLonLat(c));
       if (parts.length) this.parts.set(code, [...(this.parts.get(code) ?? []), ...parts]);
     }
+    // Les tracés d'un sens sont parfois faux quand ceux de l'autre sont justes : RER A vers l'ouest, 31 km d'Auber à
+    // Charles de Gaulle - Étoile par les tunnels des RER B, D et E (2,6 km vers l'est). Les voies du rail sont
+    // parallèles : chaque tracé y est aussi proposé à l'envers, à la suite des autres. Le placement ne le prend que
+    // s'il enchaîne mieux les arrêts de la course (choosePart).
+    for (const [code, parts] of this.parts) {
+      if (!REVERSIBLE.has(this.lines.get(code)?.mode)) continue;
+      const count = parts.length;
+      for (let i = 0; i < count; i++) parts.push(parts[i].reversed());
+    }
     this.stops = new Map();
     for (const row of stops) {
       const code = lineCode(row?.id);
@@ -265,7 +285,7 @@ export class Network {
     if (!stop.on) {
       stop.on = [];
       (this.parts.get(code) ?? []).forEach((part, index) => {
-        for (const hit of part.project(stop.x, stop.y)) stop.on.push({ part: index, s: hit.s, d: hit.d });
+        for (const hit of part.project(stop.x, stop.y)) stop.on.push({ part: index, s: hit.s, d: hit.d, ...(part.reverse ? { rev: true } : {}) });
       });
     }
     return stop;
@@ -626,6 +646,7 @@ export class VehicleTracker {
         s = step.s;
         from = call.stop;
       }
+      if (hit.rev) score += REVERSED_PENALTY;
       if (!best || followed > best.followed || (followed === best.followed && score < best.score)) {
         best = { part: hit.part, s: hit.s, score, followed };
       }
