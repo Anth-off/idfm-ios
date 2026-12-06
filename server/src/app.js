@@ -588,7 +588,8 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
         throw new HTTPError(400, 'invalid_vehicle', 'Véhicule invalide');
       }
       const followed = follows.add({ token, vehicle: body.vehicle, environment: body.environment });
-      if (!followed) throw new HTTPError(404, 'not_found', 'Véhicule introuvable (il a peut-être fini sa course).');
+      // Un code à part : l'app ne le confond pas avec la route absente d'un serveur pas encore à jour.
+      if (!followed) throw new HTTPError(404, 'vehicle_gone', 'Véhicule introuvable (il a peut-être fini sa course).');
       return { status: 200, body: followed };
     },
 

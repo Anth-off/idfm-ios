@@ -150,6 +150,9 @@ final class VehicleFollow {
             } catch FollowError.vehicleGone {
                 // Le serveur ne voit plus ce véhicule (arrivé, ou sorti des données) : la Live Activity se ferme.
                 self?.finish(activity)
+            } catch FollowError.unavailable {
+                // Le serveur ne peut pas la tenir à jour : mieux vaut pas de Live Activity qu'une Live Activity figée.
+                if self?.activity?.id == activity.id { self?.stop() }
             } catch {
                 // Serveur injoignable : la Live Activity garde son dernier état (« pas à jour » au bout de 10 minutes) ;
                 // nouvel essai au prochain retour dans l'app.

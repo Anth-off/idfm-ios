@@ -182,7 +182,9 @@ test('suivi : routes de l\'app', async (t) => {
   const headers = { 'x-ligne-token': 'jeton-app' };
   assert.equal((await app.call('POST', '/v1/follow', { body: { token: TOKEN, vehicle: 'v1' } })).status, 401);
   assert.equal((await app.call('POST', '/v1/follow', { headers, body: { token: 'pas-un-jeton', vehicle: 'v1' } })).status, 400);
-  assert.equal((await app.call('POST', '/v1/follow', { headers, body: { token: TOKEN, vehicle: 'inconnu' } })).status, 404);
+  const gone = await app.call('POST', '/v1/follow', { headers, body: { token: TOKEN, vehicle: 'inconnu' } });
+  assert.equal(gone.status, 404);
+  assert.equal(gone.body.error.code, 'vehicle_gone', 'pas « not_found » : l\'app le confondrait avec un serveur pas à jour');
   const ok = await app.call('POST', '/v1/follow', { headers, body: { token: TOKEN.toUpperCase(), vehicle: 'v1', environment: 'sandbox' } });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.state.next, 'Tolbiac');

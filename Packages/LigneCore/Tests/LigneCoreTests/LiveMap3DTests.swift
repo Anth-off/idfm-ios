@@ -206,10 +206,11 @@ final class LiveMap3DTests: XCTestCase {
         var seen: [URLRequest] = []
         var bodies: [Data] = []
         var status = 200
+        var reply = "{}"
         StubURLProtocol.handler = { request in
             seen.append(request)
             bodies.append(Self.body(of: request) ?? Data())
-            return (status, Data("{}".utf8))
+            return (status, Data(reply.utf8))
         }
         defer { StubURLProtocol.handler = nil }
         let config = URLSessionConfiguration.ephemeral
@@ -225,11 +226,20 @@ final class LiveMap3DTests: XCTestCase {
         XCTAssertEqual(sent, ["vehicle": "v1", "token": "abcd", "environment": "sandbox"])
 
         status = 404
+        reply = #"{"error":{"code":"vehicle_gone","message":"Véhicule introuvable"}}"#
         do {
             try await client.follow(vehicle: "v1", token: "abcd", environment: "sandbox")
             XCTFail("véhicule disparu")
         } catch {
             XCTAssertEqual(error as? FollowError, .vehicleGone)
+        }
+        // Un serveur qui ne connaît pas encore le suivi : la route est introuvable, pas le véhicule.
+        reply = #"{"error":{"code":"not_found","message":"Introuvable"}}"#
+        do {
+            try await client.follow(vehicle: "v1", token: "abcd", environment: "sandbox")
+            XCTFail("serveur pas à jour")
+        } catch {
+            XCTAssertEqual(error as? FollowError, .unavailable)
         }
         status = 503
         do {

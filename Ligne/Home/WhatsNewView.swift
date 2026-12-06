@@ -10,7 +10,7 @@ struct WhatsNewView: View {
     private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     /// La version que décrivent ces nouveautés : à mettre à jour à chaque version qui en a.
-    static let version = "1.2"
+    static let version = "1.3"
     /// La dernière version dont les nouveautés ont été vues (ou passées avec la présentation).
     static let seenKey = "whatsNew.seenVersion"
 
@@ -28,25 +28,23 @@ struct WhatsNewView: View {
     }
 
     private var features: [Feature] {
-        let list = [
-            Feature(icon: "exclamationmark.triangle.fill", color: Theme.warning, title: String(localized: "L'info trafic de toutes les lignes"),
-                    text: String(localized: "Bus compris : vos lignes en tête de l'onglet Trafic, une page par ligne avec ce qui est en cours et à venir, et une recherche (« bus 75 »). Un arrêt fermé ou des travaux ne passent plus pour une ligne interrompue.")),
-            Feature(icon: "dot.radiowaves.left.and.right", color: Theme.live, title: String(localized: "Votre rame aide les autres voyageurs"),
-                    text: String(localized: "Pendant un trajet guidé, sa position est partagée automatiquement, sans votre compte ni identifiant : elle apparaît à sa vraie place sur la carte et ses horaires sont corrigés pour tous. Désactivable dans Réglages.")),
-            Feature(icon: "map.fill", color: Color(hex: "E3E33A"), title: String(localized: "La carte en direct, même en cas de panne"),
-                    text: String(localized: "Quand le flux temps réel de tout le réseau ne répond plus, les métros et les RER restent sur la carte : ils sont relus ligne par ligne.")),
-            Feature(icon: "arrow.down.app.fill", color: Theme.position, title: String(localized: "Toujours la dernière version"),
-                    text: String(localized: "Une nouvelle version sur l'App Store ? L'app vous le dit, et vous l'installez en un geste.")),
-            Feature(icon: "sparkles", color: Color(hex: "B48CFF"), title: String(localized: "Les nouveautés à chaque mise à jour"),
-                    text: String(localized: "Cet écran présente ce qui change. Revoyez-le quand vous voulez dans Réglages.")),
+        var list: [Feature] = []
+        // Le relief et la météo viennent avec la carte Mapbox (sans clé Mapbox, la carte reste celle d'Apple Plans).
+        if MapboxConfig.isAvailable {
+            list += [
+                Feature(icon: "building.2.fill", color: Color(hex: "E3E33A"), title: String(localized: "La carte en relief"),
+                        text: String(localized: "Bâtiments, façades et arbres en 3D, lumière du jour ou de la nuit selon l'heure. Les métros, RER, trains, trams et bus y roulent en 3D, aux couleurs de leur ligne.")),
+                Feature(icon: "cloud.rain.fill", color: Theme.position, title: String(localized: "Le temps qu'il fait, sur la carte"),
+                        text: String(localized: "Pluie, neige ou brume : la carte montre la météo de Paris en ce moment. À couper dans les réglages de la carte.")),
+            ]
+        }
+        list += [
+            Feature(icon: "tram.fill", color: Theme.live, title: String(localized: "La fiche du véhicule"),
+                    text: String(localized: "Touchez un véhicule : sa ligne, sa destination, son retard, d'où il vient et où il va, avec une barre qui avance avec lui. La carte le suit.")),
+            Feature(icon: "bell.badge.fill", color: Theme.warning, title: String(localized: "Suivez-le sur l'écran verrouillé"),
+                    text: String(localized: "Prochain arrêt, compte à rebours et retard du véhicule de votre choix, sur l'écran verrouillé et dans la Dynamic Island, même l'app fermée, jusqu'au terminus.")),
         ]
-        #if OUTILS || DEBUG
-        // La version de test a en plus le tableau de bord des statistiques.
-        return list + [Feature(icon: "chart.xyaxis.line", color: Theme.warning, title: String(localized: "Tableau de bord (version de test)"),
-                               text: String(localized: "Combien de personnes utilisent l'app et ce qu'elles consultent : Réglages › Outils de test › Statistiques de l'app."))]
-        #else
         return list
-        #endif
     }
 
     var body: some View {

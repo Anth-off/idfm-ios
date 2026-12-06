@@ -313,7 +313,7 @@ public struct MapWeather: Codable, Equatable, Sendable {
 public enum FollowError: Error, Equatable {
     /// Le véhicule a fini sa course (ou n'est plus sur la carte).
     case vehicleGone
-    /// Le serveur ne peut pas mettre la Live Activity à jour (pas de clé Apple, ou en panne) : elle avance seule.
+    /// Le serveur ne peut pas mettre la Live Activity à jour (pas de clé Apple, pas encore à jour, en panne).
     case unavailable
 }
 
@@ -321,11 +321,12 @@ extension VehicleClient {
     /// Le serveur met la Live Activity de ce jeton à jour (prochain arrêt, retard) jusqu'au terminus.
     /// `environment` : « sandbox » (version de développement) ou « production ».
     public func follow(vehicle: String, token: String, environment: String) async throws {
-        let status = try await send("POST", "v1/follow", body: ["vehicle": vehicle, "token": token, "environment": environment])
+        let (status, data) = try await send("POST", "v1/follow", body: ["vehicle": vehicle, "token": token, "environment": environment])
         switch status {
         case 200..<300: return
         case 401: throw TransitError.unauthorized
-        case 404: throw FollowError.vehicleGone
+        // « Introuvable » tout court : un serveur qui ne connaît pas encore le suivi.
+        case 404: throw Self.errorCode(in: data) == "vehicle_gone" ? FollowError.vehicleGone : FollowError.unavailable
         default: throw FollowError.unavailable
         }
     }
@@ -333,6 +334,14 @@ extension VehicleClient {
     /// Fin du suivi (Live Activity fermée).
     public func unfollow(token: String) async throws {
         _ = try await send("DELETE", "v1/follow", body: ["token": token])
+    }
+
+    private static func errorCode(in data: Data) -> String? {
+        struct Envelope: Decodable {
+            struct Failure: Decodable { let code: String }
+            let error: Failure
+        }
+        return (try? JSONDecoder().decode(Envelope.self, from: data))?.error.code
     }
 
     /// Le temps qu'il fait à Paris (gardé dix minutes par le serveur).

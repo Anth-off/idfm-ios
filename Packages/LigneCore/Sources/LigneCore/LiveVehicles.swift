@@ -368,15 +368,15 @@ public final class VehicleClient: @unchecked Sendable {
     }
 
     /// Une demande qui envoie du JSON et n'attend que son statut (suivi sur l'écran verrouillé).
-    func send(_ method: String, _ path: String, body: [String: String]) async throws -> Int {
+    func send(_ method: String, _ path: String, body: [String: String]) async throws -> (status: Int, data: Data) {
         var request = URLRequest(url: baseURL.appendingPathComponent(path), timeoutInterval: 20)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue(token, forHTTPHeaderField: "X-Ligne-Token") }
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         do {
-            let (_, response) = try await session.data(for: request)
-            return (response as? HTTPURLResponse)?.statusCode ?? 0
+            let (data, response) = try await session.data(for: request)
+            return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
         } catch {
             throw TransitError.network
         }
