@@ -42,7 +42,9 @@ final class LivePathTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(path.position(at: at(40))).longitude, 2.321, accuracy: 1e-6, "au milieu, à l'arrêt")
         // Il freine jusqu'à l'arrêt, puis repart en accélérant.
         func speed(_ t: Double) throws -> Double {
-            try XCTUnwrap(path.distance(at: at(t + 0.5))) - XCTUnwrap(path.distance(at: at(t - 0.5)))
+            let after: Double = try XCTUnwrap(path.distance(at: at(t + 0.5)))
+            let before: Double = try XCTUnwrap(path.distance(at: at(t - 0.5)))
+            return after - before
         }
         XCTAssertLessThan(try speed(29.4), try speed(15) / 5, "presque arrêté juste avant le quai")
         XCTAssertLessThan(try speed(45.6), try speed(60) / 5, "repart doucement")

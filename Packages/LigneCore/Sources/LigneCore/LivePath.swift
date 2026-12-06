@@ -52,8 +52,8 @@ public struct LivePath: Sendable {
         var distances: [Double] = []
         index = 0
         while index + 1 < keys.count {
-            let time = Double(keyTime) + keys[index]
-            let fraction = min(1, max(0, keys[index + 1]))
+            let time: Double = Double(keyTime) + keys[index]
+            let fraction: Double = min(1, max(0, keys[index + 1]))
             index += 2
             guard time.isFinite, fraction.isFinite else { continue }
             if let last = times.last, time <= last { continue }
@@ -82,8 +82,8 @@ public struct LivePath: Sendable {
         while i < points.count - 1 {
             let a = points[i]
             let b = points[i + 1]
-            let dx = (b.longitude - a.longitude) * cos(a.latitude * .pi / 180)
-            let dy = b.latitude - a.latitude
+            let dx: Double = (b.longitude - a.longitude) * cos(a.latitude * .pi / 180)
+            let dy: Double = b.latitude - a.latitude
             if abs(dx) + abs(dy) > 1e-7 {
                 return (atan2(dx, dy) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
             }
@@ -110,21 +110,26 @@ public struct LivePath: Sendable {
             let middle = (low + high) / 2
             if times[middle] <= time { low = middle } else { high = middle }
         }
-        let h = times[high] - times[low]
-        let u = (time - times[low]) / h
-        let u2 = u * u
-        let u3 = u2 * u
-        let value = (2 * u3 - 3 * u2 + 1) * distances[low] + (u3 - 2 * u2 + u) * h * speeds[low]
-            + (-2 * u3 + 3 * u2) * distances[high] + (u3 - u2) * h * speeds[high]
-        return min(distances[high], max(distances[low], value))
+        let h: Double = times[high] - times[low]
+        let u: Double = (time - times[low]) / h
+        let u2: Double = u * u
+        let u3: Double = u2 * u
+        let h00: Double = 2 * u3 - 3 * u2 + 1
+        let h10: Double = u3 - 2 * u2 + u
+        let h01: Double = 3 * u2 - 2 * u3
+        let h11: Double = u3 - u2
+        let start: Double = h00 * distances[low] + h10 * h * speeds[low]
+        let end: Double = h01 * distances[high] + h11 * h * speeds[high]
+        return min(distances[high], max(distances[low], start + end))
     }
 
     /// Le point du tracé à `distance` mètres du début.
     func point(at distance: Double) -> Coordinate {
         let i = segmentIndex(at: distance)
         guard i < points.count - 1 else { return points[points.count - 1] }
-        let length = cumulative[i + 1] - cumulative[i]
-        let fraction = length > 0 ? min(1, max(0, (distance - cumulative[i]) / length)) : 0
+        let length: Double = cumulative[i + 1] - cumulative[i]
+        let along: Double = distance - cumulative[i]
+        let fraction: Double = length > 0 ? min(1, max(0, along / length)) : 0
         let a = points[i]
         let b = points[i + 1]
         return Coordinate(latitude: a.latitude + (b.latitude - a.latitude) * fraction,
@@ -149,13 +154,20 @@ public struct LivePath: Sendable {
     static func monotoneSpeeds(times: [Double], distances: [Double]) -> [Double] {
         let n = times.count
         guard n >= 2 else { return Array(repeating: 0, count: n) }
-        let slopes = (0..<(n - 1)).map { (distances[$0 + 1] - distances[$0]) / (times[$0 + 1] - times[$0]) }
+        var slopes = [Double](repeating: 0, count: n - 1)
+        for i in 0..<(n - 1) {
+            let rise: Double = distances[i + 1] - distances[i]
+            let run: Double = times[i + 1] - times[i]
+            slopes[i] = rise / run
+        }
         var speeds = [Double](repeating: 0, count: n)
         speeds[0] = slopes[0]
         speeds[n - 1] = slopes[n - 2]
         if n > 2 {
             for i in 1..<(n - 1) {
-                speeds[i] = slopes[i - 1] * slopes[i] > 0 ? (slopes[i - 1] + slopes[i]) / 2 : 0
+                let before: Double = slopes[i - 1]
+                let after: Double = slopes[i]
+                speeds[i] = before * after > 0 ? (before + after) / 2 : 0
             }
         }
         for i in 0..<(n - 1) {
@@ -164,13 +176,14 @@ public struct LivePath: Sendable {
                 speeds[i + 1] = 0
                 continue
             }
-            let alpha = speeds[i] / slopes[i]
-            let beta = speeds[i + 1] / slopes[i]
-            let norm = alpha * alpha + beta * beta
+            let slope: Double = slopes[i]
+            let alpha: Double = speeds[i] / slope
+            let beta: Double = speeds[i + 1] / slope
+            let norm: Double = alpha * alpha + beta * beta
             if norm > 9 {
-                let tau = 3 / norm.squareRoot()
-                speeds[i] = tau * alpha * slopes[i]
-                speeds[i + 1] = tau * beta * slopes[i]
+                let tau: Double = 3 / norm.squareRoot()
+                speeds[i] = tau * alpha * slope
+                speeds[i + 1] = tau * beta * slope
             }
         }
         return speeds
