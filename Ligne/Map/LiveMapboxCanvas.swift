@@ -285,15 +285,17 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
         let relief = options.relief
         let get = { (key: String) in Exp(.get) { key } }
 
-        // Sous le véhicule choisi, un halo à la couleur de sa ligne, posé au sol.
+        // Sous le véhicule choisi, un halo à la couleur de sa ligne, posé au sol : sous les immeubles en relief (slot
+        // « middle » du style Standard), qui le cachent au lieu d'être teintés par lui.
         var halo = CircleLayer(id: LayerID.halo, source: Self.sourceID)
+        halo.slot = .middle
         halo.filter = Exp(.eq) { Exp(.get) { "sel" }; 1 }
         halo.circleRadius = .expression(get("halo"))
         halo.circleColor = .expression(get("couleur"))
-        halo.circleOpacity = .constant(0.28)
+        halo.circleOpacity = .constant(0.22)
         halo.circleStrokeColor = .constant(StyleColor(UIColor.white))
-        halo.circleStrokeWidth = .constant(2)
-        halo.circleStrokeOpacity = .constant(0.85)
+        halo.circleStrokeWidth = .constant(1.5)
+        halo.circleStrokeOpacity = .constant(0.75)
         halo.circlePitchAlignment = .constant(.map)
         halo.circleEmissiveStrength = .constant(1)
 
@@ -571,9 +573,10 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
 
             let radius = entry.line.mapDotRadius
             let models = relief && zoom >= LiveMapPolicy.modelMinZoom
+            // Le halo marque le véhicule sans couvrir le quartier : un RER de 225 m le ferait large de 130 points.
             let halo = models
-                ? length / LiveMapPolicy.metersPerPoint(zoom: zoom, latitude: position.latitude) * 0.42 + 10
-                : (zoom >= LiveMapPolicy.badgeMinZoom ? 24 : radius + 8)
+                ? max(18, min(34, length / LiveMapPolicy.metersPerPoint(zoom: zoom, latitude: position.latitude) * 0.3 + 10))
+                : (zoom >= LiveMapPolicy.badgeMinZoom ? 22 : radius + 7)
             var properties: JSONObject = [
                 "modele": .string(dark ? entry.model.name + "-nuit" : entry.model.name),
                 "livree": .string(entry.model.name + "-livree"),

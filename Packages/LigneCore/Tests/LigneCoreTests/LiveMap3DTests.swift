@@ -185,11 +185,46 @@ final class LiveMap3DTests: XCTestCase {
         XCTAssertEqual(later.upcoming.first?.name, "Maison Blanche")
         XCTAssertEqual(try XCTUnwrap(later.fraction), 0.5, accuracy: 1e-9)
 
-        // Sans détail (fiche qui charge) : le prochain arrêt de la carte, sans arrêt d'où il vient.
+        // Sans détail (fiche qui charge) : le prochain arrêt de la carte, sans arrêt d'où il vient ; la barre est
+        // estimée d'après le temps qu'il reste (une minute sur un trajet de deux).
         let bare = LiveVehicleProgress(vehicle: vehicle, detail: nil, now: Date(timeIntervalSince1970: 1030))
         XCTAssertNil(bare.previous)
         XCTAssertEqual(bare.upcoming.map(\.name), ["Tolbiac"])
-        XCTAssertNil(bare.fraction)
+        XCTAssertEqual(try XCTUnwrap(bare.fraction), 0.5, accuracy: 1e-9)
+
+        // Sans arrêt d'où il vient, mais avec les suivants : le trajet jusqu'à Tolbiac dure à peu près autant que le
+        // suivant (90 s) ; il en reste 60.
+        let noPrevious = try JSONDecoder().decode(LiveVehicleDetail.self, from: Data(#"""
+        {"id":"v","line":{"id":"C01371"},"calls":[{"name":"Tolbiac","at":1090},{"name":"Maison Blanche","at":1180}]}
+        """#.utf8))
+        let estimated = LiveVehicleProgress(vehicle: vehicle, detail: noPrevious, now: Date(timeIntervalSince1970: 1030))
+        XCTAssertNil(estimated.previous)
+        XCTAssertEqual(try XCTUnwrap(estimated.fraction), 1.0 / 3, accuracy: 1e-9)
+    }
+
+    func testProgressWithStationDwell() throws {
+        // Un RER à quai à Gare du Nord de 1060 à 1120, puis à Aulnay-sous-Bois (arrivée 1870, départ 1900).
+        let json = #"""
+        {"id":"r","line":{"id":"C01743"},"dest":"Aéroport CDG 2","prev":{"name":"Châtelet - Les Halles","at":900},
+         "calls":[{"name":"Gare du Nord","at":1120,"arr":1060},{"name":"Aulnay-sous-Bois","at":1900,"arr":1870}]}
+        """#
+        let detail = try JSONDecoder().decode(LiveVehicleDetail.self, from: Data(json.utf8))
+        XCTAssertEqual(detail.calls.first?.arr, 1060)
+        let vehicle = LiveVehicle(id: "r", line: "C01743", dest: "Aéroport CDG 2", next: "Gare du Nord", nextAt: 1120, delay: nil, t0: 900, p: [])
+        // En route : la barre va du départ de Châtelet (900) à l'arrivée à Gare du Nord (1060).
+        let onTheWay = LiveVehicleProgress(vehicle: vehicle, detail: detail, now: Date(timeIntervalSince1970: 980))
+        XCTAssertEqual(try XCTUnwrap(onTheWay.fraction), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(onTheWay.upcoming.first?.arrivesAt, Date(timeIntervalSince1970: 1060))
+        // À quai : Gare du Nord reste son prochain arrêt jusqu'au départ, barre pleine.
+        let docked = LiveVehicleProgress(vehicle: vehicle, detail: detail, now: Date(timeIntervalSince1970: 1100))
+        XCTAssertEqual(docked.upcoming.first?.name, "Gare du Nord")
+        XCTAssertEqual(docked.fraction, 1)
+        let arrival = try XCTUnwrap(docked.upcoming.first).arrivesAt
+        XCTAssertEqual(LiveVehicleProgress.eta(arrival, now: Date(timeIntervalSince1970: 1100)), "à quai")
+        // Reparti : Gare du Nord est derrière lui dès son départ.
+        let left = LiveVehicleProgress(vehicle: vehicle, detail: detail, now: Date(timeIntervalSince1970: 1125))
+        XCTAssertEqual(left.previous?.name, "Gare du Nord")
+        XCTAssertEqual(left.upcoming.first?.name, "Aulnay-sous-Bois")
     }
 
     func testTimeBeforeAStop() {

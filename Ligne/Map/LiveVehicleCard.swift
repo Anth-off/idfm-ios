@@ -142,7 +142,7 @@ struct LiveVehicleCard: View {
             }
             GeometryReader { proxy in
                 let width = proxy.size.width
-                let fraction = progress.fraction ?? 0.12
+                let fraction = progress.fraction ?? 0
                 let x = 11 + (width - 22) * fraction
                 ZStack(alignment: .leading) {
                     Capsule().fill(color.opacity(0.25)).frame(height: 6)
@@ -177,12 +177,12 @@ struct LiveVehicleCard: View {
                 Spacer(minLength: 8)
                 if let next {
                     HStack(spacing: 6) {
-                        if let eta = LiveVehicleProgress.eta(next.at, now: now) {
+                        if let eta = LiveVehicleProgress.eta(next.arrivesAt, now: now) {
                             Text(eta)
                                 .font(.system(size: 14, weight: .bold).monospacedDigit())
                                 .foregroundStyle(Theme.live)
                         }
-                        Text(LigneFormat.time(next.at))
+                        Text(LigneFormat.time(next.arrivesAt))
                             .font(.system(size: 13, weight: .semibold).monospacedDigit())
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -197,7 +197,7 @@ struct LiveVehicleCard: View {
         var parts: [String] = []
         if let previous = progress.previous { parts.append(String(localized: "Parti de \(previous.name)")) }
         if let next = progress.upcoming.first {
-            let eta = LiveVehicleProgress.eta(next.at, now: now) ?? LigneFormat.time(next.at)
+            let eta = LiveVehicleProgress.eta(next.arrivesAt, now: now) ?? LigneFormat.time(next.arrivesAt)
             parts.append(String(localized: "prochain arrêt \(next.name), \(eta)"))
         }
         return parts.joined(separator: ", ")
@@ -219,7 +219,7 @@ struct LiveVehicleCard: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
-                        Text(LigneFormat.time(stop.at))
+                        Text(LigneFormat.time(stop.arrivesAt))
                             .font(.system(size: 12, weight: .semibold).monospacedDigit())
                             .foregroundStyle(Theme.muted)
                     }

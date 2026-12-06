@@ -167,12 +167,16 @@ struct Lossy<Value: Decodable>: Decodable {
 public struct LiveVehicleDetail: Codable, Sendable {
     public struct Call: Codable, Hashable, Sendable {
         public var name: String
+        /// Le passage (le départ, l'heure des horaires).
         public var at: Int
+        /// L'arrivée à quai, quand le véhicule y reste avant de repartir à `at` (RER, trains) ; nil sinon.
+        public var arr: Int?
         public var delay: Int?
 
-        public init(name: String, at: Int, delay: Int?) {
+        public init(name: String, at: Int, arr: Int? = nil, delay: Int?) {
             self.name = name
             self.at = at
+            self.arr = arr
             self.delay = delay
         }
     }

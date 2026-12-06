@@ -355,44 +355,68 @@ extension VehicleClient {
 public struct LiveVehicleProgress: Equatable, Sendable {
     public struct Stop: Equatable, Sendable {
         public let name: String
+        /// Le passage (le départ, l'heure des horaires).
         public let at: Date
+        /// L'arrivée à quai, quand le véhicule y reste avant de repartir à `at` (RER, trains).
+        public let arrival: Date?
         public let delay: Int?
 
-        public init(name: String, at: Date, delay: Int? = nil) {
+        public init(name: String, at: Date, arrival: Date? = nil, delay: Int? = nil) {
             self.name = name
             self.at = at
+            self.arrival = arrival
             self.delay = delay
         }
+
+        /// L'heure à annoncer pour cet arrêt : l'arrivée à quai, sinon le passage.
+        public var arrivesAt: Date { arrival ?? at }
     }
 
     public let previous: Stop?
     public let upcoming: [Stop]
-    /// La part du chemin faite entre l'arrêt d'où il vient et le prochain (0 à 1) ; nil sans arrêt d'où il vient.
+    /// La part du chemin faite entre l'arrêt d'où il vient et le prochain (0 à 1). Sans arrêt d'où il vient, estimée
+    /// d'après le temps qu'il lui reste jusqu'au prochain ; nil sans prochain arrêt.
     public let fraction: Double?
 
-    /// Un arrêt dont l'heure est passée depuis plus de 30 s est derrière le véhicule.
+    /// Un arrêt est derrière le véhicule une fois quitté : à son départ quand le véhicule y reste à quai (son arrivée
+    /// est connue à part), sinon 30 s après son heure de passage.
     public init(vehicle: LiveVehicle, detail: LiveVehicleDetail?, now: Date, limit: Int = 3) {
         let calls = detail?.calls ?? []
-        let threshold = now.addingTimeInterval(-30)
-        var ahead = calls
-            .filter { Date(timeIntervalSince1970: TimeInterval($0.at)) > threshold }
-            .map { Stop(name: $0.name, at: Date(timeIntervalSince1970: TimeInterval($0.at)), delay: $0.delay) }
-        if ahead.isEmpty, !vehicle.next.isEmpty, Date(timeIntervalSince1970: TimeInterval(vehicle.nextAt)) > threshold {
-            ahead = [Stop(name: vehicle.next, at: Date(timeIntervalSince1970: TimeInterval(vehicle.nextAt)), delay: vehicle.delay)]
+        let date = { (seconds: Int) in Date(timeIntervalSince1970: TimeInterval(seconds)) }
+        let isBehind = { (call: LiveVehicleDetail.Call) in
+            date(call.at) <= (call.arr != nil ? now : now.addingTimeInterval(-30))
         }
-        // D'où il vient : le dernier arrêt passé de la liste, sinon celui que le serveur a retenu.
-        let passed = calls.last { Date(timeIntervalSince1970: TimeInterval($0.at)) <= threshold }
+        let stop = { (call: LiveVehicleDetail.Call) in
+            Stop(name: call.name, at: date(call.at), arrival: call.arr.map(date), delay: call.delay)
+        }
+        var ahead = calls.filter { !isBehind($0) }.map(stop)
+        if ahead.isEmpty, !vehicle.next.isEmpty, date(vehicle.nextAt) > now.addingTimeInterval(-30) {
+            ahead = [Stop(name: vehicle.next, at: date(vehicle.nextAt), delay: vehicle.delay)]
+        }
+        // D'où il vient : le dernier arrêt quitté de la liste, sinon celui que le serveur a retenu.
         var previous: Stop?
-        if let passed, passed.at >= (detail?.prev?.at ?? .min) {
-            previous = Stop(name: passed.name, at: Date(timeIntervalSince1970: TimeInterval(passed.at)), delay: passed.delay)
+        if let passed = calls.last(where: isBehind), passed.at >= (detail?.prev?.at ?? .min) {
+            previous = Stop(name: passed.name, at: date(passed.at), delay: passed.delay)
         } else if let prev = detail?.prev {
-            previous = Stop(name: prev.name, at: Date(timeIntervalSince1970: TimeInterval(prev.at)))
+            previous = Stop(name: prev.name, at: date(prev.at))
         }
         if let first = ahead.first, previous?.name == first.name { previous = nil }
         self.previous = previous
         upcoming = Array(ahead.prefix(limit))
-        if let previous, let next = ahead.first, next.at > previous.at {
-            fraction = max(0, min(1, now.timeIntervalSince(previous.at) / next.at.timeIntervalSince(previous.at)))
+        if let next = ahead.first {
+            if let previous, next.arrivesAt > previous.at {
+                fraction = max(0, min(1, now.timeIntervalSince(previous.at) / next.arrivesAt.timeIntervalSince(previous.at)))
+            } else {
+                // Sans arrêt d'où il vient : le trajet jusqu'au prochain dure à peu près autant que le suivant (2 min
+                // sans lui) ; la barre se remplit à mesure que l'arrivée approche.
+                var leg: TimeInterval = 120
+                if ahead.count > 1 {
+                    let following = ahead[1].arrivesAt.timeIntervalSince(next.at)
+                    if following > 0 { leg = following }
+                }
+                leg = max(60, min(600, leg))
+                fraction = max(0, min(1, 1 - next.arrivesAt.timeIntervalSince(now) / leg))
+            }
         } else {
             fraction = nil
         }

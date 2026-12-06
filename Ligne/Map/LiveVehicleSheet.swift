@@ -160,14 +160,16 @@ struct LiveVehicleSheet: View {
     private func upcoming(at now: Date) -> [LiveVehicleDetail.Call] {
         let calls = detail?.calls ?? []
         if !calls.isEmpty {
-            return calls.filter { Date(timeIntervalSince1970: TimeInterval($0.at)) > now.addingTimeInterval(-30) }
+            // Comme la fiche : un arrêt reste à venir jusqu'au départ du véhicule (30 s après son heure sans arrivée à part).
+            return calls.filter { Date(timeIntervalSince1970: TimeInterval($0.at)) > ($0.arr != nil ? now : now.addingTimeInterval(-30)) }
         }
         guard !selection.vehicle.next.isEmpty else { return [] }
         return [LiveVehicleDetail.Call(name: selection.vehicle.next, at: selection.vehicle.nextAt, delay: selection.vehicle.delay)]
     }
 
     private func row(_ call: LiveVehicleDetail.Call, first: Bool, last: Bool, now: Date) -> some View {
-        let date = Date(timeIntervalSince1970: TimeInterval(call.at))
+        // L'arrivée à quai quand le véhicule y reste (RER, trains), sinon l'heure de passage.
+        let date = Date(timeIntervalSince1970: TimeInterval(call.arr ?? call.at))
         let color = Color(hex: line.colorHex)
         return HStack(alignment: .center, spacing: 12) {
             ZStack {

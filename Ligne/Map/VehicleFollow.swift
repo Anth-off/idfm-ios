@@ -207,7 +207,8 @@ extension VehicleActivityAttributes.ContentState {
             previous: progress.previous?.name,
             previousAt: progress.previous?.at.timeIntervalSince1970,
             next: next?.name,
-            nextAt: next?.at.timeIntervalSince1970,
+            // L'arrivée à quai quand le véhicule y reste (RER, trains), comme le serveur.
+            nextAt: next?.arrivesAt.timeIntervalSince1970,
             later: progress.upcoming.dropFirst().prefix(2).map(\.name),
             delay: delay,
             // Le terminus, c'est le serveur qui le dira : sans prochain arrêt connu, on attend sa première mise à jour.
