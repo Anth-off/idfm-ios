@@ -50,6 +50,8 @@ struct LiveMapView: View {
         }
         // La Live Activity d'un véhicule suivi, touchée : la carte va sur lui et ouvre sa fiche.
         .onChange(of: model.mapFocus) { _, _ in focusRequested() }
+        // Le véhicule de la fiche ouverte revient dans chaque réponse du serveur, même hors de la zone affichée.
+        .onChange(of: selection?.id) { _, id in store.vehicleOpened(id) }
         .onDisappear {
             onScreen = false
             store.setActive(false, showsUser: false)
@@ -292,6 +294,10 @@ struct LiveMapView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.warning)
+        case .live where store.response.lateMinutes != nil:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.warning)
         case .live, .idle:
             LiveDot(size: 7)
         }
@@ -315,6 +321,10 @@ struct LiveMapView: View {
             if store.busesNeedZoom { return String(localized: "Zoomez pour voir les bus") }
             return String(localized: "Positions estimées en direct")
         case .live(let count, let truncated):
+            // PRIM ne répond plus au serveur depuis quelques minutes : le dire, plutôt qu'une carte qui se vide sans raison.
+            if let late = store.response.lateMinutes {
+                return count == 0 ? String(localized: "Temps réel momentanément indisponible") : String(localized: "\(count) en circulation · données d'il y a \(late) min")
+            }
             if store.busesNeedZoom { return count == 0 ? String(localized: "Zoomez pour voir les bus") : String(localized: "\(count) en circulation · zoomez pour voir les bus") }
             if truncated { return String(localized: "\(count) en circulation · zoomez pour tout voir") }
             if count == 0 { return String(localized: "Aucun véhicule en circulation ici pour l'instant") }

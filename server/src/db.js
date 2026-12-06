@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 /** Les sortes d'éléments que l'app synchronise. */
 export const KINDS = ['place', 'favorite', 'trip', 'validation', 'setting'];
@@ -157,6 +157,22 @@ function migrate(db) {
       CREATE INDEX IF NOT EXISTS stats_day ON stats_events(channel, day, kind);
       CREATE INDEX IF NOT EXISTS stats_install ON stats_events(install);
       CREATE INDEX IF NOT EXISTS stats_at ON stats_events(at);
+    `);
+  }
+  if (version < 5) {
+    // La ponctualité mesurée a été ajoutée à la version 2 après coup (30 novembre) : une base déjà en version 2 ou plus
+    // ne l'avait jamais créée (« no such table: punctuality » : le retard habituel n'était jamais enregistré).
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS punctuality (
+        line TEXT NOT NULL,
+        stop TEXT NOT NULL,
+        daytype INTEGER NOT NULL,
+        hour INTEGER NOT NULL,
+        n REAL NOT NULL,
+        sum REAL NOT NULL,
+        late REAL NOT NULL,
+        PRIMARY KEY (line, stop, daytype, hour)
+      );
     `);
   }
   db.prepare(`INSERT INTO meta (key, value) VALUES ('schema', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)

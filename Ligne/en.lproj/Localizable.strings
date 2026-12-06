@@ -748,3 +748,5 @@
 "Touchez un véhicule : sa ligne, sa destination, son retard, d'où il vient et où il va, avec une barre qui avance avec lui. La carte le suit." = "Tap a vehicle: its line, destination and delay, where it comes from and where it is going, with a bar that moves along with it. The map follows it.";
 "Suivez-le sur l'écran verrouillé" = "Track it on the Lock Screen";
 "Prochain arrêt, compte à rebours et retard du véhicule de votre choix, sur l'écran verrouillé et dans la Dynamic Island, même l'app fermée, jusqu'au terminus." = "Next stop, countdown and delay of the vehicle you choose, on the Lock Screen and in the Dynamic Island, even with the app closed, until the last stop.";
+"%lld en circulation · données d'il y a %lld min" = "%1$lld running · data from %2$lld min ago";
+"Temps réel momentanément indisponible" = "Live data temporarily unavailable";

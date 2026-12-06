@@ -963,20 +963,38 @@ const PRIORITY = { rer: 0, train: 0, metro: 1, tram: 2, cable: 2, bus: 3 };
  * Les véhicules d'une zone [ouest, sud, est, nord] à l'instant `nowSec`, RER et trains d'abord, puis métros, trams
  * et bus, au plus `limit`. Chaque trajectoire part de maintenant ; `horizon` (secondes) la raccourcit : l'app qui
  * redemande toutes les 30 s n'a pas besoin des 3 minutes entières.
+ * `include` : le véhicule dont la fiche est ouverte, toujours renvoyé (même hors de la zone ou d'un mode décoché) :
+ * la carte qui le suit garde sa vraie position. Sans lui, une prévision qui le déplace hors de la petite zone suivie
+ * le laissait figé à l'écran sur sa trajectoire d'avant, en désaccord avec sa fiche.
  */
-export function queryVehicles(snapshot, { bbox, modes = null, nowSec = Math.round(Date.now() / 1000), limit = 500, horizon = null } = {}) {
+export function queryVehicles(snapshot, { bbox, modes = null, nowSec = Math.round(Date.now() / 1000), limit = 500, horizon = null, include = null } = {}) {
   const [west, south, east, north] = bbox;
   const found = [];
+  let extra = null;
   for (const vehicle of snapshot?.vehicles ?? []) {
-    if (modes && !modes.has(vehicle.mode)) continue;
+    const wanted = include !== null && vehicle.id === include;
+    if (modes && !modes.has(vehicle.mode) && !wanted) continue;
     const position = positionAt(vehicle, nowSec);
     if (!position) continue;
     const [lon, lat] = position;
-    if (lon < west || lon > east || lat < south || lat > north) continue;
+    if (lon < west || lon > east || lat < south || lat > north) {
+      if (wanted) extra = vehicle;
+      continue;
+    }
+    if (wanted && modes && !modes.has(vehicle.mode)) {
+      extra = vehicle;
+      continue;
+    }
     found.push(vehicle);
   }
   found.sort((a, b) => (PRIORITY[a.mode] ?? 4) - (PRIORITY[b.mode] ?? 4));
+  // Le véhicule suivi passe avant les autres : la limite ne l'écarte jamais.
+  if (include !== null) {
+    const i = found.findIndex((vehicle) => vehicle.id === include);
+    if (i > 0) found.unshift(...found.splice(i, 1));
+  }
   const kept = found.slice(0, limit);
+  if (extra) kept.unshift(extra);
   const lines = {};
   const vehicles = kept.map((vehicle) => {
     const count = vehicle.p.length / 2;
@@ -1000,7 +1018,9 @@ export function queryVehicles(snapshot, { bbox, modes = null, nowSec = Math.roun
       ...(isCrowded(vehicle, nowSec) ? { crowd: vehicle.crowd } : {}),
     };
   });
-  return { at: nowSec, step: STEP, truncated: found.length > kept.length, lines, vehicles };
+  // `updated` : l'heure des données (la dernière réponse de PRIM) : l'app voit quand elles vieillissent.
+  const updated = Number.isFinite(snapshot?.at) ? Math.round(snapshot.at / 1000) : nowSec;
+  return { at: nowSec, updated, step: STEP, truncated: found.length > kept.length, lines, vehicles };
 }
 
 /**

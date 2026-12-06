@@ -43,6 +43,16 @@ final class LiveVehiclesTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(track.position(at: start.addingTimeInterval(-30))).longitude, 2.32, accuracy: 1e-9)
     }
 
+    /// L'heure des données (dernière réponse de PRIM au serveur) : au-delà de 4 minutes, la carte dit son retard.
+    func testLateDataAreFlagged() throws {
+        XCTAssertNil(try decoded().lateMinutes, "serveur sans heure des données : rien à dire")
+        let fresh = try JSONDecoder().decode(LiveVehicles.self, from: Data(#"{"at":1000,"updated":910,"step":10,"vehicles":[]}"#.utf8))
+        XCTAssertEqual(fresh.updated, 910)
+        XCTAssertNil(fresh.lateMinutes, "90 s : la cadence normale")
+        let late = try JSONDecoder().decode(LiveVehicles.self, from: Data(#"{"at":1000,"updated":580,"step":10,"vehicles":[]}"#.utf8))
+        XCTAssertEqual(late.lateMinutes, 7)
+    }
+
     func testBusesOnlyWhenZoomedIn() {
         let all: Set<String> = ["metro", "rer", "tram", "bus"]
         XCTAssertFalse(LiveMapPolicy.modes(selected: all, longitudeSpan: 0.2).contains("bus"))

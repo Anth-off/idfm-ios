@@ -476,12 +476,15 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       // Paris entier compte 600 à 800 métros, RER, trains et trams en journée : jusqu'à 1 500 par réponse.
       const limit = Math.max(1, Math.min(1500, Number(url.searchParams.get('limit')) || 400));
       const horizon = Number(url.searchParams.get('horizon'));
+      // Le véhicule dont la fiche est ouverte : renvoyé même hors de la zone (la carte le suit).
+      const include = url.searchParams.get('include');
       const body = vehicles.query({
         bbox,
         modes: wanted.length ? new Set(wanted) : null,
         limit,
         horizon: Number.isFinite(horizon) && horizon > 0 ? Math.max(30, Math.min(600, horizon)) : null,
         nowSec: Math.round(now() / 1000),
+        include: include && include.length <= 200 ? include : null,
       });
       vehicles.state.served = (vehicles.state.served ?? 0) + 1;
       return { status: 200, body };

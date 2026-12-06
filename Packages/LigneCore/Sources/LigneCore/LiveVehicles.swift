@@ -134,13 +134,16 @@ public struct LiveVehicle: Codable, Identifiable, Hashable, Sendable {
 
 public struct LiveVehicles: Codable, Sendable {
     public var at: Int
+    /// L'heure des données (la dernière réponse de PRIM au serveur) ; nil avec un serveur plus ancien.
+    public var updated: Int?
     public var step: Int
     public var truncated: Bool
     public var lines: [String: LiveLine]
     public var vehicles: [LiveVehicle]
 
-    public init(at: Int, step: Int, truncated: Bool, lines: [String: LiveLine], vehicles: [LiveVehicle]) {
+    public init(at: Int, updated: Int? = nil, step: Int, truncated: Bool, lines: [String: LiveLine], vehicles: [LiveVehicle]) {
         self.at = at
+        self.updated = updated
         self.step = step
         self.truncated = truncated
         self.lines = lines
@@ -151,10 +154,18 @@ public struct LiveVehicles: Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         at = try container.decode(Int.self, forKey: .at)
+        updated = try? container.decode(Int.self, forKey: .updated)
         step = (try? container.decode(Int.self, forKey: .step)) ?? 10
         truncated = (try? container.decode(Bool.self, forKey: .truncated)) ?? false
         lines = (try? container.decode([String: LiveLine].self, forKey: .lines)) ?? [:]
         vehicles = try container.decode([Lossy<LiveVehicle>].self, forKey: .vehicles).compactMap(\.value)
+    }
+
+    /// Le serveur reçoit les données de PRIM toutes les 90 s : au-delà de 4 minutes sans nouvelles, PRIM ne répond
+    /// plus et les positions vieillissent. L'âge des données en minutes, nil quand elles sont fraîches.
+    public var lateMinutes: Int? {
+        guard let updated, at - updated >= LiveMapPolicy.lateAfter else { return nil }
+        return (at - updated) / 60
     }
 
     public static let empty = LiveVehicles(at: 0, step: 10, truncated: false, lines: [:], vehicles: [])
@@ -324,6 +335,9 @@ public enum LiveMapPolicy {
     /// Trajectoire demandée : 2 minutes suffisent à une app qui redemande toutes les 30 s (réponses plus légères).
     public static let horizon = 120
 
+    /// Données de PRIM plus vieilles que ça (s) : le temps réel est en retard, la carte le dit.
+    public static let lateAfter = 240
+
     /// Pas de l'animation : chaque seconde de près ; de loin, un véhicule avance de moins d'un point par seconde à
     /// l'écran, et des centaines de pastilles bougent : toutes les 3 s suffisent et ménagent la batterie.
     public static func tickInterval(badges: Bool, reduced: Bool) -> TimeInterval {
@@ -358,14 +372,19 @@ public final class VehicleClient: @unchecked Sendable {
         try await vehicles(in: LiveBox(west: west, south: south, east: east, north: north), modes: modes, limit: limit)
     }
 
-    public func vehicles(in box: LiveBox, modes: Set<String>, limit: Int = 1000, horizon: Int = LiveMapPolicy.horizon) async throws -> LiveVehicles {
+    /// `including` : le véhicule dont la fiche est ouverte, renvoyé même hors de la zone (la carte le suit à sa vraie
+    /// position, celle de sa fiche).
+    public func vehicles(in box: LiveBox, modes: Set<String>, limit: Int = 1000, horizon: Int = LiveMapPolicy.horizon,
+                         including: String? = nil) async throws -> LiveVehicles {
         let bbox = [box.west, box.south, box.east, box.north].map { String(format: "%.4f", $0) }.joined(separator: ",")
-        return try await get("v1/vehicles", [
+        var items = [
             URLQueryItem(name: "bbox", value: bbox),
             URLQueryItem(name: "modes", value: modes.sorted().joined(separator: ",")),
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "horizon", value: String(horizon)),
-        ])
+        ]
+        if let including, !including.isEmpty { items.append(URLQueryItem(name: "include", value: including)) }
+        return try await get("v1/vehicles", items)
     }
 
     public func detail(id: String) async throws -> LiveVehicleDetail {

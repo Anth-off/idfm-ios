@@ -148,6 +148,10 @@ final class LiveMapStore {
         }
     }
     @ObservationIgnored private var pendingFocus: (id: String, position: Coordinate?)?
+    /// Le véhicule dont la fiche est ouverte : chaque réponse du serveur le contient, même hors de la zone. Sinon, une
+    /// prévision qui le déplaçait hors de la petite zone suivie le laissait figé à l'écran sur son ancienne trajectoire,
+    /// loin de ce que dit sa fiche, et la carte qui le suivait restait sur place (« Aucun véhicule… » affiché).
+    @ObservationIgnored private var opened: String?
     @ObservationIgnored private var region: LiveMapRegion?
     @ObservationIgnored private var lastQuery: (box: LiveBox, modes: Set<String>, date: Date, truncated: Bool)?
     @ObservationIgnored private var pending: Task<Void, Never>?
@@ -228,6 +232,13 @@ final class LiveMapStore {
         map?.center(on: id)
     }
 
+    /// Fiche ouverte (ou fermée) : sa position fraîche tout de suite, de la même réponse du serveur que sa fiche.
+    func vehicleOpened(_ id: String?) {
+        guard opened != id else { return }
+        opened = id
+        if id != nil { scheduleRefresh(force: true, delay: 0) }
+    }
+
     func followChanged(_ follow: LiveMapFollow?) {
         if self.follow != follow { self.follow = follow }
     }
@@ -288,7 +299,7 @@ final class LiveMapStore {
         defer { if inFlight?.sequence == request { inFlight = nil } }
         if case .live = status {} else { status = .loading }
         do {
-            let response = try await client.vehicles(in: box, modes: modes, limit: LiveMapPolicy.limit(for: modes))
+            let response = try await client.vehicles(in: box, modes: modes, limit: LiveMapPolicy.limit(for: modes), including: opened)
             guard request == sequence, !Task.isCancelled else { return }
             lastQuery = (box, modes, Date(), response.truncated)
             publish(response)

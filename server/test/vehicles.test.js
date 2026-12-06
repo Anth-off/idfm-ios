@@ -1,6 +1,10 @@
 // Carte en temps réel : placement des véhicules sur leur ligne d'après les heures de passage, et l'API.
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { cleanCrowding, cleanProbe, createApp } from '../src/app.js';
 import { openStore } from '../src/db.js';
@@ -243,6 +247,14 @@ test('zone, modes et trajectoire compacte', () => {
   assert.equal(queryVehicles(snapshot, { bbox: [2.2, 48.8, 2.5, 48.9], modes: new Set(['bus']), nowSec: NOW / 1000 }).vehicles.length, 0);
   const detail = vehicleDetail(snapshot, 'J1');
   assert.deepEqual(detail.calls.map((c) => c.name), ['B', 'C']);
+  // L'heure des données : celle de la dernière réponse de PRIM.
+  assert.equal(inside.updated, NOW / 1000);
+  // Le véhicule dont la fiche est ouverte revient toujours, même hors de la zone ou d'un mode décoché : la carte qui
+  // le suit garde sa vraie position.
+  assert.deepEqual(queryVehicles(snapshot, { bbox: [2.5, 48.8, 2.6, 48.9], nowSec: NOW / 1000, include: 'J1' }).vehicles.map((v) => v.id), ['J1']);
+  assert.deepEqual(queryVehicles(snapshot, { bbox: [2.2, 48.8, 2.5, 48.9], modes: new Set(['bus']), nowSec: NOW / 1000, include: 'J1' }).vehicles.map((v) => v.id), ['J1']);
+  assert.equal(queryVehicles(snapshot, { bbox: [2.5, 48.8, 2.6, 48.9], nowSec: NOW / 1000, include: 'inconnu' }).vehicles.length, 0);
+  assert.deepEqual(queryVehicles(snapshot, { bbox: [2.2, 48.8, 2.5, 48.9], nowSec: NOW / 1000, include: 'J1' }).vehicles.map((v) => v.id), ['J1'], 'pas en double');
   // Trajectoire raccourcie à 1 minute : 7 points (maintenant, puis toutes les 10 s), les mêmes que la complète.
   const short = queryVehicles(snapshot, { bbox: [2.2, 48.8, 2.5, 48.9], nowSec: NOW / 1000 + 25, horizon: 60 }).vehicles[0];
   assert.equal(decodeTrack(short.p).length / 2, 7);
@@ -267,6 +279,9 @@ test('API : jeton de l\'app, zone valide, carte prête', async () => {
     const body = await ok.json();
     assert.equal(body.vehicles.length, 1);
     assert.equal(body.step, 10);
+    const elsewhere = await (await get('/v1/vehicles?bbox=2.5,48.8,2.6,48.9&include=J1')).json();
+    assert.deepEqual(elsewhere.vehicles.map((v) => v.id), ['J1'], 'le véhicule de la fiche ouverte, hors de la zone');
+    assert.equal(elsewhere.updated, NOW / 1000);
     const short = await (await get('/v1/vehicles?bbox=2.2,48.8,2.5,48.9&horizon=60&limit=1200')).json();
     assert.equal(decodeTrack(short.vehicles[0].p).length / 2, 7, 'trajectoire d\'une minute');
     assert.equal((await get('/v1/vehicle?id=J1')).status, 200);
@@ -486,5 +501,23 @@ test('API : ponctualité habituelle (au moins 20 passages)', async () => {
   } finally {
     await new Promise((resolve) => server.close(resolve));
     store.close();
+  }
+});
+
+// En production, la base était déjà en version 4 quand la ponctualité a été ajoutée à la version 2 : la table manquait
+// (« no such table: punctuality » toutes les 10 minutes). La migration 5 la crée.
+test('base déjà en version 4 sans la table de ponctualité : créée à l\'ouverture', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ligne-base-'));
+  const path = join(dir, 'ligne.sqlite');
+  const old = new DatabaseSync(path);
+  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta (key, value) VALUES ('schema', '4');`);
+  old.close();
+  const store = openStore(path);
+  try {
+    store.addPunctuality([{ line: 'C01742', stop: 'SP:1', daytype: 0, hour: 8, n: 1, sum: 120, late: 0 }]);
+    assert.deepEqual({ ...store.punctuality([{ key: 'k', line: 'C01742', stop: 'SP:1', daytype: 0, hour: 8 }]).k }, { n: 1, sum: 120, late: 0 });
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
