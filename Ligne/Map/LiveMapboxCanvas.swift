@@ -85,6 +85,7 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
         static let badges = "vehicules-pastilles"
         static let arrowsFlat = "vehicules-fleches-plat"
         static let badgesFlat = "vehicules-pastilles-plat"
+        static let selectedBadge = "vehicules-pastille-choisie"
     }
 
     /// Un véhicule de la dernière réponse.
@@ -343,6 +344,13 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
         try? map.addLayer(badgeLayer(LayerID.badges, minZoom: LiveMapPolicy.badgeMinZoom, maxZoom: LiveMapPolicy.modelMinZoom, visible: true))
         try? map.addLayer(arrowLayer(LayerID.arrowsFlat, minZoom: LiveMapPolicy.modelMinZoom, maxZoom: 24, visible: !relief))
         try? map.addLayer(badgeLayer(LayerID.badgesFlat, minZoom: LiveMapPolicy.modelMinZoom, maxZoom: 24, visible: !relief))
+        // En relief, de près : la pastille du véhicule choisi flotte au-dessus de lui, visible à travers les arbres et
+        // les immeubles qui le cachent.
+        var chosen = badgeLayer(LayerID.selectedBadge, minZoom: LiveMapPolicy.modelMinZoom, maxZoom: 24, visible: relief)
+        chosen.filter = Exp(.eq) { Exp(.get) { "sel" }; 1 }
+        chosen.iconAnchor = .constant(.bottom)
+        chosen.iconOffset = .constant([0, -16])
+        try? map.addLayer(chosen)
     }
 
     private func badgeLayer(_ id: String, minZoom: Double, maxZoom: Double, visible: Bool) -> SymbolLayer {
@@ -679,7 +687,7 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
         mapView.gestures.options.pitchEnabled = relief
         try? map.setCameraBounds(with: cameraBounds)
         if styleReady {
-            for id in [LayerID.bodies, LayerID.liveries] {
+            for id in [LayerID.bodies, LayerID.liveries, LayerID.selectedBadge] {
                 try? map.setLayerProperty(for: id, property: "visibility", value: relief ? "visible" : "none")
             }
             for id in [LayerID.arrowsFlat, LayerID.badgesFlat] {

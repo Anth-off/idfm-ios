@@ -43,7 +43,7 @@ export function vehicleService({ snapshot = null, tracker = null, now = () => Da
 }
 
 /** Démarre le fil de calcul (redémarré une minute après un arrêt inattendu). */
-export function startVehicleService({ primKey, dir, interval = 90_000, log = () => {}, onPunctuality = () => {} }) {
+export function startVehicleService({ primKey, dir, interval = null, log = () => {}, onPunctuality = () => {} }) {
   const service = vehicleService();
   let worker = null;
   let stopped = false;

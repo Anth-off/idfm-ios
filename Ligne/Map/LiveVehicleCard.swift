@@ -59,10 +59,10 @@ struct LiveVehicleCard: View {
         .shadow(color: .black.opacity(0.45), radius: 18, y: 6)
         .task(id: selection.id) {
             detail = nil
-            // La fiche se met à jour tant qu'elle est ouverte.
+            // La fiche se met à jour tant qu'elle est ouverte, au rythme de sa position sur la carte.
             while !Task.isCancelled {
                 if let client, let fresh = try? await client.detail(id: selection.id) { detail = fresh }
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                try? await Task.sleep(nanoseconds: UInt64(LiveMapPolicy.openedRefreshInterval * 1_000_000_000))
             }
         }
     }

@@ -1,7 +1,7 @@
 // Fil de calcul de la carte en temps réel : lire 55 Mo de JSON toutes les 90 s et placer 8 000 véhicules ne doit
 // pas ralentir l'API. Ce fil charge le réseau, interroge la requête globale de PRIM et envoie chaque instantané.
 import { parentPort, workerData } from 'node:worker_threads';
-import { GLOBAL_RECHECK, LINE_TTL, RESERVE, combinedDelivery, fallbackLines, journeysOf, lineURL, nextLineDelay, nightPause, quotaLeft, untilNextDay } from './carte-secours.js';
+import { GLOBAL_RECHECK, LINE_TTL, RESERVE, combinedDelivery, fallbackLines, globalPollInterval, journeysOf, lineURL, nextLineDelay, nightPause, quotaLeft, untilNextDay } from './carte-secours.js';
 import { loadNetwork } from './opendata.js';
 import { VehicleTracker } from './vehicles.js';
 
@@ -9,7 +9,8 @@ const PRIM = 'https://prim.iledefrance-mobilites.fr/marketplace/estimated-timeta
 // La requête globale : depuis décembre 2026, PRIM répond vide sans `LineRef=ALL` (constaté le 6 décembre : 0 octet sans
 // le paramètre, 9 360 courses sur 657 lignes avec).
 const GLOBAL = `${PRIM}?LineRef=ALL`;
-const { primKey, dir, interval = 90_000 } = workerData;
+// `interval` fixe (VEHICLES_INTERVAL_SECONDS) ; sinon, une par minute le jour, toutes les 2 min 30 le soir.
+const { primKey, dir, interval = null } = workerData;
 const log = (line) => parentPort.postMessage({ type: 'log', line });
 
 let tracker = null;
@@ -118,7 +119,7 @@ async function poll() {
   newDay();
   // En secours, la requête globale n'est retentée que toutes les 30 minutes.
   if (fallback && Date.now() - lastGlobal < GLOBAL_RECHECK) return;
-  // La requête est limitée à 1 500 par jour (globale ou par ligne) : une toutes les 90 s en fait 960.
+  // La requête est limitée à 1 500 par jour (globale ou par ligne) : au rythme de globalPollInterval, 1 152.
   if (usage.requests >= 1450 || (remaining != null && remaining <= 20)) return;
   usage.requests += 1;
   polling = true;
@@ -169,9 +170,17 @@ parentPort.on('message', (message) => {
   }
 });
 
+// Au rythme de l'heure (voir globalPollInterval), à cadence fixe : une requête qui traîne n'en décale pas la suite.
+function schedulePoll() {
+  setTimeout(() => {
+    poll();
+    schedulePoll();
+  }, interval ?? globalPollInterval(Date.now()));
+}
+
 await refreshNetwork();
 poll();
-setInterval(poll, interval);
+schedulePoll();
 // Ponctualité : les passages mesurés partent au fil principal (qui les garde en base) toutes les 10 minutes.
 setInterval(() => {
   const rows = tracker?.drainPunctuality() ?? [];

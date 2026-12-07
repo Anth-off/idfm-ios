@@ -57,7 +57,7 @@ struct LiveVehicleSheet: View {
             // La fiche se met à jour tant qu'elle est ouverte.
             while !Task.isCancelled {
                 await load()
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                try? await Task.sleep(nanoseconds: UInt64(LiveMapPolicy.openedRefreshInterval * 1_000_000_000))
             }
         }
     }

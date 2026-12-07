@@ -60,6 +60,17 @@ export function parisMinutes(ms) {
 const SERVICE_END = 90;    // 1 h 30
 const SERVICE_START = 300; // 5 h
 
+/** La requête globale, de 6 h à 22 h : une par minute (les positions et les retards qu'on regarde se recalent vite). */
+export const DAY_POLL = 60_000;
+/** Le soir et la nuit : une toutes les 2 min 30. En tout 16 h × 60 + 8 h × 24 = 1 152 par jour, sous le quota. */
+export const NIGHT_POLL = 150_000;
+
+/** Le délai jusqu'à la prochaine requête globale, selon l'heure à Paris. */
+export function globalPollInterval(ms) {
+  const minutes = parisMinutes(ms);
+  return minutes >= 6 * 60 && minutes < 22 * 60 ? DAY_POLL : NIGHT_POLL;
+}
+
 /** La nuit (1 h 30 – 5 h), pas de métro : le temps à attendre ; sinon 0. */
 export function nightPause(ms) {
   const minutes = parisMinutes(ms);

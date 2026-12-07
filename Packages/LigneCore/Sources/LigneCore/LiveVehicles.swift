@@ -341,8 +341,11 @@ public enum LiveMapPolicy {
     public static let busMaxSpan = 0.08
     /// En deçà, chaque véhicule porte le numéro de sa ligne et une flèche ; au-delà, un simple point coloré.
     public static let badgeMaxSpan = 0.045
-    /// Rafraîchissement pendant que la carte est à l'écran (le serveur recalcule toutes les 90 s).
+    /// Rafraîchissement pendant que la carte est à l'écran (le serveur relit le temps réel toutes les minutes).
     public static let refreshInterval: TimeInterval = 30
+    /// Fiche d'un véhicule ouverte : deux fois plus souvent. Un voyageur à bord le recale à tout moment sur le serveur
+    /// (sa position GPS), et c'est celui-là qu'on regarde.
+    public static let openedRefreshInterval: TimeInterval = 15
 
     public static func modes(selected: Set<String>, longitudeSpan: Double) -> Set<String> {
         var modes = selected

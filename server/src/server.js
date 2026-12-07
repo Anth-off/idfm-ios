@@ -70,12 +70,13 @@ const planB = new PlanB({ prim, log });
 const engine = new AlertEngine({ store, prim, push, planB, log });
 engine.start(Number(env('ALERTS_INTERVAL_SECONDS', '300')) * 1000);
 
-// Carte en temps réel : la requête globale de PRIM (tout le réseau) toutes les 90 s, dans un fil à part.
+// Carte en temps réel : la requête globale de PRIM (tout le réseau) chaque minute le jour, toutes les 2 min 30 le soir,
+// dans un fil à part (VEHICLES_INTERVAL_SECONDS : un rythme fixe à la place).
 const vehicles = env('PRIM_API_KEY') && env('VEHICLES') !== 'off'
   ? startVehicleService({
     primKey: env('PRIM_API_KEY'),
     dir: join(dirname(databasePath), 'opendata'),
-    interval: Number(env('VEHICLES_INTERVAL_SECONDS', '90')) * 1000,
+    interval: Number(env('VEHICLES_INTERVAL_SECONDS', '0')) * 1000 || null,
     log,
     // Ponctualité mesurée (passages aux arrêts), gardée en base pour « d'habitude +4 min à cette heure ».
     onPunctuality: (rows) => store.addPunctuality(rows),

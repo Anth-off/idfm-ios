@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DAILY_QUOTA, RESERVE, combinedDelivery, fallbackLines, journeysOf, lineURL, nextLineDelay, nightPause, parisMinutes, quotaLeft, untilNextDay, untilServiceEnd } from '../src/carte-secours.js';
+import { DAILY_QUOTA, DAY_POLL, NIGHT_POLL, RESERVE, combinedDelivery, fallbackLines, globalPollInterval, journeysOf, lineURL, nextLineDelay, nightPause, parisMinutes, quotaLeft, untilNextDay, untilServiceEnd } from '../src/carte-secours.js';
 
 const at = (iso) => Date.parse(iso);
 
@@ -49,4 +49,16 @@ test('secours : sans compteur de PRIM, le quota restant est compté à partir de
   assert.equal(quotaLeft(null, 2000), 0);
   assert.ok(nextLineDelay({ now: at('2026-12-04T08:30:00Z'), remaining: quotaLeft(null, DAILY_QUOTA), filled: true }) > 15 * 3600_000,
     'toutes les requêtes du jour faites : le lendemain');
+});
+
+test('carte : la requête globale chaque minute le jour, moins souvent le soir, sous le quota de PRIM', () => {
+  assert.equal(globalPollInterval(at('2026-12-07T13:30:00Z')), DAY_POLL, '14 h 30 à Paris');
+  assert.equal(globalPollInterval(at('2026-12-07T05:00:00Z')), DAY_POLL, '6 h à Paris');
+  assert.equal(globalPollInterval(at('2026-12-07T04:59:00Z')), NIGHT_POLL, '5 h 59 à Paris');
+  assert.equal(globalPollInterval(at('2026-12-07T21:00:00Z')), NIGHT_POLL, '22 h à Paris');
+  // Une journée entière, minute par minute : moins que le quota, réserve comprise.
+  let requests = 0;
+  for (let t = at('2026-12-07T00:00:00Z'); t < at('2026-12-08T00:00:00Z'); t += globalPollInterval(t)) requests += 1;
+  assert.ok(requests <= DAILY_QUOTA - RESERVE - 200, `${requests} requêtes par jour`);
+  assert.ok(requests >= 1000, `${requests} requêtes par jour`);
 });

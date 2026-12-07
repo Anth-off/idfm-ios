@@ -216,11 +216,13 @@ final class LiveMapStore {
         return (modes, visible)
     }
 
-    /// Tant que la carte est à l'écran : une réponse fraîche toutes les 30 s.
+    /// Tant que la carte est à l'écran : une réponse fraîche toutes les 30 s ; toutes les 15 s, fiche d'un véhicule
+    /// ouverte.
     func run() async {
         while !Task.isCancelled {
             await refresh(force: true)
-            try? await Task.sleep(nanoseconds: UInt64(LiveMapPolicy.refreshInterval * 1_000_000_000))
+            let interval = opened == nil ? LiveMapPolicy.refreshInterval : LiveMapPolicy.openedRefreshInterval
+            try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
         }
     }
 
