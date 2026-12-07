@@ -19,7 +19,7 @@ final class CarteCapturesTests: XCTestCase {
         capture("paris-nuit", wait: 15)
         capture("a-plat", wait: 15)
         // La mascotte, les écrans vides et les messages (sans carte).
-        for page in 1...3 { galerie(page) }
+        for page in 1...4 { galerie(page) }
     }
 
     private func galerie(_ page: Int) {

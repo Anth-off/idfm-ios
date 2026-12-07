@@ -508,6 +508,7 @@ test('API : jeton de l\'app, zone valide, carte prête', async () => {
     const body = await ok.json();
     assert.equal(body.vehicles.length, 1);
     assert.equal(body.step, 10);
+    assert.equal(body.follow, false, 'sans clé des notifications Apple, pas de suivi sur l\'écran verrouillé');
     const elsewhere = await (await get('/v1/vehicles?bbox=2.5,48.8,2.6,48.9&include=J1')).json();
     assert.deepEqual(elsewhere.vehicles.map((v) => v.id), ['J1'], 'le véhicule de la fiche ouverte, hors de la zone');
     assert.equal(elsewhere.updated, NOW / 1000);

@@ -25,24 +25,29 @@ struct WhatsNewView: View {
         let color: Color
         let title: String
         let text: String
+        /// La mascotte à la place de l'icône.
+        var mascot = false
     }
 
+    /// Ce qui change depuis la version 1.2. Le suivi d'un véhicule sur l'écran verrouillé n'y est pas : il attend la
+    /// clé des notifications Apple du serveur (son bouton reste caché d'ici là).
     private var features: [Feature] {
         var list: [Feature] = []
         // Le relief et la météo viennent avec la carte Mapbox (sans clé Mapbox, la carte reste celle d'Apple Plans).
         if MapboxConfig.isAvailable {
-            list += [
-                Feature(icon: "building.2", color: Color(hex: "E3E33A"), title: String(localized: "La carte en relief"),
-                        text: String(localized: "Bâtiments, façades et arbres en 3D, lumière du jour ou de la nuit selon l'heure. Les métros, RER, trains, trams et bus y roulent en 3D, aux couleurs de leur ligne.")),
-                Feature(icon: "cloud.rain", color: Theme.position, title: String(localized: "Le temps qu'il fait, sur la carte"),
-                        text: String(localized: "Pluie, neige ou brume : la carte montre la météo de Paris en ce moment. À couper dans les réglages de la carte.")),
-            ]
+            list.append(Feature(icon: "building.2", color: Color(hex: "E3E33A"), title: String(localized: "La carte en relief"),
+                                text: String(localized: "Immeubles, arbres, lumière du jour ou de la nuit et météo du moment, en 3D. Les métros, RER, trams et bus y roulent exactement sur leurs rails ou leur route, et marquent l'arrêt à chaque station.")))
         }
         list += [
             Feature(icon: "tram", color: Theme.live, title: String(localized: "La fiche du véhicule"),
-                    text: String(localized: "Touchez un véhicule : sa ligne, sa destination, son retard, d'où il vient et où il va, avec une barre qui avance avec lui. La carte le suit.")),
-            Feature(icon: "bell.badge", color: Theme.warning, title: String(localized: "Suivez-le sur l'écran verrouillé"),
-                    text: String(localized: "Prochain arrêt, compte à rebours et retard du véhicule de votre choix, sur l'écran verrouillé et dans la Dynamic Island, même l'app fermée, jusqu'au terminus.")),
+                    text: String(localized: "Touchez un véhicule sur la carte : d'où il vient, où il va, son retard et ses prochains arrêts, avec une barre qui avance avec lui. La carte le suit.")),
+            Feature(icon: "view.3d", color: Theme.position, title: String(localized: "Votre trajet en relief"),
+                    text: String(localized: "À bord, la carte se penche derrière votre rame et tourne avec elle. À l'approche de votre arrêt, elle passe en vue du dessus pour vous montrer où descendre.")),
+            Feature(icon: "arrow.uturn.backward", color: Theme.warning, title: String(localized: "Toujours « Annuler »"),
+                    text: String(localized: "Trajet supprimé, favori retiré, guidage arrêté : un message le confirme, avec de quoi revenir en arrière. Et des vibrations dosées, plus fortes juste avant votre arrêt.")),
+            Feature(icon: "", color: Theme.position, title: String(localized: "Jamais dans le doute"),
+                    text: String(localized: "Sans réseau, l'app vous le dit et tout repart seul à son retour. Aucun itinéraire ? Elle explique pourquoi et propose une solution. Et une petite mascotte vous tient compagnie quand il n'y a rien à afficher."),
+                    mascot: true),
         ]
         return list
     }
@@ -99,11 +104,16 @@ struct WhatsNewView: View {
 
     private func row(_ feature: Feature) -> some View {
         HStack(alignment: .top, spacing: 18) {
-            Image(systemName: feature.icon)
-                .font(.system(size: 28, weight: .semibold))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(feature.color)
-                .frame(width: 44)
+            Group {
+                if feature.mascot {
+                    Mascot(mood: .waving, size: 46)
+                } else {
+                    Image(systemName: feature.icon)
+                        .font(.system(size: 26, weight: .regular))
+                        .foregroundStyle(feature.color)
+                }
+            }
+            .frame(width: 46)
             VStack(alignment: .leading, spacing: 3) {
                 Text(feature.title)
                     .font(.system(size: 16, weight: .bold))

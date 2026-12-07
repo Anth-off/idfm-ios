@@ -16,6 +16,15 @@ struct GalerieView: View {
     let page: Int
 
     var body: some View {
+        if page == 4 {
+            // La carte des nouveautés de la version, telle qu'elle s'ouvre après la mise à jour.
+            WhatsNewView {}
+        } else {
+            pages
+        }
+    }
+
+    private var pages: some View {
         ScrollView {
             VStack(spacing: 18) {
                 switch page {

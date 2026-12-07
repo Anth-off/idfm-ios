@@ -134,7 +134,7 @@ struct LiveMapView: View {
                                 onCenter: { store.center(on: selection.id) },
                                 onStops: { stopsOf = selection },
                                 onClose: { select(nil) },
-                                onLiveActivity: followed || follow.canFollow
+                                onLiveActivity: followed || (follow.canFollow && store.response.follow == true)
                                     ? { detail in follow.toggle(selection, detail: detail) }
                                     : nil)
                     .id(selection.id)

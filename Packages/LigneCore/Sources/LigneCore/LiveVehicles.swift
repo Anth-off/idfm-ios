@@ -149,14 +149,19 @@ public struct LiveVehicles: Codable, Sendable {
     public var truncated: Bool
     public var lines: [String: LiveLine]
     public var vehicles: [LiveVehicle]
+    /// Le serveur peut suivre un véhicule sur l'écran verrouillé (il a la clé des notifications Apple) ; nil d'un
+    /// serveur plus ancien.
+    public var follow: Bool?
 
-    public init(at: Int, updated: Int? = nil, step: Int, truncated: Bool, lines: [String: LiveLine], vehicles: [LiveVehicle]) {
+    public init(at: Int, updated: Int? = nil, step: Int, truncated: Bool, lines: [String: LiveLine], vehicles: [LiveVehicle],
+                follow: Bool? = nil) {
         self.at = at
         self.updated = updated
         self.step = step
         self.truncated = truncated
         self.lines = lines
         self.vehicles = vehicles
+        self.follow = follow
     }
 
     /// Un véhicule illisible est ignoré, pas toute la carte.
@@ -168,6 +173,7 @@ public struct LiveVehicles: Codable, Sendable {
         truncated = (try? container.decode(Bool.self, forKey: .truncated)) ?? false
         lines = (try? container.decode([String: LiveLine].self, forKey: .lines)) ?? [:]
         vehicles = try container.decode([Lossy<LiveVehicle>].self, forKey: .vehicles).compactMap(\.value)
+        follow = try? container.decode(Bool.self, forKey: .follow)
     }
 
     /// Le serveur reçoit les données de PRIM toutes les 90 s : au-delà de 4 minutes sans nouvelles, PRIM ne répond

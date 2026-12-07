@@ -487,7 +487,9 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
         include: include && include.length <= 200 ? include : null,
       });
       vehicles.state.served = (vehicles.state.served ?? 0) + 1;
-      return { status: 200, body };
+      // Le suivi sur l'écran verrouillé n'est possible qu'avec la clé des notifications Apple : sans elle, l'app cache
+      // son bouton plutôt que d'annoncer un suivi qui ne démarrera pas.
+      return { status: 200, body: { ...body, follow: Boolean(follows?.configured) } };
     },
 
     // Le temps qu'il fait à Paris (pluie, neige, brume), pour la carte en relief de l'app. Gardé 10 minutes.

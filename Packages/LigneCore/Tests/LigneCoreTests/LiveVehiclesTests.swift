@@ -46,6 +46,9 @@ final class LiveVehiclesTests: XCTestCase {
     /// L'heure des données (dernière réponse de PRIM au serveur) : au-delà de 4 minutes, la carte dit son retard.
     func testLateDataAreFlagged() throws {
         XCTAssertNil(try decoded().lateMinutes, "serveur sans heure des données : rien à dire")
+        XCTAssertNil(try decoded().follow, "serveur plus ancien : on ne sait pas s'il peut suivre un véhicule")
+        let follow = try JSONDecoder().decode(LiveVehicles.self, from: Data(#"{"at":1000,"step":10,"vehicles":[],"follow":true}"#.utf8))
+        XCTAssertEqual(follow.follow, true, "suivi sur l'écran verrouillé possible")
         let fresh = try JSONDecoder().decode(LiveVehicles.self, from: Data(#"{"at":1000,"updated":910,"step":10,"vehicles":[]}"#.utf8))
         XCTAssertEqual(fresh.updated, 910)
         XCTAssertNil(fresh.lateMinutes, "90 s : la cadence normale")

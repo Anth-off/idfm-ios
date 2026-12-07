@@ -784,3 +784,13 @@
 "Réseau retrouvé : tout se met à jour" = "Back online: everything is updating";
 "Sans escaliers, il n'y a pas de chemin possible. Essayez avec, ou à une autre heure." = "Without stairs, there is no possible route. Try with stairs, or at another time.";
 "Vérifiez l'orthographe, ou essayez une gare, une adresse ou un commerce proche." = "Check the spelling, or try a station, an address or a nearby shop.";
+
+/* Nouveautés de la version 1.3 */
+"Immeubles, arbres, lumière du jour ou de la nuit et météo du moment, en 3D. Les métros, RER, trams et bus y roulent exactement sur leurs rails ou leur route, et marquent l'arrêt à chaque station." = "Buildings, trees, day or night light and the current weather, in 3D. Metros, RER, trams and buses run exactly on their tracks or their roads, and stop at every station.";
+"Touchez un véhicule sur la carte : d'où il vient, où il va, son retard et ses prochains arrêts, avec une barre qui avance avec lui. La carte le suit." = "Tap a vehicle on the map: where it comes from, where it's going, its delay and its next stops, with a bar that moves along with it. The map follows it.";
+"Votre trajet en relief" = "Your trip in 3D";
+"À bord, la carte se penche derrière votre rame et tourne avec elle. À l'approche de votre arrêt, elle passe en vue du dessus pour vous montrer où descendre." = "On board, the map tilts behind your train and turns with it. As you approach your stop, it switches to a top-down view to show you where to get off.";
+"Toujours « Annuler »" = "Always “Undo”";
+"Trajet supprimé, favori retiré, guidage arrêté : un message le confirme, avec de quoi revenir en arrière. Et des vibrations dosées, plus fortes juste avant votre arrêt." = "Trip deleted, favorite removed, guidance stopped: a message confirms it, with a way to go back. And well-judged vibrations, stronger just before your stop.";
+"Jamais dans le doute" = "Never left wondering";
+"Sans réseau, l'app vous le dit et tout repart seul à son retour. Aucun itinéraire ? Elle explique pourquoi et propose une solution. Et une petite mascotte vous tient compagnie quand il n'y a rien à afficher." = "No network? The app tells you, and everything resumes on its own when it comes back. No route? It explains why and suggests a fix. And a little mascot keeps you company when there's nothing to show.";
