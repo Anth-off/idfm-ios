@@ -123,3 +123,77 @@ extension Journey {
         return copy
     }
 }
+
+// MARK: - Repères sûrs et cycles douteux
+
+/// Repère sûr de la rame dans une section : elle était à la station `stop` à `at` (bouton « Je suis à », Wi-Fi d'une
+/// station, GPS immobile à quai, portes).
+public struct RideAnchor: Equatable, Sendable {
+    public var legID: String
+    public var stop: Int
+    public var at: Date
+
+    public init(legID: String, stop: Int, at: Date) {
+        self.legID = legID
+        self.stop = stop
+        self.at = at
+    }
+
+    /// Le repère une fois noté la station `k` à `time` : il ne recule jamais dans la section ; à la même station, il
+    /// garde l'heure la plus tôt (l'arrivée). Une autre section repart de zéro.
+    public func noting(stop k: Int, legID: String, at time: Date) -> RideAnchor {
+        guard legID == self.legID else { return RideAnchor(legID: legID, stop: k, at: time) }
+        if k < stop { return self }
+        return RideAnchor(legID: legID, stop: k, at: k == stop ? min(at, time) : time)
+    }
+}
+
+/// Pourquoi ne pas croire un cycle de portes vu au baromètre : il se trompe en sortant d'un tunnel ou au passage d'une
+/// rame. Le 07/12, deux faux cycles avaient remis la ligne 5 à Richard-Lenoir juste après « Je suis à Bréguet-Sabin »,
+/// puis à Bastille alors qu'elle sortait du tunnel vers Quai de la Rapée.
+public enum DoorCycleDoubt: Equatable, Sendable {
+    /// La station est en arrière du repère sûr `stop`.
+    case behindAnchor(stop: Int)
+    /// À la station du repère, mais ouvertes bien après l'arrivée (les portes s'ouvrent à l'arrivée).
+    case lateAtAnchor
+    /// Les capteurs sentaient la rame rouler pendant que les portes auraient été ouvertes.
+    case sensorsMoving
+    /// Le GPS voyait la rame rouler pendant que les portes auraient été ouvertes.
+    case gpsMoving
+
+    /// Au-delà, des portes ouvertes à la station du repère ne sont pas celles de l'arrivée.
+    public static let lateOpening: TimeInterval = 30
+
+    /// nil : on croit le cycle `open` → `close` à la station `k` de la section `legID`. `motion` : arrêts et départs
+    /// sentis récemment ; `gpsMovingAt` : dernière mesure d'un vrai GPS à la vitesse d'une rame.
+    public static func check(open: Date, close: Date, stop k: Int, legID: String, anchor: RideAnchor?,
+                             motion: [TrainMotionEvent], gpsMovingAt: Date?) -> DoorCycleDoubt? {
+        if let anchor, anchor.legID == legID {
+            if k < anchor.stop { return .behindAnchor(stop: anchor.stop) }
+            if k == anchor.stop, open > anchor.at.addingTimeInterval(lateOpening) { return .lateAtAnchor }
+        }
+        // Portes ouvertes, la rame ne roule pas : un départ senti pendant ce temps le dément, tout comme un arrêt
+        // (la rame roulait donc juste avant), sauf après une coupure des mesures, qui ne date pas l'arrêt.
+        let moved = motion.contains { event in
+            switch event.kind {
+            case .moving: return event.at > open.addingTimeInterval(3) && event.at < close.addingTimeInterval(-3)
+            case .stopped: return event.gapStart == nil && event.at > open.addingTimeInterval(5) && event.at < close
+            }
+        }
+        if moved { return .sensorsMoving }
+        if let gpsMovingAt, gpsMovingAt > open, gpsMovingAt < close { return .gpsMoving }
+        return nil
+    }
+}
+
+extension Leg {
+    /// Temps réel annoncé à la descente (`delta`) : premier arrêt à décaler, à partir de `from`. De l'avance ne fait pas
+    /// arriver plus tôt un arrêt tout proche (moins d'une minute une fois décalé), que la rame n'a pas encore atteint :
+    /// le 07/12, −87 s à Dourdan avaient fait « arriver » d'un coup le RER C à Bibliothèque François-Mitterrand.
+    public func realtimeShiftStart(from: Int, delta: TimeInterval, now: Date) -> Int {
+        var k = from
+        guard delta < 0 else { return k }
+        while k >= 0, k < stops.count - 1, stops[k].arrival.addingTimeInterval(delta) < now.addingTimeInterval(60) { k += 1 }
+        return k
+    }
+}

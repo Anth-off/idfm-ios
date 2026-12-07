@@ -674,9 +674,10 @@ public enum Alighting {
         let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
         guard track.count >= 2 else { return nil }
         let cum = PolylineMath.cumulative(track)
-        let along = PolylineMath.project(position, onto: track, cumulative: cum)
-        guard let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
-              position.distance(to: nearest) <= max(80, accuracy + 30) else { return nil }
+        // Sur une ligne droite tirée faute de géométrie, la voie passe parfois à des kilomètres : la distance restante,
+        // mesurée sur la droite (plus courte que la voie), donne encore une arrivée « au plus tôt ».
+        guard let fit = PolylineMath.fit(position, onto: track, cumulative: cum), fit.fits(max(80, accuracy + 30)) else { return nil }
+        let along = fit.along
         let remaining = PolylineMath.project(stop, onto: track, cumulative: cum) - along
         guard remaining > 40 else { return nil }
         let a = max(0.5, (leg.line?.mode ?? .other).typicalAcceleration)
@@ -696,9 +697,8 @@ public enum Alighting {
         let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
         guard track.count >= 2 else { return nil }
         let cum = PolylineMath.cumulative(track)
-        let along = PolylineMath.project(position, onto: track, cumulative: cum)
-        guard let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
-              position.distance(to: nearest) <= max(60, accuracy + 25) else { return nil }
+        guard let fit = PolylineMath.fit(position, onto: track, cumulative: cum), fit.fits(max(60, accuracy + 25)) else { return nil }
+        let along = fit.along
         let remaining = PolylineMath.project(stop, onto: track, cumulative: cum) - along
         guard remaining > margin else { return nil }
         return now.addingTimeInterval(remaining / topSpeed(mode))

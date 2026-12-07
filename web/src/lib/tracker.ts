@@ -146,12 +146,17 @@ export function progress(journey: Journey, now: number, userLocation: LatLon | n
       const tolerance = Math.max(GPS_ON_TRACK_TOLERANCE, acc * 1.5);
       if (track.length >= 2) {
         const cum = geo.cumulative(track);
-        const along = geo.project(riderLocation, track, cum);
-        const nearest = geo.pointAt(track, along, cum);
-        if (nearest && geo.distance(riderLocation, nearest) <= tolerance) {
-          p.position = nearest;
+        const f = geo.fit(riderLocation, track, cum);
+        if (f && f.offset <= tolerance) {
+          p.position = geo.pointAt(track, f.along, cum);
           p.positionIsEstimated = false;
-          if (acc <= 65) alignStops(p, leg, along, track, cum);
+          if (acc <= 65) alignStops(p, leg, f.along, track, cum);
+        } else if (f && acc <= 65 && f.offset <= geo.allowance(f, tolerance)) {
+          // Tracé grossier (ligne droite d'une gare à l'autre, faute de géométrie PRIM) : c'est le tracé qui est faux,
+          // pas le GPS. Le 07/12, le RER C roulait à 130 km/h, GPS à ± 10 m, à 2 km de la droite Bibliothèque → Juvisy.
+          p.position = riderLocation;
+          p.positionIsEstimated = false;
+          alignStops(p, leg, f.along, track, cum);
         }
       } else if (track[0] && geo.distance(riderLocation, track[0]) <= tolerance) {
         p.position = riderLocation;

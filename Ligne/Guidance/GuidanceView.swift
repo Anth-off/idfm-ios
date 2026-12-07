@@ -500,6 +500,11 @@ struct GuidanceView: View {
         default: mode = nil
         }
         let underground = lost && Underground.isLikely(mode: mode, at: session.livePosition)
+        // Un bon GPS que le suivi n'utilise pas (loin de la ligne : autre rame, tracé faux) : jamais « Sans GPS ».
+        if riding, session.hasLiveGPS, let accuracy = session.gpsAccuracy {
+            return PositionStatus(text: String(localized: "GPS ± \(Int(accuracy.rounded())) m · loin de la ligne, position d'après les horaires"),
+                                  icon: "location", color: Theme.textSecondary)
+        }
         guard riding else {
             if underground { return PositionStatus(text: String(localized: "Dans la station · position estimée"), icon: "tram.fill.tunnel", color: Theme.textSecondary) }
             return PositionStatus(text: lost ? String(localized: "Sans GPS · position estimée d'après les horaires") : String(localized: "GPS faible · position estimée d'après les horaires"),

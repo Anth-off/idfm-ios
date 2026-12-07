@@ -267,6 +267,7 @@
 "GPS perdu" = "GPS lost";
 "GPS ± %lld m" = "GPS ± %lld m";
 "GPS ± %lld m · recalé sur la ligne" = "GPS ± %lld m · snapped to the line";
+"GPS ± %lld m · loin de la ligne, position d'après les horaires" = "GPS ± %lld m · away from the line, position from timetables";
 "Garder mon trajet" = "Keep my trip";
 "Gratuit, 24 h/24, sur tout le réseau francilien (SNCF et RATP)." = "Free, 24/7, across the whole Île-de-France network (SNCF and RATP).";
 "Grèves (la veille au soir)" = "Strikes (the evening before)";

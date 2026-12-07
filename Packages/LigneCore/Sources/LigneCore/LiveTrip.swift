@@ -565,20 +565,22 @@ public enum OnBoard {
             let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
             guard track.count >= 2 else { continue }
             let cum = PolylineMath.cumulative(track)
-            guard let total = cum.last, total > 100 else { continue }
-            let along = PolylineMath.project(position, onto: track, cumulative: cum)
+            guard let total = cum.last, total > 100, let fit = PolylineMath.fit(position, onto: track, cumulative: cum) else { continue }
+            let along = fit.along
             // Tant qu'on est le long du quai de départ (train long), on n'est pas encore « parti ».
             let platformEdge = max(30, (leg.line?.mode.platformLength ?? 60) / 2 + 20)
-            guard along > platformEdge, along < total - 30,
-                  let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
-                  position.distance(to: nearest) <= maxDistance else { continue }
+            // Loin d'une ligne droite tirée entre deux gares faute de géométrie : la vraie voie peut y passer, mais
+            // seulement à la vitesse d'un train (pas d'une voiture dans les bouchons d'à côté).
+            let offTheLine = fit.offset > maxDistance
+            guard along > platformEdge, along < total - 30, fit.fits(maxDistance), !offTheLine || speed >= 8 else { continue }
 
             if let course, course >= 0,
                let behind = PolylineMath.point(on: track, cumulative: cum, at: along - 40),
                let ahead = PolylineMath.point(on: track, cumulative: cum, at: along + 40) {
                 let trackBearing = behind.bearing(to: ahead)
                 let gap = abs((course - trackBearing + 540).truncatingRemainder(dividingBy: 360) - 180)
-                guard gap <= 60 else { continue }
+                // Le long d'une ligne droite, la vraie voie tourne : le cap ne dit que « pas en sens inverse ».
+                guard gap <= (offTheLine ? 90 : 60) else { continue }
             }
 
             // Heure prévue du passage du train à cet endroit, entre deux arrêts.
@@ -673,10 +675,11 @@ extension OnBoard {
         let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
         guard track.count >= 2 else { return nil }
         let cum = PolylineMath.cumulative(track)
-        guard let total = cum.last, total > 100 else { return nil }
-        let along = PolylineMath.project(position, onto: track, cumulative: cum)
-        guard let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
-              position.distance(to: nearest) <= maxDistance,
+        guard let total = cum.last, total > 100, let fit = PolylineMath.fit(position, onto: track, cumulative: cum) else { return nil }
+        let along = fit.along
+        // Sur une ligne droite tirée entre deux gares faute de géométrie, la vraie voie fait ses courbes ailleurs : son
+        // sens ne se lit pas sur cette droite (pas d'alerte « mauvais sens » à tort).
+        guard !fit.coarse, fit.offset <= maxDistance,
               let behind = PolylineMath.point(on: track, cumulative: cum, at: along - 40),
               let ahead = PolylineMath.point(on: track, cumulative: cum, at: along + 40) else { return nil }
         let gap = abs((course - behind.bearing(to: ahead) + 540).truncatingRemainder(dividingBy: 360) - 180)
@@ -782,7 +785,10 @@ public enum Missed {
         // Sur route, le tracé ne colle pas toujours aux rues : seul « resté à l'arrêt » compte.
         guard mode != .bus && mode != .tram else { return false }
         let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
-        return PolylineMath.distance(from: position, to: track) > 250
+        guard track.count >= 2 else { return PolylineMath.distance(from: position, to: track) > 250 }
+        // Une rame arrêtée en ligne, loin d'une ligne droite tirée faute de géométrie, n'est pas un train raté.
+        let fit = PolylineMath.fit(position, onto: track, cumulative: PolylineMath.cumulative(track))
+        return !(fit?.fits(250) ?? false)
     }
 
     /// À pied vers le quai : arrivera-t-on après le départ ? (distance × 1,3 pour les détours, 1,25 m/s)

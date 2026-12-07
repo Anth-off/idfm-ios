@@ -65,6 +65,45 @@ test('dans la rame, le GPS ne compte que sur la voie', () => {
   assert.ok(p2.positionIsEstimated);
 });
 
+test('RER sans vraie géométrie : un GPS précis loin de la ligne droite est cru', () => {
+  // RER C du 07/12 : PRIM ne donne qu'une ligne droite Bibliothèque François-Mitterrand → Juvisy (15,5 km) ; la voie
+  // longe la Seine jusqu'à 2,8 km plus à l'est. Comme CoarseTrackTests côté iPhone.
+  const t0 = rer.departure;
+  const stop = (id: string, name: string, lat: number, lon: number, arrival: number, departure = arrival) => ({
+    id, name, lat, lon, arrival: t0 + arrival * 1000, departure: t0 + departure * 1000, baseArrival: null, baseDeparture: null,
+  });
+  const leg = {
+    ...rer, id: 'rer-c', departure: t0, arrival: t0 + 1_200_000, path: [] as LatLon[],
+    stops: [
+      stop('bfm', 'Bibliothèque François Mitterrand', 48.82888, 2.37776, 0),
+      stop('juvisy', 'Juvisy', 48.68971, 2.38334, 600, 630),
+      stop('bretigny', 'Brétigny', 48.60665, 2.30196, 1200),
+    ],
+  };
+  const trip: Journey = { ...journey, departure: t0, arrival: t0 + 1_200_000, legs: [leg] };
+  const choisy: LatLon = [48.7647, 2.4093];
+  const now = t0 + 700_000;
+
+  const f = geo.fit(choisy, leg.stops.map((s) => [s.lat, s.lon] as LatLon));
+  assert.ok(f && f.coarse && Math.abs(f.offset - 2120) < 60);
+
+  const p = tracker.progress(trip, now, choisy, 10);
+  assert.equal(p.phase, 'riding');
+  assert.equal(p.positionIsEstimated, false);
+  assert.deepEqual(p.position, choisy);
+  assert.equal(p.nextStop?.name, 'Juvisy');
+  assert.equal(p.stopsRemaining, 2);
+
+  const far = tracker.progress(trip, now, [48.76, 2.55], 10);
+  assert.ok(far.positionIsEstimated, 'à 12 km : une autre ligne');
+  assert.equal(far.nextStop?.name, 'Brétigny');
+  assert.ok(tracker.progress(trip, now, choisy, 90).positionIsEstimated, 'GPS imprécis loin du tracé');
+
+  assert.equal(live.missedDeparture(leg, t0 + 200_000, choisy, 0), false, 'arrêtée en ligne, loin de la droite');
+  assert.equal(live.missedDeparture(leg, t0 + 200_000, [48.82888, 2.37776], 0), true, 'restée sur le quai');
+  assert.equal(live.missedDeparture(leg, t0 + 200_000, [48.76, 2.55], 0), true, 'ailleurs');
+});
+
 test('textes du bandeau pendant le trajet', () => {
   const now = metro.stops[2].departure + 30_000;
   const t = tracker.texts(tracker.progress(journey, now), journey, now);

@@ -122,16 +122,24 @@ public enum TripTracker {
                 let tolerance = max(gpsOnTrackTolerance, accuracy * 1.5)
                 if track.count >= 2 {
                     let cum = PolylineMath.cumulative(track)
-                    let along = PolylineMath.project(userLocation, onto: track, cumulative: cum)
-                    if let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
-                       userLocation.distance(to: nearest) <= tolerance {
-                        // La rame est sur la voie : on la dessine sur le tracé de la ligne (le point bleu
-                        // du GPS, affiché à part, montre la position brute).
-                        progress.position = nearest
-                        progress.positionIsEstimated = false
-                        // Bon GPS : les arrêts restants se comptent là où est vraiment la rame,
-                        // pas là où l'horaire la croit (la carte et le compte disent la même chose).
-                        if accuracy <= 65 { alignStops(&progress, leg: leg, along: along, track: track, cumulative: cum) }
+                    if let fit = PolylineMath.fit(userLocation, onto: track, cumulative: cum) {
+                        if fit.offset <= tolerance {
+                            // La rame est sur la voie : on la dessine sur le tracé de la ligne (le point bleu
+                            // du GPS, affiché à part, montre la position brute).
+                            progress.position = PolylineMath.point(on: track, cumulative: cum, at: fit.along)
+                            progress.positionIsEstimated = false
+                            // Bon GPS : les arrêts restants se comptent là où est vraiment la rame,
+                            // pas là où l'horaire la croit (la carte et le compte disent la même chose).
+                            if accuracy <= 65 { alignStops(&progress, leg: leg, along: fit.along, track: track, cumulative: cum) }
+                        } else if accuracy <= 65, fit.fits(tolerance) {
+                            // Tracé grossier (ligne droite d'une gare à l'autre, faute de géométrie PRIM) : c'est le
+                            // tracé qui est faux, pas le GPS. La rame est là où le GPS la voit, et les arrêts se
+                            // comptent d'après sa projection. Le 07/12, le RER C roulait à 130 km/h avec un GPS à
+                            // ± 10 m, à 2 km de la ligne droite Bibliothèque → Juvisy : l'app restait « sans GPS ».
+                            progress.position = userLocation
+                            progress.positionIsEstimated = false
+                            alignStops(&progress, leg: leg, along: fit.along, track: track, cumulative: cum)
+                        }
                     }
                 } else if let point = track.first, userLocation.distance(to: point) <= tolerance {
                     progress.position = userLocation

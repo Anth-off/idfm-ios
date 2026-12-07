@@ -71,6 +71,43 @@ export function pointAt(points: LatLon[], at: number, cum = cumulative(points)):
   return [points[i][0] + (points[i + 1][0] - points[i][0]) * t, points[i][1] + (points[i + 1][1] - points[i][1]) * t];
 }
 
+/** Un segment plus long, sans point entre ses deux bouts, n'est pas la voie : une ligne droite tirée d'une gare
+ * desservie à la suivante, faute de vraie géométrie (RER et trains SNCF chez PRIM). Comme `PolylineMath.coarseSegment`. */
+export const COARSE_SEGMENT = 1000;
+
+/** Longueur du segment du tracé où tombe `along` (le plus long des deux sur un sommet). */
+export function segmentLength(along: number, cum: number[]): number {
+  let longest = 0;
+  for (let i = 0; i < cum.length - 1; i++) {
+    if (cum[i] - 1 <= along && along <= cum[i + 1] + 1) longest = Math.max(longest, cum[i + 1] - cum[i]);
+  }
+  return longest;
+}
+
+/** Où tombe une position par rapport à un tracé : projection (`along`), écart, longueur du segment touché. */
+export interface TrackFit {
+  along: number;
+  offset: number;
+  segmentLength: number;
+  /** Vrai si la projection tombe sur une ligne droite tirée entre deux gares lointaines. */
+  coarse: boolean;
+}
+
+export function fit(position: LatLon, track: LatLon[], cum = cumulative(track)): TrackFit | null {
+  if (track.length < 2 || cum.length !== track.length) return null;
+  const along = project(position, track, cum);
+  const nearest = pointAt(track, along, cum);
+  if (!nearest) return null;
+  const length = segmentLength(along, cum);
+  return { along, offset: distance(position, nearest), segmentLength: length, coarse: length >= COARSE_SEGMENT };
+}
+
+/** L'écart toléré pour croire la position sur la voie : `tolerance` sur un vrai tracé ; sur une ligne droite tirée
+ * faute de géométrie, la vraie voie s'en écarte jusqu'au quart de sa longueur (5 km au plus). */
+export function allowance(f: TrackFit, tolerance: number): number {
+  return f.coarse ? Math.max(tolerance, Math.min(5000, f.segmentLength * 0.25)) : tolerance;
+}
+
 /** Point situé à une fraction de la longueur du tracé. */
 export function pointAtFraction(points: LatLon[], fraction: number): LatLon | null {
   const cum = cumulative(points);

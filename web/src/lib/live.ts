@@ -312,7 +312,11 @@ export function missedDeparture(leg: Leg, now: number, position: LatLon | null, 
   if (geo.distance(position, boardingPoint) <= atStopTolerance(mode) + 20) return true;
   // Sur route, le tracé ne colle pas toujours aux rues : seul « resté à l'arrêt » compte.
   if (mode === 'bus' || mode === 'tram') return false;
-  return geo.distanceToPath(position, trackOf(leg)) > 250;
+  const track = trackOf(leg);
+  if (track.length < 2) return geo.distanceToPath(position, track) > 250;
+  // Une rame arrêtée en ligne, loin d'une ligne droite tirée faute de géométrie, n'est pas un train raté.
+  const f = geo.fit(position, track);
+  return !f || f.offset > geo.allowance(f, 250);
 }
 
 /** Temps de marche (s) jusqu'au quai : à vol d'oiseau × 1,3 pour les détours, à 1,25 m/s. */

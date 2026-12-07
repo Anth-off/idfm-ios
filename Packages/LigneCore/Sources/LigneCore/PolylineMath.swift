@@ -142,6 +142,49 @@ public enum PolylineMath {
         let cum = cumulative(path)
         return point(on: path, cumulative: cum, at: (cum.last ?? 0) * min(1, max(0, fraction)))
     }
+
+    // MARK: Tracé grossier
+
+    /// Un segment de tracé plus long que ça, sans aucun point entre ses deux bouts, n'est pas la voie : c'est une
+    /// ligne droite tirée d'une gare desservie à la suivante, faute de vraie géométrie (RER et trains SNCF chez PRIM).
+    public static let coarseSegment = 1000.0
+
+    /// Longueur du segment du tracé où tombe la distance `along` (le plus long des deux sur un sommet).
+    public static func segmentLength(at along: Double, cumulative cum: [Double]) -> Double {
+        guard cum.count >= 2 else { return 0 }
+        var longest = 0.0
+        for i in 0..<(cum.count - 1) where cum[i] - 1 <= along && along <= cum[i + 1] + 1 {
+            longest = max(longest, cum[i + 1] - cum[i])
+        }
+        return longest
+    }
+
+    /// Où tombe une position par rapport à un tracé : `along`, sa projection (m depuis le début) ; `offset`, l'écart
+    /// au tracé ; `coarse`, vrai si la projection tombe sur une ligne droite tirée entre deux gares lointaines.
+    public struct TrackFit: Equatable, Sendable {
+        public let along: Double
+        public let offset: Double
+        public let segmentLength: Double
+        public var coarse: Bool { segmentLength >= PolylineMath.coarseSegment }
+
+        /// L'écart toléré pour croire la position sur la voie : `tolerance` sur un vrai tracé ; sur une ligne droite
+        /// tirée faute de géométrie, la vraie voie s'en écarte jusqu'au quart de sa longueur (RER C entre Bibliothèque
+        /// François-Mitterrand et Juvisy : 15 km tout droit, la voie longe la Seine jusqu'à 2,8 km plus à l'est).
+        public func allowance(_ tolerance: Double) -> Double {
+            coarse ? max(tolerance, min(5000, segmentLength * 0.25)) : tolerance
+        }
+
+        /// La position est sur la voie, à `tolerance` près (élargie sur une ligne droite tirée faute de géométrie).
+        public func fits(_ tolerance: Double) -> Bool { offset <= allowance(tolerance) }
+    }
+
+    /// Projection d'une position sur un tracé (au moins deux points), avec ce qu'il faut pour juger si elle y est.
+    public static func fit(_ position: Coordinate, onto track: [Coordinate], cumulative cum: [Double]) -> TrackFit? {
+        guard track.count >= 2, cum.count == track.count else { return nil }
+        let along = project(position, onto: track, cumulative: cum)
+        guard let nearest = point(on: track, cumulative: cum, at: along) else { return nil }
+        return TrackFit(along: along, offset: position.distance(to: nearest), segmentLength: segmentLength(at: along, cumulative: cum))
+    }
 }
 
 // MARK: - Préchargement de la carte

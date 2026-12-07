@@ -150,6 +150,14 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var observer = RideObserver()
     /// Stations repérées par le Wi-Fi et les antennes (positions iOS sous terre).
     @ObservationIgnored private var stationFixes = StationFixTracker()
+    /// Dernière mesure d'un vrai GPS à la vitesse d'une rame (≥ 3 m/s) : les capteurs ne la contredisent pas juste après.
+    @ObservationIgnored private var gpsMovingAt = Date.distantPast
+    /// Arrêts et départs sentis par les capteurs ces 5 dernières minutes (pour juger un cycle de portes au baromètre).
+    @ObservationIgnored private var recentMotion: [TrainMotionEvent] = []
+    /// Dernier repère sûr de la rame dans la section : bouton « Je suis à », Wi-Fi d'une station, GPS à quai, portes.
+    @ObservationIgnored private var anchor: RideAnchor?
+    /// Le trajet d'avant le dernier « Je suis à » : un deuxième geste juste après (mauvais arrêt touché) repart de lui.
+    @ObservationIgnored private var manualStationUndo: (journey: Journey, legID: String, at: Date)?
     /// Validation du passe Navigo déjà prise en compte, et heure de validation à l'entrée de chaque section.
     @ObservationIgnored private var handledValidation: Date?
     @ObservationIgnored private var validatedAt: [String: Date] = [:]
@@ -253,6 +261,8 @@ final class GuidanceSession: Identifiable {
     var sensorsActive: Bool { !isDemo && motion.isRunning && motion.phase != .unknown }
     var heading: Double? { isDemo ? nil : location.heading }
     var gpsAccuracy: Double? { isDemo ? nil : location.accuracy }
+    /// Un vrai GPS précis en ce moment (avec une vitesse mesurée), qu'il colle ou non au tracé de la ligne.
+    var hasLiveGPS: Bool { !isDemo && location.hasGPSSpeed && (location.accuracy ?? .infinity) <= LocationService.maxAccuracy }
     /// Faux si « Position exacte » est désactivée pour Ligne dans Réglages iOS.
     var hasPreciseLocation: Bool { isDemo || location.isPrecise || !location.isAuthorized }
 
@@ -613,9 +623,21 @@ final class GuidanceSession: Identifiable {
     private func processSensors() {
         guard !isDemo, motion.isRunning else { return }
         let events = motion.drainEvents()
+        recentMotion = (recentMotion + events).filter { Date().timeIntervalSince($0.at) < 300 }
+        if location.hasGPSSpeed, (location.speed ?? 0) >= 3 { gpsMovingAt = Date() }
         // Un vrai GPS est là : c'est lui qui recale la rame. Les capteurs ne servent que sans lui
         // (sous terre), et repartent alors de zéro, sur un horaire que le GPS a gardé juste.
         if gpsCoordinate != nil, location.hasGPSSpeed {
+            if observer.legID != nil { observer = RideObserver() }
+            return
+        }
+        // Le GPS voyait la rame rouler il y a moins de 30 s (pont, tranchée, position manquée) : un « arrêt » senti
+        // maintenant est une rame qui file sans secousses, pas une station. RER C le 07/12 : « à quai à Bibliothèque »
+        // à 80 km/h, 2 km plus loin, et la rame restait affichée à la gare.
+        if Date().timeIntervalSince(gpsMovingAt) < 30 {
+            for event in events {
+                TripJournal.shared.log("capteurs \(event.kind.rawValue) depuis \(TripJournal.time(event.at)) ignoré : le GPS voyait la rame rouler")
+            }
             if observer.legID != nil { observer = RideObserver() }
             return
         }
@@ -879,6 +901,7 @@ final class GuidanceSession: Identifiable {
         let anchor = stationFixes.observe(fix: fix.coordinate, accuracy: fix.accuracy, at: fix.at,
                                           journey: journey, legIndex: index, now: now)
         guard let k = stationFixes.station, k != known, leg.stops.indices.contains(k) else { return }
+        noteAnchor(legID: leg.id, stop: k, at: fix.at)
         undergroundFix = (String(localized: "Wi-Fi de la station \(LigneFormat.shortName(leg.stops[k].name))"), Date())
         TripJournal.shared.log("station repérée (Wi-Fi/antennes) \(k) \(leg.stops[k].name)\(anchor == nil ? " · à l'heure" : " · recalage")")
         // Une station plus loin sur la ligne : on est dans la rame.
@@ -908,6 +931,11 @@ final class GuidanceSession: Identifiable {
             }
             guard case .cycle(let open, let close) = event,
                   let k = journey.stopIndex(dockedAt: open, legIndex: index), k < leg.stops.count - 1 else { continue }
+            if let doubt = doorCycleDoubt(open: open, close: close, stop: k, leg: leg) {
+                TripJournal.shared.log("portes ignorées : \(doubt)")
+                continue
+            }
+            noteAnchor(legID: leg.id, stop: k, at: open)
             let stop = journey.legs[index].stops[k]
             undergroundFix = (String(localized: "portes ouvertes à \(LigneFormat.shortName(stop.name))"), Date())
             boardedLegs.insert(leg.id)
@@ -923,6 +951,26 @@ final class GuidanceSession: Identifiable {
             update()
             needsSync = true
         }
+    }
+
+    /// Pourquoi ne pas croire un cycle de portes vu au baromètre à la station `k` (nil : on le croit), pour le journal.
+    private func doorCycleDoubt(open: Date, close: Date, stop k: Int, leg: Leg) -> String? {
+        let doubt = DoorCycleDoubt.check(open: open, close: close, stop: k, legID: leg.id, anchor: anchor,
+                                         motion: recentMotion, gpsMovingAt: gpsMovingAt)
+        switch doubt {
+        case .behindAnchor(let stop)?:
+            let name = leg.stops.indices.contains(stop) ? leg.stops[stop].name : String(stop)
+            return "en arrière de \(name)"
+        case .lateAtAnchor?: return "ouvertes bien après l'arrivée à \(leg.stops[k].name)"
+        case .sensorsMoving?: return "les capteurs sentaient la rame rouler"
+        case .gpsMoving?: return "le GPS voyait la rame rouler"
+        case nil: return nil
+        }
+    }
+
+    /// Un repère sûr de la rame (Wi-Fi d'une station, GPS à quai, portes) : il ne recule jamais dans la section.
+    private func noteAnchor(legID: String, stop k: Int, at time: Date) {
+        anchor = anchor?.noting(stop: k, legID: legID, at: time) ?? RideAnchor(legID: legID, stop: k, at: time)
     }
 
     private func observe(_ observation: RideObserver.Update, boarding: Bool) {
@@ -1004,8 +1052,18 @@ final class GuidanceSession: Identifiable {
         onBoardLegID = leg.id
         boardedLegs.insert(leg.id)
         boardingHeldSince[leg.id] = nil
+        // Deuxième geste juste après le premier (mauvais arrêt touché) : on repart du trajet d'avant le premier. Le 07/12,
+        // « Juvisy » touché par erreur puis « Bibliothèque » laissait Juvisy à 2 min de Bibliothèque au lieu de 10.
+        if let undo = manualStationUndo, undo.legID == leg.id, Date().timeIntervalSince(undo.at) < 60,
+           undo.journey.legs.indices.contains(index), undo.journey.legs[index].id == leg.id {
+            journey = undo.journey
+        } else {
+            manualStationUndo = (journey, leg.id, Date())
+        }
         observer.sync(legID: leg.id, stopIndex: k, departedAt: nil, dockedAt: now)
         stationFixes.set(station: k, legID: leg.id, at: now)
+        // Le voyageur sait où il est : ce repère remplace les autres, même en arrière.
+        anchor = RideAnchor(legID: leg.id, stop: k, at: now)
         let stop = leg.stops[k]
         TripJournal.shared.log("bouton « Je suis à » \(k) \(stop.name)")
         let updated = k == 0
@@ -1215,6 +1273,7 @@ final class GuidanceSession: Identifiable {
         guard let mode = leg.line?.mode,
               let k = leg.stops.indices.min(by: { gap(here, leg.stops[$0]) < gap(here, leg.stops[$1]) }),
               k > 0, gap(here, leg.stops[k]) <= mode.atStopTolerance else { return }
+        noteAnchor(legID: leg.id, stop: k, at: now)
         let stop = leg.stops[k]
         if now < stop.arrival.addingTimeInterval(-30) {
             // La rame est déjà à cette station : on était en retard sur elle.
@@ -1483,7 +1542,9 @@ final class GuidanceSession: Identifiable {
         TripJournal.shared.log("temps réel à la descente : \(Int(delta)) s\(frequent ? " (rame la plus proche)" : "")")
         let nextStop = current.stops.firstIndex { $0.arrival > now } ?? last
         // Avec les capteurs, l'arrêt suivant suit la rame elle-même ; le temps réel recale la suite.
-        let from = sensorsActive && !location.hasGPSSpeed ? nextStop + 1 : nextStop
+        // De l'avance ne fait pas arriver plus tôt un arrêt tout proche, que la rame n'a pas encore atteint.
+        let from = current.realtimeShiftStart(from: sensorsActive && !location.hasGPSSpeed ? nextStop + 1 : nextStop,
+                                              delta: delta, now: now)
         guard from <= last else { return }
         await apply(journey.delayed(by: delta, fromLeg: index, stop: from))
     }
@@ -1662,7 +1723,10 @@ final class GuidanceSession: Identifiable {
         let riding = progress.phase == .riding
         location.setHeadingNeeded(!riding)
         let nearEnd = (progress.stopsRemaining ?? 99) <= 1
-        guard riding, !nearEnd, location.hasLostSignal(for: 90) else {
+        // Jamais à l'air libre (RER en banlieue, tram, bus) : un GPS qui peine y revient vite, et la veille
+        // (précision à 100 m) l'aurait fait attendre 2 min de plus. Le 07/12, le RER C restait « sans GPS ».
+        let underground = Underground.isLikely(mode: progress.leg?.line?.mode, at: livePosition ?? progress.position)
+        guard riding, !nearEnd, underground, location.hasLostSignal(for: 90) else {
             powerSavingSince = nil
             location.setPowerSaving(false)
             return
@@ -1792,10 +1856,11 @@ final class GuidanceSession: Identifiable {
     /// `automatic` : l'ancien plan est impossible (train raté), on bascule tout de suite, comme un GPS.
     /// `force` : demandé par l'utilisateur (bouton « Recalculer »).
     func replan(reason: String, automatic: Bool = false, force: Bool = false, fromHere: Bool = false) async {
-        TripJournal.shared.log("recalcul : \(reason)\(force ? " (demandé)" : "")")
         guard !isDemo, !isReplanning, force || reason != ignoredReason,
               force || Date().timeIntervalSince(lastReplanAt) > 120,
               let destination = journey.destination else { return }
+        // Après les gardes : le même motif s'écrivait toutes les 3 s dans le journal sans rien recalculer.
+        TripJournal.shared.log("recalcul : \(reason)\(force ? " (demandé)" : "")")
         isReplanning = true
         lastReplanAt = Date()
         defer { isReplanning = false }
@@ -1813,6 +1878,12 @@ final class GuidanceSession: Identifiable {
         } else if let here = location.coordinate {
             from = .currentLocation(here)
             date = now
+        } else if progress.phase == .waiting || progress.phase == .transfer,
+                  let stop = estimatedPlace, stop.kind == .stopPoint {
+            // Sans GPS, sur le quai ou en correspondance : on repart de l'arrêt où monter. Depuis une position
+            // estimée, le 07/12 à Stalingrad, le nouveau trajet commençait par une marche fictive plus tard.
+            from = stop
+            date = now
         } else if let position = progress.position {
             from = Place(id: position.navitiaValue, name: String(localized: "Position estimée"), kind: .address, coordinate: position)
             date = now
@@ -1827,7 +1898,10 @@ final class GuidanceSession: Identifiable {
             let chosen = ride.flatMap { Journey.bestContinuation(options, ride: $0.leg, nextStop: $0.stop) }
                 ?? options.min(by: { $0.arrival < $1.arrival })
             guard let best = chosen else { return }
-            let proposal = ride.map { journey.splicing(ride: $0.leg, upToStop: $0.stop, then: best) } ?? best
+            var proposal = ride.map { journey.splicing(ride: $0.leg, upToStop: $0.stop, then: best) } ?? best
+            // Trajet déjà commencé : le nouveau l'est aussi. Un départ dans le futur (IDFM fait partir la marche
+            // au plus tard) le remettait « pas commencé » sur le quai : la rame arrivait sans que l'app la suive.
+            if progress.phase != .notStarted { proposal.departure = min(proposal.departure, now) }
             // Même itinéraire, à peine décalé : on ne dérange personne.
             if !force, proposal.isSameRoute(as: journey) {
                 if abs(proposal.arrival.timeIntervalSince(journey.arrival)) >= 60 { await apply(proposal) }
