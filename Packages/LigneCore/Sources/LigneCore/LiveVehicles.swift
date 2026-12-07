@@ -508,7 +508,8 @@ public final class VehicleClient: @unchecked Sendable {
         }
         components.queryItems = items.isEmpty ? nil : items
         guard let url = components.url else { throw TransitError.notConfigured }
-        var request = URLRequest(url: url, timeoutInterval: 20)
+        // Des positions toujours fraîches : jamais une réponse gardée en cache par iOS.
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue(token, forHTTPHeaderField: "X-Ligne-Token") }
         let data: Data
