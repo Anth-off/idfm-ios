@@ -146,6 +146,26 @@ final class TripHistoryTests: XCTestCase {
         XCTAssertEqual(record.alighting(atStop: 9), record, "arrêt inconnu : rien ne change")
     }
 
+    /// La gare où commence le trajet suivant, peu après, est sans doute celle où l'on est descendu.
+    func testLikelyExitIsWhereTheNextTripStarts() throws {
+        let journey = dourdanJourney()
+        let bus = try XCTUnwrap(TripRecord.make(from: journey, endedAt: journey.legs[0].arrival))
+        let old = TripRecord(id: "ancien", start: bus.start, end: bus.end, origin: "Rue de Châteaudun", destination: "Montmartre",
+                             lines: bus.lines, source: .guidance)
+        let entry = Expenses.trips(from: [NavigoValidation(date: bus.end.addingTimeInterval(17 * 60), station: "Gare de Dourdan")], besides: [])
+        let next = Expenses.trips(from: [NavigoValidation(date: bus.end.addingTimeInterval(51 * 60), station: "Massy - Palaiseau")], besides: [])
+        let all = [old] + entry + next
+        let exit = try XCTUnwrap(old.likelyExit(among: all))
+        XCTAssertEqual(exit.name, "Gare de Dourdan")
+        XCTAssertEqual(exit.at, bus.end.addingTimeInterval(17 * 60))
+        // La validation de Dourdan : sortie sans doute à Massy - Palaiseau, au portique suivant.
+        XCTAssertEqual(entry.first?.likelyExit(among: all)?.name, "Massy - Palaiseau")
+        // Rien de proche après le dernier ; rien non plus si le suivant repart d'où l'on vient.
+        XCTAssertNil(next.first?.likelyExit(among: all))
+        XCTAssertNil(bus.likelyExit(among: [bus] + entry), "déjà arrivé à la Gare de Dourdan")
+        XCTAssertNil(old.likelyExit(among: all, within: 10 * 60), "trop tard pour être lié")
+    }
+
     /// Une validation ne dit que l'entrée : la sortie que donne le voyageur devient l'arrivée du trajet.
     func testValidationExitBecomesTheDestination() {
         var validation = NavigoValidation(date: day(7, 14), station: "Gare de Dourdan")

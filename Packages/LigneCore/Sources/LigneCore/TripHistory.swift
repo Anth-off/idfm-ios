@@ -211,6 +211,19 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
         return copy
     }
 
+    /// Où l'on est sans doute descendu : là où commence, peu après, le trajet suivant (validation ou trajet guidé),
+    /// s'il part d'ailleurs. Le 07/12 : bus 4451 fini à 14:34, validation à 14:51 à la Gare de Dourdan.
+    public func likelyExit(among trips: [TripRecord], within window: TimeInterval = 2 * 3600) -> (name: String, at: Date)? {
+        let next = trips
+            .filter { $0.id != id && $0.start > start && $0.start >= end.addingTimeInterval(-60) && $0.start <= end.addingTimeInterval(window) }
+            .min { $0.start < $1.start }
+        guard let next, next.origin != "Validation Navigo" else { return nil }
+        let name = next.origin.trimmingCharacters(in: .whitespacesAndNewlines)
+        let same = { (other: String) in name.compare(other, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        guard !name.isEmpty, !same(origin), !same(destination) else { return nil }
+        return (name, next.start)
+    }
+
     public var fareKind: FareKind {
         if source == .navigo && lines.isEmpty {
             return FareKind(rail: !isBusOnly, bus: isBusOnly, airport: FareKind(lines: [], places: [origin, destination]).airport)
