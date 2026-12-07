@@ -6,8 +6,9 @@ import LigneCore
 /// Sans cet argument (toujours, pour les utilisateurs), rien ne change.
 enum ScreenshotMode {
     enum Scene: String {
-        /// `ride` : le guidage à bord, la carte en relief derrière la rame.
-        case home, journeys, guidance, ride, traffic, history, stats
+        /// `ride` : le guidage à bord, la carte en relief derrière la rame. `approach` : à bord, une minute avant
+        /// l'arrêt où descendre ; la carte passe à la vue du dessus avec « Descendez ici » (photos de la CI).
+        case home, journeys, guidance, ride, approach, traffic, history, stats
     }
 
     static let scene: Scene? = {
@@ -74,6 +75,12 @@ enum ScreenshotMode {
         guard let leg = journey.transitLegs.first else { return journey }
         let elapsed: TimeInterval = leg.duration * 0.35
         return journey.shifted(by: now.timeIntervalSince(leg.departure) - elapsed)
+    }
+
+    /// À bord, la première rame à une minute de l'arrêt où descendre : en relief, puis vue du dessus à l'approche.
+    static func nearAlighting(_ journey: Journey, now: Date = Date()) -> Journey {
+        guard let leg = journey.transitLegs.first else { return journey }
+        return journey.shifted(by: now.addingTimeInterval(60).timeIntervalSince(leg.arrival))
     }
 
     private static func line(_ code: String, _ mode: TransitMode, _ color: String, text: String = "FFFFFF", toward: String) -> LineInfo {

@@ -92,12 +92,13 @@ struct HomeView: View {
                 if model.statuses.isEmpty { await model.refreshTraffic() }
                 // Captures d'écran : les itinéraires, puis le guidage (au départ, ou à bord).
                 let scene = ScreenshotMode.scene
-                if scene == .journeys || scene == .guidance || scene == .ride {
+                if scene == .journeys || scene == .guidance || scene == .ride || scene == .approach {
                     showResults = true
                     await model.searchJourneys()
                     if let first = model.sortedJourneys.first {
                         if scene == .guidance { model.startGuidance(first) }
                         if scene == .ride { model.startGuidance(ScreenshotMode.onBoard(first)) }
+                        if scene == .approach { model.startGuidance(ScreenshotMode.nearAlighting(first)) }
                     }
                 }
             }

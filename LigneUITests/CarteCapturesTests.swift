@@ -18,8 +18,26 @@ final class CarteCapturesTests: XCTestCase {
         capture("gare-du-nord-fiche", wait: 25, again: 4)
         capture("paris-nuit", wait: 15)
         capture("a-plat", wait: 15)
+        // Le guidage sur la carte en relief (démo) : à bord, la caméra derrière la rame ; puis une minute avant l'arrêt
+        // où descendre : en relief, la descente vers la vue du dessus, et « Descendez ici » à l'arrivée.
+        guidage("ride", at: [25])
+        guidage("approach", at: [12, 32, 52])
         // La mascotte, les écrans vides et les messages (sans carte).
         for page in 1...4 { galerie(page) }
+    }
+
+    /// Le guidage de la démo (`-captures`), une photo à chacun de ces instants après le lancement.
+    private func guidage(_ scene: String, at moments: [TimeInterval]) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-captures", scene, "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
+        app.launch()
+        var elapsed: TimeInterval = 0
+        for (index, moment) in moments.enumerated() {
+            Thread.sleep(forTimeInterval: max(0, moment - elapsed))
+            elapsed = moment
+            attach("carte-guidage-\(scene)" + (moments.count > 1 ? "-\(index + 1)" : ""))
+        }
+        app.terminate()
     }
 
     private func galerie(_ page: Int) {
