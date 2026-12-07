@@ -42,6 +42,14 @@ on:
         description: "Photos de la carte en relief seulement : l'app au simulateur sur les vraies données (jeton Mapbox), en artefact"
         type: boolean
         default: false
+      mac:
+        description: "Machine de GitHub pour les tests et la compilation de l'app (si les Mac Apple Silicon sont saturés : un Mac Intel, plus lent)"
+        type: choice
+        options:
+          - macos-26
+          - macos-15
+          - macos-15-intel
+        default: macos-26
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -96,7 +104,7 @@ jobs:
   app:
     name: Tests LigneCore et compilation de l'app
     if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
 
