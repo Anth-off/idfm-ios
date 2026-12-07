@@ -212,7 +212,7 @@ struct StatistiquesView: View {
         "reglages": "Onglet Réglages", "itineraires": "Itinéraires", "detail_trajet": "Détail d'un trajet", "guidage": "Guidage",
         "correspondance": "Correspondance", "recherche_lieu": "Recherche d'un lieu", "profil": "Profil",
         "statistiques_trajets": "Statistiques des trajets", "vehicule": "Véhicule sur la carte", "alerte_securite": "Alerte 3117",
-        "justificatif": "Justificatif de retard", "recherche": "Recherches d'itinéraire", "guidage_debut": "Guidages démarrés",
+        "justificatif": "Justificatif de retard", "descente": "Où suis-je descendu", "recherche": "Recherches d'itinéraire", "guidage_debut": "Guidages démarrés",
         "guidage_arrivee": "Guidages jusqu'à l'arrivée", "plan_b": "Plan B (ligne évitée)", "plan_b_alerte": "Plan B depuis une alerte",
         "partage_trajet": "Trajets partagés", "affluence": "Affluence signalée", "signalement": "Signalements",
         "connexion": "Connexions", "compte_cree": "Comptes créés", "rentre_ce_soir": "« Je rentre ce soir »",

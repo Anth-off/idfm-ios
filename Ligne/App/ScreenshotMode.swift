@@ -58,6 +58,8 @@ enum ScreenshotMode {
         // La galerie ne montre qu'elle-même.
         if Galerie.page != nil { return }
         #endif
+        // La carte en relief, comme à l'installation : la photo « à plat » de la CI, prise juste avant, la coupe.
+        defaults.set(true, forKey: "liveMap.relief")
         if !model.forceDemo { model.forceDemo = true }
         model.origin = DemoService.oberkampf
         model.destination = DemoService.laDefense

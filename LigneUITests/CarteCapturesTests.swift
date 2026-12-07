@@ -22,8 +22,8 @@ final class CarteCapturesTests: XCTestCase {
         // où descendre : en relief, la descente vers la vue du dessus, et « Descendez ici » à l'arrivée.
         guidage("ride", at: [25])
         guidage("approach", at: [12, 32, 52])
-        // La mascotte, les écrans vides et les messages (sans carte).
-        for page in 1...4 { galerie(page) }
+        // La mascotte, les écrans vides, les messages, les nouveautés, et « Où êtes-vous descendu ? » (sans carte).
+        for page in 1...6 { galerie(page) }
     }
 
     /// Le guidage de la démo (`-captures`), une photo à chacun de ces instants après le lancement.

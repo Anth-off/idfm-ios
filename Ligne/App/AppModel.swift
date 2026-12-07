@@ -625,7 +625,7 @@ final class AppModel {
             if item.deleted {
                 TripHistory.shared.removeValidation(syncID: item.id)
             } else if let validation = SyncCoding.decode(NavigoValidation.self, from: item.data) {
-                TripHistory.shared.add(validation)
+                TripHistory.shared.merge(validation)
             }
         case .setting:
             SettingsSync.apply(id: item.id, json: item.deleted ? nil : item.data)

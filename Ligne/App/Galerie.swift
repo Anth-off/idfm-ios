@@ -1,4 +1,5 @@
 #if DEBUG
+import LigneCore
 import SwiftUI
 
 /// Galerie de la mascotte, des écrans vides et des messages, photographiée au simulateur par la CI (test
@@ -19,9 +20,39 @@ struct GalerieView: View {
         if page == 4 {
             // La carte des nouveautés de la version, telle qu'elle s'ouvre après la mise à jour.
             WhatsNewView {}
+        } else if page == 5 {
+            // « Où êtes-vous descendu ? » pour un trajet guidé : les arrêts de la ligne, et la gare du trajet suivant.
+            AlightingSheet(trip: Self.busTrip, suggestion: nil)
+        } else if page == 6 {
+            // Pour une validation au portique : sa sortie, proposée d'après la validation suivante.
+            AlightingSheet(trip: Self.validation, suggestion: (name: "Massy - Palaiseau", at: Self.today(15, 25)))
         } else {
             pages
         }
+    }
+
+    private static func today(_ hour: Int, _ minute: Int) -> Date {
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
+    }
+
+    private static var busTrip: TripRecord {
+        let start = today(14, 30)
+        let bus = LineInfo(id: "galerie:4451", code: "4451", mode: .bus, modeName: "Bus", colorHex: "8CC9E8", textColorHex: "000000",
+                           direction: "Gare de Dourdan")
+        var trip = TripRecord(id: "galerie-4451", start: start, end: start.addingTimeInterval(9 * 60), origin: "Rue de Châteaudun",
+                              destination: "Gare de Dourdan", lines: [bus], source: .guidance, isBusOnly: true, distance: 2100,
+                              distanceByMode: ["bus": 2100])
+        trip.stops = [
+            TripRecord.Stop(name: "Hôpital", arrival: start.addingTimeInterval(4 * 60), distance: 700),
+            TripRecord.Stop(name: "Place du Marché", arrival: start.addingTimeInterval(6 * 60), distance: 1300),
+            TripRecord.Stop(name: "Gare de Dourdan", arrival: start.addingTimeInterval(9 * 60), distance: 2100),
+        ]
+        return trip
+    }
+
+    private static var validation: TripRecord {
+        let date = today(14, 51)
+        return TripRecord(id: "navigo-galerie", start: date, end: date, origin: "Gare de Dourdan", destination: "", lines: [], source: .navigo)
     }
 
     private var pages: some View {

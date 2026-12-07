@@ -11,6 +11,8 @@ struct HistoryView: View {
     @State private var month = Date()
     /// Le trajet dont on demande le justificatif de retard.
     @State private var certificate: TripRecord?
+    /// Le trajet dont on dit où l'on est descendu.
+    @State private var alighting: TripRecord?
     @State private var statement: SharedFile?
     @State private var showStats = ScreenshotMode.scene == .stats
     @Environment(AppModel.self) private var model
@@ -67,19 +69,26 @@ struct HistoryView: View {
             ForEach(days.keys.sorted(by: >), id: \.self) { day in
                 Section {
                     ForEach(days[day] ?? []) { trip in
-                        TripHistoryRow(trip: trip, price: price(of: trip))
-                            .swipeActions {
-                                Button(role: .destructive) { delete(trip) } label: { Label("Supprimer", systemImage: "trash") }
-                                if !trip.lines.isEmpty {
-                                    Button { certificate = trip } label: { Label("Justificatif", systemImage: "doc.badge.clock") }
-                                        .tint(Theme.position)
-                                }
+                        Button {
+                            Haptic.tap.play()
+                            alighting = trip
+                        } label: {
+                            TripHistoryRow(trip: trip, price: price(of: trip))
+                        }
+                        .accessibilityHint("Pour dire où vous êtes descendu")
+                        .swipeActions {
+                            Button(role: .destructive) { delete(trip) } label: { Label("Supprimer", systemImage: "trash") }
+                            if !trip.lines.isEmpty {
+                                Button { certificate = trip } label: { Label("Justificatif", systemImage: "doc.badge.clock") }
+                                    .tint(Theme.position)
                             }
-                            .contextMenu {
-                                if !trip.lines.isEmpty {
-                                    Button { certificate = trip } label: { Label("Justificatif de retard", systemImage: "doc.badge.clock") }
-                                }
+                        }
+                        .contextMenu {
+                            Button { alighting = trip } label: { Label("Où suis-je descendu ?", systemImage: "mappin.and.ellipse") }
+                            if !trip.lines.isEmpty {
+                                Button { certificate = trip } label: { Label("Justificatif de retard", systemImage: "doc.badge.clock") }
                             }
+                        }
                     }
                 } header: {
                     Text(dayTitle(day))
@@ -125,6 +134,11 @@ struct HistoryView: View {
         }
         .sheet(item: $certificate) { trip in
             DelayCertificateSheet(trip: trip).statistiques("justificatif")
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $alighting) { trip in
+            AlightingSheet(trip: trip, suggestion: trip.likelyExit(among: trips)).statistiques("descente")
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -394,9 +408,20 @@ struct TripHistoryRow: View {
                     .foregroundStyle(Theme.text)
                     .lineLimit(2)
                 if trip.lines.isEmpty {
-                    Label(trip.isBusOnly ? String(localized: "Validation en bus ou tram") : String(localized: "Validation au portique"), systemImage: "wave.3.right")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.muted)
+                    HStack(spacing: 6) {
+                        Label(trip.isBusOnly ? String(localized: "Validation en bus ou tram") : String(localized: "Validation au portique"), systemImage: "wave.3.right")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.muted)
+                        // Le portique ne dit que l'entrée : un toucher pour ajouter la sortie.
+                        if trip.source == .navigo && trip.destination.isEmpty {
+                            Text("Sortie ?")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Theme.textSecondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Theme.chip, in: Capsule())
+                        }
+                    }
                 } else {
                     HStack(spacing: 4) {
                         ForEach(Array(trip.lines.enumerated()), id: \.offset) { _, line in

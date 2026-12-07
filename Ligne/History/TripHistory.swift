@@ -59,6 +59,51 @@ final class TripHistory {
         onChange?(.validation, SyncCoding.validationID(validations[index]))
     }
 
+    /// Une validation venue d'un autre appareil : ajoutée, ou mise à jour (station, sortie) si l'iPhone l'a déjà. La
+    /// position exacte du portique, gardée sur l'iPhone, reste.
+    func merge(_ validation: NavigoValidation) {
+        guard let index = validations.firstIndex(where: { abs($0.date.timeIntervalSince(validation.date)) < 5 }) else {
+            add(validation)
+            return
+        }
+        var merged = validation
+        merged.date = validations[index].date
+        merged.coordinate = validations[index].coordinate ?? validation.coordinate
+        merged.accuracy = validations[index].accuracy ?? validation.accuracy
+        merged.station = validation.station ?? validations[index].station
+        guard merged != validations[index] else { return }
+        validations[index] = merged
+        save()
+    }
+
+    /// Le voyageur dit à quel arrêt de la dernière ligne il est descendu (trajet guidé).
+    func alight(_ trip: TripRecord, atStop index: Int) {
+        guard trip.source != .navigo, let stored = trips.first(where: { $0.id == trip.id }) else { return }
+        add(stored.alighting(atStop: index))
+    }
+
+    /// Le voyageur écrit où il est descendu ; pour une validation, c'est sa sortie (vide : on l'oublie).
+    func alight(_ trip: TripRecord, named name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trip.source == .navigo {
+            guard let index = validations.firstIndex(where: { abs($0.date.timeIntervalSince(trip.start)) < 1 }) else { return }
+            validations[index].exit = trimmed.isEmpty ? nil : trimmed
+            save()
+            onChange?(.validation, SyncCoding.validationID(validations[index]))
+        } else if !trimmed.isEmpty, let stored = trips.first(where: { $0.id == trip.id }) {
+            add(stored.alighting(named: trimmed))
+        }
+    }
+
+    /// « Annuler » après avoir changé l'arrivée : le trajet tel qu'il était.
+    func revert(to trip: TripRecord) {
+        if trip.source == .navigo {
+            alight(trip, named: trip.destination)
+        } else {
+            add(trip)
+        }
+    }
+
     /// Les validations dont on connaît la position mais pas la station : la station la plus proche (Plans).
     func resolveStations() async {
         for validation in validations where validation.station == nil {

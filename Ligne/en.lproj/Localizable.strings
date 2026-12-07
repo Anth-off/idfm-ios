@@ -795,3 +795,24 @@
 "Trajet supprimé, favori retiré, guidage arrêté : un message le confirme, avec de quoi revenir en arrière. Et des vibrations dosées, plus fortes juste avant votre arrêt." = "Trip deleted, favorite removed, guidance stopped: a message confirms it, with a way to go back. And well-judged vibrations, stronger just before your stop.";
 "Jamais dans le doute" = "Never left wondering";
 "Sans réseau, l'app vous le dit et tout repart seul à son retour. Aucun itinéraire ? Elle explique pourquoi et propose une solution. Et une petite mascotte vous tient compagnie quand il n'y a rien à afficher." = "No network? The app tells you, and everything resumes on its own when it comes back. No route? It explains why and suggests a fix. And a little mascot keeps you company when there's nothing to show.";
+
+/* Mes trajets : où l'on est descendu */
+"Pour dire où vous êtes descendu" = "To say where you got off";
+"Où suis-je descendu ?" = "Where did I get off?";
+"Sortie ?" = "Exit?";
+"Où êtes-vous descendu ?" = "Where did you get off?";
+"Votre trajet suivant part d'ici à %@" = "Your next trip leaves from here at %@";
+"Sans doute ici" = "Probably here";
+"Gare ou arrêt" = "Station or stop";
+"Enregistrer" = "Save";
+"Retirer la sortie" = "Remove the exit";
+"Ailleurs" = "Somewhere else";
+"Le portique ne dit que l'entrée : la sortie que vous indiquez complète le trajet." = "The gate only records where you entered: the exit you give completes the trip.";
+"L'arrivée, l'heure et la distance du trajet suivent l'arrêt choisi." = "The trip's arrival, time and distance follow the stop you choose.";
+"Depuis %@" = "From %@";
+"Sortie pas encore indiquée" = "Exit not given yet";
+"Arrivée enregistrée : %@" = "Saved arrival: %@";
+"Arrêts de la ligne" = "Stops on the line";
+"Arrêts du %@" = "%@ stops";
+"Sortie retirée" = "Exit removed";
+"Arrivée : %@" = "Arrival: %@";
