@@ -16,6 +16,12 @@ enum ScreenshotMode {
         return Scene(rawValue: arguments[index + 1])
     }()
 
+    /// Captures de l'App Store : la démo sans ses mentions (badges « Démo », messages d'exemple), comme l'app en usage.
+    static var hidesDemoLabels: Bool { scene != nil }
+
+    /// Le message de la ligne perturbée de la démo (RER A) dans les captures de l'App Store.
+    static let disruption = "Trafic ralenti entre Nation et Auber : incident technique."
+
     static var isActive: Bool {
         #if DEBUG
         if MapCaptureMode.isActive || Galerie.page != nil { return true }

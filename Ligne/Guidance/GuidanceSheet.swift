@@ -165,11 +165,13 @@ struct GuidanceSheet: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.warning)
         } else if session.isDemo {
-            HStack(spacing: 6) {
-                DemoBadge()
-                Text("×\(Int(GuidanceSession.demoSpeed))")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.warning)
+            if !ScreenshotMode.hidesDemoLabels {
+                HStack(spacing: 6) {
+                    DemoBadge()
+                    Text("×\(Int(GuidanceSession.demoSpeed))")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.warning)
+                }
             }
         } else if session.departures.contains(where: { $0.observedAt != nil }) {
             // Le véhicule attendu est recalé sur le GPS d'un voyageur à bord.

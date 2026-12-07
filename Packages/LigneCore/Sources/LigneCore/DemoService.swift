@@ -7,9 +7,14 @@ public final class DemoService: TransitService, @unchecked Sendable {
 
     private let recorded: [Journey]
     private let now: () -> Date
+    private let disruption: String
 
-    public init(now: @escaping () -> Date = Date.init) {
+    /// `disruption` : le message de la ligne perturbée (le RER A), « Exemple de message… » sauf pour les captures
+    /// de l'App Store.
+    public init(now: @escaping () -> Date = Date.init,
+                disruption: String = "Exemple de message : ralentissements entre Nation et Auber.") {
         self.now = now
+        self.disruption = disruption
         self.recorded = DemoService.loadRecordedJourneys()
     }
 
@@ -93,7 +98,7 @@ public final class DemoService: TransitService, @unchecked Sendable {
         func status(_ item: (String, String, String), mode: TransitMode) -> LineStatus {
             let info = LineInfo(id: nil, code: item.0, mode: mode, modeName: mode == .metro ? "Métro" : "RER", colorHex: item.1, textColorHex: item.2, direction: "")
             if mode == .rer && item.0 == "A" {
-                return LineStatus(line: info, level: .disrupted, messages: ["Exemple de message : ralentissements entre Nation et Auber."])
+                return LineStatus(line: info, level: .disrupted, messages: [self.disruption])
             }
             return LineStatus(line: info, level: .normal, messages: [])
         }

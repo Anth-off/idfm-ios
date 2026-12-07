@@ -428,6 +428,7 @@ struct GuidanceView: View {
             return PositionStatus(text: String(localized: "Position approximative : activez « Position exacte » pour Mon Réseau IDF dans Réglages"), icon: "location.slash", color: Theme.warning)
         }
         if session.isDemo {
+            if ScreenshotMode.hidesDemoLabels { return nil }
             return PositionStatus(text: String(localized: "Démo · position simulée"), icon: "play.circle", color: Theme.warning)
         }
         let riding = p.phase == .riding

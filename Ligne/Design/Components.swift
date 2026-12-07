@@ -203,10 +203,13 @@ struct NoticeBanner: View {
 /// Petit badge « DÉMO » pour ne jamais confondre données d'exemple et réelles.
 struct DemoBadge: View {
     var body: some View {
-        Text("Démo")
-            .eyebrowStyle(Theme.warning)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Theme.warningBackground, in: Capsule())
+        // Les captures de l'App Store montrent l'app telle qu'on l'utilise : sans la mention.
+        if !ScreenshotMode.hidesDemoLabels {
+            Text("Démo")
+                .eyebrowStyle(Theme.warning)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Theme.warningBackground, in: Capsule())
+        }
     }
 }

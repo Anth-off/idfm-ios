@@ -162,7 +162,7 @@ struct TrafficView: View {
                 Text("Avant l'annonce officielle. Touchez « Moi aussi » si vous le constatez, « C'est reparti » sinon.")
             }
         }
-        if model.isDemo {
+        if model.isDemo && !ScreenshotMode.hidesDemoLabels {
             Section {
                 Text("Mode démo : ces états de ligne sont des exemples.")
                     .font(.system(size: 13))

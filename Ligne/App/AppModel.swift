@@ -654,7 +654,9 @@ final class AppModel {
     }
 
     private static func makeService(config: AppConfig, forceDemo: Bool) -> TransitService {
-        if forceDemo { return DemoService() }
+        if forceDemo {
+            return ScreenshotMode.hidesDemoLabels ? DemoService(disruption: ScreenshotMode.disruption) : DemoService()
+        }
         switch config.source {
         case .proxy(let url, let token):
             let prim = PrimClient(baseURL: url, token: token)
