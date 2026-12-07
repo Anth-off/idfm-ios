@@ -85,6 +85,28 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
     public var plannedArrival: Date?
     /// Retard à la dernière descente, en secondes (positif en retard).
     public var arrivalDelay: TimeInterval?
+    /// Les arrêts de la dernière ligne prise, après la montée et jusqu'à la descente prévue (trajets guidés) : le
+    /// voyageur peut dire lui-même où il est descendu.
+    public var stops: [Stop]?
+    /// L'arrêt de `stops` où le voyageur dit être descendu ; nil : la descente prévue (le dernier).
+    public var alightedAt: Int?
+
+    /// Un arrêt de la dernière ligne prise : son nom, l'heure de passage (recalée en route, et prévue), et la
+    /// distance parcourue depuis la montée.
+    public struct Stop: Codable, Hashable, Sendable {
+        public var name: String
+        public var arrival: Date?
+        public var plannedArrival: Date?
+        /// En mètres, depuis l'arrêt de montée.
+        public var distance: Double
+
+        public init(name: String, arrival: Date? = nil, plannedArrival: Date? = nil, distance: Double) {
+            self.name = name
+            self.arrival = arrival
+            self.plannedArrival = plannedArrival
+            self.distance = distance
+        }
+    }
 
     public init(id: String, start: Date, end: Date, origin: String, destination: String, lines: [LineInfo], source: Source,
                 isBusOnly: Bool = false, distance: Double? = nil, distanceByMode: [String: Double]? = nil) {
@@ -106,6 +128,10 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
         let ridden = journey.legs.filter { $0.kind == .transit && $0.departure <= end }
         guard let first = ridden.first, let last = ridden.last else { return nil }
         let finished = last.arrival <= end
+        // Le trajet entier est fait (sa dernière ligne prise et finie) : sa destination. Sinon, l'arrêt où l'on descend
+        // de la dernière ligne prise : guidage relancé en route après le bus 4451, enregistré « Rue de Châteaudun →
+        // Montmartre » alors qu'il n'y va pas (07/12).
+        let complete = finished && journey.legs.last(where: { $0.kind == .transit })?.id == last.id
         var byMode: [String: Double] = [:]
         for leg in ridden {
             byMode[(leg.line?.mode ?? .other).rawValue, default: 0] += leg.rideDistance
@@ -117,9 +143,9 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
         var record = TripRecord(
             id: "\(journey.id)-\(Int(first.departure.timeIntervalSince1970))",
             start: first.departure,
-            end: min(end, journey.arrival),
+            end: complete ? min(end, journey.arrival) : (finished ? min(end, last.arrival) : end),
             origin: first.boardingStop?.name ?? journey.origin?.name ?? tr("Départ"),
-            destination: finished ? (journey.destination?.name ?? last.alightingStop?.name ?? tr("Arrivée"))
+            destination: complete ? (journey.destination?.name ?? last.alightingStop?.name ?? tr("Arrivée"))
                                   : (last.alightingStop?.name ?? journey.destination?.name ?? tr("Arrivée")),
             lines: ridden.compactMap(\.line),
             source: .guidance,
@@ -130,7 +156,59 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
             record.plannedArrival = planned
             record.arrivalDelay = actual.timeIntervalSince(planned)
         }
+        record.stops = stops(after: last)
         return record
+    }
+
+    /// Les arrêts d'une ligne après la montée, avec la distance parcourue jusqu'à chacun (d'arrêt en arrêt, ramenée
+    /// à la distance de la section quand IDFM la donne).
+    static func stops(after leg: Leg) -> [Stop]? {
+        guard leg.stops.count >= 2 else { return nil }
+        var cumulative: [Double] = [0]
+        for k in 1..<leg.stops.count {
+            let step = leg.stops[k - 1].coordinate.flatMap { a in leg.stops[k].coordinate.map { a.distance(to: $0) } } ?? 0
+            cumulative.append(cumulative[k - 1] + step)
+        }
+        let total = cumulative[cumulative.count - 1]
+        let ride = leg.rideDistance
+        let scale = total > 0 && ride > 0 ? ride / total : 1
+        return leg.stops.indices.dropFirst().map { k in
+            Stop(name: leg.stops[k].name, arrival: leg.stops[k].arrival, plannedArrival: leg.stops[k].baseArrival,
+                 distance: cumulative[k] * scale)
+        }
+    }
+
+    /// L'arrêt où le voyageur dit être descendu, parmi `stops` : l'arrivée, l'heure, la distance et le bilan carbone
+    /// suivent (un arrêt plus tôt retire le bout de ligne non parcouru, ou le rend).
+    public func alighting(atStop index: Int) -> TripRecord {
+        guard let stops, stops.indices.contains(index) else { return self }
+        var copy = self
+        let chosen = stops[index]
+        let current = stops[alightedAt.flatMap { stops.indices.contains($0) ? $0 : nil } ?? stops.count - 1]
+        let delta = chosen.distance - current.distance
+        if let distance {
+            copy.distance = max(0, distance + delta)
+            if var byMode = distanceByMode {
+                let mode = (lines.last?.mode ?? .other).rawValue
+                byMode[mode] = max(0, (byMode[mode] ?? 0) + delta)
+                copy.distanceByMode = byMode
+            }
+        }
+        copy.destination = chosen.name
+        copy.alightedAt = index == stops.count - 1 ? nil : index
+        if let arrival = chosen.arrival, arrival > start { copy.end = arrival }
+        copy.plannedArrival = chosen.plannedArrival
+        copy.arrivalDelay = chosen.arrival.flatMap { arrival in chosen.plannedArrival.map { arrival.timeIntervalSince($0) } }
+        return copy
+    }
+
+    /// Descendu ailleurs (gare ou arrêt écrit par le voyageur) : seulement le nom de l'arrivée.
+    public func alighting(named name: String) -> TripRecord {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return self }
+        var copy = self
+        copy.destination = trimmed
+        return copy
     }
 
     public var fareKind: FareKind {
@@ -155,6 +233,8 @@ public struct NavigoValidation: Codable, Hashable, Identifiable, Sendable {
     /// Ce que transmet le Wallet, s'il le transmet (commerçant, montant).
     public var merchant: String?
     public var amount: Double?
+    /// Où le voyageur dit être descendu (une validation ne dit que l'entrée).
+    public var exit: String?
 
     public init(date: Date, coordinate: Coordinate? = nil, accuracy: Double? = nil, station: String? = nil, merchant: String? = nil, amount: Double? = nil) {
         self.date = date
@@ -267,7 +347,7 @@ public enum Expenses {
             }
             guard !covered else { return nil }
             return TripRecord(id: "navigo-\(Int(validation.date.timeIntervalSince1970))", start: validation.date, end: validation.date,
-                              origin: validation.station ?? "Validation Navigo", destination: "", lines: [], source: .navigo,
+                              origin: validation.station ?? "Validation Navigo", destination: validation.exit ?? "", lines: [], source: .navigo,
                               isBusOnly: validation.looksLikeBus)
         }
     }

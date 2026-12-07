@@ -635,13 +635,34 @@ extension OnBoard {
             return .aboard(nearStop: nearest.distance <= mode.atStopTolerance + 40 ? nearest.index : nil)
         }
         let moving = (speed ?? 0) >= 4
+        // Plus loin sur la ligne, entre deux arrêts éloignés, à la vitesse d'un véhicule : on y avance.
+        if moving, betweenLaterStops(of: leg, position: position) { return .aboard(nearStop: nil) }
         // Marges larges : la route peut tourner avant de rejoindre l'arrêt suivant.
         if moving, fromStart >= 400, toNext > span + 300, let course, course >= 0 {
-            let toward = position.bearing(to: next)
-            let gap = abs((course - toward + 540).truncatingRemainder(dividingBy: 360) - 180)
-            return gap >= 120 ? .wrongWay : nil
+            let gap = angle(course, position.bearing(to: next))
+            // Le terminus de la section aussi derrière soi : une route qui s'écarte de la ligne droite entre deux
+            // arrêts éloignés (car express sur l'autoroute) va bien vers lui.
+            let end = leg.stops.last?.coordinate
+            let endGap = end.map { position.distance(to: $0) > 400 ? angle(course, position.bearing(to: $0)) : 180 } ?? 180
+            return gap >= 120 && endGap >= 90 ? .wrongWay : nil
         }
         return fromStart >= 400 ? .elsewhere : nil
+    }
+
+    /// Entre deux arrêts consécutifs de la section, plus loin que le premier : la ligne y passe, on y avance. Car
+    /// 9103 sur l'A10 entre Dourdan et Briis (07/12), à des kilomètres de tout arrêt : il allait dans le bon sens, et
+    /// l'app le comparait au premier arrêt après la montée, déjà loin derrière.
+    static func betweenLaterStops(of leg: Leg, position: Coordinate) -> Bool {
+        let points = leg.stops.dropFirst().compactMap(\.coordinate)
+        guard points.count >= 2 else { return false }
+        return zip(points, points.dropFirst()).contains { a, b in
+            position.distance(to: a) + position.distance(to: b) <= a.distance(to: b) * 1.35 + 150
+        }
+    }
+
+    /// L'écart entre deux caps, de 0 à 180 degrés.
+    static func angle(_ a: Double, _ b: Double) -> Double {
+        abs((a - b + 540).truncatingRemainder(dividingBy: 360) - 180)
     }
 
     /// Sur une voie ferrée, le sens se juge le long de la vraie voie (elle fait de grandes courbes entre

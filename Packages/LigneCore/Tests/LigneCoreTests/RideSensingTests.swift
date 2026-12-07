@@ -556,6 +556,35 @@ final class RoadStateTests: XCTestCase {
         // En bus, un tracé imprécis ne fait plus croire au bus raté.
         XCTAssertFalse(Missed.departure(of: leg, now: base + 200, position: ahead, speed: 0))
     }
+
+    /// Car 9103 sur l'A10 (07/12, 15:07) : à 99 km/h entre Dourdan et la gare autoroutière de Briis, à des
+    /// kilomètres de tout arrêt, dans le bon sens. L'app le comparait au premier arrêt après la montée, déjà loin
+    /// derrière, et criait au mauvais sens.
+    func testExpressCoachBetweenFarStopsIsNotGoingTheWrongWay() {
+        let base = Date(timeIntervalSince1970: 200_000)
+        func stop(_ k: Int, _ name: String, _ lat: Double, _ lon: Double, _ minutes: Double) -> StopTime {
+            StopTime(id: "s\(k)", name: name, coordinate: Coordinate(latitude: lat, longitude: lon),
+                     arrival: base + minutes * 60, departure: base + minutes * 60)
+        }
+        let stops = [
+            stop(0, "Gare de Dourdan", 48.5296, 2.0168, 0),
+            stop(1, "Les Croix Blanches", 48.5420, 2.0300, 4),
+            stop(2, "Gare Autoroutière", 48.6190, 2.1350, 25),
+            stop(3, "Gare de Massy - Palaiseau", 48.7253, 2.2593, 40),
+        ]
+        let line = LineInfo(id: nil, code: "9103", mode: .bus, modeName: "Bus", colorHex: "0064B0", textColorHex: "FFFFFF", direction: "Gare de Massy - Palaiseau")
+        let leg = Leg(id: "9103", kind: .transit, departure: base, arrival: base + 2400, from: nil, to: nil, line: line, stops: stops)
+
+        // Sur l'autoroute, 4 km après Les Croix Blanches, cap au nord-est.
+        let highway = Coordinate(latitude: 48.5650, longitude: 2.0700)
+        XCTAssertEqual(OnBoard.roadState(leg: leg, position: highway, speed: 27.5, course: 40, walking: false), .aboard(nearStop: nil))
+        // L'autoroute s'écarte de la ligne droite entre deux arrêts : pas d'alerte non plus, on va vers le terminus.
+        let detour = Coordinate(latitude: 48.5500, longitude: 2.1250)
+        XCTAssertNotEqual(OnBoard.roadState(leg: leg, position: detour, speed: 27.5, course: 20, walking: false), .wrongWay)
+        // Mais parti dans l'autre sens depuis Dourdan, vers le sud-ouest : toujours l'alerte.
+        let southWest = Coordinate(latitude: 48.5000, longitude: 1.9800)
+        XCTAssertEqual(OnBoard.roadState(leg: leg, position: southWest, speed: 22, course: 220, walking: false), .wrongWay)
+    }
 }
 
 final class RailDirectionTests: XCTestCase {
