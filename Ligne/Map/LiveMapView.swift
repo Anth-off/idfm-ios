@@ -35,6 +35,12 @@ struct LiveMapView: View {
             canvas
                 .ignoresSafeArea(edges: [.top, .bottom])
 
+            // L'heure et la batterie restent lisibles sur la carte de jour, claire (comme dans le guidage).
+            LinearGradient(colors: [.black.opacity(0.45), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 36)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+
             header
         }
         .overlay(alignment: .bottom) { bottom }
@@ -225,7 +231,7 @@ struct LiveMapView: View {
             status
                 .padding(.horizontal, 16)
             if showsInfo {
-                Text("Positions estimées d'après les horaires en temps réel d'Île-de-France Mobilités, recalculées toutes les 90 secondes : les véhicules ne transmettent pas leur position GPS. Touchez un véhicule pour voir ses prochains arrêts.")
+                Text("Positions estimées d'après les horaires en temps réel d'Île-de-France Mobilités, relus chaque minute en journée, et recalées quand un voyageur à bord partage la sienne : les véhicules ne transmettent pas leur position GPS. Touchez un véhicule pour voir ses prochains arrêts.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

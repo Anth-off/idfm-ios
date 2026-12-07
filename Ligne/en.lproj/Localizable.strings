@@ -419,7 +419,7 @@
 "Position réelle du véhicule" = "Real position of the vehicle";
 "Position réelle · il y a %@%@" = "Real position · %@%@ ago";
 "Position utilisée" = "Location in use";
-"Positions estimées d'après les horaires en temps réel d'Île-de-France Mobilités, recalculées toutes les 90 secondes : les véhicules ne transmettent pas leur position GPS. Touchez un véhicule pour voir ses prochains arrêts." = "Positions estimated from Île-de-France Mobilités live timetables, recalculated every 90 seconds: vehicles don't transmit their GPS position. Tap a vehicle to see its next stops.";
+"Positions estimées d'après les horaires en temps réel d'Île-de-France Mobilités, relus chaque minute en journée, et recalées quand un voyageur à bord partage la sienne : les véhicules ne transmettent pas leur position GPS. Touchez un véhicule pour voir ses prochains arrêts." = "Positions estimated from Île-de-France Mobilités live timetables, read every minute during the day, and corrected when a rider on board shares theirs: vehicles don't transmit their GPS position. Tap a vehicle to see its next stops.";
 "Positions estimées en direct" = "Live estimated positions";
 "Pour confirmer ou contester un signalement, connectez-vous avec Apple : cela évite les faux avis." = "To confirm or dispute a report, sign in with Apple: it prevents fake reviews.";
 "Pour un employeur ou une école, le justificatif officiel se demande au transporteur de la ligne, en ligne, avec la ligne, la date et l'heure du trajet." = "For an employer or a school, the official certificate is requested online from the line's operator, with the line, date and time of the trip.";

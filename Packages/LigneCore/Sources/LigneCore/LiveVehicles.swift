@@ -176,8 +176,8 @@ public struct LiveVehicles: Codable, Sendable {
         follow = try? container.decode(Bool.self, forKey: .follow)
     }
 
-    /// Le serveur reçoit les données de PRIM toutes les 90 s : au-delà de 4 minutes sans nouvelles, PRIM ne répond
-    /// plus et les positions vieillissent. L'âge des données en minutes, nil quand elles sont fraîches.
+    /// Le serveur reçoit les données de PRIM chaque minute le jour, toutes les 2 min 30 le soir et la nuit : au-delà de
+    /// 4 minutes sans nouvelles, PRIM ne répond plus et les positions vieillissent. L'âge des données en minutes, nil quand elles sont fraîches.
     public var lateMinutes: Int? {
         guard let updated, at - updated >= LiveMapPolicy.lateAfter else { return nil }
         return (at - updated) / 60
