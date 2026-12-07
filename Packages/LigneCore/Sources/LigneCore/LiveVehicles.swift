@@ -331,6 +331,56 @@ public struct LiveTrack: Sendable {
     }
 }
 
+/// À bord d'un trajet guidé, avec un vrai GPS : la ligne où l'on est (« C01742 »), la position de l'iPhone et le sens
+/// où il avance. Dans l'onglet Carte, le véhicule où l'on est suit alors l'iPhone au lieu de son estimation : le serveur
+/// ne le recale qu'à la réponse suivante (le 7 décembre, le bus 4451 était dessiné 100 m devant le voyageur assis dedans).
+public struct LiveOnBoard: Equatable, Sendable {
+    public struct Candidate: Equatable, Sendable {
+        public let id: String
+        public let line: String
+        public let position: Coordinate
+        /// Son sens de marche (degrés), s'il est connu.
+        public let heading: Double?
+
+        public init(id: String, line: String, position: Coordinate, heading: Double?) {
+            self.id = id
+            self.line = line
+            self.position = position
+            self.heading = heading
+        }
+    }
+
+    public let line: String
+    public let position: Coordinate
+    /// Le sens où l'iPhone avance (degrés), nil à l'arrêt.
+    public let heading: Double?
+
+    public init(line: String, position: Coordinate, heading: Double? = nil) {
+        self.line = line
+        self.position = position
+        self.heading = heading
+    }
+
+    /// Le véhicule où l'on est parmi ceux de la carte : celui d'avant tant qu'il reste de la ligne, à moins de 400 m ;
+    /// sinon le plus proche de la ligne à moins de 200 m qui va dans le même sens (à 75° près, quand les deux sens sont
+    /// connus : pas celui d'en face qui croise le nôtre) ; nil sinon.
+    public func vehicle(among candidates: [Candidate], previous: String?) -> String? {
+        let ours = candidates.filter { $0.line == line }
+        if let previous, let kept = ours.first(where: { $0.id == previous }), kept.position.distance(to: position) <= 400 {
+            return previous
+        }
+        var best: (id: String, distance: Double)?
+        for candidate in ours {
+            let distance = candidate.position.distance(to: position)
+            guard distance <= 200 else { continue }
+            if let heading, let other = candidate.heading,
+               abs(RideMapPolicy.shortestTurn(from: heading, to: other)) > 75 { continue }
+            if best == nil || distance < best!.distance { best = (candidate.id, distance) }
+        }
+        return best?.id
+    }
+}
+
 /// Une zone de la carte, en degrés.
 public struct LiveBox: Equatable, Sendable {
     public var west: Double

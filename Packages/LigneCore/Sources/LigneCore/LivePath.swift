@@ -121,6 +121,18 @@ public struct LivePath: Sendable {
     /// Le cap (degrés, 0 = nord) du tracé là où se trouve le véhicule, dans son sens de marche ; à l'arrêt aussi.
     public func heading(at time: TimeInterval) -> Double? {
         guard let distance = distance(at: time) else { return nil }
+        return heading(atDistance: distance)
+    }
+
+    /// Le cap du tracé au point le plus proche de `coordinate`, dans le sens de marche ; nil à plus de `within` mètres
+    /// du tracé.
+    public func heading(near coordinate: Coordinate, within: Double = 60) -> Double? {
+        let along = PolylineMath.project(coordinate, onto: points, cumulative: cumulative)
+        guard point(at: along).distance(to: coordinate) <= within else { return nil }
+        return heading(atDistance: along)
+    }
+
+    private func heading(atDistance distance: Double) -> Double? {
         var i = segmentIndex(at: distance)
         while i < points.count - 1 {
             let a = points[i]

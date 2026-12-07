@@ -58,6 +58,15 @@ final class LivePathTests: XCTestCase {
         XCTAssertNil(late.holding(shown, at: at(60)))
     }
 
+    func testHeadingOfThePathNearAPosition() throws {
+        let path = try makePath(corner, [0, 0, 60, 1])
+        XCTAssertEqual(try XCTUnwrap(path.heading(near: Coordinate(latitude: 48.85002, longitude: 2.3210))), 90, accuracy: 0.5,
+                       "sur la partie vers l'est")
+        XCTAssertEqual(try XCTUnwrap(path.heading(near: Coordinate(latitude: 48.8506, longitude: 2.32202))), 0, accuracy: 0.5,
+                       "sur la partie vers le nord")
+        XCTAssertNil(path.heading(near: Coordinate(latitude: 48.86, longitude: 2.321)), "loin du tracé")
+    }
+
     func testStopsAtTheStationThenLeaves() throws {
         // Arrivée à mi-chemin à 30 s, 15 s à quai, départ à 45 s, au bout à 75 s.
         let path = try makePath(straight, [0, 0, 30, 0.5, 45, 0.5, 75, 1])

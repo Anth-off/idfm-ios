@@ -237,6 +237,29 @@ final class LiveMap3DTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(other.fraction), 5.0 / 6, accuracy: 1e-9)
     }
 
+    func testTheVehicleWeAreOnFollowsThePhone() {
+        let here = Coordinate(latitude: 48.85, longitude: 2.35)
+        func at(_ meters: Double) -> Coordinate {
+            Coordinate(latitude: 48.85, longitude: 2.35 + meters / (111_195 * cos(48.85 * .pi / 180)))
+        }
+        let board = LiveOnBoard(line: "C00001", position: here, heading: 90)
+        let ahead = LiveOnBoard.Candidate(id: "devant", line: "C00001", position: at(120), heading: 90)
+        let facing = LiveOnBoard.Candidate(id: "en-face", line: "C00001", position: at(30), heading: 270)
+        let otherLine = LiveOnBoard.Candidate(id: "autre-ligne", line: "C00002", position: at(5), heading: 90)
+        let far = LiveOnBoard.Candidate(id: "loin", line: "C00001", position: at(600), heading: 90)
+        // Le bus 4451, dessiné 120 m devant le voyageur assis dedans : c'est le sien (pas celui d'en face, ni d'une
+        // autre ligne).
+        XCTAssertEqual(board.vehicle(among: [far, otherLine, facing, ahead], previous: nil), "devant")
+        // Retenu, il le reste à 350 m (le serveur l'a mal placé), pas au-delà de 400 m.
+        let drifted = LiveOnBoard.Candidate(id: "devant", line: "C00001", position: at(350), heading: 90)
+        XCTAssertEqual(board.vehicle(among: [facing, drifted], previous: "devant"), "devant")
+        XCTAssertNil(board.vehicle(among: [far], previous: "loin"))
+        // À l'arrêt (sens inconnu) : le plus proche de la ligne.
+        let stopped = LiveOnBoard(line: "C00001", position: here)
+        XCTAssertEqual(stopped.vehicle(among: [ahead, facing], previous: nil), "en-face")
+        XCTAssertNil(board.vehicle(among: [otherLine, far], previous: nil), "aucun véhicule de la ligne à moins de 200 m")
+    }
+
     func testProgressWithStationDwell() throws {
         // Un RER à quai à Gare du Nord de 1060 à 1120, puis à Aulnay-sous-Bois (arrivée 1870, départ 1900).
         let json = #"""

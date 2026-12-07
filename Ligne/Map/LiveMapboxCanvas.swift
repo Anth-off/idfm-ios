@@ -24,6 +24,9 @@ struct LiveMapboxCanvas: UIViewRepresentable {
     let bottomInset: CGFloat
     /// Un véhicule touché, ou nil quand on touche la carte à côté (la fiche se ferme).
     let onSelect: (LiveMapSelection?) -> Void
+    /// À bord d'un trajet guidé, avec un vrai GPS : la ligne et la position de l'iPhone, lues à chaque image (le
+    /// véhicule où l'on est les suit).
+    var onBoard: @MainActor () -> LiveOnBoard? = { nil }
 
     func makeCoordinator() -> LiveMapboxCoordinator {
         LiveMapboxCoordinator(store: store, options: options)
@@ -51,6 +54,7 @@ struct LiveMapboxCanvas: UIViewRepresentable {
     func updateUIView(_ mapView: MapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onSelect = onSelect
+        coordinator.onBoard = onBoard
         coordinator.setOptions(options)
         coordinator.setWeather(weather)
         coordinator.setBottomInset(bottomInset)
@@ -132,6 +136,17 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
 
     private var entries: [String: Entry] = [:]
     private var placements: [String: Placement] = [:]
+    /// À bord d'un trajet guidé : où est l'iPhone (voir `LiveOnBoard`).
+    var onBoard: (@MainActor () -> LiveOnBoard?)?
+    /// Le véhicule où l'on est, depuis quand il suit l'iPhone, et où il était dessiné en dernier.
+    private var boardedID: String?
+    private var boardedSince = Date.distantPast
+    private var boardedShown: LigneCore.Coordinate?
+    /// Le véhicule qu'on vient de quitter : il retourne en douceur à sa position estimée.
+    private var released: (id: String, from: LigneCore.Coordinate, at: Date)?
+    /// Le sens où avance l'iPhone, d'après ses positions (au moins 8 m d'écart).
+    private var boardTrail: LigneCore.Coordinate?
+    private var boardHeading: Double?
     /// Les images des pastilles et des flèches, dessinées quand la carte les demande.
     private var imageSources: [String: (line: LiveLine, observed: Bool)] = [:]
     private var applied = -1
@@ -558,6 +573,7 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
         features.reserveCapacity(entries.count)
         var stale: [String] = []
         placements.removeAll(keepingCapacity: true)
+        let board = currentBoard(at: now)
 
         for (id, entry) in entries {
             guard var position = entry.track.smoothPosition(at: now) else {
@@ -575,6 +591,21 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
                 if let oldHeading = previous.smoothHeading(at: now) { heading = Self.mix(oldHeading, heading, t) }
             } else if entry.previous != nil {
                 entry.previous = nil
+            }
+            if id == boardedID, let board {
+                // À bord : le véhicule est là où est l'iPhone (il y glisse en une seconde), dans le sens de sa route.
+                let t = min(1, now.timeIntervalSince(boardedSince))
+                position = Self.lerp(position, board.position, t * t * (3 - 2 * t))
+                heading = entry.track.path?.heading(near: board.position) ?? board.heading ?? heading
+                boardedShown = position
+            } else if let released, released.id == id {
+                // Descendu (ou GPS perdu) : il retourne à sa position estimée en une seconde et demie.
+                let t = now.timeIntervalSince(released.at) / 1.5
+                if t < 1 {
+                    position = Self.lerp(released.from, position, t * t * (3 - 2 * t))
+                } else {
+                    self.released = nil
+                }
             }
             entry.heading = heading
 
@@ -630,6 +661,49 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
         #if DEBUG
         selectForCaptureIfNeeded()
         #endif
+    }
+
+    /// À bord d'un trajet guidé : l'iPhone, le sens où il avance, et le véhicule où l'on est (le même tant qu'il reste
+    /// plausible). nil hors d'un trajet à bord, ou sans GPS.
+    private func currentBoard(at now: Date) -> LiveOnBoard? {
+        guard let raw = onBoard?() else {
+            boardTrail = nil
+            boardHeading = nil
+            release(at: now)
+            return nil
+        }
+        if let trail = boardTrail {
+            if trail.distance(to: raw.position) > 8 {
+                boardHeading = trail.bearing(to: raw.position)
+                boardTrail = raw.position
+            }
+        } else {
+            boardTrail = raw.position
+        }
+        let board = LiveOnBoard(line: raw.line, position: raw.position, heading: boardHeading)
+        var candidates: [LiveOnBoard.Candidate] = []
+        for (id, entry) in entries where entry.vehicle.line == board.line {
+            guard let position = entry.track.smoothPosition(at: now) else { continue }
+            candidates.append(LiveOnBoard.Candidate(id: id, line: entry.vehicle.line, position: position,
+                                                    heading: entry.track.smoothHeading(at: now)))
+        }
+        let found = board.vehicle(among: candidates, previous: boardedID)
+        if found != boardedID {
+            release(at: now)
+            boardedID = found
+            boardedSince = now
+        }
+        return board
+    }
+
+    private func release(at now: Date) {
+        if let id = boardedID, let from = boardedShown { released = (id, from, now) }
+        boardedID = nil
+        boardedShown = nil
+    }
+
+    private static func lerp(_ a: LigneCore.Coordinate, _ b: LigneCore.Coordinate, _ t: Double) -> LigneCore.Coordinate {
+        LigneCore.Coordinate(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t)
     }
 
     /// Mélange de deux caps (degrés) par le plus court chemin.

@@ -88,6 +88,18 @@ struct LiveMapView: View {
 
     // MARK: Carte
 
+    /// À bord d'un trajet guidé, avec un vrai GPS : la ligne et la position de l'iPhone, lues à chaque image par la
+    /// carte (le véhicule où l'on est les suit, au lieu de son estimation).
+    private var onBoard: @MainActor () -> LiveOnBoard? {
+        let model = model
+        return {
+            guard let session = model.guidance, session.progress.phase == .riding, !session.liveIsEstimated,
+                  let position = session.livePosition,
+                  let line = CrowdCorrection.lineCode(session.progress.leg?.line?.id) else { return nil }
+            return LiveOnBoard(line: line, position: position)
+        }
+    }
+
     @ViewBuilder
     private var canvas: some View {
         if usesMapbox {
@@ -95,7 +107,7 @@ struct LiveMapView: View {
                              selectedID: selection?.id, initialCenter: model.location.coordinate, options: options,
                              weather: showsWeather ? weather : nil,
                              bottomInset: selection == nil ? 0 : cardHeight + 24,
-                             onSelect: select)
+                             onSelect: select, onBoard: onBoard)
         } else {
             LiveMapCanvas(store: store, generation: store.generation, active: active, showsUser: active && showsUser,
                           selectedID: selection?.id, initialCenter: model.location.coordinate) { selected in
