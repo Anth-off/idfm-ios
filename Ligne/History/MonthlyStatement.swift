@@ -10,6 +10,8 @@ enum MonthlyStatement {
         let calendar = Expenses.calendar
         let inMonth = trips.filter { calendar.isDate($0.start, equalTo: month, toGranularity: .month) }.sorted { $0.start < $1.start }
         let summary = Expenses.month(month, trips: trips, pass: pass, reduced: reduced, calendar: calendar)
+        // Une correspondance ne se paie pas deux fois (le total du mois non plus).
+        let prices = Expenses.prices(of: inMonth, pass: pass, reduced: reduced)
         let page = CGRect(x: 0, y: 0, width: 595.2, height: 841.8)
         let margin: CGFloat = 44
         let format = UIGraphicsPDFRendererFormat()
@@ -57,7 +59,12 @@ enum MonthlyStatement {
                         y = margin
                         tableHeader()
                     }
-                    let price = Expenses.price(of: trip.fareKind, pass: pass, reduced: reduced).map(euros) ?? "inclus"
+                    let price: String
+                    if let fare = prices[trip.id], let amount = fare.amount {
+                        price = !fare.isConnection ? euros(amount) : (fare.isFree ? String(localized: "correspondance") : "+" + euros(amount))
+                    } else {
+                        price = String(localized: "inclus")
+                    }
                     let route = trip.destination.isEmpty ? String(localized: "Entrée à \(LigneFormat.shortName(trip.origin))")
                         : "\(LigneFormat.shortName(trip.origin)) → \(LigneFormat.shortName(trip.destination))"
                     let lines = trip.lines.map(\.displayName).joined(separator: ", ")

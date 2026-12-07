@@ -90,6 +90,14 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
     public var stops: [Stop]?
     /// L'arrêt de `stops` où le voyageur dit être descendu ; nil : la descente prévue (le dernier).
     public var alightedAt: Int?
+    /// Les passages au portique (validations Navigo) sur lesquels repose ce trajet guidé : l'entrée, et la sortie au
+    /// portique d'une gare de RER. Vide : aucun passage (automatisation Raccourcis pas installée) ; nil : trajet
+    /// enregistré par une ancienne version.
+    public var validations: [Date]?
+    /// Le trajet guidé dont il fait partie : ses passages suivants sont des correspondances (payées une fois).
+    public var journey: String?
+    /// L'arrivée a été choisie par le voyageur (« Où êtes-vous descendu ? ») : le guidage ne la remplace plus.
+    public var exitChosen: Bool?
 
     /// Un arrêt de la dernière ligne prise : son nom, l'heure de passage (recalée en route, et prévue), et la
     /// distance parcourue depuis la montée.
@@ -195,6 +203,7 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
             }
         }
         copy.destination = chosen.name
+        copy.exitChosen = true
         copy.alightedAt = index == stops.count - 1 ? nil : index
         if let arrival = chosen.arrival, arrival > start { copy.end = arrival }
         copy.plannedArrival = chosen.plannedArrival
@@ -208,6 +217,7 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
         guard !trimmed.isEmpty else { return self }
         var copy = self
         copy.destination = trimmed
+        copy.exitChosen = true
         return copy
     }
 
@@ -248,6 +258,12 @@ public struct NavigoValidation: Codable, Hashable, Identifiable, Sendable {
     public var amount: Double?
     /// Où le voyageur dit être descendu (une validation ne dit que l'entrée).
     public var exit: String?
+    /// La ou les lignes prises depuis ce passage, d'après le guidage (trajets d'avant le découpage par passage).
+    public var lines: [LineInfo]?
+    /// Validation à la sortie d'une gare de RER : elle finit un trajet, elle n'en commence pas un.
+    public var isExit: Bool?
+    /// Le trajet guidé dont ce passage fait partie : ses passages suivants sont des correspondances.
+    public var journey: String?
 
     public init(date: Date, coordinate: Coordinate? = nil, accuracy: Double? = nil, station: String? = nil, merchant: String? = nil, amount: Double? = nil) {
         self.date = date
@@ -292,10 +308,53 @@ public enum Expenses {
             return ((kind.rail ? Fares2026.ticketRail : 0) + (kind.bus ? Fares2026.ticketBus : 0)) * factor
         case .libertePlus:
             if kind.airport { return Fares2026.airport * factor + (kind.bus ? Fares2026.liberteBus * factor : 0) }
-            return ((kind.rail ? Fares2026.liberteRail : 0) + (kind.bus ? Fares2026.liberteBus : 0)) * factor
+            // Bus ou tram puis métro, train ou RER (ou l'inverse) : une seule course, au prix du métro-train-RER (IDFM
+            // 2026 : seul Liberté+ permet cette correspondance).
+            return (kind.rail ? Fares2026.liberteRail : (kind.bus ? Fares2026.liberteBus : 0)) * factor
         case .navigoMonth, .navigoYear, .navigoWeek:
             return nil
         }
+    }
+
+    /// Les courses : un trajet et ses correspondances, payés une fois. Ce sont les passages au portique d'un même trajet
+    /// guidé, dans les délais d'IDFM : 2 h depuis une première validation en métro, train ou RER, 1 h 30 depuis un bus
+    /// ou un tram. Les autres validations, sans trajet guidé, comptent chacune pour une course.
+    public static func fares(_ trips: [TripRecord]) -> [[TripRecord]] {
+        var groups: [[TripRecord]] = []
+        for trip in trips.sorted(by: { $0.start < $1.start }) {
+            if let journey = trip.journey, let first = groups.last?.first, first.journey == journey,
+               !trip.fareKind.airport, !first.fareKind.airport,
+               trip.start.timeIntervalSince(first.start) <= (first.fareKind.rail ? 2 * 3600 : 90 * 60) {
+                groups[groups.count - 1].append(trip)
+            } else {
+                groups.append([trip])
+            }
+        }
+        return groups
+    }
+
+    /// Ce qu'emprunte une course, toutes correspondances comprises.
+    public static func kind(ofFare group: [TripRecord]) -> FareKind {
+        let kinds = group.map(\.fareKind)
+        return FareKind(rail: kinds.contains { $0.rail }, bus: kinds.contains { $0.bus }, airport: kinds.contains { $0.airport })
+    }
+
+    /// Ce que coûte chaque trajet dans sa course : le premier son prix, une correspondance ce qu'elle ajoute (souvent
+    /// rien ; le passage du bus au RER avec Liberté+, la différence). Par identifiant de trajet.
+    public static func prices(of trips: [TripRecord], pass: TransportPass, reduced: Bool) -> [String: TripPrice] {
+        var result: [String: TripPrice] = [:]
+        for group in fares(trips) {
+            var paid = 0.0
+            for (index, trip) in group.enumerated() {
+                guard let total = price(of: kind(ofFare: Array(group[...index])), pass: pass, reduced: reduced) else {
+                    result[trip.id] = TripPrice(amount: nil, isConnection: index > 0)
+                    continue
+                }
+                result[trip.id] = TripPrice(amount: max(0, total - paid), isConnection: index > 0)
+                paid = max(paid, total)
+            }
+        }
+        return result
     }
 
     /// Le mois de `month` (n'importe quel jour du mois) : trajets, dépense, comparaison des titres.
@@ -306,9 +365,10 @@ public enum Expenses {
         for candidate in TransportPass.allCases {
             byPass[candidate] = cost(of: inMonth, pass: candidate, reduced: reduced, calendar: calendar)
         }
-        let kinds = inMonth.map(\.fareKind)
+        // Un trajet et ses correspondances comptent pour un seul trajet, comme sur la facture d'IDFM.
+        let kinds = fares(inMonth).map { kind(ofFare: $0) }
         return MonthlyExpenses(
-            trips: inMonth.count,
+            trips: kinds.count,
             railTrips: kinds.filter(\.rail).count,
             busTrips: kinds.filter { $0.bus && !$0.rail }.count,
             spent: byPass[pass] ?? 0,
@@ -329,20 +389,21 @@ public enum Expenses {
             let weeks = Set(trips.map { calendar.dateInterval(of: .weekOfYear, for: $0.start)?.start ?? $0.start })
             return Double(weeks.count) * Fares2026.navigoWeek * factor
         case .tickets:
-            return trips.reduce(0) { $0 + (price(of: $1.fareKind, pass: .tickets, reduced: reduced) ?? 0) }
+            // Un ticket par course, et un de chaque sorte quand on passe du bus au métro.
+            return fares(trips).reduce(0) { $0 + (price(of: kind(ofFare: $1), pass: .tickets, reduced: reduced) ?? 0) }
         case .libertePlus:
             // Plafond du Navigo Jour par journée, hors aéroports.
             var total = 0.0
-            let days = Dictionary(grouping: trips) { calendar.startOfDay(for: $0.start) }
-            for (_, dayTrips) in days {
+            let days = Dictionary(grouping: fares(trips)) { calendar.startOfDay(for: $0[0].start) }
+            for (_, dayFares) in days {
                 var capped = 0.0, airports = 0.0
-                for trip in dayTrips {
-                    let kind = trip.fareKind
-                    if kind.airport {
+                for fare in dayFares {
+                    let fareKind = Self.kind(ofFare: fare)
+                    if fareKind.airport {
                         airports += Fares2026.airport * factor
-                        if kind.bus { capped += Fares2026.liberteBus * factor }
+                        if fareKind.bus { capped += Fares2026.liberteBus * factor }
                     } else {
-                        capped += price(of: kind, pass: .libertePlus, reduced: reduced) ?? 0
+                        capped += price(of: fareKind, pass: .libertePlus, reduced: reduced) ?? 0
                     }
                 }
                 total += min(capped, Fares2026.navigoDay * factor) + airports
@@ -352,16 +413,23 @@ public enum Expenses {
     }
 
     /// Des validations Navigo qu'aucun trajet guidé ne couvre deviennent des trajets (une validation à l'entrée
-    /// d'une station = un trajet en métro-train-RER ; à un valideur de bus = un trajet en bus-tram).
+    /// d'une station = un trajet en métro-train-RER ; à un valideur de bus = un trajet en bus-tram), avec la ligne prise
+    /// quand le guidage l'a notée. Une validation de sortie (gare de RER) n'est pas un trajet : elle donne la sortie de
+    /// la validation d'avant.
     public static func trips(from validations: [NavigoValidation], besides guided: [TripRecord]) -> [TripRecord] {
-        validations.compactMap { validation in
-            let covered = guided.contains {
-                validation.date >= $0.start.addingTimeInterval(-900) && validation.date <= $0.end.addingTimeInterval(120)
+        let sorted = validations.sorted { $0.date < $1.date }
+        return sorted.enumerated().compactMap { index, validation in
+            guard validation.isExit != true, !guided.contains(where: { $0.covers(validation) }) else { return nil }
+            var exit = validation.exit
+            if exit == nil, let next = sorted.dropFirst(index + 1).first, next.isExit == true,
+               next.date.timeIntervalSince(validation.date) < 3 * 3600 {
+                exit = next.station
             }
-            guard !covered else { return nil }
-            return TripRecord(id: "navigo-\(Int(validation.date.timeIntervalSince1970))", start: validation.date, end: validation.date,
-                              origin: validation.station ?? "Validation Navigo", destination: validation.exit ?? "", lines: [], source: .navigo,
-                              isBusOnly: validation.looksLikeBus)
+            var trip = TripRecord(id: "navigo-\(Int(validation.date.timeIntervalSince1970))", start: validation.date, end: validation.date,
+                                  origin: validation.station ?? "Validation Navigo", destination: exit ?? "", lines: validation.lines ?? [],
+                                  source: .navigo, isBusOnly: validation.looksLikeBus)
+            trip.journey = validation.journey
+            return trip
         }
     }
 

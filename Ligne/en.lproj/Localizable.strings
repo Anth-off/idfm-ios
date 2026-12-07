@@ -816,3 +816,7 @@
 "Arrêts du %@" = "%@ stops";
 "Sortie retirée" = "Exit removed";
 "Arrivée : %@" = "Arrival: %@";
+
+/* Mes trajets : prix d'un passage dans sa course. */
+"inclus" = "included";
+"correspondance" = "connection";

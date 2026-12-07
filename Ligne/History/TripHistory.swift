@@ -41,6 +41,39 @@ final class TripHistory {
         trips.append(trip)
         save()
         onChange?(.trip, trip.id)
+        // Un trajet d'une ancienne version (autre appareil) : rattaché à ses passages au portique.
+        if trip.source == .guidance && trip.validations == nil { migrateLegacy(onlyTrip: trip.id) }
+    }
+
+    /// Le guidage enregistre (ou réenregistre, en route) les trajets d'un trajet guidé, passage par passage au portique.
+    /// `previous` : ceux qu'il avait enregistrés ; ceux qui n'ont plus lieu d'être (une section qu'on ne peut plus
+    /// prouver) sont retirés. L'arrivée choisie par le voyageur reste, et celle qu'il avait donnée sur la validation
+    /// devient celle du trajet.
+    func record(_ records: [TripRecord], replacing previous: Set<String>) {
+        var changed: [String] = []
+        let ids = Set(records.map(\.id))
+        for id in previous.subtracting(ids) where trips.contains(where: { $0.id == id }) {
+            trips.removeAll { $0.id == id }
+            changed.append(id)
+        }
+        for incoming in records {
+            var record = incoming
+            let passes = incoming.validations ?? []
+            if let old = trips.first(where: { $0.id == incoming.id }), old.exitChosen == true {
+                record = incoming.keepingExit(of: old)
+            } else if let exit = validations.first(where: { validation in
+                validation.isExit != true && passes.contains { abs($0.timeIntervalSince(validation.date)) < 2 }
+            })?.exit {
+                record = incoming.choosingExit(exit)
+            }
+            guard trips.first(where: { $0.id == record.id }) != record else { continue }
+            trips.removeAll { $0.id == record.id }
+            trips.append(record)
+            changed.append(record.id)
+        }
+        guard !changed.isEmpty else { return }
+        save()
+        for id in changed { onChange?(.trip, id) }
     }
 
     func add(_ validation: NavigoValidation) {
@@ -59,6 +92,18 @@ final class TripHistory {
         onChange?(.validation, SyncCoding.validationID(validations[index]))
     }
 
+    /// Validation à la sortie d'une gare de RER : elle finit le trajet, elle n'en commence pas un.
+    func markExit(validationAt date: Date, station: String?) {
+        guard let index = validations.firstIndex(where: { abs($0.date.timeIntervalSince(date)) < 5 }) else { return }
+        var validation = validations[index]
+        validation.isExit = true
+        if validation.station == nil { validation.station = station }
+        guard validation != validations[index] else { return }
+        validations[index] = validation
+        save()
+        onChange?(.validation, SyncCoding.validationID(validation))
+    }
+
     /// Une validation venue d'un autre appareil : ajoutée, ou mise à jour (station, sortie) si l'iPhone l'a déjà. La
     /// position exacte du portique, gardée sur l'iPhone, reste.
     func merge(_ validation: NavigoValidation) {
@@ -71,14 +116,23 @@ final class TripHistory {
         merged.coordinate = validations[index].coordinate ?? validation.coordinate
         merged.accuracy = validations[index].accuracy ?? validation.accuracy
         merged.station = validation.station ?? validations[index].station
+        merged.lines = validation.lines ?? validations[index].lines
+        merged.isExit = validation.isExit ?? validations[index].isExit
+        merged.journey = validation.journey ?? validations[index].journey
         guard merged != validations[index] else { return }
         validations[index] = merged
         save()
     }
 
-    /// Le voyageur dit à quel arrêt de la dernière ligne il est descendu (trajet guidé).
+    /// Le voyageur dit à quel arrêt de la dernière ligne il est descendu (trajet guidé) ; pour une validation, c'est sa
+    /// sortie.
     func alight(_ trip: TripRecord, atStop index: Int) {
-        guard trip.source != .navigo, let stored = trips.first(where: { $0.id == trip.id }) else { return }
+        if trip.source == .navigo {
+            guard let stops = trip.stops, stops.indices.contains(index) else { return }
+            alight(trip, named: stops[index].name)
+            return
+        }
+        guard let stored = trips.first(where: { $0.id == trip.id }) else { return }
         add(stored.alighting(atStop: index))
     }
 
@@ -136,9 +190,14 @@ final class TripHistory {
         } else {
             let removed = trips.filter { $0.id == trip.id }
             trips.removeAll { $0.id == trip.id }
+            // Ses passages au portique partent avec lui : sinon ils reviendraient seuls dans la liste.
+            let passes = removed.flatMap { $0.validations ?? [] }
+            let gone = validations.filter { validation in passes.contains { abs($0.timeIntervalSince(validation.date)) < 2 } }
+            validations.removeAll { validation in passes.contains { abs($0.timeIntervalSince(validation.date)) < 2 } }
             save()
             onChange?(.trip, trip.id)
-            return Removal(trips: removed)
+            for validation in gone { onChange?(.validation, SyncCoding.validationID(validation)) }
+            return Removal(trips: removed, validations: gone)
         }
     }
 
@@ -166,6 +225,34 @@ final class TripHistory {
         validations = []
         save()
         for (kind, id) in removed { onChange?(kind, id) }
+    }
+
+    /// Les trajets guidés d'avant le découpage par passage au portique : un trajet qui a une ligne qu'aucun passage ne
+    /// justifie (le funiculaire du 07/12, jamais pris) laisse la place à ses passages, chacun avec sa ligne. Appelé une
+    /// fois la synchronisation branchée, pour que le serveur suive ; `onlyTrip` : un seul trajet, venu d'un autre appareil.
+    func migrateLegacy(onlyTrip id: String? = nil) {
+        let scope = trips.filter { $0.source == .guidance && $0.validations == nil && (id == nil || $0.id == id) }
+        guard !scope.isEmpty else { return }
+        let result = TripTimeline.migrate(trips: scope, validations: validations)
+        let after = Dictionary(result.trips.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let scoped = Set(scope.map(\.id))
+        var kept: [TripRecord] = []
+        var changedTrips: [String] = []
+        for trip in trips {
+            guard scoped.contains(trip.id) else {
+                kept.append(trip)
+                continue
+            }
+            if let new = after[trip.id] { kept.append(new) }
+            if after[trip.id] != trip { changedTrips.append(trip.id) }
+        }
+        let changedValidations = result.validations.filter { new in !validations.contains(new) }
+        guard !changedTrips.isEmpty || !changedValidations.isEmpty else { return }
+        trips = kept
+        validations = result.validations
+        save()
+        for id in changedTrips { onChange?(.trip, id) }
+        for validation in changedValidations { onChange?(.validation, SyncCoding.validationID(validation)) }
     }
 
     private func load() {

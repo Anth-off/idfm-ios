@@ -95,7 +95,9 @@ public struct TravelStats: Equatable, Sendable {
             }
         }.sorted { $0.start < $1.start }
         var stats = TravelStats()
-        stats.trips = trips.count
+        // Un trajet et ses correspondances (les passages au portique d'un même trajet guidé) comptent pour un.
+        let fares = Expenses.fares(trips)
+        stats.trips = fares.count
         guard !trips.isEmpty else { return stats }
 
         let footprint = CarbonFootprint.summary(of: trips)
@@ -147,13 +149,15 @@ public struct TravelStats: Equatable, Sendable {
             if minutes < 4 * 60 { minutes += 24 * 60 }
             if minutes < (stats.earliest?.value ?? .infinity) { stats.earliest = Record(trip: trip, value: minutes) }
             if minutes > (stats.latest?.value ?? -1) { stats.latest = Record(trip: trip, value: minutes) }
-            let weekday = calendar.component(.weekday, from: trip.start)
+        }
+        for fare in fares {
+            let weekday = calendar.component(.weekday, from: fare[0].start)
             stats.byWeekday[(weekday + 5) % 7] += 1
-            stats.byHour[parts.hour ?? 0] += 1
+            stats.byHour[calendar.component(.hour, from: fare[0].start)] += 1
         }
 
         // Jours : le plus chargé, et la plus longue série de jours d'affilée.
-        let days = Dictionary(grouping: trips) { calendar.startOfDay(for: $0.start) }
+        let days = Dictionary(grouping: fares) { calendar.startOfDay(for: $0[0].start) }
         stats.activeDays = days.count
         if let best = days.max(by: { $0.value.count < $1.value.count || ($0.value.count == $1.value.count && $0.key > $1.key) }) {
             stats.bestDay = Day(date: best.key, trips: best.value.count)

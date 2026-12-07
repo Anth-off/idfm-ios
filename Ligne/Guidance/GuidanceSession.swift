@@ -153,6 +153,14 @@ final class GuidanceSession: Identifiable {
     /// Validation du passe Navigo déjà prise en compte, et heure de validation à l'entrée de chaque section.
     @ObservationIgnored private var handledValidation: Date?
     @ObservationIgnored private var validatedAt: [String: Date] = [:]
+    /// Validations de sortie (gare de RER), par section qu'elles finissent.
+    @ObservationIgnored private var exitValidations: [String: Date] = [:]
+    /// Les trajets que ce guidage a mis dans « Mes trajets » (un par passage au portique), pour les mettre à jour.
+    @ObservationIgnored private var recordedTripIDs: Set<String> = []
+    /// Ce trajet guidé dans « Mes trajets » (ses passages suivants sont des correspondances), même après un recalcul.
+    @ObservationIgnored private var recordKey = ""
+    /// Les lignes déjà prises qu'un nouvel itinéraire ne reprend pas : elles restent dans « Mes trajets ».
+    @ObservationIgnored private var pastLegs: [Leg] = []
     /// Départ prévu de chaque section au début du suivi : on n'avance jamais une rame de plus de 2 min 30.
     @ObservationIgnored private var plannedDepartures: [String: Date] = [:]
     /// Journal : dernière position notée, dernier état noté.
@@ -212,12 +220,13 @@ final class GuidanceSession: Identifiable {
     init(journey: Journey, service: TransitService, location: LocationService, motion: MotionService, voice: VoiceGuide? = nil,
          shareClient: TripShareClient?,
          plannedArrival: Date? = nil, share: TripShareClient.Created? = nil,
-         followers: [Follower] = [], lastSentArrival: Date? = nil) {
+         followers: [Follower] = [], lastSentArrival: Date? = nil, recordKey: String? = nil) {
         let demo = service.isDemo
         let clock = demo
             ? TripClock(realStart: Date(), tripStart: journey.departure.addingTimeInterval(-45), speed: GuidanceSession.demoSpeed)
             : TripClock(realStart: Date(), tripStart: Date(), speed: 1)
         self.journey = journey
+        self.recordKey = recordKey ?? journey.id
         self.plannedArrival = plannedArrival ?? journey.arrival
         self.share = share
         self.followers = followers
@@ -390,12 +399,13 @@ final class GuidanceSession: Identifiable {
         }
     }
 
-    /// `record` : faux pour un trajet abandonné sans aucune montée constatée (rien à garder dans « Mes trajets »).
-    func stop(record: Bool = true) {
+    /// `record` : garder dans « Mes trajets » ce qui a été prouvé (validations, montées constatées). `strict` : trajet
+    /// abandonné (trains ratés) ; une section validée ne compte que si la montée a aussi été constatée.
+    func stop(record: Bool = true, strict: Bool = false) {
         isStopped = true
         TripJournal.shared.log("fin du guidage")
+        if record && !finished { recordTrip(strict: strict) }
         TripJournal.shared.stop()
-        if record { recordTrip() }
         cancelStartReminder()
         loop?.cancel()
         loop = nil
@@ -472,7 +482,7 @@ final class GuidanceSession: Identifiable {
         TripJournal.shared.log(verdict == .notFollowed
             ? "guidage arrêté de lui-même : trains ratés à répétition"
             : "guidage arrêté de lui-même : arrivée dépassée depuis longtemps")
-        stop(record: !boardedLegs.isEmpty)
+        stop(record: true, strict: verdict == .notFollowed)
         let body = verdict == .notFollowed
             ? String(localized: "Vous ne semblez pas suivre le trajet vers \(destination) : le guidage et la localisation sont coupés.")
             : String(localized: "Le trajet vers \(destination) est terminé depuis longtemps : le guidage et la localisation sont coupés.")
@@ -484,7 +494,7 @@ final class GuidanceSession: Identifiable {
     private func dismissedFromLockScreen() {
         guard !isStopped, !finished else { return }
         TripJournal.shared.log("trajet retiré de l'écran verrouillé : guidage arrêté")
-        stop(record: !boardedLegs.isEmpty)
+        stop(record: true)
         onEnded?()
     }
 
@@ -721,10 +731,30 @@ final class GuidanceSession: Identifiable {
         TripJournal.shared.log("partage à bord : \(share ? "accepté" : "refusé")")
     }
 
-    /// Le trajet fait (les lignes prises jusqu'ici) va dans l'historique des trajets et des dépenses.
-    private func recordTrip() {
-        guard !isDemo, let record = TripRecord.make(from: journey, endedAt: now) else { return }
-        TripHistory.shared.add(record)
+    /// Ce qui s'est vraiment passé va dans l'historique des trajets et des dépenses : un trajet par passage au portique
+    /// (validation Navigo), avec la ligne prise depuis ; sans validation, les lignes où la montée a été constatée. Jamais
+    /// une section d'après l'heure seule : le 07/12, le funiculaire de Montmartre, pas pris, avait été ajouté à un
+    /// guidage arrêté à Anvers. Appelé à chaque passage au portique (la ligne s'affiche tout de suite) et à la fin.
+    private func recordTrip(strict: Bool = false) {
+        guard !isDemo else { return }
+        let history = TripHistory.shared
+        var ride = journey
+        ride.id = recordKey
+        ride.legs = pastLegs + journey.legs
+        let since = min(journey.departure, ride.transitLegs.first?.departure ?? journey.departure).addingTimeInterval(-45 * 60)
+        // Les passages déjà rattachés à un autre trajet guidé (guidage d'avant une reprise) ne servent pas deux fois.
+        let claimed = history.trips.filter { $0.source == .guidance && $0.journey != recordKey }.flatMap { $0.validations ?? [] }
+        let stored = history.validations.filter { validation in
+            validation.date >= since && validation.date <= now.addingTimeInterval(5)
+                && !claimed.contains { abs($0.timeIntervalSince(validation.date)) < 2 }
+        }
+        var passes = RidePasses(entries: validatedAt, exits: exitValidations).completed(with: stored, in: ride, until: now)
+        if strict { passes = passes.keeping(boarded: boardedLegs) }
+        let records = TripRecord.records(from: ride, endedAt: now, passes: passes, boarded: boardedLegs)
+        history.record(records, replacing: recordedTripIDs)
+        recordedTripIDs = Set(records.map(\.id))
+        let summary = records.map { "\($0.origin) → \($0.destination) [\($0.lines.map(\.code).joined(separator: " "))]" }
+        TripJournal.shared.log("mes trajets : \(summary.isEmpty ? "rien de prouvé" : summary.joined(separator: " ; "))")
     }
 
     /// Le passe Navigo vient d'être validé (automatisation Raccourcis « Transaction ») : on entre dans la
@@ -737,15 +767,36 @@ final class GuidanceSession: Identifiable {
         if progress.phase == .riding, let index = progress.legIndex {
             // En fin de section : validation de sortie (RER hors de Paris) ou de correspondance.
             guard isNearEndOfRide else { return }
-            if let stop = journey.legs[index].alightingStop { TripHistory.shared.name(validationAt: at, station: stop.name) }
+            let leg = journey.legs[index]
             alight(legIndex: index, at: at.addingTimeInterval(-30))
-            showBriefly(String(localized: "Passe validé : vous êtes descendu."))
+            if let next = journey.legs[(index + 1)...].first(where: { $0.kind == .transit }),
+               next.line?.mode.staysInRailNetwork == true, leg.line?.mode.staysInRailNetwork == true,
+               let from = leg.alightingStop, let to = next.boardingStop, Self.sameStation(from, to) {
+                // Portique de correspondance (RER → métro) : l'entrée de la ligne suivante, pas une sortie.
+                validatedAt[next.id] = at
+                TripHistory.shared.name(validationAt: at, station: to.name)
+                departuresKey = nil
+                if let line = next.line { showBriefly(String(localized: "Passe validé : direction le quai du \(line.displayName).")) }
+            } else {
+                exitValidations[leg.id] = at
+                TripHistory.shared.markExit(validationAt: at, station: leg.alightingStop?.name)
+                showBriefly(String(localized: "Passe validé : vous êtes descendu."))
+            }
+            recordTrip()
         } else if progress.phase != .arrived, let leg = upcomingTransit {
             validatedAt[leg.id] = at
             if let stop = leg.boardingStop { TripHistory.shared.name(validationAt: at, station: stop.name) }
             departuresKey = nil   // la rame qu'on prendra se recalcule tout de suite
             if let line = leg.line { showBriefly(String(localized: "Passe validé : direction le quai du \(line.displayName).")) }
+            // « Mes trajets » montre tout de suite ce passage avec sa ligne.
+            recordTrip()
         }
+    }
+
+    /// Deux arrêts de la même gare (descente puis montée) : même nom, ou à 300 m l'un de l'autre.
+    private static func sameStation(_ a: StopTime, _ b: StopTime) -> Bool {
+        if let x = a.coordinate, let y = b.coordinate, x.distance(to: y) <= 300 { return true }
+        return StationName.same(a.name, b.name)
     }
 
     /// Le GPS voit la rame encore lancée avant l'arrêt de descente (viaduc, surface) : la section ne se
@@ -1292,6 +1343,7 @@ final class GuidanceSession: Identifiable {
 
     /// Remplace le trajet suivi (retard, nouvel itinéraire) et remet tout à jour.
     private func apply(_ updated: Journey, routeChanged: Bool = false) async {
+        keepPastLegs(replacedBy: updated)
         journey = updated
         update()
         lastMilestone = ""
@@ -1309,8 +1361,32 @@ final class GuidanceSession: Identifiable {
         guard !isDemo, !finished, !isStopped else { return }
         ActiveTripStore.save(ActiveTripStore.Trip(
             journey: journey, plannedArrival: plannedArrival, share: share,
-            followers: followers, lastSentArrival: lastSentArrival
+            followers: followers, lastSentArrival: lastSentArrival, recordKey: recordKey
         ))
+    }
+
+    /// Un nouvel itinéraire (recalcul, plan B) ne reprend pas les lignes déjà prises : elles restent pour « Mes
+    /// trajets », avec leur passage au portique et leur montée, sous un autre identifiant (ceux de PRIM se répètent d'un
+    /// itinéraire à l'autre). Une ligne ratée (ni montée, ni arrivée) laisse son passage à la ligne qui la remplace.
+    private func keepPastLegs(replacedBy updated: Journey) {
+        let next = updated.transitLegs
+        for leg in journey.transitLegs where leg.departure <= now {
+            let stays = next.contains { other in
+                other.line?.mode == leg.line?.mode && other.line?.code == leg.line?.code
+                    && StationName.same(other.boardingStop?.name ?? "", leg.boardingStop?.name ?? "")
+            }
+            guard !stays else { continue }
+            let entry = validatedAt.removeValue(forKey: leg.id)
+            let exit = exitValidations.removeValue(forKey: leg.id)
+            let boarded = boardedLegs.remove(leg.id) != nil
+            guard boarded || leg.arrival <= now else { continue }
+            var past = leg
+            past.id = "\(leg.id)@\(Int(leg.departure.timeIntervalSince1970))"
+            if let entry { validatedAt[past.id] = entry }
+            if let exit { exitValidations[past.id] = exit }
+            if boarded { boardedLegs.insert(past.id) }
+            pastLegs.append(past)
+        }
     }
 
     // MARK: À bord

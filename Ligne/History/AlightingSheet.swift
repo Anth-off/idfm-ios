@@ -2,13 +2,17 @@ import LigneCore
 import SwiftUI
 
 /// « Où êtes-vous descendu ? » : un arrêt de la dernière ligne prise (trajet guidé), la gare où commence le trajet
-/// suivant, ou un nom écrit. Une validation Navigo ne dit que l'entrée : sa sortie s'ajoute ici.
+/// suivant, ou un nom écrit (avec les gares et arrêts IDFM qui correspondent). Une validation Navigo ne dit que
+/// l'entrée : sa sortie s'ajoute ici.
 struct AlightingSheet: View {
     let trip: TripRecord
     /// Là où commence, peu après, le trajet suivant.
     let suggestion: (name: String, at: Date)?
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
     @State private var name = ""
+    /// Les gares et arrêts IDFM qui correspondent à ce qui est écrit.
+    @State private var found: [Place] = []
     @FocusState private var typing: Bool
 
     private var history: TripHistory { TripHistory.shared }
@@ -78,6 +82,11 @@ struct AlightingSheet: View {
                             .disabled(trimmed.isEmpty)
                     }
                     .listRowBackground(Theme.surface)
+                    // Autocomplétion : les gares et arrêts qui commencent comme ce qui est écrit.
+                    ForEach(found) { place in
+                        Button { choose(name: place.name) } label: { placeRow(place) }
+                            .listRowBackground(Theme.surface)
+                    }
                     if isValidation && !trip.destination.isEmpty {
                         Button(role: .destructive) { forgetExit() } label: {
                             Label("Retirer la sortie", systemImage: "xmark.circle")
@@ -95,6 +104,8 @@ struct AlightingSheet: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Theme.background.ignoresSafeArea())
+            .task(id: trimmed) { await search(trimmed) }
+            .animation(.snappy, value: found.map(\.id))
             .navigationTitle("Où êtes-vous descendu ?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Theme.background, for: .navigationBar)
@@ -173,6 +184,50 @@ struct AlightingSheet: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    /// Une gare ou un arrêt proposé pendant qu'on écrit.
+    private func placeRow(_ place: Place) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 30, height: 30)
+                .background(Theme.chip, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(place.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                if place.label != place.name {
+                    Text(place.label)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Recherche
+
+    /// Les gares et arrêts IDFM qui correspondent, à partir de 2 lettres et après une courte pause (le quota de PRIM).
+    private func search(_ text: String) async {
+        guard text.count >= 2 else {
+            found = []
+            return
+        }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        guard !Task.isCancelled else { return }
+        let places = (try? await model.service.places(matching: text, near: nil)) ?? []
+        guard !Task.isCancelled else { return }
+        var seen = Set<String>()
+        found = Array(places.filter { place in
+            (place.kind == .stopArea || place.kind == .stopPoint) && seen.insert(StationName.key(place.name)).inserted
+        }.prefix(6))
     }
 
     // MARK: Actions

@@ -10,6 +10,8 @@ enum ActiveTripStore {
         var share: TripShareClient.Created?
         var followers: [GuidanceSession.Follower]?
         var lastSentArrival: Date?
+        /// Le trajet guidé dans « Mes trajets » (voir `GuidanceSession`).
+        var recordKey: String?
         var savedAt = Date()
     }
 

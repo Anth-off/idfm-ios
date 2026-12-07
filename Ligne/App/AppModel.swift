@@ -140,6 +140,9 @@ final class AppModel {
             settings: { SettingsSync.current() }
         )
         TripHistory.shared.onChange = { [weak self] kind, id in self?.account.noteChange(kind, id) }
+        // Les anciens trajets guidés avec une ligne qu'aucun passage au portique ne justifie : remplacés par leurs passages
+        // (une fois la synchronisation branchée, pour que le serveur suive).
+        TripHistory.shared.migrateLegacy()
         // Notifications : jeton de l'iPhone pour le serveur, et relève des alertes en arrière-plan.
         AppDelegate.onDeviceToken = { [weak self] token in
             Task { await self?.account.registerDevice(token) }
@@ -212,7 +215,8 @@ final class AppModel {
             plannedArrival: trip.plannedArrival,
             share: shareClient == nil ? nil : trip.share,
             followers: trip.followers ?? [],
-            lastSentArrival: trip.lastSentArrival
+            lastSentArrival: trip.lastSentArrival,
+            recordKey: trip.recordKey
         )
         session.community = communityHooks()
         session.trafficFeed = { [weak self] in await self?.currentTrafficFeed() }
@@ -424,7 +428,7 @@ final class AppModel {
 
     /// Les lignes du voyageur : les plus prises lors de ses trajets des trois derniers mois.
     var myLines: [LineInfo] {
-        MyLines.from(TripHistory.shared.trips, now: Date())
+        MyLines.from(TripHistory.shared.allTrips, now: Date())
     }
 
     /// Pendant le guidage : l'info trafic de toutes les lignes, relue si elle date (rien en démo).

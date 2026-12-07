@@ -24,6 +24,8 @@ struct HistoryView: View {
     var body: some View {
         let trips = history.allTrips
         let summary = Expenses.month(month, trips: trips, pass: pass, reduced: reduced, calendar: calendar)
+        // Prix de chaque passage dans sa course : une correspondance ne se paie pas deux fois.
+        let prices = Expenses.prices(of: trips, pass: pass, reduced: reduced)
         let monthTrips = trips.filter { calendar.isDate($0.start, equalTo: month, toGranularity: .month) }
         let days = Dictionary(grouping: monthTrips) { calendar.startOfDay(for: $0.start) }
         List {
@@ -73,7 +75,7 @@ struct HistoryView: View {
                             Haptic.tap.play()
                             alighting = trip
                         } label: {
-                            TripHistoryRow(trip: trip, price: price(of: trip))
+                            TripHistoryRow(trip: trip, price: priceText(prices[trip.id]), isIncluded: prices[trip.id]?.isFree ?? true)
                         }
                         .accessibilityHint("Pour dire où vous êtes descendu")
                         .swipeActions {
@@ -322,9 +324,12 @@ struct HistoryView: View {
 
     // MARK: Textes
 
-    private func price(of trip: TripRecord) -> String {
-        guard let value = Expenses.price(of: trip.fareKind, pass: pass, reduced: reduced) else { return "inclus" }
-        return euros(value)
+    /// « 2,04 € », « inclus » (forfait), « correspondance » (rien de plus à payer) ou « +0,40 € » (du bus au RER avec
+    /// Liberté+ : la différence).
+    private func priceText(_ price: TripPrice?) -> String {
+        guard let price, let amount = price.amount else { return String(localized: "inclus") }
+        guard price.isConnection else { return euros(amount) }
+        return amount < 0.005 ? String(localized: "correspondance") : "+" + euros(amount)
     }
 
     private func euros(_ value: Double) -> String {
@@ -387,6 +392,8 @@ struct HistoryView: View {
 struct TripHistoryRow: View {
     let trip: TripRecord
     let price: String
+    /// Rien à payer de plus (forfait, correspondance) : le prix en discret.
+    var isIncluded = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -407,26 +414,26 @@ struct TripHistoryRow: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(2)
-                if trip.lines.isEmpty {
-                    HStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    if trip.lines.isEmpty {
                         Label(trip.isBusOnly ? String(localized: "Validation en bus ou tram") : String(localized: "Validation au portique"), systemImage: "wave.3.right")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.muted)
-                        // Le portique ne dit que l'entrée : un toucher pour ajouter la sortie.
-                        if trip.source == .navigo && trip.destination.isEmpty {
-                            Text("Sortie ?")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(Theme.textSecondary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Theme.chip, in: Capsule())
+                    } else {
+                        HStack(spacing: 4) {
+                            ForEach(Array(trip.lines.enumerated()), id: \.offset) { _, line in
+                                LineBadge(line: line, size: 20)
+                            }
                         }
                     }
-                } else {
-                    HStack(spacing: 4) {
-                        ForEach(Array(trip.lines.enumerated()), id: \.offset) { _, line in
-                            LineBadge(line: line, size: 20)
-                        }
+                    // Le portique ne dit que l'entrée : un toucher pour ajouter la sortie.
+                    if trip.source == .navigo && trip.destination.isEmpty {
+                        Text("Sortie ?")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Theme.textSecondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Theme.chip, in: Capsule())
                     }
                 }
             }
@@ -434,7 +441,7 @@ struct TripHistoryRow: View {
             Text(price)
                 .font(.system(size: 14, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(price == "inclus" ? Theme.faint : Theme.text)
+                .foregroundStyle(isIncluded ? Theme.faint : Theme.text)
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
