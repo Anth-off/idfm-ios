@@ -683,6 +683,38 @@ public enum Alighting {
         return now.addingTimeInterval(remaining / speed + speed / (2 * a))
     }
 
+    /// Arrêtée ou lente (feu rouge, arrêt intermédiaire, bouchon), la rame est encore nettement avant l'arrêt de
+    /// descente d'après un GPS précis : elle n'y sera pas avant l'heure renvoyée, même à sa vitesse la plus haute.
+    /// Bus 4451 arrêté à Hôpital, à 450 m de Gare de Dourdan, 3 min en retard (07/12) : l'horaire décrétait la
+    /// descente et l'app passait à la correspondance. `nil` près de l'arrêt, loin de la ligne, ou GPS imprécis.
+    public static func stillBefore(leg: Leg, position: Coordinate, accuracy: Double, now: Date) -> Date? {
+        guard leg.kind == .transit, accuracy <= 50, let mode = leg.line?.mode,
+              let stop = leg.alightingStop?.coordinate else { return nil }
+        let margin = max(150, mode.atStopTolerance + 100)
+        // À vol d'oiseau aussi : une ligne qui repasse près de l'arrêt ne fait pas croire qu'on en est loin.
+        guard position.distance(to: stop) > margin * 0.8 else { return nil }
+        let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
+        guard track.count >= 2 else { return nil }
+        let cum = PolylineMath.cumulative(track)
+        let along = PolylineMath.project(position, onto: track, cumulative: cum)
+        guard let nearest = PolylineMath.point(on: track, cumulative: cum, at: along),
+              position.distance(to: nearest) <= max(60, accuracy + 25) else { return nil }
+        let remaining = PolylineMath.project(stop, onto: track, cumulative: cum) - along
+        guard remaining > margin else { return nil }
+        return now.addingTimeInterval(remaining / topSpeed(mode))
+    }
+
+    /// La vitesse la plus haute d'une rame de ce mode (m/s) : pour une arrivée « au plus tôt ».
+    static func topSpeed(_ mode: TransitMode) -> Double {
+        switch mode {
+        case .rer, .train: return 36
+        case .metro: return 22
+        case .tram: return 17
+        case .cable: return 8
+        case .bus, .other: return 14
+        }
+    }
+
     /// On marche alors que la rame est à quai à l'arrêt de descente
     /// (ou arrêtée tout près de l'heure d'arrivée) : on est descendu.
     ///

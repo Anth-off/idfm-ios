@@ -753,24 +753,39 @@ final class GuidanceSession: Identifiable {
     /// viaduc de la ligne 5 avant Austerlitz (journal du 29/11).
     private func holdArrivalOnGPS() {
         guard !isDemo, location.hasGPSSpeed, let fix = gpsFix else { return }
+        let speed = location.speed ?? 0
         let index: Int
         if progress.phase == .riding, let i = progress.legIndex {
             index = i
         } else if let i = journey.legs.lastIndex(where: { $0.kind == .transit && $0.arrival <= now }),
-                  now.timeIntervalSince(journey.legs[i].arrival) < 120, !alightedLegs.contains(journey.legs[i].id) {
-            // Fin de section décrétée par l'horaire il y a moins de 2 min : la rame roule peut-être encore.
+                  !alightedLegs.contains(journey.legs[i].id),
+                  // Fin de section décrétée par l'horaire il y a peu : la rame roule peut-être encore. Lancé à la
+                  // vitesse d'un véhicule sur sa ligne, on y est encore même bien plus tard (bus très en retard),
+                  // tant que la suite du trajet n'a pas commencé.
+                  now.timeIntervalSince(journey.legs[i].arrival) < (speed >= 3 ? 900 : 120),
+                  !nextRideStarted(after: i) {
             index = i
         } else {
             return
         }
         let leg = journey.legs[index]
-        guard leg.stops.count >= 2, leg.arrival <= now.addingTimeInterval(20),
-              let eta = Alighting.earliestArrival(leg: leg, position: fix.coordinate, accuracy: fix.accuracy, speed: location.speed, now: now),
-              eta > leg.arrival.addingTimeInterval(5) else { return }
+        guard leg.stops.count >= 2, leg.arrival <= now.addingTimeInterval(20) else { return }
+        var eta = Alighting.earliestArrival(leg: leg, position: fix.coordinate, accuracy: fix.accuracy, speed: speed, now: now)
+        if eta == nil, speed < 3, !motion.isWalking() {
+            // Arrêtée (feu, arrêt intermédiaire, bouchon) mais encore nettement avant l'arrêt où descendre.
+            eta = Alighting.stillBefore(leg: leg, position: fix.coordinate, accuracy: fix.accuracy, now: now)
+        }
+        guard let eta, eta > leg.arrival.addingTimeInterval(5) else { return }
         TripJournal.shared.log("GPS : la rame roule encore, arrivée au plus tôt \(TripJournal.time(eta))")
         journey = journey.arrived(legIndex: index, stopIndex: leg.stops.count - 1, at: eta)
         update()
         needsSync = true
+    }
+
+    /// La section en transport d'après a commencé : on y est monté, ou son heure de départ est passée.
+    private func nextRideStarted(after index: Int) -> Bool {
+        guard let next = journey.legs[(index + 1)...].first(where: { $0.kind == .transit }) else { return false }
+        return boardedLegs.contains(next.id) || onBoardLegID == next.id || now >= next.departure
     }
 
     /// Le journal du trajet : chaque position iOS, et l'état du guidage toutes les 2 s.

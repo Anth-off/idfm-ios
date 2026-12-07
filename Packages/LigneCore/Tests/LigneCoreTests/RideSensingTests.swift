@@ -1000,6 +1000,27 @@ extension JournalFixTests {
         XCTAssertNil(Alighting.earliestArrival(leg: metro, position: before, accuracy: 14, speed: 1, now: now), "à pied")
         XCTAssertNil(Alighting.earliestArrival(leg: metro, position: before, accuracy: 300, speed: 11, now: now), "GPS imprécis")
     }
+
+    /// Bus 4451 (07/12) : arrêté à Hôpital, à 450 m de l'arrêt où descendre, alors que l'horaire le voyait arrivé.
+    /// Même à l'arrêt, il n'y sera pas avant d'avoir roulé jusque-là.
+    func testGPSSeesTheVehicleStoppedWellBeforeTheStop() throws {
+        let metro = journey.legs[1]
+        let last = metro.stops.count - 1
+        let stop = try XCTUnwrap(metro.stops[last].coordinate)
+        let track = metro.path.count >= 2 ? metro.path : metro.stops.compactMap(\.coordinate)
+        let cum = PolylineMath.cumulative(track)
+        let stopAlong = PolylineMath.project(stop, onto: track, cumulative: cum)
+        let before = try XCTUnwrap(PolylineMath.point(on: track, cumulative: cum, at: stopAlong - 450))
+        let now = metro.arrival.addingTimeInterval(4)
+        let eta = try XCTUnwrap(Alighting.stillBefore(leg: metro, position: before, accuracy: 8, now: now))
+        XCTAssertEqual(eta.timeIntervalSince(now), 450.0 / 22, accuracy: 3, "au plus tôt, à la vitesse maximale")
+
+        let near = try XCTUnwrap(PolylineMath.point(on: track, cumulative: cum, at: stopAlong - 60))
+        XCTAssertNil(Alighting.stillBefore(leg: metro, position: near, accuracy: 8, now: now), "presque à quai")
+        XCTAssertNil(Alighting.stillBefore(leg: metro, position: before, accuracy: 120, now: now), "GPS imprécis")
+        let aside = Coordinate(latitude: before.latitude + 0.004, longitude: before.longitude)
+        XCTAssertNil(Alighting.stillBefore(leg: metro, position: aside, accuracy: 8, now: now), "loin de la ligne")
+    }
 }
 
 /// « Recalculer » dans le RER C avant Dourdan : la rame continue, on garde la sienne (pas celle d'1 h plus tard).
