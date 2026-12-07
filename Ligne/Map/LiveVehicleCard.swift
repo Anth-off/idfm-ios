@@ -20,6 +20,8 @@ struct LiveVehicleCard: View {
     var onLiveActivity: ((LiveVehicleDetail?) -> Void)?
 
     @State private var detail: LiveVehicleDetail?
+    /// La barre ne recule pas d'une réponse à l'autre (une classe : la mettre à jour ne redessine rien).
+    @State private var hold = LiveProgressHold()
 
     private var line: LineInfo { selection.line.info }
     private var color: Color { Color(hex: line.colorHex) }
@@ -36,7 +38,9 @@ struct LiveVehicleCard: View {
             header
             chips
             TimelineView(.periodic(from: .now, by: Effects.shared.reduced ? 5 : 1)) { context in
-                let progress = LiveVehicleProgress(vehicle: selection.vehicle, detail: detail, now: context.date)
+                // Sans retour en arrière quand son retard grandit d'une réponse à l'autre (voir LiveProgressHold).
+                let progress = hold.apply(LiveVehicleProgress(vehicle: selection.vehicle, detail: detail, now: context.date),
+                                          vehicleID: selection.id)
                 VStack(alignment: .leading, spacing: 12) {
                     track(progress, now: context.date)
                     laterStops(progress)
@@ -187,7 +191,7 @@ struct LiveVehicleCard: View {
                 Spacer(minLength: 8)
                 if let next {
                     HStack(spacing: 6) {
-                        if let eta = LiveVehicleProgress.eta(next.arrivesAt, now: now) {
+                        if let eta = progress.nextETA(now: now) {
                             Text(eta)
                                 .font(.system(size: 14, weight: .bold).monospacedDigit())
                                 .foregroundStyle(Theme.live)
@@ -208,7 +212,7 @@ struct LiveVehicleCard: View {
         var parts: [String] = []
         if let previous = progress.previous { parts.append(String(localized: "Parti de \(previous.name)")) }
         if let next = progress.upcoming.first {
-            let eta = LiveVehicleProgress.eta(next.arrivesAt, now: now) ?? LigneFormat.time(next.arrivesAt)
+            let eta = progress.nextETA(now: now) ?? LigneFormat.time(next.arrivesAt)
             parts.append(String(localized: "prochain arrêt \(next.name), \(eta)"))
             if progress.docked { parts.append(String(localized: "départ \(LigneFormat.time(next.at))")) }
         }

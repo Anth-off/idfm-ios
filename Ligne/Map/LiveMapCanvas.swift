@@ -137,7 +137,10 @@ final class LiveMapCoordinator: NSObject, MKMapViewDelegate, UIGestureRecognizer
             seen.insert(vehicle.id)
             if let annotation = annotations[vehicle.id] {
                 let wasObserved = annotation.vehicle.observed != nil
-                annotation.update(vehicle: vehicle, line: line, track: track)
+                // Position estimée : pas de retour en arrière quand son retard grandit, il attend sur place. Recalé
+                // par le GPS d'un voyageur : sa vraie position, même en arrière.
+                let shown = LigneCore.Coordinate(latitude: annotation.coordinate.latitude, longitude: annotation.coordinate.longitude)
+                annotation.update(vehicle: vehicle, line: line, track: vehicle.observed == nil ? track.holding(shown, at: now) : track)
                 // Recalé par un voyageur (ou plus) depuis la réponse précédente : la pastille change.
                 if wasObserved != (vehicle.observed != nil), let view = map.view(for: annotation) as? LiveVehicleView {
                     view.configure(annotation, badge: badges, heading: badges ? track.heading(at: now) : nil)

@@ -562,6 +562,37 @@ export function trajectory(part, points, now) {
   return { g: encodeTrack(coords), k, kt };
 }
 
+/**
+ * Un véhicule qu'une nouvelle réponse met derrière l'endroit où il était montré y attend au plus 2 min 30 ; s'il le
+ * faut plus longtemps, ou à plus de 1,5 km, c'est une vraie correction (une autre rame, une position fausse) : la
+ * nouvelle position l'emporte.
+ */
+const MAX_HOLD = 150_000;
+const MAX_HOLD_DISTANCE = 1500;
+
+/**
+ * Pas de retour en arrière : la nouvelle trajectoire (`points`) met le véhicule, à `now`, derrière l'endroit où la
+ * précédente (`shown`) le montre, le plus souvent parce que son retard a grandi d'une réponse à l'autre (le bus 4451
+ * « à quai » à 14 h 28, puis « à l'approche » à 14 h 29, le 7 décembre 2026). Il reste alors là où il était, comme
+ * arrêté à un feu ou à quai, jusqu'à ce que la nouvelle trajectoire l'y rejoigne, puis il la suit. Les points d'avant
+ * `now` restent ceux de la nouvelle trajectoire (un GPS de voyageur reçu entre-temps y est comparé). `speed` (m/s) :
+ * au-delà du dernier point.
+ */
+export function holdBack(points, shown, now, speed) {
+  if (!shown?.length || points.length < 2) return points;
+  const was = sAt(shown, now);
+  const is = sAt(points, now);
+  if (!(was > is + 1) || was - is > MAX_HOLD_DISTANCE || was > points[points.length - 1].s) return points;
+  const reach = tAt(points, was, speed);
+  if (!(reach > now) || reach - now > MAX_HOLD) return points;
+  const held = points.filter((point) => point.t < now);
+  held.push({ s: was, t: now }, { s: was, t: reach });
+  for (const point of points) {
+    if (point.t > reach && point.s >= was) held.push(point);
+  }
+  return held;
+}
+
 const slotFormat = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'short', hour: '2-digit', hourCycle: 'h23' });
 const slots = new Map();
 
@@ -668,6 +699,8 @@ export class VehicleTracker {
     const vehicles = [];
     const seen = new Set();
     const stats = { journeys: journeys.length, placed: 0, unknownLine: 0, noShape: 0, notRunning: 0, observed: 0 };
+    // Les véhicules tels qu'ils étaient montrés : leur nouvelle trajectoire n'en part pas en arrière (voir holdBack).
+    const before = this.placements;
     this.placements = new Map();
     this.byLine = new Map();
     for (const journey of journeys) {
@@ -714,7 +747,10 @@ export class VehicleTracker {
       memory.calls = calls;
       memory.at = now;
       this.memory.set(id, memory);
-      const placed = this.place(id, code, line, journey, calls, memory.last, now);
+      // Recalé par le GPS d'un voyageur (il y a moins de 3 min) : sa vraie position l'emporte, il peut reculer.
+      const observation = this.observations.get(id);
+      const previous = observation && now - observation.at <= OBSERVED_TTL ? null : before.get(id);
+      const placed = this.place(id, code, line, journey, calls, memory.last, now, previous);
       if (placed) {
         vehicles.push(placed.vehicle);
         this.placements.set(id, { code, mode: line.mode, part: placed.part, points: placed.points, base: placed.vehicle });
@@ -815,7 +851,7 @@ export class VehicleTracker {
   }
 
   /** Le véhicule d'une course, placé sur sa ligne avec sa trajectoire, ou null s'il ne roule pas. */
-  place(id, code, line, journey, calls, last, now) {
+  place(id, code, line, journey, calls, last, now, previous = null) {
     const network = this.network;
     // Les passages à venir (et au plus une minute de retard sur un départ déjà passé).
     const upcoming = calls.filter((c) => c.dep >= now - 60_000);
@@ -971,6 +1007,8 @@ export class VehicleTracker {
       shown = [...chain, ...guessed].sort((a, b) => a.t - b.t);
     }
     const lead = shown?.find((c) => c.t >= now) ?? first;
+    // Sur le même morceau de tracé qu'à la réponse précédente : pas de retour en arrière (voir holdBack).
+    if (previous?.part === chosen.part) points = holdBack(points, previous.displayed ?? previous.points, now, SPEEDS[line.mode] ?? 6);
 
     // La trajectoire : une position toutes les 10 s pendant 3 minutes, et le tracé sous le véhicule avec ses positions
     // clés (l'app suit ainsi la route ou les rails, et arrête le véhicule à chaque arrêt).
@@ -1126,6 +1164,8 @@ export class VehicleTracker {
     }
     const { t0, p, h } = sampleTrack(part, points, now);
     const path = trajectory(part, points, now);
+    // Ce qui est montré : la réponse suivante n'en partira pas en arrière une fois le GPS expiré (voir holdBack).
+    placement.displayed = points;
     // Les arrêts que les horaires lui faisaient atteindre après cet endroit sont décalés ; `was` garde l'heure
     // annoncée, pour retrouver ces passages dans les horaires de l'app.
     const modelAt = observation.at - shift;

@@ -69,6 +69,49 @@ public struct LivePath: Sendable {
         self.speeds = Self.monotoneSpeeds(times: times, distances: distances)
     }
 
+    private init(points: [Coordinate], cumulative: [Double], times: [Double], distances: [Double]) {
+        self.points = points
+        self.cumulative = cumulative
+        self.times = times
+        self.distances = distances
+        speeds = Self.monotoneSpeeds(times: times, distances: distances)
+    }
+
+    /// Une nouvelle réponse met le véhicule à `time` derrière l'endroit où il était montré (`shown`), le plus souvent
+    /// parce que son retard a grandi entre-temps : plutôt que de le faire reculer, la trajectoire le retient là, comme
+    /// arrêté à un feu ou à quai, jusqu'à ce qu'elle l'y rejoigne, puis il la suit. nil quand rien ne change : pas
+    /// derrière, `shown` loin du tracé (plus de 30 m), ou une vraie correction (plus de 1,5 km, ou plus de `maxWait`
+    /// secondes d'attente).
+    public func holding(_ shown: Coordinate, at time: TimeInterval, maxWait: TimeInterval = 150) -> LivePath? {
+        guard let current = distance(at: time), let last = distances.last else { return nil }
+        let along = PolylineMath.project(shown, onto: points, cumulative: cumulative)
+        guard along > current + 2, along - current <= 1500, along <= last,
+              let nearest = PolylineMath.point(on: points, cumulative: cumulative, at: along),
+              nearest.distance(to: shown) <= 30,
+              let reach = self.time(reaching: along), reach > time + 0.5, reach - time <= maxWait else { return nil }
+        var heldTimes = [time, reach]
+        var heldDistances = [along, along]
+        for i in times.indices where times[i] > reach + 0.5 && distances[i] >= along {
+            heldTimes.append(times[i])
+            heldDistances.append(distances[i])
+        }
+        return LivePath(points: points, cumulative: cumulative, times: heldTimes, distances: heldDistances)
+    }
+
+    /// Le premier instant où le véhicule a parcouru `target` mètres ; nil s'il n'y arrive pas dans la trajectoire.
+    func time(reaching target: Double) -> TimeInterval? {
+        guard let i = distances.firstIndex(where: { $0 >= target }) else { return nil }
+        if i == 0 { return times[0] }
+        // La distance ne décroît jamais : une dichotomie entre les deux instants qui l'encadrent.
+        var low = times[i - 1]
+        var high = times[i]
+        for _ in 0..<40 where high - low > 0.01 {
+            let middle = (low + high) / 2
+            if (distance(at: middle) ?? 0) >= target { high = middle } else { low = middle }
+        }
+        return high
+    }
+
     /// La position à `time` (secondes depuis 1970) ; nil quand la trajectoire est périmée.
     public func position(at time: TimeInterval) -> Coordinate? {
         guard let distance = distance(at: time) else { return nil }

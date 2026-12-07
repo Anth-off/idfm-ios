@@ -137,6 +137,34 @@ function journeyTimes(id, destination, calls) {
   };
 }
 
+test('retard qui grandit d\'une réponse à l\'autre : le véhicule attend sur place au lieu de reculer', () => {
+  const tracker = new VehicleTracker(network());
+  tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[2, 60], [3, 240]])]), NOW);
+  // Une minute plus tard, à quai à B d'après la réponse précédente ; la suivante l'y fait arriver 40 s plus tard.
+  const held = tracker.update(siri([journey('J1', { id: 3, name: 'C' }, [[2, 100], [3, 280]])]), NOW + 60_000).vehicles[0];
+  for (const seconds of [60, 75, 90, 100, 115]) {
+    const [lon] = positionAt(held, NOW / 1000 + seconds);
+    assert.ok(Math.abs(lon - 2.35) < 0.0005, `reste à quai à B à +${seconds} s (${lon})`);
+  }
+  const [gone] = positionAt(held, NOW / 1000 + 140);
+  assert.ok(gone > 2.352, `repart vers C après son arrêt, à l'heure de la nouvelle réponse (${gone})`);
+  let last = 0;
+  for (let seconds = 60; seconds <= 240; seconds += 5) {
+    const [lon] = positionAt(held, NOW / 1000 + seconds);
+    assert.ok(lon >= last - 1e-5, `jamais en arrière (+${seconds} s : ${lon} après ${last})`);
+    last = lon;
+  }
+  // Les positions clés pour l'app partent aussi de B.
+  assert.ok(held.k.length >= 4);
+
+  // Une vraie correction (5 min de plus) : la nouvelle position l'emporte, il recule.
+  const other = new VehicleTracker(network());
+  other.update(siri([journey('J2', { id: 3, name: 'C' }, [[2, 60], [3, 240]])]), NOW);
+  const moved = other.update(siri([journey('J2', { id: 3, name: 'C' }, [[2, 400], [3, 580]])]), NOW + 60_000).vehicles[0];
+  const [back] = positionAt(moved, NOW / 1000 + 60);
+  assert.ok(back < 2.349, `5 min de retard en plus : avant B (${back})`);
+});
+
 test('arrêt en gare : le véhicule reste à quai entre son arrivée et son départ', () => {
   const tracker = new VehicleTracker(network());
   // Comme un RER : à B de +60 à +110 s (50 s d'arrêt), puis C (3,7 km plus loin) à +400 s, son terminus (arrivée seule).

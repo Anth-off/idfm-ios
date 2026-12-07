@@ -278,6 +278,20 @@ public struct LiveTrack: Sendable {
         path = LivePath(vehicle: vehicle)
     }
 
+    private init(points: [Coordinate], t0: TimeInterval, step: TimeInterval, path: LivePath?) {
+        self.points = points
+        self.t0 = t0
+        self.step = step
+        self.path = path
+    }
+
+    /// Cette trajectoire, sans retour en arrière depuis `shown` (là où la précédente montrait le véhicule à `date`) :
+    /// voir `LivePath.holding`. Inchangée sans tracé exact, ou quand le véhicule n'est pas derrière.
+    public func holding(_ shown: Coordinate?, at date: Date) -> LiveTrack {
+        guard let shown, let held = path?.holding(shown, at: date.timeIntervalSince1970) else { return self }
+        return LiveTrack(points: points, t0: t0, step: step, path: held)
+    }
+
     /// Position à `date` ; la trajectoire tient au plus 2 minutes après son dernier point, ensuite nil.
     public func position(at date: Date) -> Coordinate? {
         if let path { return path.position(at: date.timeIntervalSince1970) }

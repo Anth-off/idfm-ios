@@ -413,12 +413,16 @@ final class LiveMapboxCoordinator: NSObject, LiveMapControlling {
             seen.insert(vehicle.id)
             if let entry = entries[vehicle.id], (entry.vehicle.observed != nil) == (vehicle.observed != nil), entry.line == line {
                 entry.previous = entry.track
-                entry.track = track
+                // Position estimée : pas de retour en arrière quand son retard grandit, il attend sur place. Recalé
+                // par le GPS d'un voyageur : sa vraie position, même en arrière.
+                entry.track = vehicle.observed == nil ? track.holding(entry.track.smoothPosition(at: now), at: now) : track
                 entry.vehicle = vehicle
                 entry.updatedAt = now
             } else if let old = entries[vehicle.id] {
-                // Recalé par un voyageur (ou plus) depuis la réponse précédente : la pastille change.
-                let entry = Entry(vehicle: vehicle, line: line, track: track, heading: old.heading, now: now)
+                // Recalé par un voyageur (ou plus) depuis la réponse précédente : la pastille change. Plus recalé :
+                // il ne recule pas pour autant.
+                let held = vehicle.observed == nil ? track.holding(old.track.smoothPosition(at: now), at: now) : track
+                let entry = Entry(vehicle: vehicle, line: line, track: held, heading: old.heading, now: now)
                 entry.previous = old.track
                 entries[vehicle.id] = entry
                 imageSources[entry.badgeID] = (line, vehicle.observed != nil)

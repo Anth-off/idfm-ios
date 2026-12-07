@@ -435,6 +435,21 @@ public struct LiveVehicleProgress: Equatable, Sendable {
         }
     }
 
+    fileprivate init(previous: Stop?, upcoming: [Stop], fraction: Double?, docked: Bool) {
+        self.previous = previous
+        self.upcoming = upcoming
+        self.fraction = fraction
+        self.docked = docked
+    }
+
+    /// Le temps avant le prochain arrêt (voir `eta`), « à quai » dès que la barre y est arrivée, même si son heure a
+    /// reculé depuis (voir `LiveProgressHold`).
+    public func nextETA(now: Date) -> String? {
+        guard let next = upcoming.first else { return nil }
+        if (fraction ?? 0) >= 1 { return tr("à quai") }
+        return Self.eta(next.arrivesAt, now: now)
+    }
+
     /// Le temps avant un passage, en peu de mots : « à quai » une fois l'heure venue, « à l'approche » dans les 30
     /// dernières secondes, sinon « 2 min » (au-delà d'une heure, l'heure seule suffit, l'appelant l'affiche). Comme
     /// la barre et la carte : le véhicule est à quai à l'heure d'arrivée, pas avant.
@@ -444,5 +459,50 @@ public struct LiveVehicleProgress: Equatable, Sendable {
         if seconds < 30 { return tr("à l'approche") }
         if seconds >= 3600 { return nil }
         return tr("%@ min", max(1, Int((seconds / 60).rounded())))
+    }
+}
+
+/// La fiche d'un véhicule ne recule pas : un retard qui grandit d'une réponse à l'autre ferait revenir la barre en
+/// arrière (le bus 4451 « à quai » à Rue de Châteaudun à 14 h 28, puis « à l'approche » à 14 h 29, le 7 décembre 2026).
+/// En route vers le même arrêt, la barre garde où elle en était (pleine : « à quai » jusqu'au départ) ; un arrêt déjà
+/// quitté qui revient en tête (son heure a reculé) reste derrière. Gardée par la fiche le temps qu'elle est ouverte :
+/// une classe, que la mettre à jour pendant l'affichage ne redessine pas.
+public final class LiveProgressHold: @unchecked Sendable {
+    private var vehicleID: String?
+    private var passed: Set<String> = []
+    private var next: String?
+    private var fraction = 0.0
+
+    public init() {}
+
+    /// `progress`, sans retour en arrière depuis le dernier appel pour ce véhicule.
+    public func apply(_ progress: LiveVehicleProgress, vehicleID: String) -> LiveVehicleProgress {
+        if vehicleID != self.vehicleID {
+            self.vehicleID = vehicleID
+            passed = []
+            next = nil
+        }
+        var previous = progress.previous
+        var upcoming = progress.upcoming
+        var fraction = progress.fraction
+        var docked = progress.docked
+        while upcoming.count > 1, let first = upcoming.first, passed.contains(first.name) {
+            previous = LiveVehicleProgress.Stop(name: first.name, at: first.at, delay: first.delay)
+            upcoming.removeFirst()
+            fraction = 0
+            docked = false
+        }
+        if let name = previous?.name { passed.insert(name) }
+        guard let first = upcoming.first, let current = fraction else {
+            next = nil
+            return LiveVehicleProgress(previous: previous, upcoming: upcoming, fraction: fraction, docked: docked)
+        }
+        if first.name == next, self.fraction > current {
+            fraction = self.fraction
+        } else {
+            next = first.name
+            self.fraction = current
+        }
+        return LiveVehicleProgress(previous: previous, upcoming: upcoming, fraction: fraction, docked: docked)
     }
 }

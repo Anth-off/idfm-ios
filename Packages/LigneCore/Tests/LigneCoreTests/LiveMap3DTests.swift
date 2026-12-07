@@ -202,6 +202,41 @@ final class LiveMap3DTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(estimated.fraction), 1.0 / 3, accuracy: 1e-9)
     }
 
+    func testProgressNeverGoesBackWhenTheDelayGrows() throws {
+        // Le bus 4451 le 7 décembre : à quai à Rue de Châteaudun à 14 h 28, puis « à l'approche » à 14 h 29, son
+        // retard ayant grandi d'une minute entre deux réponses.
+        func detail(_ chateaudun: Int, _ lebrun: Int) throws -> LiveVehicleDetail {
+            try JSONDecoder().decode(LiveVehicleDetail.self, from: Data("""
+            {"id":"b","line":{"id":"C00001"},"prev":{"name":"Bâtiment Bresse","at":1000},
+             "calls":[{"name":"Rue de Châteaudun","at":\(chateaudun)},{"name":"Rue Lebrun","at":\(lebrun)},{"name":"Hôpital","at":1300}]}
+            """.utf8))
+        }
+        let vehicle = LiveVehicle(id: "b", line: "C00001", dest: "Gare de Dourdan", next: "Rue de Châteaudun", nextAt: 1060, delay: 60, t0: 1000, p: [])
+        let hold = LiveProgressHold()
+        let docked = hold.apply(LiveVehicleProgress(vehicle: vehicle, detail: try detail(1060, 1180), now: Date(timeIntervalSince1970: 1070)), vehicleID: "b")
+        XCTAssertEqual(docked.fraction, 1)
+        XCTAssertEqual(docked.nextETA(now: Date(timeIntervalSince1970: 1070)), "à quai")
+        // La réponse suivante l'y fait arriver à 1120 : sans retenue, la barre reviendrait aux 5/6.
+        let raw = LiveVehicleProgress(vehicle: vehicle, detail: try detail(1120, 1240), now: Date(timeIntervalSince1970: 1100))
+        XCTAssertEqual(try XCTUnwrap(raw.fraction), 5.0 / 6, accuracy: 1e-9)
+        let held = hold.apply(raw, vehicleID: "b")
+        XCTAssertEqual(held.fraction, 1, "la barre reste pleine")
+        XCTAssertEqual(held.nextETA(now: Date(timeIntervalSince1970: 1100)), "à quai")
+        // Reparti : vers Rue Lebrun, la barre repart de zéro.
+        let left = hold.apply(LiveVehicleProgress(vehicle: vehicle, detail: try detail(1120, 1240), now: Date(timeIntervalSince1970: 1160)), vehicleID: "b")
+        XCTAssertEqual(left.previous?.name, "Rue de Châteaudun")
+        XCTAssertEqual(left.upcoming.first?.name, "Rue Lebrun")
+        XCTAssertLessThan(try XCTUnwrap(left.fraction), 0.5)
+        // Rue de Châteaudun revient en tête (son heure a encore reculé) : elle reste derrière.
+        let again = hold.apply(LiveVehicleProgress(vehicle: vehicle, detail: try detail(1200, 1300), now: Date(timeIntervalSince1970: 1170)), vehicleID: "b")
+        XCTAssertEqual(again.previous?.name, "Rue de Châteaudun")
+        XCTAssertEqual(again.upcoming.first?.name, "Rue Lebrun")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(again.fraction), try XCTUnwrap(left.fraction))
+        // Un autre véhicule : tout repart de zéro.
+        let other = hold.apply(raw, vehicleID: "autre")
+        XCTAssertEqual(try XCTUnwrap(other.fraction), 5.0 / 6, accuracy: 1e-9)
+    }
+
     func testProgressWithStationDwell() throws {
         // Un RER à quai à Gare du Nord de 1060 à 1120, puis à Aulnay-sous-Bois (arrivée 1870, départ 1900).
         let json = #"""

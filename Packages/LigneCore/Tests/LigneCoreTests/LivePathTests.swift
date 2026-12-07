@@ -33,6 +33,31 @@ final class LivePathTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(path.heading(at: at(50))), 0, accuracy: 0.5)
     }
 
+    func testHoldsInsteadOfGoingBackWhenTheDelayGrows() throws {
+        // La réponse précédente le montrait aux trois quarts du tracé à 60 s ; la nouvelle l'y fait arriver à 80 s
+        // (son retard a grandi) : il y attend 20 s, puis la suit.
+        let earlier = try makePath(straight, [0, 0, 80, 1])
+        let shown = try XCTUnwrap(earlier.position(at: at(60)))
+        let fresh = try makePath(straight, [0, 0, 106.667, 1])
+        let held = try XCTUnwrap(fresh.holding(shown, at: at(60)))
+        let total = 146.0
+        XCTAssertEqual(try XCTUnwrap(held.distance(at: at(60))), total * 0.75, accuracy: 1.5, "là où il était montré")
+        XCTAssertEqual(try XCTUnwrap(held.distance(at: at(75))), total * 0.75, accuracy: 1.5, "il y attend")
+        XCTAssertGreaterThan(try XCTUnwrap(held.distance(at: at(95))), total * 0.8, "puis repart")
+        var last = 0.0
+        for second in stride(from: 60.0, through: 110, by: 2) {
+            let distance = try XCTUnwrap(held.distance(at: at(second)))
+            XCTAssertGreaterThanOrEqual(distance, last - 1e-6, "jamais en arrière (\(second) s)")
+            last = distance
+        }
+        // Déjà devant, ou loin du tracé : rien ne change.
+        XCTAssertNil(fresh.holding(try XCTUnwrap(fresh.position(at: at(10))), at: at(60)), "derrière la nouvelle position")
+        XCTAssertNil(fresh.holding(Coordinate(latitude: 48.86, longitude: 2.321), at: at(60)), "loin du tracé")
+        // Une attente de plus de 2 min 30 : une vraie correction, il recule.
+        let late = try makePath(straight, [0, 0, 400, 1])
+        XCTAssertNil(late.holding(shown, at: at(60)))
+    }
+
     func testStopsAtTheStationThenLeaves() throws {
         // Arrivée à mi-chemin à 30 s, 15 s à quai, départ à 45 s, au bout à 75 s.
         let path = try makePath(straight, [0, 0, 30, 0.5, 45, 0.5, 75, 1])
