@@ -241,7 +241,7 @@ struct GuidanceMap: View {
 
             if let platform {
                 Annotation("Quai", coordinate: platform.center.cl, anchor: .center) {
-                    PlatformAnimationView(scene: platform, proxy: proxy, tick: cameraTick, clock: clock)
+                    PlatformAnimationView(scene: platform, project: { proxy.convert($0.cl, to: .local) }, tick: cameraTick, clock: clock)
                         .id(platform.id)
                 }
                 .annotationTitles(.hidden)

@@ -15,7 +15,8 @@ final class MapCameraTick {
 /// (les voyageurs montent), les referme et repart en accélérant.
 struct PlatformAnimationView: View {
     let scene: GuidanceSession.PlatformScene
-    let proxy: MapProxy
+    /// Où un point de la carte est à l'écran (seuls les écarts comptent : la longueur et l'angle du quai).
+    let project: (Coordinate) -> CGPoint?
     let tick: MapCameraTick
     let clock: TripClock
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -39,7 +40,7 @@ struct PlatformAnimationView: View {
     /// Longueur du quai à l'écran et angle de la voie, d'après la carte telle qu'elle est affichée.
     private func layout() -> (length: CGFloat, angle: Angle)? {
         guard let first = scene.points.first, let last = scene.points.last,
-              let a = proxy.convert(first.cl, to: .local), let b = proxy.convert(last.cl, to: .local) else { return nil }
+              let a = project(first), let b = project(last) else { return nil }
         let dx = b.x - a.x, dy = b.y - a.y
         let length = (dx * dx + dy * dy).squareRoot()
         guard length >= 2 else { return nil }

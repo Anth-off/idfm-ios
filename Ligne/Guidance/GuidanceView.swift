@@ -6,6 +6,7 @@ import SwiftUI
 /// Écran 3 de la maquette : la carte en plein écran, la consigne en haut, le suivi en bas.
 struct GuidanceView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     let session: GuidanceSession
 
     @State private var camera: MapCameraPosition = .automatic
@@ -34,11 +35,20 @@ struct GuidanceView: View {
     /// (pas @AppStorage, qui ne s'anime pas) : le panneau se déplie et se replie en douceur.
     @State private var sheetExpanded = UserDefaults.standard.bool(forKey: GuidanceView.sheetExpandedKey)
     private static let sheetExpandedKey = "guidance.sheetExpanded"
+    /// Les réglages de la carte en relief (onglet Carte) valent aussi pour le guidage.
+    @AppStorage("liveMap.relief") private var mapRelief = true
+    @AppStorage("liveMap.light") private var mapLight: LiveMapOptions.Light = .automatic
+    @AppStorage("liveMap.weather") private var mapShowsWeather = true
+    @State private var mapWeather: MapWeather?
+
+    /// La carte en relief de Mapbox, comme l'onglet Carte ; sans jeton (version de développement), Apple Plans.
+    private var usesMapbox: Bool { MapboxConfig.isAvailable }
 
     /// À bord : la carte en relief derrière la rame, puis vue du dessus à l'approche de l'arrêt où descendre. À plat
-    /// avec « Réduire les effets et animations » (le relief demande plus à l'iPhone).
+    /// avec « Réduire les effets et animations » (le relief demande plus à l'iPhone), ou le relief coupé dans
+    /// l'onglet Carte.
     private func rideView(_ p: TripProgress) -> RideMapPolicy.View? {
-        guard !Effects.shared.reduced else { return nil }
+        guard !Effects.shared.reduced, !usesMapbox || mapRelief else { return nil }
         return RideMapPolicy.view(for: p, stopState: session.stopState, position: session.livePosition, now: session.now)
     }
 
@@ -70,26 +80,55 @@ struct GuidanceView: View {
                 }
                 .ignoresSafeArea()
 
-                GuidanceMap(
-                    journey: session.journey,
-                    livePosition: session.livePosition,
-                    isEstimated: session.liveIsEstimated,
-                    showsUserLocation: session.gpsCoordinate != nil,
-                    quay: session.boardingQuay,
-                    platform: session.platformScene,
-                    clock: session.clock,
-                    vehicle: p.phase == .riding ? p.leg?.line.map { ($0, session.stopState) } : nil,
-                    vehiclePath: p.phase == .riding ? (p.leg?.path ?? []) : [],
-                    vehicleAtPlatform: false,
-                    ride: ride,
-                    alighting: p.leg?.alightingStop?.coordinate,
-                    rideMode: p.leg?.line?.mode,
-                    follow: MapFollow(target: followTarget(p, ride: ride), visible: visibleRect, isOn: following, token: recenterToken),
-                    scope: mapScope,
-                    onUserMove: { mapTouch.last = Date() },
-                    camera: $camera
-                )
-                .ignoresSafeArea()
+                if usesMapbox {
+                    GuidanceMapboxMap(
+                        journey: session.journey,
+                        livePosition: session.livePosition,
+                        isEstimated: session.liveIsEstimated,
+                        showsUserLocation: session.gpsCoordinate != nil,
+                        quay: session.boardingQuay,
+                        platform: session.platformScene,
+                        clock: session.clock,
+                        vehicle: p.phase == .riding ? p.leg?.line.map { ($0, session.stopState) } : nil,
+                        vehiclePath: p.phase == .riding ? (p.leg?.path ?? []) : [],
+                        ride: ride,
+                        alighting: p.phase == .riding ? p.leg?.alightingStop : nil,
+                        follow: MapFollow(target: session.livePosition, visible: visibleRect, isOn: following, token: recenterToken),
+                        options: LiveMapOptions(relief: mapRelief, light: mapLight, weather: mapShowsWeather),
+                        weather: mapShowsWeather ? mapWeather : nil,
+                        active: scenePhase == .active,
+                        onUserGesture: { following = false },
+                        onUserMove: { mapTouch.last = Date() }
+                    )
+                    .ignoresSafeArea()
+
+                    // L'heure et la batterie restent lisibles sur la carte de jour, claire.
+                    LinearGradient(colors: [.black.opacity(0.45), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 36)
+                        .ignoresSafeArea(edges: .top)
+                        .allowsHitTesting(false)
+                } else {
+                    GuidanceMap(
+                        journey: session.journey,
+                        livePosition: session.livePosition,
+                        isEstimated: session.liveIsEstimated,
+                        showsUserLocation: session.gpsCoordinate != nil,
+                        quay: session.boardingQuay,
+                        platform: session.platformScene,
+                        clock: session.clock,
+                        vehicle: p.phase == .riding ? p.leg?.line.map { ($0, session.stopState) } : nil,
+                        vehiclePath: p.phase == .riding ? (p.leg?.path ?? []) : [],
+                        vehicleAtPlatform: false,
+                        ride: ride,
+                        alighting: p.leg?.alightingStop?.coordinate,
+                        rideMode: p.leg?.line?.mode,
+                        follow: MapFollow(target: followTarget(p, ride: ride), visible: visibleRect, isOn: following, token: recenterToken),
+                        scope: mapScope,
+                        onUserMove: { mapTouch.last = Date() },
+                        camera: $camera
+                    )
+                    .ignoresSafeArea()
+                }
 
                 VStack(spacing: 12) {
                     VStack(spacing: 10) {
@@ -168,7 +207,9 @@ struct GuidanceView: View {
                         positionChip(usesGPS: usesGPS)
                         Spacer()
                         // Visible seulement quand la carte est tournée ; un toucher la remet au nord.
-                        MapCompass(scope: mapScope)
+                        if !usesMapbox {
+                            MapCompass(scope: mapScope)
+                        }
                         safetyButton
                         voiceButton
                         if !following {
@@ -269,6 +310,14 @@ struct GuidanceView: View {
         }
         .onChange(of: camera) { _, newValue in
             if newValue.positionedByUser { following = false }
+        }
+        // Le temps qu'il fait (pluie, neige, brume sur la carte), toutes les 10 minutes pendant le guidage.
+        .task(id: usesMapbox && mapShowsWeather && scenePhase == .active) {
+            guard usesMapbox, mapShowsWeather, scenePhase == .active, !session.isDemo, let client = model.vehicleClient else { return }
+            while !Task.isCancelled {
+                if let fresh = try? await client.weather() { mapWeather = fresh }
+                try? await Task.sleep(nanoseconds: 600_000_000_000)
+            }
         }
         // Comme Plans en navigation : après un coup d'œil (glisser, zoomer), la carte reprend seule le suivi
         // 8 s après le dernier geste, sans avoir à toucher « Recentrer ». Le zoom choisi est gardé.
