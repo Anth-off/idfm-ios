@@ -117,6 +117,13 @@ public struct HourBucket: Identifiable, Sendable {
 
 public let noReasonLabel = "Non renseignée"
 
+/// Colis passés sur une machine pendant la journée.
+public struct ParcelStats: Identifiable, Sendable {
+    public var machine: Machine
+    public var quantity: Int
+    public var id: UUID { machine.id }
+}
+
 /// Temps de prod perdu attribué à une cause : la panne d'une machine, une palette, les poubelles…
 public struct StopCauseStats: Identifiable, Sendable {
     public var cause: String
@@ -259,10 +266,32 @@ public struct DayReport: Identifiable, Sendable {
     public var stopCauses: [StopCauseStats]
     /// Pannes de la journée pendant lesquelles la prod était stoppée.
     public var breakdownsStoppingProd: Int
+    /// Colis comptés en fin de poste, par machine.
+    public var parcels: [ParcelStats]
 
     public var id: Date { day }
     public var stopCount: Int { stops.count }
     public var openStop: Entry? { stops.last { $0.end == nil } }
+
+    /// Total des colis, ou nil s'ils n'ont pas été notés.
+    public var parcelTotal: Int? { parcels.isEmpty ? nil : parcels.reduce(0) { $0 + $1.quantity } }
+    /// Temps de poste pendant lequel la prod tournait.
+    public var runningDuration: TimeInterval { max(0, activeDuration - stopDuration) }
+    /// Colis par heure de poste.
+    public var parcelsPerHour: Double? {
+        guard let total = parcelTotal, activeDuration >= 600 else { return nil }
+        return Double(total) / (activeDuration / 3600)
+    }
+    /// Colis par heure où la prod tournait.
+    public var parcelsPerRunningHour: Double? {
+        guard let total = parcelTotal, runningDuration >= 600 else { return nil }
+        return Double(total) / (runningDuration / 3600)
+    }
+    /// Colis qui auraient pu passer pendant les arrêts de prod, au rythme du reste du poste.
+    public var parcelsLostEstimate: Int? {
+        guard let rate = parcelsPerRunningHour, stopDuration > 0 else { return nil }
+        return Int((rate * stopDuration / 3600).rounded())
+    }
 
     /// Taux de marche de la prod : 1 − temps de prod perdu / temps de poste.
     public var productionAvailability: Double? {
@@ -416,6 +445,14 @@ public struct DayReport: Identifiable, Sendable {
         stopSegments = stopAnalysis.segments
         stopCauses = stopAnalysis.causes
         breakdownsStoppingProd = entries.filter { $0.kind == .breakdown && stopAnalysis.linkedBreakdowns.contains($0.id) }.count
+        var parcelTotals: [UUID: Int] = [:]
+        for entry in entries where entry.kind == .count {
+            guard let machineID = entry.machineID, let quantity = entry.quantity else { continue }
+            parcelTotals[machineID, default: 0] += quantity
+        }
+        parcels = setup.machines.compactMap { machine in
+            parcelTotals[machine.id].map { ParcelStats(machine: machine, quantity: $0) }
+        }
         reasons = reasonCounts
             .map { ReasonStats(reason: $0.key, count: $0.value.count, downtime: $0.value.downtime) }
             .sorted { ($0.count, $0.downtime, $1.reason) > ($1.count, $1.downtime, $0.reason) }

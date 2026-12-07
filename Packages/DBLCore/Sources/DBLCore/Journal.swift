@@ -308,6 +308,53 @@ public struct Journal: Equatable, Sendable {
         return ActionResult(change: .ended, entry: shift, undo: undo, closed: closed)
     }
 
+    // MARK: - Colis et journées
+
+    /// Note le nombre de colis passés par machine pour la journée `day` (0 efface le comptage).
+    /// Un comptage existant est mis à jour ; un nouveau est daté de `date` (fin du poste).
+    @discardableResult
+    public mutating func setParcelCounts(_ counts: [UUID: Int], day: Date, at date: Date, now: Date, calendar: Calendar) -> UndoRecord {
+        var undo = UndoRecord()
+        let existing = workDay(day, now: now, calendar: calendar).entries.filter { $0.kind == .count }
+        for (machineID, quantity) in counts.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+            let current = existing.filter { $0.machineID == machineID }
+            if quantity <= 0 {
+                for entry in current {
+                    undo.remember(entry)
+                    removeEntry(id: entry.id)
+                }
+                continue
+            }
+            if var first = current.first {
+                if first.quantity != quantity {
+                    undo.remember(first)
+                    first.quantity = quantity
+                    put(first)
+                }
+                for extra in current.dropFirst() {
+                    undo.remember(extra)
+                    removeEntry(id: extra.id)
+                }
+            } else {
+                let entry = Entry(kind: .count, start: Self.normalize(date), machineID: machineID, quantity: quantity)
+                insertSorted(entry)
+                undo.inserted.append(entry.id)
+            }
+        }
+        return undo
+    }
+
+    /// Supprime toute une journée de travail (ses postes et tout ce qui s'y rattache).
+    @discardableResult
+    public mutating func deleteDay(_ day: Date, now: Date, calendar: Calendar) -> UndoRecord {
+        let workDay = workDay(day, now: now, calendar: calendar)
+        let ids = Set((workDay.shifts + workDay.entries).map(\.id))
+        guard !ids.isEmpty else { return UndoRecord() }
+        let removed = entries.filter { ids.contains($0.id) }
+        entries.removeAll { ids.contains($0.id) }
+        return UndoRecord(previous: removed)
+    }
+
     // MARK: - Édition
 
     @discardableResult

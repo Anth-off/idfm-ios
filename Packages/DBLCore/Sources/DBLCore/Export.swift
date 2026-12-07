@@ -2,7 +2,7 @@ import Foundation
 
 /// Export tableur : séparateur « ; » et virgule décimale pour Excel en français.
 public enum CSVExport {
-    public static let header = ["Date", "Début", "Fin", "Durée (min)", "Type", "Machine", "Consommable", "Détail", "Note"]
+    public static let header = ["Date", "Début", "Fin", "Durée (min)", "Type", "Machine", "Consommable", "Détail", "Note", "Quantité"]
 
     public static func make(entries: [Entry], setup: Setup, calendar: Calendar, now: Date) -> String {
         var lines = [header.joined(separator: ";")]
@@ -44,6 +44,7 @@ public enum CSVExport {
                 consumable?.name ?? "",
                 detail,
                 entry.note ?? "",
+                entry.quantity.map(String.init) ?? "",
             ]
             lines.append(fields.map(escape).joined(separator: ";"))
         }
@@ -69,6 +70,14 @@ public enum ShiftReport {
         if let start = r.start {
             let endText = r.end.map { Fmt.clock($0, calendar: calendar) } ?? "en cours"
             lines.append("Horaires : \(Fmt.clock(start, calendar: calendar)) → \(endText) (\(Fmt.duration(r.activeDuration)))")
+        }
+        if let total = r.parcelTotal {
+            var line = "Colis : \(Fmt.number(total))"
+            if r.parcels.count > 1 {
+                line += " (" + r.parcels.map { "\($0.machine.name) \(Fmt.number($0.quantity))" }.joined(separator: " · ") + ")"
+            }
+            if let rate = r.parcelsPerHour { line += " · \(Fmt.rate(rate))/h" }
+            lines.append(line)
         }
         if let availability = r.availability {
             lines.append("Disponibilité machines : \(Fmt.percent(availability))")

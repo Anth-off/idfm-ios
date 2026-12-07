@@ -36,6 +36,12 @@ struct EntryEditor: View {
                     }
                 }
                 timeSection
+                if draft.kind == .count {
+                    Section("Colis") {
+                        TextField("Nombre de colis", value: $draft.quantity, format: .number)
+                            .keyboardType(.numberPad)
+                    }
+                }
                 if draft.kind == .stop {
                     Section {
                         Picker("Cause", selection: reasonBinding) {

@@ -84,6 +84,7 @@ struct StatsContent: View {
         VStack(spacing: 16) {
             StatsKPIs(report: report)
             InsightsSection(report: report)
+            ParcelsPeriodCard(report: report)
             ProductionPeriodCard(report: report)
             AvailabilityChartCard(report: report)
             DowntimeChartCard(report: report)
@@ -126,6 +127,67 @@ struct StatsKPIs: View {
             KPITile(title: "Remplissages", value: "\(report.refillCount)", tint: Palette.refill)
             KPITile(title: "Palettes/cartons", value: "\(report.palletCount)", tint: Palette.pallet)
             KPITile(title: "Temps de poste", value: Fmt.duration(report.activeDuration), tint: Theme.text)
+        }
+    }
+}
+
+// MARK: - Colis
+
+struct ParcelsPeriodCard: View {
+    @Environment(AppModel.self) private var model
+    let report: PeriodReport
+
+    var body: some View {
+        if let total = report.parcelTotal {
+            let names = report.parcelsByMachine.map(\.machine.name)
+            let values = report.parcelDays.flatMap { day in
+                day.parcels.map { DayValue(day: day.day, series: $0.machine.name, value: Double($0.quantity)) }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle("Colis", trailing: "\(Fmt.number(total)) au total")
+                KPIGrid {
+                    KPITile(title: "Par poste", value: report.parcelsPerShift.map(Fmt.rate) ?? "—", tint: Palette.running)
+                    KPITile(title: "Par h de marche", value: report.parcelsPerRunningHour.map(Fmt.rate) ?? "—", tint: Theme.text)
+                    KPITile(title: "Perdus (arrêts)", value: report.parcelsLostEstimate.map(Fmt.number) ?? "0", tint: Palette.stop)
+                }
+                Chart(values) { value in
+                    BarMark(
+                        x: .value("Jour", value.day, unit: .day),
+                        y: .value("Colis", value.value)
+                    )
+                    .foregroundStyle(by: .value("Machine", value.series))
+                }
+                .chartForegroundStyleScale(domain: names, range: names.indices.map { Theme.machineColor($0) })
+                .chartLegend(position: .bottom, spacing: 8)
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 6)) { _ in
+                        AxisGridLine().foregroundStyle(Theme.stroke)
+                        AxisValueLabel(format: .dateTime.day().month(.defaultDigits))
+                    }
+                }
+                .frame(height: 180)
+                ForEach(report.parcelsByMachine) { stats in
+                    HStack {
+                        Text(stats.machine.name)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                        Text(Fmt.number(stats.quantity))
+                            .font(.system(size: 14, weight: .heavy))
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.running)
+                    }
+                }
+                if let best = report.bestParcelDay, let bestTotal = best.parcelTotal {
+                    RecordRow(
+                        symbol: "trophy.fill",
+                        tint: Palette.running,
+                        title: "Meilleur poste : \(Fmt.number(bestTotal)) colis",
+                        detail: Fmt.dayTitle(best.day, calendar: model.calendar)
+                    )
+                }
+            }
+            .card()
         }
     }
 }

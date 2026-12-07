@@ -10,6 +10,8 @@ Suivi du poste DBL (dépose bon de livraison) sur iPhone : imprimantes automatiq
 - **Prod stoppée** : un appui quand la ligne s'arrête, un quand elle repart. L'arrêt se lie tout seul aux pannes en cours et à ce qui est noté pendant (palette, poubelles, convoyeur…) ; réparer la dernière panne liée relance la prod. Les stats donnent le temps de prod perdu par cause et la part des pannes qui stoppent la prod.
 - **Nettoyage** sur chaque machine : un appui au début, un à la fin ; la machine est comptée à l'arrêt (sans être une panne), et le nettoyage se lie à l'arrêt de prod.
 - **Vider les poubelles** en un appui (actions rapides).
+- **Colis** : en fin de poste, l'app demande le nombre de colis affiché par chaque imprimante ; stats de colis par poste, par heure de marche, colis perdus pendant les arrêts, meilleur poste.
+- **Supprimer une journée** entière (Historique : glisser vers la gauche, ou en bas du bilan du jour), avec « Annuler ».
 - **Toilettes** et **pause** : un appui pour commencer, un pour finir.
 - **Poste** démarré automatiquement à la première action, terminé d'un appui ; un poste oublié se clôt tout seul après 14 h.
 - **Erreurs** : bandeau « Annuler » après chaque action ; deux appuis en moins de 10 s sur une panne l'effacent ; **appui long** sur n'importe quel bouton pour noter « il y a 5 min », « il y a 15 min » ou une heure précise.

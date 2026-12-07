@@ -47,6 +47,12 @@ struct Toast: Identifiable, Equatable {
     var undo: UndoRecord?
 }
 
+/// Saisie des colis d'une journée (fin de poste, ou après coup depuis le journal).
+struct ParcelRequest: Identifiable {
+    let id = UUID()
+    var day: Date
+}
+
 /// « Autre heure… » dans un menu d'appui long.
 struct RetroRequest: Identifiable {
     let id = UUID()
@@ -67,6 +73,7 @@ final class AppModel {
     private(set) var revision = 0
     var toast: Toast?
     var retroRequest: RetroRequest?
+    var parcelRequest: ParcelRequest?
     var showOnboarding: Bool
     private(set) var prefs: Preferences
     var problem: String?
@@ -394,6 +401,44 @@ final class AppModel {
         var detail = Fmt.duration(summary.activeDuration)
         if let availability = summary.availability { detail += " · dispo \(Fmt.percent(availability))" }
         commit(Toast(symbol: "flag.checkered", tint: Palette.running, title: "Poste terminé", detail: detail, undo: result.undo))
+        if journal.setup.activeMachines.contains(where: \.countsParcels) {
+            parcelRequest = ParcelRequest(day: day)
+        }
+    }
+
+    /// Le dernier poste, fini depuis moins de 12 h, dont les colis n'ont pas été notés.
+    func pendingParcelDay(now: Date = Date()) -> Date? {
+        guard journal.openShift == nil, journal.setup.activeMachines.contains(where: \.countsParcels),
+              let last = journal.entries.last(where: { $0.kind == .shift }), let end = last.end,
+              now.timeIntervalSince(end) < 12 * 3600 else { return nil }
+        let day = calendar.startOfDay(for: last.start)
+        return report(for: day, now: now).parcelTotal == nil ? day : nil
+    }
+
+    /// Enregistre les colis de la journée (0 efface un comptage).
+    func saveParcelCounts(_ counts: [UUID: Int], day: Date) {
+        let summary = report(for: day)
+        let now = Date()
+        let date = min(summary.end ?? now, now)
+        let undo = journal.setParcelCounts(counts, day: day, at: date, now: now, calendar: calendar)
+        guard !undo.isEmpty else { return }
+        haptic(.success)
+        let total = self.report(for: day).parcelTotal ?? 0
+        commit(Toast(symbol: EntryKind.count.symbol, tint: Palette.running, title: "Colis notés", detail: "\(Fmt.number(total)) au total", undo: undo))
+    }
+
+    /// Supprime toute une journée ; « Annuler » la remet.
+    func deleteDay(_ day: Date) {
+        let undo = journal.deleteDay(day, now: Date(), calendar: calendar)
+        guard !undo.isEmpty else { return }
+        haptic(.warning)
+        commit(Toast(
+            symbol: "trash.fill",
+            tint: Palette.muted,
+            title: "Journée supprimée",
+            detail: "\(Fmt.dayTitle(day, calendar: calendar)) · \(undo.previous.count) entrées",
+            undo: undo
+        ))
     }
 
     // MARK: - Édition

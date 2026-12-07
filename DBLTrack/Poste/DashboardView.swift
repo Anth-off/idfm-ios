@@ -8,6 +8,7 @@ struct DashboardView: View {
     @State private var noteText = ""
 
     var body: some View {
+        @Bindable var model = model
         NavigationStack {
             let report = model.report(for: model.focusDay())
             ScrollView {
@@ -61,6 +62,9 @@ struct DashboardView: View {
                 }
                 Button("Annuler", role: .cancel) { noteText = "" }
             }
+        }
+        .sheet(item: $model.parcelRequest) { request in
+            ParcelCountSheet(day: request.day)
         }
     }
 }
@@ -148,6 +152,14 @@ struct ShiftCard: View {
             .buttonStyle(BigButtonStyle(tint: Palette.running))
             .contextMenu {
                 RetroMenuItems(title: "Début du poste") { date in model.startShift(at: date) }
+            }
+            if let pending = model.pendingParcelDay() {
+                Button {
+                    model.parcelRequest = ParcelRequest(day: pending)
+                } label: {
+                    Label("Noter les colis du dernier poste", systemImage: EntryKind.count.symbol)
+                }
+                .buttonStyle(BigButtonStyle(tint: Theme.raised, foreground: Theme.text))
             }
         }
         .card()

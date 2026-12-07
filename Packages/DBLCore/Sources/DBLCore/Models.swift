@@ -107,6 +107,8 @@ public struct Machine: Codable, Hashable, Identifiable, Sendable {
     public var showsJam: Bool
     /// Affiche un bouton « Nettoyage » (la machine est arrêtée pendant le nettoyage).
     public var showsCleaning: Bool
+    /// La machine affiche un compteur de colis, noté en fin de poste (les imprimantes).
+    public var countsParcels: Bool
     /// Machine retirée du poste : masquée, mais son historique reste dans les stats.
     public var isArchived: Bool
 
@@ -118,6 +120,7 @@ public struct Machine: Codable, Hashable, Identifiable, Sendable {
         consumables: [Consumable],
         showsJam: Bool = true,
         showsCleaning: Bool = true,
+        countsParcels: Bool? = nil,
         isArchived: Bool = false
     ) {
         self.id = id
@@ -127,6 +130,7 @@ public struct Machine: Codable, Hashable, Identifiable, Sendable {
         self.consumables = consumables
         self.showsJam = showsJam
         self.showsCleaning = showsCleaning
+        self.countsParcels = countsParcels ?? (kind == .printer)
         self.isArchived = isArchived
     }
 
@@ -152,7 +156,7 @@ public struct Machine: Codable, Hashable, Identifiable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, shortName, kind, consumables, showsJam, showsCleaning, isArchived
+        case id, name, shortName, kind, consumables, showsJam, showsCleaning, countsParcels, isArchived
     }
 
     public init(from decoder: Decoder) throws {
@@ -164,6 +168,7 @@ public struct Machine: Codable, Hashable, Identifiable, Sendable {
         consumables = try c.decodeIfPresent([Consumable].self, forKey: .consumables) ?? []
         showsJam = try c.decodeIfPresent(Bool.self, forKey: .showsJam) ?? true
         showsCleaning = try c.decodeIfPresent(Bool.self, forKey: .showsCleaning) ?? true
+        countsParcels = try c.decodeIfPresent(Bool.self, forKey: .countsParcels) ?? (kind == .printer)
         isArchived = try c.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
     }
 }
@@ -244,6 +249,8 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case jam
     case custom
     case note
+    /// Nombre de colis passés sur une machine pendant le poste (compteur lu en fin de poste).
+    case count
 
     public var id: String { rawValue }
 
@@ -260,7 +267,7 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Ce qui arrête ou gêne la production.
     public var isIncident: Bool { self == .breakdown || self == .jam || self == .conveyor }
 
-    public var needsMachine: Bool { self == .breakdown || self == .cleaning || self == .refill || self == .pallet || self == .jam }
+    public var needsMachine: Bool { self == .breakdown || self == .cleaning || self == .refill || self == .pallet || self == .jam || self == .count }
 
     /// Ce qui met une machine à l'arrêt.
     public var stopsMachine: Bool { self == .breakdown || self == .cleaning }
@@ -279,6 +286,7 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .jam: return "Bourrage"
         case .custom: return "Action"
         case .note: return "Note"
+        case .count: return "Colis passés"
         }
     }
 
@@ -296,6 +304,7 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .jam: return "exclamationmark.octagon.fill"
         case .custom: return "star.fill"
         case .note: return "note.text"
+        case .count: return "number.square.fill"
         }
     }
 
@@ -321,6 +330,8 @@ public struct Entry: Codable, Hashable, Identifiable, Sendable {
     public var demo: Bool?
     /// Arrêt de prod : les pannes pendant lesquelles la ligne était arrêtée.
     public var linkedIDs: [UUID]?
+    /// Comptage : nombre de colis.
+    public var quantity: Int?
 
     public init(
         id: UUID = UUID(),
@@ -333,7 +344,8 @@ public struct Entry: Codable, Hashable, Identifiable, Sendable {
         reason: String? = nil,
         note: String? = nil,
         demo: Bool? = nil,
-        linkedIDs: [UUID]? = nil
+        linkedIDs: [UUID]? = nil,
+        quantity: Int? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -346,6 +358,7 @@ public struct Entry: Codable, Hashable, Identifiable, Sendable {
         self.note = note
         self.demo = demo
         self.linkedIDs = linkedIDs
+        self.quantity = quantity
     }
 
     public var isOpen: Bool { kind.isDuration && end == nil }

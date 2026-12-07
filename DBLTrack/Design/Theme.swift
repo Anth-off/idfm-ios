@@ -57,6 +57,7 @@ extension EntryKind {
         case .jam: return Palette.jam
         case .custom: return Palette.custom
         case .note: return Palette.note
+        case .count: return Palette.running
         }
     }
 }

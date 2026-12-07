@@ -17,6 +17,15 @@ public enum DemoData {
             guard let shiftStart = calendar.date(byAdding: .minute, value: startHour * 60 + Int.random(in: 0...12, using: &rng), to: day) else { continue }
             let shiftEnd = shiftStart.addingTimeInterval(TimeInterval(7 * 3600 + Int.random(in: 0...25, using: &rng) * 60))
             entries.append(Entry(kind: .shift, start: shiftStart, end: shiftEnd, demo: true))
+            for machine in machines where machine.countsParcels {
+                entries.append(Entry(
+                    kind: .count,
+                    start: shiftEnd.addingTimeInterval(-60),
+                    machineID: machine.id,
+                    demo: true,
+                    quantity: Int.random(in: 850...1450, using: &rng)
+                ))
+            }
             entries += dayEntries(setup: setup, machines: machines, from: shiftStart, to: shiftEnd, rng: &rng)
         }
         return entries.map { entry in

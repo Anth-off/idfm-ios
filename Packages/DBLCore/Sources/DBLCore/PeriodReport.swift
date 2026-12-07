@@ -80,6 +80,49 @@ public struct PeriodReport: Sendable {
     public var stopDuration: TimeInterval { days.reduce(0) { $0 + $1.stopDuration } }
     public var breakdownsStoppingProd: Int { days.reduce(0) { $0 + $1.breakdownsStoppingProd } }
 
+    /// Journées où les colis ont été notés.
+    public var parcelDays: [DayReport] { days.filter { $0.parcelTotal != nil } }
+    public var parcelTotal: Int? {
+        let counted = parcelDays
+        return counted.isEmpty ? nil : counted.reduce(0) { $0 + ($1.parcelTotal ?? 0) }
+    }
+    public var parcelsPerShift: Double? {
+        guard let total = parcelTotal, !parcelDays.isEmpty else { return nil }
+        return Double(total) / Double(parcelDays.count)
+    }
+    public var parcelsPerHour: Double? {
+        let active = parcelDays.reduce(0) { $0 + $1.activeDuration }
+        guard let total = parcelTotal, active >= 600 else { return nil }
+        return Double(total) / (active / 3600)
+    }
+    public var parcelsPerRunningHour: Double? {
+        let running = parcelDays.reduce(0) { $0 + $1.runningDuration }
+        guard let total = parcelTotal, running >= 600 else { return nil }
+        return Double(total) / (running / 3600)
+    }
+    public var parcelsLostEstimate: Int? {
+        let lost = parcelDays.compactMap(\.parcelsLostEstimate)
+        return lost.isEmpty ? nil : lost.reduce(0, +)
+    }
+    /// Colis par machine sur la période.
+    public var parcelsByMachine: [ParcelStats] {
+        var order: [UUID] = []
+        var totals: [UUID: ParcelStats] = [:]
+        for day in parcelDays {
+            for stats in day.parcels {
+                if totals[stats.machine.id] == nil {
+                    order.append(stats.machine.id)
+                    totals[stats.machine.id] = ParcelStats(machine: stats.machine, quantity: 0)
+                }
+                totals[stats.machine.id]?.quantity += stats.quantity
+            }
+        }
+        return order.compactMap { totals[$0] }
+    }
+    public var bestParcelDay: DayReport? {
+        parcelDays.max { ($0.parcelTotal ?? 0) < ($1.parcelTotal ?? 0) }
+    }
+
     /// Taux de marche de la prod sur la période.
     public var productionAvailability: Double? {
         activeDuration > 0 ? max(0, 1 - stopDuration / activeDuration) : nil

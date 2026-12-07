@@ -35,7 +35,7 @@ struct AddEntryMenu: View {
     @Environment(AppModel.self) private var model
     let onPick: (Entry) -> Void
 
-    private static let kinds: [EntryKind] = [.breakdown, .stop, .cleaning, .jam, .refill, .pallet, .conveyor, .toilet, .pause, .custom, .note, .shift]
+    private static let kinds: [EntryKind] = [.breakdown, .stop, .cleaning, .jam, .refill, .pallet, .conveyor, .count, .toilet, .pause, .custom, .note, .shift]
 
     var body: some View {
         Menu {
@@ -108,14 +108,20 @@ struct DayDetailContent: View {
                     if !insights.isEmpty {
                         InsightsCard(lines: insights)
                     }
-                    ProductionDayCard(report: report)
+                    Group {
+                        ParcelsDayCard(report: report)
+                        ProductionDayCard(report: report)
+                    }
                     DayTimelineCard(report: report, now: now)
                     MachinesDayCard(report: report)
                     ConsumablesDayCard(report: report, now: now)
                     PersonalDayCard(report: report)
                     HourlyCard(report: report)
                     EntriesCard(report: report, onEdit: onEdit)
-                    ShareDayCard(report: report)
+                    Group {
+                        ShareDayCard(report: report)
+                        DeleteDayButton(day: report.day)
+                    }
                 } else {
                     ContentUnavailableView(
                         "Rien de noté",
@@ -488,7 +494,7 @@ struct EntryRow: View {
         let setup = model.journal.setup
         let machine = setup.machine(entry.machineID)?.name
         switch entry.kind {
-        case .breakdown, .jam, .cleaning:
+        case .breakdown, .jam, .cleaning, .count:
             return "\(entry.kind.label) · \(machine ?? "?")"
         case .refill:
             let name = setup.consumable(entry.consumableID, machineID: entry.machineID)?.name ?? "Consommable"
@@ -519,6 +525,7 @@ struct EntryRow: View {
                 parts.append("en cours")
             }
         }
+        if entry.kind == .count, let quantity = entry.quantity { parts.append("\(Fmt.number(quantity)) colis") }
         if entry.kind == .breakdown, let reason = entry.reason { parts.append(reason) }
         if let note = entry.note { parts.append(note) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

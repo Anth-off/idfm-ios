@@ -16,6 +16,24 @@ public enum Fmt {
         return rest == 0 ? "\(hours)\(nbsp)h" : "\(hours)\(nbsp)h\(nbsp)\(String(format: "%02d", rest))"
     }
 
+    /// « 1 234 » : nombre entier avec espace fine entre les milliers.
+    public static func number(_ value: Int) -> String {
+        let digits = String(abs(value))
+        var groups: [String] = []
+        var end = digits.endIndex
+        while end > digits.startIndex {
+            let start = digits.index(end, offsetBy: -3, limitedBy: digits.startIndex) ?? digits.startIndex
+            groups.insert(String(digits[start..<end]), at: 0)
+            end = start
+        }
+        return (value < 0 ? "-" : "") + groups.joined(separator: narrowNbsp)
+    }
+
+    /// « 168 » colis par heure, arrondi.
+    public static func rate(_ value: Double) -> String {
+        number(Int(value.rounded()))
+    }
+
     /// Minutes arrondies, pour les graphiques et les exports.
     public static func minutes(_ seconds: TimeInterval) -> Double {
         (seconds / 60 * 10).rounded() / 10

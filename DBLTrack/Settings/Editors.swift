@@ -24,6 +24,7 @@ struct MachineEditor: View {
                 }
                 Toggle("Bouton « Bourrage »", isOn: $draft.showsJam)
                 Toggle("Bouton « Nettoyage »", isOn: $draft.showsCleaning)
+                Toggle("Compteur de colis (fin de poste)", isOn: $draft.countsParcels)
             }
             Section {
                 ForEach($draft.consumables) { $consumable in

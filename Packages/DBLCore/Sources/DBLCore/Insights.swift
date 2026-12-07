@@ -6,6 +6,18 @@ public enum Insights {
         var lines: [String] = []
         guard r.hasActivity else { return lines }
 
+        if let total = r.parcelTotal {
+            var line = "\(Fmt.number(total)) colis"
+            if r.parcels.count > 1 {
+                line += " (" + r.parcels.map { "\($0.machine.name) : \(Fmt.number($0.quantity))" }.joined(separator: " · ") + ")"
+            }
+            if let rate = r.parcelsPerHour { line += ", soit \(Fmt.rate(rate)) colis par heure de poste" }
+            lines.append(line + ".")
+            if let lost = r.parcelsLostEstimate, lost > 0 {
+                lines.append("Les arrêts de prod ont coûté environ \(Fmt.number(lost)) colis.")
+            }
+        }
+
         if r.stopCount > 0, r.stopDuration > 0 {
             var line = "Prod stoppée \(Fmt.duration(r.stopDuration))"
             if r.activeDuration > 0 { line += " (\(Fmt.percent(r.stopDuration / r.activeDuration)) du poste)" }
@@ -79,6 +91,15 @@ public enum Insights {
                 }
             }
             lines.append(line + ".")
+        }
+
+        if let total = r.parcelTotal, let perShift = r.parcelsPerShift {
+            var line = "Colis : \(Fmt.number(total)) sur \(Fmt.plural(r.parcelDays.count, "poste", "postes")), \(Fmt.rate(perShift)) par poste en moyenne"
+            if let rate = r.parcelsPerRunningHour { line += ", \(Fmt.rate(rate)) par heure de marche" }
+            lines.append(line + ".")
+            if let lost = r.parcelsLostEstimate, lost > 0 {
+                lines.append("Les arrêts de prod ont coûté environ \(Fmt.number(lost)) colis sur la période.")
+            }
         }
 
         if r.stopCount > 0, r.stopDuration > 0 {
