@@ -605,8 +605,13 @@ final class GuidanceMapboxCoordinator: NSObject {
             "echelle": .array([.number(scale), .number(scale), .number(scale)]),
             "halo": .number(halo),
         ]
-        // Sa pastille, sauf à l'arrêt où descendre vu du dessus : « Descendez ici » y est déjà.
-        let atStop = mode == .approach && (input?.alighting?.coordinate.map { $0.distance(to: position) < 60 } ?? false)
+        // Sa pastille, sauf à l'arrêt où descendre vu du dessus (à quai, ou tout près) : « Descendez ici » y est déjà.
+        var atStop = false
+        if mode == .approach, let stop = input?.alighting {
+            if case .docked(let at) = vehicle.state, at.id == stop.id { atStop = true }
+            if let coordinate = stop.coordinate,
+               coordinate.distance(to: position) < max(60, vehicle.line.mode.atStopTolerance) { atStop = true }
+        }
         if !atStop { properties["pastille"] = .string(badgeImage(for: vehicle.line, map: map)) }
         feature.properties = properties
         map.updateGeoJSONSource(withId: Self.vehicleSource, geoJSON: .featureCollection(FeatureCollection(features: [feature])))
