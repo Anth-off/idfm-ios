@@ -16,6 +16,10 @@ on:
         description: "Prendre les captures d'écran de l'App Store (iPhone 6,9 pouces, app en démo) et les mettre dans la fiche"
         type: boolean
         default: false
+      captures_depot:
+        description: "Envoyer dans la fiche App Store les captures choisies du dépôt (store/captures), sans en prendre de nouvelles"
+        type: boolean
+        default: false
       version:
         description: "Version à fabriquer : TestFlight (avec les outils de debug) ou App Store (sans, celle qui est publiée)"
         type: choice
@@ -207,6 +211,37 @@ jobs:
       - name: Nettoyer la clé
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc" "$VENV" Config/Secrets.xcconfig
+
+  # Les captures choisies, gardées dans le dépôt (store/captures, « 1-carte.png »…) : envoyées telles quelles dans la
+  # fiche App Store, à la place de celles qui y sont.
+  captures_depot:
+    name: Captures du dépôt dans la fiche App Store
+    needs: fiche
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.captures_depot && !inputs.captures }}
+    runs-on: ubuntu-latest
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID || 'com.anthoff.ligne' }}
+      VENV: ${{ github.workspace }}/.venv-asc
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Envoyer store/captures dans la fiche App Store
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          python3 -m venv "$VENV"
+          "$VENV/bin/pip" install --quiet pyjwt cryptography
+          mkdir -p "$RUNNER_TEMP/asc"
+          key="$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          "$VENV/bin/python" scripts/normalize_p8.py "$key"
+          ASC_KEY_PATH="$key" "$VENV/bin/python" scripts/asc.py screenshots store/captures
+
+      - name: Nettoyer la clé
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc" "$VENV"
 
   testflight:
     name: Archiver et envoyer sur TestFlight
@@ -451,11 +486,12 @@ jobs:
 
   # Envoi à Apple sans nouveau build (« app » décoché, version App Store, « soumettre » coché) : la version en
   # préparation part en vérification avec le build App Store déjà choisi, une fois la fiche mise à jour.
-  # Avec « captures » : après elles (une version envoyée ne peut plus changer de captures), et pas si elles ont échoué.
+  # Avec « captures » ou « captures_depot » : après elles (une version envoyée ne peut plus changer de captures), et pas
+  # si elles ont échoué.
   soumission:
     name: Envoi à Apple pour vérification
-    needs: [fiche, captures]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.app && inputs.soumettre && startsWith(inputs.version, 'App Store') && (needs.captures.result == 'success' || needs.captures.result == 'skipped') }}
+    needs: [fiche, captures, captures_depot]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.app && inputs.soumettre && startsWith(inputs.version, 'App Store') && (needs.captures.result == 'success' || needs.captures.result == 'skipped') && (needs.captures_depot.result == 'success' || needs.captures_depot.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -486,7 +522,7 @@ jobs:
   # Avec « captures » : l'envoi à Apple attend aussi les nouvelles captures, et n'a pas lieu si elles ont échoué.
   build-traite:
     name: Build traité (note TestFlight, version App Store)
-    needs: [testflight, captures]
+    needs: [testflight, captures, captures_depot]
     if: ${{ !cancelled() && needs.testflight.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -495,7 +531,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID || 'com.anthoff.ligne' }}
       APPSTORE: ${{ github.event_name == 'push' || startsWith(inputs.version, 'App Store') }}
-      SOUMETTRE: ${{ github.event_name == 'workflow_dispatch' && startsWith(inputs.version, 'App Store') && inputs.soumettre && needs.captures.result != 'failure' }}
+      SOUMETTRE: ${{ github.event_name == 'workflow_dispatch' && startsWith(inputs.version, 'App Store') && inputs.soumettre && needs.captures.result != 'failure' && needs.captures_depot.result != 'failure' }}
       VENV: ${{ github.workspace }}/.venv-asc
     steps:
       - uses: actions/checkout@v4
