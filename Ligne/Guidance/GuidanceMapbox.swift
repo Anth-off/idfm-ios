@@ -146,6 +146,7 @@ final class GuidanceMapboxCoordinator: NSObject {
         static let vehicleHalo = "guidage-rame-halo"
         static let bodies = "guidage-rame-caisse"
         static let liveries = "guidage-rame-livree"
+        static let vehicleBadge = "guidage-rame-pastille"
     }
 
     private weak var mapView: MapView?
@@ -164,6 +165,8 @@ final class GuidanceMapboxCoordinator: NSObject {
     private var routeSignature = ""
     /// Les modèles 3D déjà donnés à la carte.
     private var models = Set<String>()
+    /// Les pastilles de ligne déjà données à la carte.
+    private var badgeImages = Set<String>()
     private var cancelables = Set<AnyCancelable>()
     private var displayLink: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
@@ -285,6 +288,7 @@ final class GuidanceMapboxCoordinator: NSObject {
     private func styleLoaded() {
         guard let map = mapView?.mapboxMap else { return }
         models.removeAll()
+        badgeImages.removeAll()
         for id in [Self.routeSource, Self.stopSource, Self.vehicleSource] where !map.sourceExists(withId: id) {
             var source = GeoJSONSource(id: id)
             source.data = .featureCollection(FeatureCollection(features: []))
@@ -394,7 +398,19 @@ final class GuidanceMapboxCoordinator: NSObject {
         liveries.modelReceiveShadows = .constant(true)
         liveries.modelEmissiveStrength = .constant(dark ? 0.45 : 0)
 
-        let layers: [Layer] = [halo, line, walk, vehicleHalo, bodies, liveries, stops, names]
+        // La pastille de la ligne flotte au-dessus de la rame, visible même quand des arbres ou des immeubles la
+        // cachent (comme le véhicule choisi de l'onglet Carte).
+        var badge = SymbolLayer(id: LayerID.vehicleBadge, source: Self.vehicleSource)
+        badge.filter = Exp(.has) { "pastille" }
+        badge.iconImage = .expression(Exp(.get) { "pastille" })
+        badge.iconAnchor = .constant(.bottom)
+        badge.iconOffset = .constant([0, -18])
+        badge.iconAllowOverlap = .constant(true)
+        badge.iconIgnorePlacement = .constant(true)
+        badge.iconEmissiveStrength = .constant(1)
+        badge.iconOcclusionOpacity = .constant(1)
+
+        let layers: [Layer] = [halo, line, walk, vehicleHalo, bodies, liveries, stops, names, badge]
         for layer in layers where !map.layerExists(withId: layer.id) {
             try? map.addLayer(layer)
         }
@@ -581,7 +597,7 @@ final class GuidanceMapboxCoordinator: NSObject {
         let halo = max(18, min(34, length / LiveMapPolicy.metersPerPoint(zoom: zoom, latitude: position.latitude) * 0.3 + 10))
         let heading = shownHeading ?? 0
         var feature = Feature(geometry: Point(position.cl))
-        feature.properties = [
+        var properties: JSONObject = [
             "modele": .string(ambiance.isDark ? model.name + "-nuit" : model.name),
             "livree": .string(model.name + "-livree"),
             "couleur": .string(Self.css(vehicle.line.colorHex)),
@@ -589,8 +605,24 @@ final class GuidanceMapboxCoordinator: NSObject {
             "echelle": .array([.number(scale), .number(scale), .number(scale)]),
             "halo": .number(halo),
         ]
+        // Sa pastille, sauf à l'arrêt où descendre vu du dessus : « Descendez ici » y est déjà.
+        let atStop = mode == .approach && (input?.alighting?.coordinate.map { $0.distance(to: position) < 60 } ?? false)
+        if !atStop { properties["pastille"] = .string(badgeImage(for: vehicle.line, map: map)) }
+        feature.properties = properties
         map.updateGeoJSONSource(withId: Self.vehicleSource, geoJSON: .featureCollection(FeatureCollection(features: [feature])))
         vehicleShown = true
+    }
+
+    /// La pastille de la ligne, dessinée comme sur l'onglet Carte et donnée à la carte la première fois.
+    private func badgeImage(for line: LineInfo, map: MapboxMap) -> String {
+        let live = LiveLine(code: line.code, mode: line.mode.rawValue, color: line.colorHex.isEmpty ? "8A93A3" : line.colorHex,
+                            text: line.textColorHex.isEmpty ? "FFFFFF" : line.textColorHex)
+        let id = "guidage-pastille|\(live.mode)|\(live.code)|\(live.color)|\(live.text)"
+        if !badgeImages.contains(id) {
+            badgeImages.insert(id)
+            try? map.addImage(LiveMarkerImages.image(for: live, badge: true), id: id, sdf: false, contentInsets: .zero)
+        }
+        return id
     }
 
     /// Le modèle 3D de la rame (caisse, caisse éclairée la nuit, livrée), donné à la carte la première fois.
