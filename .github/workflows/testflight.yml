@@ -110,6 +110,34 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      # La carte en relief et la fiche d'un véhicule sont prises sur les vraies données : le serveur de l'app et le
+      # jeton Mapbox (les autres écrans restent en démo).
+      - name: Écrire Config/Secrets.xcconfig (serveur de l'app, jeton Mapbox)
+        env:
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+          HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
+          ACCOUNT_HOST: ${{ vars.LIGNE_ACCOUNT_HOST }}
+          PROXY_HOST: ${{ vars.LIGNE_PROXY_HOST }}
+          LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+        run: |
+          if [ -z "$MAPBOX_ACCESS_TOKEN" ]; then
+            echo "::error::Secret MAPBOX_ACCESS_TOKEN absent (jeton public Mapbox, « pk. ») : pas de carte en relief à prendre en capture."
+            exit 1
+          fi
+          if [ -z "$ACCOUNT_HOST" ] && [[ "$HETZNER_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            ACCOUNT_HOST="${HETZNER_HOST//./-}.sslip.io"
+          fi
+          PROXY_HOST="${PROXY_HOST:-$ACCOUNT_HOST}"
+          token="${LIGNE_PROXY_TOKEN:-$(printf 'ligne-app:%s' "$PRIM_API_KEY" | shasum -a 256 | cut -c1-40)}"
+          echo "::add-mask::$token"
+          {
+            echo "LIGNE_PROXY_HOST = $PROXY_HOST"
+            echo "LIGNE_PROXY_TOKEN = $token"
+            echo "LIGNE_ACCOUNT_HOST = $ACCOUNT_HOST"
+            echo "LIGNE_MAPBOX_TOKEN = $MAPBOX_ACCESS_TOKEN"
+          } > Config/Secrets.xcconfig
+
       - name: Générer le projet Xcode
         run: |
           brew install xcodegen
@@ -169,7 +197,7 @@ jobs:
 
       - name: Nettoyer la clé
         if: always()
-        run: rm -rf "$RUNNER_TEMP/asc" "$VENV"
+        run: rm -rf "$RUNNER_TEMP/asc" "$VENV" Config/Secrets.xcconfig
 
   testflight:
     name: Archiver et envoyer sur TestFlight
@@ -414,10 +442,11 @@ jobs:
 
   # Envoi à Apple sans nouveau build (« app » décoché, version App Store, « soumettre » coché) : la version en
   # préparation part en vérification avec le build App Store déjà choisi, une fois la fiche mise à jour.
+  # Avec « captures » : après elles (une version envoyée ne peut plus changer de captures), et pas si elles ont échoué.
   soumission:
     name: Envoi à Apple pour vérification
-    needs: fiche
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.app && inputs.soumettre && startsWith(inputs.version, 'App Store') }}
+    needs: [fiche, captures]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.app && inputs.soumettre && startsWith(inputs.version, 'App Store') && (needs.captures.result == 'success' || needs.captures.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -445,9 +474,10 @@ jobs:
 
   # Une fois le build traité par Apple : une note dans TestFlight dit de quelle version il s'agit ; la version App
   # Store est choisie pour la publication (version 1.0 en préparation), et envoyée à Apple si « soumettre » est coché.
+  # Avec « captures » : l'envoi à Apple attend aussi les nouvelles captures, et n'a pas lieu si elles ont échoué.
   build-traite:
     name: Build traité (note TestFlight, version App Store)
-    needs: testflight
+    needs: [testflight, captures]
     if: ${{ !cancelled() && needs.testflight.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -456,7 +486,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       LIGNE_BUNDLE_ID: ${{ vars.LIGNE_BUNDLE_ID || 'com.anthoff.ligne' }}
       APPSTORE: ${{ github.event_name == 'push' || startsWith(inputs.version, 'App Store') }}
-      SOUMETTRE: ${{ github.event_name == 'workflow_dispatch' && startsWith(inputs.version, 'App Store') && inputs.soumettre }}
+      SOUMETTRE: ${{ github.event_name == 'workflow_dispatch' && startsWith(inputs.version, 'App Store') && inputs.soumettre && needs.captures.result != 'failure' }}
       VENV: ${{ github.workspace }}/.venv-asc
     steps:
       - uses: actions/checkout@v4

@@ -6,7 +6,8 @@ import LigneCore
 /// Sans cet argument (toujours, pour les utilisateurs), rien ne change.
 enum ScreenshotMode {
     enum Scene: String {
-        case home, journeys, guidance, traffic, history, stats
+        /// `ride` : le guidage à bord, la carte en relief derrière la rame.
+        case home, journeys, guidance, ride, traffic, history, stats
     }
 
     static let scene: Scene? = {
@@ -59,6 +60,14 @@ enum ScreenshotMode {
         }
         if model.work == nil { model.work = DemoService.laDefense }
         if TripHistory.shared.trips.isEmpty { sampleTrips().forEach { TripHistory.shared.add($0) } }
+    }
+
+    /// Le guidage à bord : le trajet d'exemple décalé pour que sa première rame ait fait un tiers de son parcours
+    /// (plusieurs arrêts avant de descendre). La carte du guidage est alors en relief, derrière la rame.
+    static func onBoard(_ journey: Journey, now: Date = Date()) -> Journey {
+        guard let leg = journey.transitLegs.first else { return journey }
+        let elapsed: TimeInterval = leg.duration * 0.35
+        return journey.shifted(by: now.timeIntervalSince(leg.departure) - elapsed)
     }
 
     private static func line(_ code: String, _ mode: TransitMode, _ color: String, text: String = "FFFFFF", toward: String) -> LineInfo {
