@@ -769,17 +769,22 @@ final class GuidanceSession: Identifiable {
             return
         }
         let leg = journey.legs[index]
-        guard leg.stops.count >= 2, leg.arrival <= now.addingTimeInterval(20) else { return }
-        var eta = Alighting.earliestArrival(leg: leg, position: fix.coordinate, accuracy: fix.accuracy, speed: speed, now: now)
-        if eta == nil, speed < 3, !motion.isWalking() {
-            // Arrêtée (feu, arrêt intermédiaire, bouchon) mais encore nettement avant l'arrêt où descendre.
-            eta = Alighting.stillBefore(leg: leg, position: fix.coordinate, accuracy: fix.accuracy, now: now)
-        }
-        guard let eta, eta > leg.arrival.addingTimeInterval(5) else { return }
+        guard leg.stops.count >= 2, leg.arrival <= now.addingTimeInterval(20),
+              let eta = gpsEarliestArrival(leg, fix: fix, speed: speed), eta > leg.arrival.addingTimeInterval(5) else { return }
         TripJournal.shared.log("GPS : la rame roule encore, arrivée au plus tôt \(TripJournal.time(eta))")
         journey = journey.arrived(legIndex: index, stopIndex: leg.stops.count - 1, at: eta)
         update()
         needsSync = true
+    }
+
+    /// D'après un GPS précis, la rame n'arrivera pas à l'arrêt où descendre avant cette heure : encore lancée avant
+    /// lui, ou arrêtée (feu, arrêt intermédiaire, bouchon) nettement avant. nil près de l'arrêt, ou en marchant.
+    private func gpsEarliestArrival(_ leg: Leg, fix: (coordinate: Coordinate, accuracy: Double), speed: Double) -> Date? {
+        if let eta = Alighting.earliestArrival(leg: leg, position: fix.coordinate, accuracy: fix.accuracy, speed: speed, now: now) {
+            return eta
+        }
+        guard speed < 3, !motion.isWalking() else { return nil }
+        return Alighting.stillBefore(leg: leg, position: fix.coordinate, accuracy: fix.accuracy, now: now)
     }
 
     /// La section en transport d'après a commencé : on y est monté, ou son heure de départ est passée.
@@ -1386,7 +1391,13 @@ final class GuidanceSession: Identifiable {
             if Realtime.passage(of: current, at: last, in: arrivals) != nil {
                 realtimeTracked.insert(current.id)
             } else if realtimeTracked.contains(current.id), Realtime.hasPassed(current, stopIndex: last, in: arrivals, now: now) {
-                // Notre rame n'est plus annoncée : elle est arrivée (sous terre, sans GPS ni capteurs sûrs).
+                // Notre rame n'est plus annoncée : elle est arrivée (sous terre, sans GPS ni capteurs sûrs). Sauf si un
+                // GPS précis la voit encore nettement avant l'arrêt (bus retiré des annonces en chemin) : on y reste.
+                if !isDemo, location.hasGPSSpeed, let fix = gpsFix,
+                   let eta = gpsEarliestArrival(current, fix: fix, speed: location.speed ?? 0), eta > now.addingTimeInterval(20) {
+                    TripJournal.shared.log("temps réel : rame plus annoncée, mais le GPS la voit avant l'arrêt (au plus tôt \(TripJournal.time(eta)))")
+                    return
+                }
                 alight(legIndex: index, at: now)
                 return
             }
