@@ -962,6 +962,24 @@ def review_status(client, env):
     return lines
 
 
+# --- builds : où en sont les derniers builds dans TestFlight ------------------------------
+
+def builds_status(client, env):
+    """Les derniers builds (traitement chez Apple, test interne) et ce que reçoit le groupe interne : rien n'est
+    modifié, et rien de personnel n'est affiché (le dépôt est public)."""
+    app_id = find_app(client, env["LIGNE_BUNDLE_ID"])
+    if not app_id:
+        fail(f"Aucune app {env['LIGNE_BUNDLE_ID']} dans App Store Connect.")
+    lines = build_lines(client, app_id)
+    for group in client.call("GET", f"/apps/{app_id}/betaGroups?limit=200")["data"]:
+        attributes = group["attributes"]
+        if attributes.get("isInternalGroup"):
+            access = "tous les builds" if attributes.get("hasAccessToAllBuilds") else "seulement les builds choisis"
+            lines.append(f"- Groupe interne « {attributes.get('name', '?')} » : {access}")
+    summary(["### TestFlight", *lines])
+    return lines
+
+
 # --- feedback : commentaires envoyés depuis TestFlight -------------------------------
 
 def fetch_file(url):
@@ -1151,10 +1169,10 @@ WITH_ARGUMENT = {"screenshots": "DOSSIER", "build-ready": "NUMÉRO_DU_BUILD", "f
 
 def main(argv):
     commands = ("prepare", "add-tester", "status", "invite", "app-info", "screenshots", "build-ready", "submit",
-                "feedback", "review-status")
+                "feedback", "review-status", "builds")
     if len(argv) < 2 or argv[1] not in commands or (argv[1] in WITH_ARGUMENT) != (len(argv) == 3):
         sys.exit("usage : asc.py prepare | add-tester | status | invite | app-info | screenshots DOSSIER"
-                 " | build-ready NUMÉRO_DU_BUILD | submit | feedback DOSSIER | review-status")
+                 " | build-ready NUMÉRO_DU_BUILD | submit | feedback DOSSIER | review-status | builds")
     env = {name: os.environ.get(name, "").strip() for name in
            ("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "LIGNE_BUNDLE_ID", "LIGNE_TEAM_ID", "TESTER_EMAIL",
             "APP_NAME", "ACCOUNT_HOST", "REVIEW_CONTACT_EMAIL", "REVIEW_CONTACT_PHONE",
@@ -1184,6 +1202,8 @@ def main(argv):
             feedback(client, env, argv[2])
         elif argv[1] == "review-status":
             review_status(client, env)
+        elif argv[1] == "builds":
+            builds_status(client, env)
         elif argv[1] == "app-info":
             app_info(client, env)
             fiche = load_fiche()

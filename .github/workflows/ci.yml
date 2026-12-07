@@ -27,7 +27,7 @@ on:
         type: string
         default: ""
       etat:
-        description: "État de la version App Store seulement (vérification par Apple, publication), sans rien modifier"
+        description: "État de la version App Store et des derniers builds TestFlight seulement, sans rien modifier"
         type: boolean
         default: false
       commentaires:
@@ -436,6 +436,7 @@ jobs:
           key="$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
           "$VENV/bin/python" scripts/normalize_p8.py "$key"
           ASC_KEY_PATH="$key" "$VENV/bin/python" scripts/asc.py review-status
+          ASC_KEY_PATH="$key" "$VENV/bin/python" scripts/asc.py builds
 
       - name: Nettoyer la clé
         if: always()

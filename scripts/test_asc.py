@@ -658,6 +658,31 @@ class ReviewStatusTests(unittest.TestCase):
         self.assertIn("- 1 pays (USA) : choisie · disponible", lines)
 
 
+class BuildsStatusTests(unittest.TestCase):
+    def setUp(self):
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+    def test_latest_builds_and_internal_group_without_changing_anything(self):
+        client = FakeClient([
+            ("GET", "/apps?", {"data": [{"id": "app1"}]}),
+            ("GET", "/builds?", {"data": [
+                {"id": "b89", "attributes": {"version": "89", "uploadedDate": "2026-12-07T17:13:40.000-08:00",
+                                             "processingState": "VALID"}},
+                {"id": "b88", "attributes": {"version": "88", "uploadedDate": "2026-12-07T15:40:00.000-08:00",
+                                             "processingState": "VALID"}}]}),
+            ("GET", "/builds/b89/buildBetaDetail", {"data": {"attributes": {"internalBuildState": "IN_BETA_TESTING"}}}),
+            ("GET", "/builds/b88/buildBetaDetail", {"data": {"attributes": {"internalBuildState": "IN_BETA_TESTING"}}}),
+            ("GET", "/apps/app1/betaGroups", {"data": [
+                {"id": "g1", "attributes": {"name": "Moi", "isInternalGroup": True, "hasAccessToAllBuilds": True}},
+                {"id": "g2", "attributes": {"name": "Amis", "isInternalGroup": False}}]}),
+        ])
+        lines = asc.builds_status(client, {"LIGNE_BUNDLE_ID": "com.exemple.ligne"})
+        self.assertEqual(lines[0], "- Build 89 envoyé le 2026-12-07 17:13 : traitement VALID, test interne IN_BETA_TESTING")
+        self.assertEqual(lines[-1], "- Groupe interne « Moi » : tous les builds")
+        self.assertEqual(len(lines), 3)
+        self.assertFalse([c for c in client.calls if c[0] != "GET"], "lecture seule")
+
+
 class TokenRenewalTests(unittest.TestCase):
     def test_new_session_key_after_ten_minutes(self):
         now = [0.0]
