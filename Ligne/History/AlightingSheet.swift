@@ -71,7 +71,9 @@ struct AlightingSheet: View {
                             .autocorrectionDisabled()
                             .onSubmit { if !trimmed.isEmpty { choose(name: trimmed) } }
                             .foregroundStyle(Theme.text)
+                        // Sans style de liste : toucher le champ écrit, seul le bouton enregistre.
                         Button("Enregistrer") { choose(name: trimmed) }
+                            .buttonStyle(.borderless)
                             .font(.system(size: 15, weight: .semibold))
                             .disabled(trimmed.isEmpty)
                     }
