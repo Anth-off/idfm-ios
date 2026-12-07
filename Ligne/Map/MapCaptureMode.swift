@@ -23,6 +23,8 @@ enum MapCaptureMode {
     static let shots: [String: Shot] = [
         "chatelet-jour": Shot(center: chatelet, zoom: 16.2, pitch: 60, bearing: 28),
         "chatelet-nuit": Shot(center: chatelet, zoom: 16.2, pitch: 60, bearing: 28, light: .night),
+        // Captures de l'App Store : la gare de Lyon en relief, de jour, sans météo.
+        "gare-de-lyon-jour": Shot(center: Coordinate(latitude: 48.8443, longitude: 2.3738), zoom: 16, pitch: 58, bearing: -35),
         "gare-de-lyon-pluie": Shot(center: Coordinate(latitude: 48.8443, longitude: 2.3738), zoom: 16, pitch: 58, bearing: -35,
                                    weather: MapWeather(kind: .rain, intensity: 0.8, temperature: 9)),
         "defense-neige": Shot(center: Coordinate(latitude: 48.8920, longitude: 2.2385), zoom: 15.6, pitch: 62, bearing: 110,

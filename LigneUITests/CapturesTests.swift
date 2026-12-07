@@ -8,9 +8,12 @@ final class CapturesTests: XCTestCase {
     }
 
     func testCaptures() {
-        // Le premier lancement charge les tuiles, les immeubles et les modèles des véhicules : il attend plus longtemps.
-        carte("1-carte", view: "chatelet-jour", wait: 30)
-        carte("2-fiche", view: "gare-du-nord-fiche", wait: 30)
+        // Chaque vue de la carte est d'abord ouverte sans capture : ses tuiles, ses immeubles en relief et les modèles
+        // des véhicules sont alors en cache, et la capture les a tous (au premier passage, un quartier peut rester vide).
+        carte(nil, view: "gare-de-lyon-jour", wait: 35)
+        carte("1-carte", view: "gare-de-lyon-jour", wait: 25)
+        carte(nil, view: "gare-du-nord-fiche", wait: 30)
+        carte("2-fiche", view: "gare-du-nord-fiche", wait: 25)
         capture("3-itineraires", scene: "journeys", wait: 5)
         capture("4-guidage", scene: "ride", wait: 18)
         capture("5-accueil", scene: "home", wait: 4)
@@ -25,15 +28,20 @@ final class CapturesTests: XCTestCase {
     }
 
     /// Une vue de la carte en relief (`-carte`, version de développement) : sa caméra, sa lumière et sa météo.
-    private func carte(_ name: String, view: String, wait seconds: TimeInterval) {
+    /// Sans nom : ouverte sans capture, pour tout mettre en cache.
+    private func carte(_ name: String?, view: String, wait seconds: TimeInterval) {
         shoot(name, arguments: ["-carte", view], wait: seconds)
     }
 
-    private func shoot(_ name: String, arguments: [String], wait seconds: TimeInterval) {
+    private func shoot(_ name: String?, arguments: [String], wait seconds: TimeInterval) {
         let app = XCUIApplication()
         app.launchArguments = arguments + ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         app.launch()
         Thread.sleep(forTimeInterval: seconds)
+        guard let name else {
+            app.terminate()
+            return
+        }
         // En PNG, la taille exacte de l'écran : ce qu'attend l'App Store.
         let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
         attachment.name = name
