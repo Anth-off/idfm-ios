@@ -15,6 +15,15 @@ Usage :
   python3 scripts/enregistrements.py extrait DOSSIER_ENREGISTREMENT SORTIE.txt
       Extrait anonyme, pour les tests du dépôt public : seulement la partie du trajet sur la ligne (de la montée à la
       descente), le temps repart de zéro, sans date ni heure, sans journal ni note.
+
+Récupérer les enregistrements du serveur (le dépôt est public : ils ne sortent que chiffrés) :
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out cle-privee.pem   # gardée hors du dépôt
+  openssl pkey -in cle-privee.pem -pubout | base64 -w0                              # → entrée « cle » de la CI
+  CI (lancement manuel) avec « enregistrements » coché et cette clé : artefact « enregistrements-chiffres », 3 jours.
+  openssl pkeyutl -decrypt -inkey cle-privee.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in
+      secret.bin.enc -out secret.bin   (une seule commande)
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in enregistrements.tgz.enc -pass file:secret.bin | tar -xz
+  → enregistrements/<compte>/<enregistrement>/0000.z…, avec RAPPORT.md (cette analyse) et analyse.log.
 """
 
 import json
