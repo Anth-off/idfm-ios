@@ -837,7 +837,7 @@ test('API des tracés de sections : jeton de l\'app, demande lisible, trajectoir
   const store = openStore(':memory:');
   const tracker = new VehicleTracker(curvedNetwork());
   const service = vehicleService({ snapshot: null, tracker, now: () => NOW });
-  const server = createServer(createApp({ store, apple: null, vehicles: service, config: { appToken: 'jeton-app' }, now: () => NOW }));
+  const server = createServer(createApp({ store, apple: null, vehicles: service, config: { appToken: 'jeton-app', tracksRateLimit: 7 }, now: () => NOW }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const post = (body, token = 'jeton-app') => fetch(`${base}/v1/tracks`, {
@@ -864,6 +864,9 @@ test('API des tracés de sections : jeton de l\'app, demande lisible, trajectoir
     tracker.network.parts.clear();
     const again = await (await post({ sections: [section] })).json();
     assert.deepEqual(again.sections[0], body.sections[0]);
+    // Au-delà de la limite par adresse (ici 7 demandes par minute) : 429, le fil de calcul de la carte reste libre.
+    assert.equal((await post({ sections: [section] })).status, 200);
+    assert.equal((await post({ sections: [section] })).status, 429);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     store.close();

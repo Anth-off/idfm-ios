@@ -127,6 +127,9 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
   const probeLimiter = new RateLimiter({ max: config.probeRateLimit ?? 300, windowMs: 60_000, now });
   const statsLimiter = new RateLimiter({ max: config.statsRateLimit ?? 120, windowMs: 60_000, now });
   const followLimiter = new RateLimiter({ max: config.followRateLimit ?? 60, windowMs: 60_000, now });
+  // Une recherche demande ses tracés en une ou deux fois (et les garde) ; une demande au maximum occupe le fil de
+  // calcul de la carte près d'une seconde : un abus ne doit pas figer les véhicules de tout le monde.
+  const tracksLimiter = new RateLimiter({ max: config.tracksRateLimit ?? 30, windowMs: 60_000, now });
 
   function clientAddress(req) {
     if (trustProxy) {
@@ -520,6 +523,7 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
     // sur les voies ; null quand aucune ne l'est.
     'POST /v1/tracks': async (req) => {
       requireAppToken(req);
+      if (!tracksLimiter.allow(clientAddress(req))) throw new HTTPError(429, 'rate_limited', 'Trop de demandes de tracés');
       const sections = cleanSections(await readJSON(req));
       if (!sections) throw new HTTPError(400, 'invalid_sections', 'Sections illisibles');
       const results = await vehicles?.tracks?.(sections);
