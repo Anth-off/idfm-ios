@@ -9,6 +9,7 @@ import { computeHabits } from './habits.js';
 import { privacyPage } from './privacy.js';
 import { isRelayPath, sendWebResponse, toWebRequest } from './relay.js';
 import { supportPage } from './support.js';
+import { PART_MAX_BYTES, Recordings, partNumber, readBytes, recordingId } from './recordings.js';
 import { MODES as VEHICLE_MODES } from './vehicles-service.js';
 import { SECTIONS_MAX, SECTION_MAX_STOPS, encodeTrack, parisSlot } from './vehicles.js';
 import { createWeb } from './web.js';
@@ -100,7 +101,7 @@ export function cleanProbe(body, nowMs) {
  * @param {import('./db.js').Store} deps.store
  * @param {import('./apple.js').AppleAuth} deps.apple
  */
-export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, traffic = null, weather = null, follows = null, config = {}, now = () => Date.now(), log = () => {} }) {
+export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, traffic = null, weather = null, follows = null, recordings = null, config = {}, now = () => Date.now(), log = () => {} }) {
   // Le site web (app web et son API) : servi à la même adresse que l'API des comptes et le relais.
   const site = web ?? createWeb({ relay, appToken: config.appToken ?? null, config, now, log });
   const sessionDays = config.sessionDays ?? 180;
@@ -130,6 +131,10 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
   // Une recherche demande ses tracés en une ou deux fois (et les garde) ; une demande au maximum occupe le fil de
   // calcul de la carte près d'une seconde : un abus ne doit pas figer les véhicules de tout le monde.
   const tracksLimiter = new RateLimiter({ max: config.tracksRateLimit ?? 30, windowMs: 60_000, now });
+  // Enregistrements de trajets (version de test) : une tranche toutes les 5 minutes pendant le trajet, et celles en
+  // attente envoyées d'un coup en retrouvant le réseau.
+  const recordingLimiter = new RateLimiter({ max: config.recordingRateLimit ?? 120, windowMs: 60_000, now });
+  const recordingStore = recordings ?? (config.recordingsDir ? new Recordings({ dir: config.recordingsDir, now }) : null);
 
   function clientAddress(req) {
     if (trustProxy) {
@@ -324,6 +329,7 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       let revoked = false;
       if (user.appleRefreshToken && user.appleClientId) revoked = await apple.revoke(user.appleRefreshToken, user.appleClientId);
       store.deleteUser(user.id);
+      recordingStore?.removeAccount(user.id);
       log(`compte supprimé ${user.id}${revoked ? ' (accès Apple révoqué)' : ''}`);
       return { status: 200, body: { deleted: true, appleRevoked: revoked } };
     },
@@ -532,6 +538,34 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
         status: 200,
         body: { sections: results.map((r) => (r ? { g: encodeTrack(r.points), pairs: r.pairs, matched: r.matched } : null)) },
       };
+    },
+
+    // Enregistrements de trajets de la version de test (voir recordings.js) : une tranche compressée à la fois, sous le
+    // compte connecté ; la même tranche renvoyée remplace la précédente.
+    'POST /v1/recordings': async (req, url) => {
+      requireAppToken(req);
+      const { user } = authenticate(req);
+      if (!recordingStore) throw new HTTPError(503, 'unavailable', 'Enregistrements indisponibles sur ce serveur');
+      if (!recordingLimiter.allow(user.id)) throw new HTTPError(429, 'rate_limited', 'Trop d\'envois : réessayez dans une minute');
+      const id = recordingId(url.searchParams.get('id'));
+      const part = partNumber(url.searchParams.get('part'));
+      if (!id || part === null) throw new HTTPError(400, 'invalid_recording', 'Enregistrement illisible');
+      const data = await readBytes(req, PART_MAX_BYTES);
+      return { status: 201, body: recordingStore.store(user.id, id, part, data) };
+    },
+
+    'GET /v1/recordings': (req) => {
+      requireAppToken(req);
+      const { user } = authenticate(req);
+      return { status: 200, body: { recordings: recordingStore ? recordingStore.list(user.id) : [] } };
+    },
+
+    'DELETE /v1/recordings': (req, url) => {
+      requireAppToken(req);
+      const { user } = authenticate(req);
+      const id = recordingId(url.searchParams.get('id'));
+      if (!id) throw new HTTPError(400, 'invalid_recording', 'Enregistrement illisible');
+      return { status: 200, body: { deleted: recordingStore ? recordingStore.remove(user.id, id) : false } };
     },
 
     // Le temps qu'il fait à Paris (pluie, neige, brume), pour la carte en relief de l'app. Gardé 10 minutes.

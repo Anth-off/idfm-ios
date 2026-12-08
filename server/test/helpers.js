@@ -53,7 +53,7 @@ export async function setup({ clock = { now: Date.parse('2026-11-30T10:00:00Z') 
     return call('POST', '/v1/auth/apple', { body: { identityToken: token(claims, { nonce }), nonce, ...body } });
   }
 
-  return { store, apple, call, token, signIn, calls, clock, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { base, store, apple, call, token, signIn, calls, clock, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
 /** Un trajet tel que l'app l'encode (dates ISO 8601). */

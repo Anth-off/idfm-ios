@@ -109,6 +109,8 @@ const handle = createApp({
     // Tableau de bord des statistiques (version TestFlight seulement) : sans clé, il n'existe pas.
     adminToken: env('ADMIN_TOKEN'),
     webBudget: Number(env('WEB_PRIM_BUDGET', '500')),
+    // Enregistrements de trajets de la version de test, à côté de la base (hors de ses sauvegardes).
+    recordingsDir: join(dirname(databasePath), 'enregistrements'),
   },
   log,
 });
