@@ -115,6 +115,9 @@ final class GuidanceSession: Identifiable {
     private(set) var liveSpeed: Double?
     /// À quai, départ, arrivée : recalculé 5 fois par seconde pour animer la rame.
     private(set) var stopState: StopState = .moving
+    /// La vue de la carte à bord (3D de côté, vue du dessus à l'approche de l'arrêt où descendre), nil hors d'une
+    /// rame ; gardée d'une mesure à l'autre pour ne pas basculer sans cesse au seuil de la vue du dessus.
+    private(set) var rideView: RideMapPolicy.View?
     /// Dernier repère sous terre (« Wi-Fi de la station République », « portes à Bonne Nouvelle »…).
     private(set) var undergroundFix: (text: String, at: Date)?
     private(set) var followers: [Follower] = []
@@ -215,6 +218,8 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var dismissedNotices: Set<String> = []
     @ObservationIgnored private var boardingRealtimeAt = Date.distantPast
     @ObservationIgnored private var platformCache: [String: (points: [Coordinate], center: Coordinate)] = [:]
+    /// La voie réelle des sections ferrées, demandée en cours de route quand la recherche ne l'a pas eue.
+    @ObservationIgnored private var railTrackTask: Task<Void, Never>?
     /// Guidage arrêté : un passage encore en cours (réseau) ne doit plus rien sauvegarder, envoyer ni dire.
     @ObservationIgnored private var isStopped = false
     /// Message posé par l'état des lignes (le seul que cet état a le droit d'effacer).
@@ -370,6 +375,7 @@ final class GuidanceSession: Identifiable {
             startSensorsIfNeeded()
         }
         update()
+        upgradeRailTracks()
         activity.start(
             destination: journey.destination.map { LigneFormat.shortName($0.name) } ?? "Destination",
             state: activityState,
@@ -538,6 +544,7 @@ final class GuidanceSession: Identifiable {
             liveIsEstimated = false
             liveSpeed = nil
             if stopState != .moving { stopState = .moving }
+            if rideView != nil { rideView = nil }
             return
         }
         let fix = gpsFix
@@ -555,6 +562,9 @@ final class GuidanceSession: Identifiable {
             stopState = state
             announceStop(state, in: p)
         }
+        let view = RideMapPolicy.view(for: p, stopState: stopState, position: p.position,
+                                      positionIsEstimated: p.positionIsEstimated, now: now, current: rideView)
+        if view != rideView { rideView = view }
     }
 
     // MARK: Annonces vocales
@@ -1411,8 +1421,31 @@ final class GuidanceSession: Identifiable {
             departuresKey = nil
             if !isDemo { MapTilePrefetcher.shared.prefetch(updated) }
         }
+        upgradeRailTracks()
         await rescheduleAlerts()
         save()
+    }
+
+    /// La voie réelle des sections en métro, RER, train et tram (voir RailTrack) : déjà là quand la recherche l'a
+    /// reçue, sinon demandée maintenant au serveur de l'app. La ligne dessinée suit alors les rails, la rame y glisse,
+    /// et le GPS se recale sur la vraie voie au lieu d'une ligne droite d'une gare à l'autre.
+    private func upgradeRailTracks() {
+        guard !isDemo, railTrackTask == nil, journey.legs.contains(where: { RailTrack.section(for: $0) != nil }) else { return }
+        let legs = journey.legs
+        let service = self.service
+        railTrackTask = Task { [weak self] in
+            let tracks = await service.railTracks(for: legs)
+            guard let self else { return }
+            self.railTrackTask = nil
+            guard !tracks.isEmpty, !self.isStopped, !self.finished else { return }
+            let updated = RailTrack.applying(tracks, to: self.journey)
+            guard updated != self.journey else { return }
+            TripJournal.shared.log("voies réelles reçues pour \(tracks.count) section(s)")
+            self.journey = updated
+            self.platformCache.removeAll()
+            self.update()
+            self.save()
+        }
     }
 
     /// Sauvegarde le trajet suivi pour le reprendre après une mise à jour ou un redémarrage.

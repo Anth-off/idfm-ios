@@ -351,6 +351,88 @@ function follow(stop, part, s, sign, straight, detour = 1.8) {
   return best;
 }
 
+/** Une section guidée : au plus ce nombre d'arrêts ; une demande : au plus ce nombre de sections. */
+export const SECTION_MAX_STOPS = 80;
+export const SECTIONS_MAX = 12;
+/** Entre deux paires d'arrêts, rester sur le même morceau de tracé vaut ce nombre de mètres d'écart (score). */
+const SECTION_CONTINUITY = 40;
+/** Un morceau de l'autre sens parcouru à l'envers cède la place au tracé de ce sens (m de score). */
+const SECTION_REVERSED_PENALTY = 50;
+
+/**
+ * Le tracé réel d'une section d'un trajet guidé : la voie de la ligne d'un arrêt desservi au suivant. Le calculateur
+ * d'itinéraires (PRIM) ne donne souvent, pour un RER ou un train, qu'une ligne droite d'une gare à l'autre : 15 km de
+ * Bibliothèque François Mitterrand à Juvisy, quand la voie longe la Seine jusqu'à 3,3 km de là (RER C, 7 décembre).
+ * Pour chaque paire d'arrêts qui se suivent : le morceau de tracé de la ligne qui les relie dans le bon sens, sans
+ * détour (au plus 1,8 fois la distance à vol d'oiseau, plus 400 m), le même que pour la paire précédente de
+ * préférence. Une paire sans morceau garde sa ligne droite.
+ *
+ * @param {Network} network
+ * @param {string} code  la ligne (« C01727 »)
+ * @param {number[][]} stops  les arrêts desservis, dans l'ordre : [lat, lon]
+ * @returns {{ points: number[], pairs: number, matched: number } | null}  `points` : [lon, lat, lon, lat, …] ; null
+ *   quand aucune paire n'est sur les voies de la ligne.
+ */
+export function sectionTrack(network, code, stops) {
+  const parts = network.parts.get(code);
+  if (!parts?.length || !Array.isArray(stops) || stops.length < 2) return null;
+  const places = stops.map(([lat, lon]) => [lon * KX, lat * KY]);
+  const hits = places.map(([x, y]) => parts.flatMap((part, index) => part.project(x, y).map((hit) => ({ part: index, s: hit.s, d: hit.d }))));
+  const xs = [];
+  const ys = [];
+  const add = (x, y) => {
+    const last = xs.length - 1;
+    if (last >= 0 && Math.hypot(x - xs[last], y - ys[last]) < 1) return;
+    xs.push(x);
+    ys.push(y);
+  };
+  let previous = null;
+  let matched = 0;
+  for (let k = 0; k + 1 < places.length; k++) {
+    const [ax, ay] = places[k];
+    const [bx, by] = places[k + 1];
+    const straight = Math.hypot(bx - ax, by - ay);
+    let best = null;
+    for (const a of hits[k]) {
+      for (const b of hits[k + 1]) {
+        if (b.part !== a.part) continue;
+        const arc = b.s - a.s;
+        if (arc <= 0 || arc > straight * 1.8 + 400) continue;
+        let score = a.d + b.d + 0.05 * (arc - straight) + (parts[a.part].reverse ? SECTION_REVERSED_PENALTY : 0);
+        if (previous && previous.part === a.part && Math.abs(previous.s - a.s) < 30) score -= SECTION_CONTINUITY;
+        if (!best || score < best.score) best = { part: a.part, from: a.s, to: b.s, score };
+      }
+    }
+    if (!best) {
+      add(ax, ay);
+      add(bx, by);
+      previous = null;
+      continue;
+    }
+    matched += 1;
+    const part = parts[best.part];
+    add(...part.xy(best.from));
+    // Les sommets du tracé entre les deux arrêts (le premier après `from` : par dichotomie).
+    let low = 0;
+    let high = part.cum.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (part.cum[mid] <= best.from) low = mid + 1;
+      else high = mid;
+    }
+    for (let i = low; i < part.cum.length && part.cum[i] < best.to; i++) add(part.x[i], part.y[i]);
+    add(...part.xy(best.to));
+    previous = { part: best.part, s: best.to };
+  }
+  if (!matched) return null;
+  const points = new Array(xs.length * 2);
+  for (let i = 0; i < xs.length; i++) {
+    points[2 * i] = Math.round((xs[i] / KX) * 1e5) / 1e5;
+    points[2 * i + 1] = Math.round((ys[i] / KY) * 1e5) / 1e5;
+  }
+  return { points, pairs: places.length - 1, matched };
+}
+
 /** Heure (ms) d'un passage : estimée, sinon prévue ; départ, sinon arrivée. */
 function callTime(call) {
   for (const field of ['ExpectedDepartureTime', 'ExpectedArrivalTime', 'AimedDepartureTime', 'AimedArrivalTime']) {

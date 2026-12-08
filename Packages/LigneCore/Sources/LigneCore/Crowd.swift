@@ -439,6 +439,30 @@ public final class CrowdClient: @unchecked Sendable {
         return (try? JSONDecoder().decode(Body.self, from: data).results) ?? [:]
     }
 
+    /// Le tracé réel de ces sections (au plus 12), dans l'ordre : la voie de la ligne d'un arrêt à l'autre ; nil pour
+    /// une section qui n'est pas sur les voies connues de sa ligne.
+    public func tracks(_ sections: [RailTrack.Section]) async throws -> [[Coordinate]?] {
+        guard !sections.isEmpty else { return [] }
+        var request = URLRequest(url: baseURL.appendingPathComponent("v1/tracks"), timeoutInterval: 4)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token { request.setValue(token, forHTTPHeaderField: "X-Ligne-Token") }
+        struct Payload: Encodable { let sections: [RailTrack.Section] }
+        request.httpBody = try JSONEncoder().encode(Payload(sections: sections))
+        let (data, response) = try await session.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+            throw TransitError.server(tr("Tracés indisponibles"))
+        }
+        struct Body: Decodable {
+            struct Track: Decodable { let g: [Int] }
+            let sections: [Track?]
+        }
+        let body = try JSONDecoder().decode(Body.self, from: data)
+        guard body.sections.count == sections.count else { throw TransitError.decoding }
+        return body.sections.map { $0.map { RailTrack.decode($0.g) } }
+    }
+
     /// Les véhicules recalés de ces lignes (au plus 30).
     public func observed(lines: Set<String>) async throws -> [ObservedVehicle] {
         guard !lines.isEmpty,
@@ -506,6 +530,7 @@ public final class CrowdCorrectedService: TransitService, @unchecked Sendable {
     private let client: CrowdClient
     private let cache = ObservedCache()
     private let reliabilityCache = ReliabilityCache()
+    private let trackCache = RailTrackCache()
 
     public init(base: TransitService, client: CrowdClient) {
         self.base = base
@@ -521,7 +546,18 @@ public final class CrowdCorrectedService: TransitService, @unchecked Sendable {
     public func journeys(_ request: JourneyRequest) async throws -> [Journey] {
         let journeys = try await base.journeys(request)
         let corrected = CrowdCorrection.apply(await observed(CrowdCorrection.lines(of: journeys)), to: journeys)
-        return await withReliability(corrected)
+        // La voie réelle des RER, trains, métros et trams, en même temps que la ponctualité habituelle.
+        async let tracks = railTracks(for: corrected.flatMap(\.legs))
+        let reliable = await withReliability(corrected)
+        let found = await tracks
+        return reliable.map { RailTrack.applying(found, to: $0) }
+    }
+
+    public func railTracks(for legs: [Leg]) async -> [String: [Coordinate]] {
+        let sections = legs.compactMap(RailTrack.section(for:))
+        guard !sections.isEmpty else { return [:] }
+        let client = self.client
+        return await trackCache.tracks(for: sections, now: Date()) { batch in try await client.tracks(batch) }
     }
 
     /// Chaque section en transport reçoit sa ponctualité habituelle (« d'habitude 4 min de retard à cette heure »).

@@ -1,9 +1,44 @@
 // La carte en temps réel côté API : le dernier instantané reçu du fil de calcul, interrogé par zone, et les
 // positions GPS des voyageurs à bord, transmises au fil de calcul qui recale leur véhicule.
 import { Worker } from 'node:worker_threads';
-import { queryObserved, queryVehicles, vehicleDetail } from './vehicles.js';
+import { queryObserved, queryVehicles, sectionTrack, vehicleDetail } from './vehicles.js';
 
 export const MODES = new Set(['metro', 'rer', 'train', 'tram', 'bus', 'cable']);
+
+/** Tracés de sections déjà calculés, gardés pour les voyageurs suivants (les mêmes lignes, les mêmes gares). */
+const TRACK_CACHE_SIZE = 2000;
+/** Le fil de calcul répond en quelques millisecondes, sauf pendant le placement des véhicules (1 à 2 s). */
+const TRACK_TIMEOUT = 4000;
+
+/**
+ * Les tracés des sections demandées (voir sectionTrack), du cache quand ils y sont ; `compute` calcule les autres
+ * (un tableau de résultats, ou null quand le réseau n'est pas prêt).
+ */
+function cachedTracks(compute) {
+  const cache = new Map();
+  return async (sections) => {
+    const keys = sections.map((s) => `${s.line}|${s.stops.map((p) => p.join(',')).join(';')}`);
+    const missing = [];
+    keys.forEach((key, i) => {
+      if (!cache.has(key)) missing.push(i);
+    });
+    if (missing.length) {
+      const computed = await compute(missing.map((i) => sections[i]));
+      if (!computed) return null;
+      missing.forEach((i, j) => {
+        cache.set(keys[i], computed[j] ?? null);
+        if (cache.size > TRACK_CACHE_SIZE) cache.delete(cache.keys().next().value);
+      });
+    }
+    return keys.map((key) => {
+      const value = cache.get(key) ?? null;
+      // Le plus récent à la fin : le plus ancien part le premier.
+      cache.delete(key);
+      cache.set(key, value);
+      return value;
+    });
+  };
+}
 
 /**
  * Un service sans fil de calcul (tests, ou instantané fourni directement). Avec `tracker`, les positions des
@@ -36,6 +71,8 @@ export function vehicleService({ snapshot = null, tracker = null, now = () => Da
     query: (options) => (state.snapshot ? queryVehicles(state.snapshot, options) : null),
     detail: (id) => (state.snapshot ? vehicleDetail(state.snapshot, id, Math.round(now() / 1000)) : null),
     observed: (options) => (state.snapshot ? queryObserved(state.snapshot, options) : { at: Math.round(now() / 1000), vehicles: [] }),
+    /** Le tracé réel de chaque section (voir sectionTrack) ; null quand le réseau n'est pas chargé. */
+    tracks: cachedTracks(async (sections) => (tracker ? sections.map((s) => sectionTrack(tracker.network, s.line, s.stops)) : null)),
     stop: () => {},
   };
   service.setSnapshot(snapshot);
@@ -47,6 +84,16 @@ export function startVehicleService({ primKey, dir, interval = null, log = () =>
   const service = vehicleService();
   let worker = null;
   let stopped = false;
+  // Les demandes de tracés en attente de réponse du fil de calcul.
+  const pending = new Map();
+  let nextRequest = 0;
+  const settle = (id, results) => {
+    const request = pending.get(id);
+    if (!request) return;
+    pending.delete(id);
+    clearTimeout(request.timer);
+    request.resolve(results);
+  };
   const start = () => {
     worker = new Worker(new URL('./vehicles-worker.js', import.meta.url), {
       workerData: { primKey, dir, interval },
@@ -58,6 +105,8 @@ export function startVehicleService({ primKey, dir, interval = null, log = () =>
         service.state.usage = message.usage;
       } else if (message.type === 'patch') {
         service.patch(message.vehicle);
+      } else if (message.type === 'tracks') {
+        settle(message.id, message.results);
       } else if (message.type === 'punctuality') {
         try {
           onPunctuality(message.rows);
@@ -84,8 +133,18 @@ export function startVehicleService({ primKey, dir, interval = null, log = () =>
     service.state.crowding += 1;
     worker?.postMessage({ type: 'crowding', report });
   };
+  service.tracks = cachedTracks((sections) => new Promise((resolve) => {
+    if (!worker) {
+      resolve(null);
+      return;
+    }
+    const id = ++nextRequest;
+    pending.set(id, { resolve, timer: setTimeout(() => settle(id, null), TRACK_TIMEOUT) });
+    worker.postMessage({ type: 'tracks', id, sections });
+  }));
   service.stop = () => {
     stopped = true;
+    for (const id of [...pending.keys()]) settle(id, null);
     worker?.terminate();
   };
   return service;

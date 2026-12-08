@@ -121,8 +121,9 @@ struct GuidanceMap: View {
         var heading: Double = current.heading
         var distance: Double = current.distance
         var reframe = false
-        // En relief, la carte tourne avec la rame dans les courbes.
-        if tracker.ride == .relief, let bearing = rideHeading, abs(RideMapPolicy.shortestTurn(from: heading, to: bearing)) > 10 {
+        // En relief, de côté, la carte tourne avec la rame dans les courbes.
+        if tracker.ride == .relief, let bearing = rideHeading.map({ RideMapPolicy.sideBearing(heading: $0) }),
+           abs(RideMapPolicy.shortestTurn(from: heading, to: bearing)) > 10 {
             heading = bearing
             reframe = true
         }
@@ -163,14 +164,14 @@ struct GuidanceMap: View {
         }
     }
 
-    /// La caméra de la vue à bord : inclinée derrière la rame, dans son sens de marche ; vue du dessus à l'approche ;
+    /// La caméra de la vue à bord : inclinée, de côté (la rame avance vers la droite) ; vue du dessus à l'approche ;
     /// à plat ailleurs.
     private func rideCamera(target: Coordinate, current: MapCamera?) -> MapCamera {
         let heading: Double = rideHeading ?? current?.heading ?? 0
         switch tracker.ride {
         case .relief?:
             return MapCamera(centerCoordinate: target.cl, distance: RideCamera.reliefDistance(rideMode),
-                             heading: heading, pitch: RideMapPolicy.reliefPitch)
+                             heading: RideMapPolicy.sideBearing(heading: heading), pitch: RideMapPolicy.reliefPitch)
         case .approach?:
             return MapCamera(centerCoordinate: target.cl, distance: current?.distance ?? RideCamera.approachStart,
                              heading: current?.heading ?? heading, pitch: 0)

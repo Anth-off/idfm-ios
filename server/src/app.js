@@ -10,7 +10,7 @@ import { privacyPage } from './privacy.js';
 import { isRelayPath, sendWebResponse, toWebRequest } from './relay.js';
 import { supportPage } from './support.js';
 import { MODES as VEHICLE_MODES } from './vehicles-service.js';
-import { parisSlot } from './vehicles.js';
+import { SECTIONS_MAX, SECTION_MAX_STOPS, encodeTrack, parisSlot } from './vehicles.js';
 import { createWeb } from './web.js';
 
 const DAY = 86400_000;
@@ -27,7 +27,7 @@ function publicUser(user) {
 
 /** Requêtes fréquentes, comptées à l'heure plutôt qu'écrites une à une dans le journal. */
 // Les statistiques d'utilisation ne laissent aucune trace dans le journal (ni adresse, ni heure de requête).
-const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding', '/v1/reliability', '/v1/stats', '/v1/weather']);
+const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding', '/v1/reliability', '/v1/stats', '/v1/weather', '/v1/tracks']);
 
 /**
  * L'affluence signalée à bord : la ligne, l'arrêt de descente (« Q:22084 » ou « SP:45739 ») et l'heure d'arrivée qui
@@ -42,6 +42,28 @@ export function cleanCrowding(body, nowMs) {
   if (at * 1000 < nowMs - 600_000 || at * 1000 > nowMs + 7_200_000) return null;
   const ride = typeof body.ride === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.ride) ? body.ride : null;
   return { ride, line, stop, at, level, trip: cleanString(body.trip, 32) };
+}
+
+/**
+ * Les sections d'un trajet dont l'app veut le tracé réel : la ligne (« C01727 ») et ses arrêts desservis, dans l'ordre
+ * ([lat, lon], en Île-de-France, arrondis au mètre). null si la demande est illisible.
+ */
+export function cleanSections(body) {
+  if (!Array.isArray(body?.sections) || !body.sections.length || body.sections.length > SECTIONS_MAX) return null;
+  const sections = [];
+  for (const section of body.sections) {
+    const line = typeof section?.line === 'string' ? /^C\d{5}$/.exec(section.line)?.[0] ?? null : null;
+    if (!line || !Array.isArray(section.stops) || section.stops.length < 2 || section.stops.length > SECTION_MAX_STOPS) return null;
+    const stops = [];
+    for (const stop of section.stops) {
+      const lat = Number(Array.isArray(stop) ? stop[0] : NaN);
+      const lon = Number(Array.isArray(stop) ? stop[1] : NaN);
+      if (!(lat >= 47.9 && lat <= 49.5 && lon >= 1.2 && lon <= 3.8)) return null;
+      stops.push([Math.round(lat * 1e5) / 1e5, Math.round(lon * 1e5) / 1e5]);
+    }
+    sections.push({ line, stops });
+  }
+  return sections;
 }
 
 function cleanString(value, max) {
@@ -490,6 +512,22 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       // Le suivi sur l'écran verrouillé n'est possible qu'avec la clé des notifications Apple : sans elle, l'app cache
       // son bouton plutôt que d'annoncer un suivi qui ne démarrera pas.
       return { status: 200, body: { ...body, follow: Boolean(follows?.configured) } };
+    },
+
+    // Le tracé réel des sections d'un trajet (les voies de la ligne entre ses arrêts), quand le calculateur
+    // d'itinéraires ne donne que des lignes droites d'une gare à l'autre (RER, trains). Pour chaque section, dans
+    // l'ordre : `g` (trajectoire compacte, comme celle des véhicules), le nombre de paires d'arrêts et celles posées
+    // sur les voies ; null quand aucune ne l'est.
+    'POST /v1/tracks': async (req) => {
+      requireAppToken(req);
+      const sections = cleanSections(await readJSON(req));
+      if (!sections) throw new HTTPError(400, 'invalid_sections', 'Sections illisibles');
+      const results = await vehicles?.tracks?.(sections);
+      if (!results) throw new HTTPError(503, 'not_ready', 'Tracés en préparation : réessayez dans une minute.', { 'retry-after': '60' });
+      return {
+        status: 200,
+        body: { sections: results.map((r) => (r ? { g: encodeTrack(r.points), pairs: r.pairs, matched: r.matched } : null)) },
+      };
     },
 
     // Le temps qu'il fait à Paris (pluie, neige, brume), pour la carte en relief de l'app. Gardé 10 minutes.

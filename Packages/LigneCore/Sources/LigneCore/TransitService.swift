@@ -58,9 +58,16 @@ public protocol TransitService: Sendable {
     /// Prochains passages (ou arrivées) d'une ligne à un quai, pour suivre une rame en temps réel.
     func passages(stopPointID: String, line: LineInfo, arrivals: Bool, count: Int) async throws -> [Departure]
     func lineStatuses() async throws -> [LineStatus]
+    /// La voie réelle des sections ferrées de ces étapes, par clé de section (voir RailTrack) ; vide quand le service
+    /// n'en connaît pas (démo, PRIM en direct).
+    func railTracks(for legs: [Leg]) async -> [String: [Coordinate]]
 }
 
 extension TransitService {
+    public func railTracks(for legs: [Leg]) async -> [String: [Coordinate]] {
+        [:]
+    }
+
     public func passages(stopPointID: String, line: LineInfo, arrivals: Bool, count: Int) async throws -> [Departure] {
         if arrivals, let lineID = line.id {
             return try await self.arrivals(stopPointID: stopPointID, lineID: lineID, count: count)

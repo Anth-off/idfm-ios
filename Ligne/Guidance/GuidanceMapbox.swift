@@ -9,9 +9,10 @@ import UIKit
 /// nuit), les immeubles, façades et arbres en 3D, le temps qu'il fait, et votre rame en 3D aux couleurs de sa ligne,
 /// qui glisse sur sa ligne.
 ///
-/// Pendant le trajet, la caméra suit la rame de derrière, inclinée, dans son sens de marche. À l'approche de l'arrêt
-/// où descendre, elle se redresse lentement en vue du dessus et se rapproche de la rame qui arrive, sous
-/// « Descendez ici ». À pied, sur le quai et en correspondance, la carte reste à plat : il faut y lire son chemin.
+/// Pendant le trajet, la caméra regarde la rame de côté, inclinée, en 3D : la rame avance vers la droite de l'écran,
+/// la ville en relief derrière elle. À l'approche de l'arrêt où descendre, elle se redresse lentement en vue du
+/// dessus et se rapproche de la rame qui arrive, sous « Descendez ici ». À pied, sur le quai et en correspondance, la
+/// carte reste à plat : il faut y lire son chemin.
 struct GuidanceMapboxMap: UIViewRepresentable {
     let journey: Journey
     let livePosition: LigneCore.Coordinate?
@@ -134,8 +135,12 @@ final class GuidanceMapboxCoordinator: NSObject {
                                                  northeast: CLLocationCoordinate2D(latitude: 49.45, longitude: 3.8))
     /// Le zoom à plat (à pied, sur le quai), tant qu'on ne l'a pas changé.
     private static let flatStartZoom = 15.8
-    /// En relief, la rame se tient vers le bas de la partie visible : on voit la route devant elle.
-    private static let reliefLift: CGFloat = 0.3
+    /// En 3D de côté, la rame se tient un peu sous le milieu de la partie visible (la ville en relief au-dessus)...
+    private static let reliefLift: CGFloat = 0.16
+    /// ... et un peu à gauche : on voit la voie devant elle (elle avance vers la droite).
+    private static let sideAhead: CGFloat = 0.2
+    /// Le temps (s) pour que la caméra de côté fasse les deux tiers d'un virage de la voie : elle tourne sans à-coup.
+    private static let sideTurnTime: TimeInterval = 3
 
     private enum LayerID {
         static let routeHalo = "guidage-trajet-halo"
@@ -242,9 +247,9 @@ final class GuidanceMapboxCoordinator: NSObject {
         switch input.ride {
         case .relief?:
             return CameraOptions(center: center, zoom: CGFloat(RideMapPolicy.reliefZoom(for: input.vehicle?.line.mode ?? .bus)),
-                                 bearing: bearing, pitch: CGFloat(RideMapPolicy.reliefPitch))
+                                 bearing: RideMapPolicy.sideBearing(heading: bearing), pitch: CGFloat(RideMapPolicy.reliefPitch))
         case .approach?:
-            return CameraOptions(center: center, zoom: 16.5, bearing: bearing, pitch: 0)
+            return CameraOptions(center: center, zoom: 16.5, bearing: RideMapPolicy.sideBearing(heading: bearing), pitch: 0)
         case nil:
             return CameraOptions(center: center, zoom: CGFloat(Self.flatStartZoom), bearing: 0, pitch: 0)
         }
@@ -779,7 +784,8 @@ final class GuidanceMapboxCoordinator: NSObject {
         riding = nowRiding
         switch next {
         case .relief?:
-            cameraBearing = state?.bearing
+            // Le passage d'une vue à l'autre tourne la carte jusqu'au cap de côté : pas de rotation qui traîne après.
+            cameraBearing = nil
         case .approach?:
             // Vue du dessus dans le sens de marche : la carte ne tourne pas d'un coup en se redressant.
             approachBearing = state?.bearing ?? shownHeading ?? 0
@@ -813,7 +819,7 @@ final class GuidanceMapboxCoordinator: NSObject {
                 beginTransition(duration: 1.0)
             }
         case .relief?:
-            cameraBearing = state.bearing
+            cameraBearing = nil
             beginTransition(duration: 1.0)
         case .approach?:
             approachZoom = nil
@@ -862,8 +868,9 @@ final class GuidanceMapboxCoordinator: NSObject {
     }
 
     /// Les marges qui placent le centre de la caméra au milieu de la partie visible (entre la consigne et le panneau
-    /// du bas) ; `lift` le descend d'autant de la hauteur visible.
-    private func visiblePadding(lift: CGFloat = 0) -> UIEdgeInsets {
+    /// du bas) ; `lift` le descend d'autant de la hauteur visible, `ahead` le décale vers la gauche d'autant de la
+    /// largeur (pour voir devant une rame qui avance vers la droite).
+    private func visiblePadding(lift: CGFloat = 0, ahead: CGFloat = 0) -> UIEdgeInsets {
         guard let mapView, let visible = input?.follow.visible, visible.height > 40 else { return .zero }
         let rect = mapView.convert(visible, from: nil)
         let bounds = mapView.bounds
@@ -871,7 +878,20 @@ final class GuidanceMapboxCoordinator: NSObject {
         let top = min(bounds.height - 120, max(0, rect.minY - bounds.minY))
         let bottom = min(bounds.height - top - 80, max(0, bounds.maxY - rect.maxY))
         let height = bounds.height - top - bottom
-        return UIEdgeInsets(top: top + height * lift, left: 0, bottom: bottom, right: 0)
+        return UIEdgeInsets(top: top + height * lift, left: 0, bottom: bottom, right: bounds.width * ahead)
+    }
+
+    /// Le cap de la voie autour de la rame, sur quelques centaines de mètres (plus devant que derrière) : la vue de
+    /// côté ne tourne pas à chaque petite courbe ni à chaque aiguillage.
+    private func trackHeading() -> Double? {
+        guard let track, let along = shownAlong, let total = track.cumulative.last, total > 60 else { return nil }
+        let from = max(0, along - 120)
+        let to = min(total, along + 250)
+        guard to - from > 40,
+              let a = PolylineMath.point(on: track.path, cumulative: track.cumulative, at: from),
+              let b = PolylineMath.point(on: track.path, cumulative: track.cumulative, at: to),
+              a.distance(to: b) > 30 else { return nil }
+        return a.bearing(to: b)
     }
 
     /// La caméra voulue pour la vue en cours, à cet instant.
@@ -879,15 +899,20 @@ final class GuidanceMapboxCoordinator: NSObject {
         guard let input, let mapView else { return nil }
         switch mode {
         case .relief?:
-            // Derrière la rame, inclinée, dans son sens de marche ; la carte tourne en douceur dans les courbes.
+            // En 3D, de côté : la caméra regarde la rame par son flanc droit, inclinée ; la rame avance vers la droite
+            // de l'écran, un peu à gauche du milieu pour voir la voie devant elle. Le cap suit la voie sur quelques
+            // centaines de mètres et tourne lentement : la carte pivote en douceur dans les courbes.
             guard let position = shownPosition else { return nil }
-            let heading = shownHeading ?? cameraBearing ?? 0
-            let bearing = RideMapPolicy.smoothedBearing(current: cameraBearing ?? heading, target: heading, elapsed: dt)
+            let target = (trackHeading() ?? shownHeading).map { RideMapPolicy.sideBearing(heading: $0) } ?? cameraBearing ?? 0
+            let bearing = RideMapPolicy.smoothedBearing(current: cameraBearing ?? target, target: target, elapsed: dt,
+                                                        timeConstant: Self.sideTurnTime)
             cameraBearing = bearing
             return Shot(center: position.cl, zoom: RideMapPolicy.reliefZoom(for: input.vehicle?.line.mode ?? .bus),
-                        bearing: bearing, pitch: RideMapPolicy.reliefPitch, padding: visiblePadding(lift: Self.reliefLift))
+                        bearing: bearing, pitch: RideMapPolicy.reliefPitch,
+                        padding: visiblePadding(lift: Self.reliefLift, ahead: Self.sideAhead))
         case .approach?:
-            // Vue du dessus : la rame et l'arrêt où descendre à l'écran, de plus en plus près à mesure qu'elle arrive.
+            // Vue du dessus : la rame et l'arrêt où descendre à l'écran, de plus en plus près à mesure qu'elle arrive ;
+            // la rame n'en sort jamais, même si l'arrêt est encore trop loin pour tenir avec elle.
             guard let position = shownPosition else { return nil }
             let padding = visiblePadding()
             guard let stop = input.alighting?.coordinate else {
@@ -895,12 +920,12 @@ final class GuidanceMapboxCoordinator: NSObject {
                             pitch: 0, padding: padding)
             }
             let size = mapView.bounds.inset(by: padding).size
-            let fit = RideMapPolicy.approachZoom(vehicle: position, stop: stop, bearing: approachBearing,
-                                                 visibleWidth: Double(size.width), visibleHeight: Double(size.height))
-            let zoom = approachZoom.map { $0 + (fit - $0) * (1 - exp(-dt / 1.5)) } ?? fit
+            let frame = RideMapPolicy.approachFrame(vehicle: position, stop: stop, bearing: approachBearing,
+                                                    visibleWidth: Double(size.width), visibleHeight: Double(size.height))
+            // On ne se rapproche qu'en douceur ; on recule tout de suite (la rame reste à l'écran).
+            let zoom = approachZoom.map { min(frame.zoom, $0 + (frame.zoom - $0) * (1 - exp(-dt / 1.5))) } ?? frame.zoom
             approachZoom = zoom
-            return Shot(center: RideMapPolicy.midpoint(position, stop).cl, zoom: zoom, bearing: approachBearing, pitch: 0,
-                        padding: padding)
+            return Shot(center: frame.center.cl, zoom: zoom, bearing: approachBearing, pitch: 0, padding: padding)
         case nil:
             guard let target = input.follow.target ?? shownPosition else { return nil }
             return Shot(center: target.cl, zoom: flatZoom, bearing: flatBearing, pitch: 0, padding: visiblePadding())

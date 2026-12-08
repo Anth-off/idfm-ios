@@ -3,7 +3,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { GLOBAL_RECHECK, LINE_TTL, RESERVE, combinedDelivery, fallbackLines, globalPollInterval, journeysOf, lineURL, nextLineDelay, nightPause, quotaLeft, untilNextDay } from './carte-secours.js';
 import { loadNetwork } from './opendata.js';
-import { VehicleTracker } from './vehicles.js';
+import { VehicleTracker, sectionTrack } from './vehicles.js';
 
 const PRIM = 'https://prim.iledefrance-mobilites.fr/marketplace/estimated-timetable';
 // La requête globale : depuis décembre 2026, PRIM répond vide sans `LineRef=ALL` (constaté le 6 décembre : 0 octet sans
@@ -158,7 +158,19 @@ async function poll() {
 
 // Position GPS d'un voyageur à bord : son véhicule est recalé tout de suite (sans attendre la réponse globale suivante).
 // Affluence signalée à bord : rattachée au véhicule, tout de suite aussi.
+// Le tracé réel des sections d'un trajet guidé (les voies de la ligne entre ses arrêts) : réponse à chaque demande,
+// vide tant que le réseau n'est pas chargé.
 parentPort.on('message', (message) => {
+  if (message?.type === 'tracks') {
+    let results = null;
+    try {
+      results = tracker ? message.sections.map((section) => sectionTrack(tracker.network, section.line, section.stops)) : null;
+    } catch (error) {
+      log(`carte : tracé de section non calculé (${error.message})`);
+    }
+    parentPort.postMessage({ type: 'tracks', id: message.id, results });
+    return;
+  }
   if (!tracker) return;
   try {
     let vehicle = null;

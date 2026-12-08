@@ -10,7 +10,7 @@ import { cleanCrowding, cleanProbe, createApp } from '../src/app.js';
 import { openStore } from '../src/db.js';
 import { vehicleService } from '../src/vehicles-service.js';
 import {
-  Network, VehicleTracker, decodeTrack, encodeTrack, lineCode, parisSlot, positionAt, queryObserved, queryVehicles, stopKeyFromId, stopKeyFromRef,
+  Network, VehicleTracker, decodeTrack, encodeTrack, lineCode, parisSlot, positionAt, queryObserved, queryVehicles, sectionTrack, stopKeyFromId, stopKeyFromRef,
   vehicleDetail,
 } from '../src/vehicles.js';
 
@@ -777,5 +777,95 @@ test('base déjà en version 4 sans la table de ponctualité : créée à l\'ouv
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Le tracé réel d'une section guidée : PRIM ne donne pour un RER qu'une ligne droite d'une gare à l'autre. Ligne en L :
+// d'A (2,30 ; 48,85) vers l'est jusqu'au coude (2,35 ; 48,85), puis vers le nord jusqu'à C (2,35 ; 48,88). La ligne
+// droite d'A à C coupe le coude de 2,4 km.
+function curvedNetwork() {
+  const line = (coords) => ({ type: 'Feature', properties: { route_id: 'IDFM:C00002' }, geometry: { type: 'LineString', coordinates: coords } });
+  const out = [];
+  for (let lon = 2.30; lon <= 2.35001; lon += 0.005) out.push([Math.round(lon * 1e5) / 1e5, 48.85]);
+  for (let lat = 48.855; lat <= 48.88001; lat += 0.005) out.push([2.35, Math.round(lat * 1e5) / 1e5]);
+  return new Network({
+    lines: [{ id_line: 'C00002', shortname_line: 'C', transportmode: 'rail', networkname: 'RER', colourweb_hexa: 'ffbe00', textcolourweb_hexa: '000000', status: 'active' }],
+    stops: [],
+    shapes: [line(out)],
+  });
+}
+
+function pointsOf(flat) {
+  const points = [];
+  for (let i = 0; i < flat.length; i += 2) points.push([flat[i], flat[i + 1]]);
+  return points;
+}
+
+test('tracé d\'une section : la voie d\'un arrêt à l\'autre, coude compris, au lieu de la ligne droite', () => {
+  const network = curvedNetwork();
+  // Les gares à quelques dizaines de mètres de la voie (bâtiment de la gare), une gare au milieu de la branche nord.
+  const result = sectionTrack(network, 'C00002', [[48.8502, 2.3001], [48.8651, 2.3498], [48.8799, 2.3502]]);
+  assert.equal(result.pairs, 2);
+  assert.equal(result.matched, 2);
+  const points = pointsOf(result.points);
+  assert.ok(points.some(([lon, lat]) => Math.abs(lon - 2.35) < 1e-4 && Math.abs(lat - 48.85) < 1e-4), 'il passe par le coude');
+  assert.ok(points.every(([lon, lat]) => Math.abs(lat - 48.85) < 1e-4 || Math.abs(lon - 2.35) < 1e-4), 'toujours sur la voie');
+  assert.ok(Math.abs(points[0][0] - 2.3001) < 1e-4 && Math.abs(points[0][1] - 48.85) < 1e-4, 'part de la gare, ramenée sur la voie');
+  const [lastLon, lastLat] = points[points.length - 1];
+  assert.ok(Math.abs(lastLon - 2.35) < 1e-4 && Math.abs(lastLat - 48.8799) < 1e-4, 'finit à la dernière gare');
+});
+
+test('tracé d\'une section : dans l\'autre sens, le même tracé à l\'envers ; une gare loin des voies garde sa ligne droite', () => {
+  const network = curvedNetwork();
+  const back = sectionTrack(network, 'C00002', [[48.88, 2.35], [48.85, 2.30]]);
+  assert.equal(back.matched, 1);
+  const points = pointsOf(back.points);
+  assert.ok(points.some(([lon, lat]) => Math.abs(lon - 2.35) < 1e-4 && Math.abs(lat - 48.85) < 1e-4), 'par le coude, vers l\'ouest');
+  assert.ok(points[0][1] > points[points.length - 1][1], 'du nord vers le sud');
+
+  // Une gare à 2 km des voies : la paire qui y mène reste droite, l'autre suit la voie.
+  const partly = sectionTrack(network, 'C00002', [[48.85, 2.30], [48.85, 2.35], [48.87, 2.38]]);
+  assert.equal(partly.pairs, 2);
+  assert.equal(partly.matched, 1);
+  assert.deepEqual(pointsOf(partly.points).at(-1), [2.38, 48.87]);
+
+  assert.equal(sectionTrack(network, 'C00002', [[48.80, 2.40], [48.79, 2.41]]), null, 'rien sur les voies');
+  assert.equal(sectionTrack(network, 'C99999', [[48.85, 2.30], [48.85, 2.35]]), null, 'ligne inconnue');
+});
+
+test('API des tracés de sections : jeton de l\'app, demande lisible, trajectoire compacte', async () => {
+  const store = openStore(':memory:');
+  const tracker = new VehicleTracker(curvedNetwork());
+  const service = vehicleService({ snapshot: null, tracker, now: () => NOW });
+  const server = createServer(createApp({ store, apple: null, vehicles: service, config: { appToken: 'jeton-app' }, now: () => NOW }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (body, token = 'jeton-app') => fetch(`${base}/v1/tracks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(token ? { 'x-ligne-token': token } : {}) },
+    body: JSON.stringify(body),
+  });
+  const section = { line: 'C00002', stops: [[48.85, 2.30], [48.88, 2.35]] };
+  try {
+    assert.equal((await post({ sections: [section] }, null)).status, 401);
+    assert.equal((await post({ sections: [] })).status, 400);
+    assert.equal((await post({ sections: [{ line: 'C00002', stops: [[48.85, 2.30]] }] })).status, 400, 'un seul arrêt');
+    assert.equal((await post({ sections: [{ line: 'C00002', stops: [[40.0, 2.30], [48.88, 2.35]] }] })).status, 400, 'hors d\'Île-de-France');
+    assert.equal((await post({ sections: [{ line: 'métro', stops: section.stops }] })).status, 400);
+    const response = await post({ sections: [section, { line: 'C00002', stops: [[48.80, 2.40], [48.79, 2.41]] }] });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.sections.length, 2);
+    assert.equal(body.sections[1], null, 'loin des voies');
+    assert.equal(body.sections[0].matched, 1);
+    const points = pointsOf(decodeTrack(body.sections[0].g));
+    assert.ok(points.some(([lon, lat]) => Math.abs(lon - 2.35) < 1e-4 && Math.abs(lat - 48.85) < 1e-4), 'par le coude');
+    // Gardé : la même demande ne recalcule rien.
+    tracker.network.parts.clear();
+    const again = await (await post({ sections: [section] })).json();
+    assert.deepEqual(again.sections[0], body.sections[0]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    store.close();
   }
 });

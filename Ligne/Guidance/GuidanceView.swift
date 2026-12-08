@@ -44,12 +44,12 @@ struct GuidanceView: View {
     /// La carte en relief de Mapbox, comme l'onglet Carte ; sans jeton (version de développement), Apple Plans.
     private var usesMapbox: Bool { MapboxConfig.isAvailable }
 
-    /// À bord : la carte en relief derrière la rame, puis vue du dessus à l'approche de l'arrêt où descendre. À plat
-    /// avec « Réduire les effets et animations » (le relief demande plus à l'iPhone), ou le relief coupé dans
-    /// l'onglet Carte.
+    /// À bord : la carte en 3D, de côté, puis vue du dessus à l'approche de l'arrêt où descendre. À plat avec
+    /// « Réduire les effets et animations » (le relief demande plus à l'iPhone), ou le relief coupé dans l'onglet
+    /// Carte.
     private func rideView(_ p: TripProgress) -> RideMapPolicy.View? {
-        guard !Effects.shared.reduced, !usesMapbox || mapRelief else { return nil }
-        return RideMapPolicy.view(for: p, stopState: session.stopState, position: session.livePosition, now: session.now)
+        guard !Effects.shared.reduced, !usesMapbox || mapRelief, p.phase == .riding else { return nil }
+        return session.rideView
     }
 
     /// Ce que la carte garde au milieu : la position ; à l'approche de l'arrêt où descendre, le milieu entre la rame
