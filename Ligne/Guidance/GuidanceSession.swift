@@ -155,8 +155,10 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var stationFixes = StationFixTracker()
     /// Dernière mesure d'un vrai GPS à la vitesse d'une rame (≥ 3 m/s) : les capteurs ne la contredisent pas juste après.
     @ObservationIgnored private var gpsMovingAt = Date.distantPast
-    /// Arrêts et départs sentis par les capteurs ces 5 dernières minutes (pour juger un cycle de portes au baromètre).
-    @ObservationIgnored private var recentMotion: [TrainMotionEvent] = []
+    /// Heure de la dernière vitesse GPS passée au détecteur de mouvement.
+    @ObservationIgnored private var motionFixAt: Date?
+    /// Arrivée à l'arrêt de descente retenue tant que les capteurs sentent la rame rouler : section et début.
+    @ObservationIgnored private var arrivalHold: (legID: String, since: Date)?
     /// Dernier repère sûr de la rame dans la section : bouton « Je suis à », Wi-Fi d'une station, GPS à quai, portes.
     @ObservationIgnored private var anchor: RideAnchor?
     /// Le trajet d'avant le dernier « Je suis à » : un deuxième geste juste après (mauvais arrêt touché) repart de lui.
@@ -547,6 +549,7 @@ final class GuidanceSession: Identifiable {
         processStationFix()
         processDoors()
         holdArrivalOnGPS()
+        holdArrivalOnSensors()
         shareRidePosition()
         if !isDemo { journal() }
         let gps = gpsCoordinate
@@ -564,8 +567,10 @@ final class GuidanceSession: Identifiable {
         liveIsEstimated = p.positionIsEstimated
         liveSpeed = p.phase == .riding ? (p.positionIsEstimated ? p.speed : location.speed) : nil
         var state = TripTracker.stopState(for: p, now: now, position: gps, speed: isDemo ? nil : location.speed)
-        // Les capteurs sentent la rame arrêtée à quai : c'est plus sûr que l'horaire.
-        if p.phase == .riding, let leg = p.leg, motion.phase == .stopped, let docked = observer.dockedStop(in: leg) {
+        // « À quai » seulement sur un arrêt vu (l'horaire seul dit « arrive à ») : le GPS (ci-dessus), les capteurs qui
+        // sentent la rame arrêtée à une station, ou le bouton « Je suis à » touché à l'instant.
+        if p.phase == .riding, let leg = p.leg, let docked = observer.dockedStop(in: leg),
+           motion.phase == .stopped || (motion.phase != .moving && stationJustConfirmed(on: leg)) {
             state = .docked(docked)
             liveSpeed = 0
         }
@@ -643,8 +648,8 @@ final class GuidanceSession: Identifiable {
     /// descente détectée quand on se met à marcher, rame à quai.
     private func processSensors() {
         guard !isDemo, motion.isRunning else { return }
+        feedMotionDetector()
         let events = motion.drainEvents()
-        recentMotion = (recentMotion + events).filter { Date().timeIntervalSince($0.at) < 300 }
         if location.hasGPSSpeed, (location.speed ?? 0) >= 3 { gpsMovingAt = Date() }
         // Un vrai GPS est là : c'est lui qui recale la rame. Les capteurs ne servent que sans lui
         // (sous terre), et repartent alors de zéro, sur un horaire que le GPS a gardé juste.
@@ -695,6 +700,42 @@ final class GuidanceSession: Identifiable {
                 alight(legIndex: i, at: docked == leg.stops.count - 1 ? (observer.dockedSince ?? now) : now)
             }
         }
+    }
+
+    /// Le détecteur de mouvement : les réglages de la ligne suivie (le RER pousse et freine plus doucement que le
+    /// métro), et chaque nouvelle vitesse GPS assez précise (une rame lancée n'est pas arrêtée ; une position figée,
+    /// resservie par iOS, ne dit rien).
+    private func feedMotionDetector() {
+        let leg = progress.phase == .riding ? progress.leg : upcomingTransit
+        motion.use(mode: leg?.line?.mode)
+        guard let fix = location.speedFix, fix.at != motionFixAt, fix.accuracy <= 65 else { return }
+        motionFixAt = fix.at
+        motion.noteGPS(speed: fix.speed, frozen: fix.frozen, at: fix.at)
+    }
+
+    /// Le bouton « Je suis à » vient d'être touché pour cette section (moins d'une minute).
+    private func stationJustConfirmed(on leg: Leg) -> Bool {
+        guard let undo = manualStationUndo, undo.legID == leg.id else { return false }
+        return Date().timeIntervalSince(undo.at) < 60
+    }
+
+    /// L'arrêt de descente n'est jamais décrété par l'horaire seul quand les capteurs sentent la rame rouler : son
+    /// arrivée recule par pas de 10 s, 90 s au plus, jusqu'à l'arrêt vu (capteurs, GPS), aux pas après l'arrêt, au
+    /// passe ou au bouton. Métro 5, 08/12 : trajet clos 8 s avant Austerlitz, la rame freinait encore.
+    private func holdArrivalOnSensors() {
+        guard !isDemo, progress.phase == .riding, let index = progress.legIndex else { return }
+        let leg = journey.legs[index]
+        let last = leg.stops.count - 1
+        guard leg.kind == .transit, last >= 1, now >= leg.arrival.addingTimeInterval(-2),
+              motion.isRunning, motion.phase == .moving, !motion.isWalking(),
+              !(location.hasGPSSpeed && (location.speed ?? 0) < 0.8) else { return }
+        if arrivalHold?.legID != leg.id {
+            arrivalHold = (leg.id, now)
+            TripJournal.shared.log("capteurs : la rame roule encore, arrivée retenue")
+        }
+        guard let hold = arrivalHold, now.timeIntervalSince(hold.since) < 90 else { return }
+        journey = journey.arrived(legIndex: index, stopIndex: last, at: now.addingTimeInterval(10))
+        update()
     }
 
     /// Partage à bord : à bord d'une ligne, avec un vrai GPS (en surface), les positions de la rame partent par lots
@@ -930,7 +971,13 @@ final class GuidanceSession: Identifiable {
         onBoardLegID = leg.id
         boardingHeldSince[leg.id] = nil
         guard let anchor else { return }
-        observer.sync(legID: leg.id, stopIndex: k, departedAt: nil, dockedAt: fix.at)
+        // Le Wi-Fi d'une station se capte à l'approche, rame encore en marche : il dit « arrive à », pas « à quai ».
+        // L'arrêt viendra des capteurs ou du bouton ; un arrêt qu'ils sentent déjà est rattaché à cette station.
+        if motion.phase == .stopped, observer.legID == leg.id, let since = observer.dockedSince {
+            observer.sync(legID: leg.id, stopIndex: k, departedAt: nil, dockedAt: since)
+        } else {
+            observer = RideObserver()
+        }
         let updated = journey.applying(anchor)
         guard updated != journey else { return }
         journey = updated
@@ -939,53 +986,17 @@ final class GuidanceSession: Identifiable {
         realtimeFetchedAt = .distantPast
     }
 
-    /// Portes ouvertes puis refermées (baromètre) : la rame était à quai. La station se déduit de l'horaire.
+    /// Portes ouvertes puis refermées (baromètre) : seulement écrites au journal. En métro, 4 « portes » sur 23
+    /// tombaient à quai (enregistrements du 08/12) : elles ne recalent plus la rame et ne disent jamais « à quai ».
     private func processDoors() {
         let events = motion.drainDoorEvents()
-        guard !isDemo, !events.isEmpty, !location.hasGPSSpeed,
-              progress.phase == .riding, let index = progress.legIndex else { return }
-        let leg = journey.legs[index]
+        guard !isDemo, !events.isEmpty, progress.phase == .riding else { return }
         for event in events {
             switch event {
-            case .opened(let at): TripJournal.shared.log("portes ouvertes ? (baromètre) \(TripJournal.time(at))")
-            case .cycle(let open, let close): TripJournal.shared.log("portes \(TripJournal.time(open))→\(TripJournal.time(close)) (baromètre)")
+            case .opened(let at): TripJournal.shared.log("portes ouvertes ? (baromètre, pas utilisé) \(TripJournal.time(at))")
+            case .cycle(let open, let close):
+                TripJournal.shared.log("portes \(TripJournal.time(open))→\(TripJournal.time(close)) (baromètre, pas utilisé)")
             }
-            guard case .cycle(let open, let close) = event,
-                  let k = journey.stopIndex(dockedAt: open, legIndex: index), k < leg.stops.count - 1 else { continue }
-            if let doubt = doorCycleDoubt(open: open, close: close, stop: k, leg: leg) {
-                TripJournal.shared.log("portes ignorées : \(doubt)")
-                continue
-            }
-            noteAnchor(legID: leg.id, stop: k, at: open)
-            let stop = journey.legs[index].stops[k]
-            undergroundFix = (String(localized: "portes ouvertes à \(LigneFormat.shortName(stop.name))"), Date())
-            boardedLegs.insert(leg.id)
-            // Déjà à l'heure (capteurs, Wi-Fi) : rien à recaler.
-            let arrivalGap = abs(stop.arrival.timeIntervalSince(open.addingTimeInterval(-3)))
-            let departureGap = abs(stop.departure.timeIntervalSince(close.addingTimeInterval(3)))
-            guard (k > 0 && arrivalGap > 20) || departureGap > 20 else { continue }
-            let updated = journey.doorCycle(legIndex: index, stopIndex: k, open: open, close: close)
-            guard updated != journey else { continue }
-            TripJournal.shared.log("portes → recalage à quai à \(stop.name)")
-            observer.sync(legID: leg.id, stopIndex: k, departedAt: close.addingTimeInterval(3))
-            journey = updated
-            update()
-            needsSync = true
-        }
-    }
-
-    /// Pourquoi ne pas croire un cycle de portes vu au baromètre à la station `k` (nil : on le croit), pour le journal.
-    private func doorCycleDoubt(open: Date, close: Date, stop k: Int, leg: Leg) -> String? {
-        let doubt = DoorCycleDoubt.check(open: open, close: close, stop: k, legID: leg.id, anchor: anchor,
-                                         motion: recentMotion, gpsMovingAt: gpsMovingAt)
-        switch doubt {
-        case .behindAnchor(let stop)?:
-            let name = leg.stops.indices.contains(stop) ? leg.stops[stop].name : String(stop)
-            return "en arrière de \(name)"
-        case .lateAtAnchor?: return "ouvertes bien après l'arrivée à \(leg.stops[k].name)"
-        case .sensorsMoving?: return "les capteurs sentaient la rame rouler"
-        case .gpsMoving?: return "le GPS voyait la rame rouler"
-        case nil: return nil
         }
     }
 
@@ -1082,6 +1093,8 @@ final class GuidanceSession: Identifiable {
             manualStationUndo = (journey, leg.id, Date())
         }
         observer.sync(legID: leg.id, stopIndex: k, departedAt: nil, dockedAt: now)
+        // À quai maintenant : les capteurs guettent le départ à partir de là.
+        motion.assume(.stopped, since: Date())
         stationFixes.set(station: k, legID: leg.id, at: now)
         // Le voyageur sait où il est : ce repère remplace les autres, même en arrière.
         anchor = RideAnchor(legID: leg.id, stop: k, at: now)
@@ -1582,19 +1595,22 @@ final class GuidanceSession: Identifiable {
             if Realtime.passage(of: current, at: last, in: arrivals) != nil {
                 realtimeTracked.insert(current.id)
             } else if realtimeTracked.contains(current.id), Realtime.hasPassed(current, stopIndex: last, in: arrivals, now: now) {
-                // Notre rame n'est plus annoncée : elle est arrivée (sous terre, sans GPS ni capteurs sûrs). Sauf si un
-                // GPS précis la voit encore nettement avant l'arrêt (bus retiré des annonces en chemin) : on y reste.
-                if !isDemo, location.hasGPSSpeed, let fix = gpsFix,
-                   let eta = gpsEarliestArrival(current, fix: fix, speed: location.speed ?? 0), eta > now.addingTimeInterval(20) {
-                    TripJournal.shared.log("temps réel : rame plus annoncée, mais le GPS la voit avant l'arrêt (au plus tôt \(TripJournal.time(eta)))")
-                    return
-                }
-                alight(legIndex: index, at: now)
+                // Notre rame n'est plus annoncée : ce n'est pas une preuve qu'on est arrivé (c'était peut-être une autre
+                // rame, ou une annonce retirée). La fin de la section vient d'un arrêt vu, des pas après l'arrêt, du GPS,
+                // du passe ou du bouton.
+                TripJournal.shared.log("temps réel : rame plus annoncée à la descente (rien d'autre ne l'a vue arriver)")
                 return
             }
             correction = Realtime.delta(of: current, at: last, in: arrivals)
         }
         guard let delta = correction, abs(delta) >= 30 else { return }
+        // Le temps réel ne clôt jamais la section : une avance qui la ferait arriver dans moins de 30 s (ou déjà) vient
+        // souvent d'une autre rame. Métro 5, 08/12 : « −71 s, rame la plus proche », trajet clos une minute avant
+        // Austerlitz.
+        if delta < 0, current.stops[last].arrival.addingTimeInterval(delta) < now.addingTimeInterval(30) {
+            TripJournal.shared.log("temps réel à la descente : \(Int(delta)) s ignoré (la rame arriverait dans moins de 30 s)")
+            return
+        }
         TripJournal.shared.log("temps réel à la descente : \(Int(delta)) s\(frequent ? " (rame la plus proche)" : "")")
         let nextStop = current.stops.firstIndex { $0.arrival > now } ?? last
         // Avec les capteurs, l'arrêt suivant suit la rame elle-même ; le temps réel recale la suite.

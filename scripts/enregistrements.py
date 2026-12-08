@@ -13,8 +13,12 @@ Usage :
       Résumé et mesure des erreurs de l'app (retard à détecter l'arrêt à quai et le départ, erreur de position à
       quai, prochain arrêt affiché) pour chaque enregistrement trouvé sous DOSSIER.
   python3 scripts/enregistrements.py extrait DOSSIER_ENREGISTREMENT SORTIE.txt
-      Extrait anonyme, pour les tests du dépôt public : seulement la partie du trajet sur la ligne (de la montée à la
-      descente), le temps repart de zéro, sans date ni heure, sans journal ni note.
+      Extrait de la partie du trajet sur la ligne (de la montée à la descente), le temps repart de zéro, sans date ni
+      heure, sans journal ni note. Il garde les gares et les positions GPS : il ne va pas dans le dépôt public.
+  python3 scripts/enregistrements.py capteurs DOSSIER SORTIE.json
+      Extraits anonymes pour rejouer le détecteur d'arrêts et de départs (tests de LigneCore) : chaque arrêt et les
+      plus longues marches, réduits à des grandeurs calculées par demi-seconde (vibration, poussée en repère fixe),
+      vitesse GPS sans position, pression relative, pas et repères du voyageur. Ni gare, ni position, ni heure.
 
 Récupérer les enregistrements du serveur (le dépôt est public : ils ne sortent que chiffrés) :
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out cle-privee.pem   # gardée hors du dépôt
@@ -162,6 +166,75 @@ def next_stop_id(header, station_id):
     return None
 
 
+def leg_ending_at(header, station_id):
+    """L'index de la section qui finit à `station_id` (l'arrêt où l'on descend), sinon None."""
+    for index, leg in enumerate(header.get("trajet", [])):
+        stops = leg.get("arrets") or []
+        if stops and stops[-1].get("id") == station_id:
+            return index
+    return None
+
+
+def left_leg(state, index):
+    """L'app a fini la section `index` : trajet arrivé, ou section suivante."""
+    section = state.get("section")
+    return state.get("phase") == "arrived" or (isinstance(section, int) and section > index)
+
+
+def app_ends(recording):
+    """Quand l'app a cru le trajet fini : ses repères « app-arrivee », et son dernier état si l'enregistrement continue
+    après (le guidage s'est arrêté avant le voyageur)."""
+    ends = [t for t, label in recording["l"] if label.get("k") == "app-arrivee"]
+    states = recording["e"]
+    if states and any(t > states[-1][0] + 5 for t, _ in recording["l"]):
+        ends.append(states[-1][0])
+    return ends
+
+
+# Longueur d'une rame (m) et place de la voiture où l'on est, en fraction de rame depuis le milieu : PRIM place l'arrêt
+# vers le milieu du quai ; en tête, on s'arrête ~0,4 rame après lui, en queue ~0,4 rame avant (RER C : +90 m, -85 m).
+TRAIN_LENGTH = {"rer": 225.0, "train": 225.0, "metro": 90.0, "tram": 45.0}
+CAR_PLACE = {"tete": 0.4, "queue": -0.4}
+
+
+def setup_at(recording, t):
+    """Le réglage du voyageur (voiture, téléphone…) en vigueur à `t` : celui de l'en-tête, mis à jour par les repères."""
+    setup = dict(recording["header"].get("setup", {}))
+    for ts, label in recording["l"]:
+        if ts > t:
+            break
+        setup.update(label.get("setup") or {})
+    return setup
+
+
+def track_offset(header, station_id, position):
+    """La position (lat, lon) par rapport à l'arrêt `station_id`, en mètres : le long de la voie (+ vers l'avant, de
+    l'arrêt d'avant vers celui d'après) et en travers ; avec la place attendue de la voiture le long de la voie (0 sans
+    voiture connue). None sans arrêts voisins placés."""
+    for leg in header.get("trajet", []):
+        stops = [stop for stop in leg.get("arrets") or [] if stop.get("lat") is not None]
+        ids = [stop.get("id") for stop in stops]
+        if station_id not in ids or len(stops) < 2:
+            continue
+        k = ids.index(station_id)
+        origin = stops[k]
+        before, after = stops[max(0, k - 1)], stops[min(len(stops) - 1, k + 1)]
+
+        def local(lat, lon):
+            return (math.radians(lon - origin["lon"]) * 6371000 * math.cos(math.radians(origin["lat"])),
+                    math.radians(lat - origin["lat"]) * 6371000)
+
+        (x1, y1), (x2, y2) = local(before["lat"], before["lon"]), local(after["lat"], after["lon"])
+        norm = math.hypot(x2 - x1, y2 - y1)
+        if norm < 1:
+            return None
+        ux, uy = (x2 - x1) / norm, (y2 - y1) / norm
+        px, py = local(position[0], position[1])
+        mode = (leg.get("ligne") or {}).get("mode")
+        return px * ux + py * uy, abs(px * uy - py * ux), TRAIN_LENGTH.get(mode, 90.0)
+    return None
+
+
 def truth_timeline(recording):
     """La vérité terrain après chaque repère : (t, état, dernière gare)."""
     timeline = []
@@ -181,6 +254,11 @@ def truth_at(timeline, t):
         else:
             break
     return current
+
+
+def percentile90(values):
+    ordered = sorted(values)
+    return ordered[int(len(ordered) * 0.9) - 1 if len(ordered) >= 10 else -1]
 
 
 def fmt(value, digits=0, unit=""):
@@ -248,8 +326,9 @@ def evaluate(recording):
     states = recording["e"]
     stops = stops_by_id(header)
     labels = recording["l"]
-    result = {"quais": [], "departs": [], "passes": [], "erreurs": [], "positionAQuai": [],
+    result = {"quais": [], "departs": [], "passes": [], "erreurs": [], "positionAQuai": [], "placeAQuai": [],
               "prochain": {"bon": 0, "faux": 0}, "fauxQuais": 0}
+    ends = app_ends(recording)
 
     for t, label in labels:
         kind = label.get("k")
@@ -257,8 +336,18 @@ def evaluate(recording):
         name = (label.get("gare") or {}).get("nom", station)
         if kind == "quai" and station:
             # L'app passe « à quai à cette gare » : avec quel retard (ou quelle avance) sur le voyageur ?
-            delay = change_delay(states, t, lambda state, key=f"docked-{station}": state.get("quai") == key)
-            result["quais"].append({"t": t, "gare": name, "retard": delay})
+            key = f"docked-{station}"
+            ending = leg_ending_at(header, station)
+            if ending is None:
+                delay = change_delay(states, t, lambda state, key=key: state.get("quai") == key)
+            else:
+                # Arrêt où l'on descend : l'app y finit la section (suite du trajet, ou trajet fini, parfois trop tôt)
+                # au lieu d'y dire « à quai ». Le premier des deux compte.
+                delay = change_delay(states, t, lambda state, key=key, ending=ending: state.get("quai") == key
+                                     or left_leg(state, ending), before=180)
+                found = [d for d in [delay] + [end - t for end in ends if -180 <= end - t <= 120] if d is not None]
+                delay = min(found) if found else None
+            result["quais"].append({"t": t, "gare": name, "retard": delay, "descente": ending is not None})
         elif kind in ("depart", "repart-voie"):
             # Les capteurs passent « en marche », l'affichage quitte le quai.
             sensors = change_delay(states, t, lambda state: state.get("capteurs") == "moving", before=30, after=30)
@@ -283,6 +372,14 @@ def evaluate(recording):
             stop = stops[truth[2]]
             if stop.get("lat") is not None:
                 result["positionAQuai"].append(distance(state["pos"], (stop["lat"], stop["lon"])))
+                # L'écart au point de l'arrêt mesure surtout la voiture où l'on est : la position se juge par rapport à
+                # la place de cette voiture le long du quai.
+                offset = track_offset(header, truth[2], state["pos"])
+                if offset is not None:
+                    along, across, length = offset
+                    expected = CAR_PLACE.get(setup_at(recording, ts).get("voiture"), 0.0) * length
+                    result["placeAQuai"].append({"leLong": along, "travers": across, "attendu": expected,
+                                                 "ecart": math.hypot(along - expected, across)})
         if truth[1] == "en-marche" and since >= 5:
             if str(state.get("quai", "")).startswith("docked"):
                 result["fauxQuais"] += 1
@@ -325,7 +422,8 @@ def report(folder, recording):
         lines.append("|---|---|---|")
         for item in scores["quais"]:
             lines.append(f"| {fmt(item['t'])} s | {item['gare']} | "
-                         + ("jamais détecté" if item["retard"] is None else f"{item['retard']:+.0f} s") + " |")
+                         + ("jamais détecté" if item["retard"] is None else f"{item['retard']:+.0f} s")
+                         + (" (arrêt de descente : fin de section)" if item.get("descente") else "") + " |")
         if delays:
             lines.append("")
             lines.append(f"Médiane {statistics.median(delays):+.0f} s, pire {max(delays, key=abs):+.0f} s, "
@@ -352,13 +450,20 @@ def report(folder, recording):
         lines.append(f"{wrong} sur {len(scores['passes'])} cru(s) à l'arrêt à tort.")
         lines.append("")
     positions = scores["positionAQuai"]
+    places = scores["placeAQuai"]
     good, bad = scores["prochain"]["bon"], scores["prochain"]["faux"]
     lines.append("### Position et prochain arrêt")
     lines.append("")
+    if places:
+        gaps_to_car = [item["ecart"] for item in places]
+        lines.append(f"- Position affichée pendant les arrêts à quai : à {statistics.median(gaps_to_car):.0f} m de la place "
+                     f"attendue de la voiture (médiane, 90 % sous {percentile90(gaps_to_car):.0f} m, {len(places)} états) ; "
+                     f"le long de la voie {statistics.median(item['leLong'] for item in places):+.0f} m du point de "
+                     f"l'arrêt, pour {statistics.median(item['attendu'] for item in places):+.0f} m attendus (tête "
+                     f"+0,4 rame, queue -0,4)")
     if positions:
-        lines.append(f"- Position affichée pendant les arrêts à quai : écart médian {statistics.median(positions):.0f} m, "
-                     f"90 % sous {sorted(positions)[int(len(positions) * 0.9) - 1 if len(positions) >= 10 else -1]:.0f} m "
-                     f"({len(positions)} états)")
+        lines.append(f"- Distance brute au point de l'arrêt (la voiture où l'on est en fait l'essentiel) : médiane "
+                     f"{statistics.median(positions):.0f} m, 90 % sous {percentile90(positions):.0f} m ({len(positions)} états)")
     else:
         lines.append("- Position à quai : rien à comparer")
     lines.append(f"- Prochain arrêt affiché en marche : {good} juste(s), {bad} faux"
@@ -434,10 +539,147 @@ def extract(recording, margin=30.0):
     return "\n".join(out) + "\n"
 
 
+# MARK: - Extraits des capteurs (tests du détecteur d'arrêts et de départs)
+
+GRAVITY = 9.81
+STATES = ("a-quai", "en-marche", "arret-voie")
+
+
+def world(vector, roll, pitch, yaw):
+    """Un vecteur du repère de l'iPhone dans le repère à verticale fixe de CoreMotion : Rz(lacet)·Rx(tangage)·Ry(roulis)
+    (la gravité y pointe vers (0, 0, −1)). Même calcul que MotionFrame.world dans LigneCore."""
+    x, y, z = vector
+    cr, sr, cp, sp, cy, sy = math.cos(roll), math.sin(roll), math.cos(pitch), math.sin(pitch), math.cos(yaw), math.sin(yaw)
+    x, y, z = cr * x + sr * z, y, -sr * x + cr * z
+    x, y, z = x, cp * y - sp * z, sp * y + cp * z
+    return cy * x - sy * y, sy * x + cy * y, z
+
+
+def angle(a, b):
+    na, nb = math.sqrt(sum(c * c for c in a)), math.sqrt(sum(c * c for c in b))
+    if na == 0 or nb == 0:
+        return 0.0
+    return math.degrees(math.acos(max(-1.0, min(1.0, sum(p * q for p, q in zip(a, b)) / (na * nb)))))
+
+
+def motion_blocks(recording, size=0.5):
+    """Les demi-secondes de mesures, résumées comme dans l'app (TrainMotionDetector) : (fin, vibration moyenne, crête,
+    rotation, basculement en degrés, poussée x, poussée y). La poussée est l'accélération horizontale moyenne en repère
+    fixe (m/s²) ; l'attitude la plus récente (5 Hz) sert pour chaque mesure."""
+    attitudes = recording["o"]
+    blocks, current, start, k = [], [], None, -1
+    attitude = None
+    for t, values in recording["m"]:
+        if len(values) < 6 or None in values[:6]:
+            continue
+        while k + 1 < len(attitudes) and attitudes[k + 1][0] <= t:
+            k += 1
+        if k >= 0 and len(attitudes[k][1]) >= 6 and None not in attitudes[k][1][:6]:
+            attitude = attitudes[k][1]
+        elif attitude is None and attitudes and None not in attitudes[0][1][:6]:
+            attitude = attitudes[0][1]
+        if attitude is None:
+            continue
+        a = [values[0] * GRAVITY, values[1] * GRAVITY, values[2] * GRAVITY]
+        wx, wy, _ = world(a, attitude[3], attitude[4], attitude[5])
+        rotation = math.sqrt(values[3] ** 2 + values[4] ** 2 + values[5] ** 2)
+        current.append((t, math.sqrt(sum(c * c for c in a)), wx, wy, rotation, tuple(attitude[:3])))
+        if start is None:
+            start = t
+        if t - start >= size:
+            n = len(current)
+            g0 = current[0][5]
+            blocks.append((t, sum(s[1] for s in current) / n, max(s[1] for s in current), max(s[4] for s in current),
+                           max(angle(g0, s[5]) for s in current), sum(s[2] for s in current) / n, sum(s[3] for s in current) / n))
+            start, current = t, []
+    return blocks
+
+
+def truth_states(recording):
+    """Les états vrais (début, fin, état) d'après les repères du voyageur ; le dernier dure jusqu'à la fin."""
+    marks = [(t, label["verite"]) for t, label in recording["l"]
+             if label.get("verite") in STATES and label.get("k") not in ("place", "app-arrivee")]
+    ends = [t for t, label in recording["l"] if label.get("k") == "fin"]
+    stop = ends[-1] if ends else duration(recording)
+    return [(t, marks[i + 1][0] if i + 1 < len(marks) else max(stop, t), state) for i, (t, state) in enumerate(marks)]
+
+
+def sensor_excerpts(recording, before=30.0, after=25.0, longest_run=120.0, longest_stop=120.0):
+    """Extraits anonymes pour rejouer le détecteur : chaque arrêt (de 30 s avant à 25 s après le départ), et les deux plus
+    longues marches (120 s au plus). Rien que des grandeurs calculées : pas de position, de cap, de gare, de date ni
+    d'heure, pression relative au début de l'extrait ; le temps de chaque extrait part de zéro."""
+    header = recording["header"]
+    setup = header.get("setup", {})
+    mode = next(((leg.get("ligne") or {}).get("mode") for leg in header.get("trajet", []) if (leg.get("ligne") or {}).get("mode")), None)
+    blocks = motion_blocks(recording)
+    states = truth_states(recording)
+    fixes = []
+    previous = None
+    for t, v in recording["g"]:
+        if len(v) < 7 or v[2] is None or v[3] is None:
+            continue
+        # Position figée : la même qu'avant, sans vitesse ni cap (iOS ressert la dernière).
+        frozen = previous is not None and v[0] == previous[0] and v[1] == previous[1] and v[3] <= 0.05 and (v[5] is None or v[5] < 0)
+        previous = v
+        if v[2] <= 65 and v[3] >= 0:
+            fixes.append((t, v[3], frozen))
+    steps, last = [], None
+    for t, v in recording["s"]:
+        if v and v[0] is not None:
+            if last is not None and v[0] > last:
+                steps.append(t)
+            last = v[0]
+    windows = []
+    for i, (begin, end, state) in enumerate(states):
+        if state == "en-marche" or end - begin > longest_stop or i == 0:
+            continue
+        nxt = states[i + 1] if i + 1 < len(states) else None
+        windows.append((begin - before, (nxt[0] + after) if nxt else end))
+    runs = sorted(((end - begin, begin, end) for begin, end, state in states if state == "en-marche" and end - begin >= 100), reverse=True)
+    for length, begin, end in runs[:2]:
+        middle = (begin + end) / 2
+        half = min(longest_run, length - 70) / 2
+        windows.append((middle - half, middle + half))
+    out = []
+    for begin, end in sorted(windows):
+        # État de la rame au début de l'extrait (le détecteur part de là).
+        phase = next(("moving" if state == "en-marche" else "stopped" for b, e, state in states if b <= begin < e), "unknown")
+        chunk = [b for b in blocks if begin <= b[0] <= end]
+        if len(chunk) < 40:
+            continue
+        t0 = chunk[0][0] - 0.5
+        pressure = [(t, v[0]) for t, v in recording["p"] if begin <= t <= end and v and v[0] is not None]
+        base = pressure[0][1] if pressure else 0.0
+        out.append({
+            "mode": mode, "voiture": setup.get("voiture"), "telephone": setup.get("telephone"), "posture": setup.get("posture"),
+            "etat": phase,
+            "blocs": [[round(b[0] - t0, 2), round(b[1], 3), round(b[2], 2), round(b[3], 2), round(b[4], 1), round(b[5], 3), round(b[6], 3)]
+                      for b in chunk],
+            "pression": [[round(t - t0, 2), round(v - base, 4)] for t, v in pressure],
+            "gps": [[round(t - t0, 2), round(speed, 1), 1 if frozen else 0] for t, speed, frozen in fixes if begin <= t <= end],
+            "pas": [round(t - t0, 2) for t in steps if begin <= t <= end],
+            "verite": [[round(max(b, begin) - t0, 2), state] for b, e, state in states if e > begin and b <= end],
+        })
+    return out
+
+
 def main(argv):
-    if len(argv) < 3 or argv[1] not in ("lire", "extrait"):
+    if len(argv) < 3 or argv[1] not in ("lire", "extrait", "capteurs"):
         print(__doc__)
         return 2
+    if argv[1] == "capteurs":
+        if len(argv) < 4:
+            print(__doc__)
+            return 2
+        excerpts = []
+        for folder in find_recordings(argv[2]):
+            excerpts += sensor_excerpts(parse(read_text(folder)))
+        # L'ordre des trajets et des extraits ne dit rien non plus : regroupés par mode, sans identifiant.
+        excerpts.sort(key=lambda e: (e["mode"] or "", e["voiture"] or "", len(e["blocs"])))
+        text = json.dumps({"version": 1, "extraits": excerpts}, ensure_ascii=False, separators=(",", ":"))
+        Path(argv[3]).write_text(text + "\n", encoding="utf-8")
+        print(f"{len(excerpts)} extrait(s) anonyme(s) écrit(s) dans {argv[3]}")
+        return 0
     if argv[1] == "lire":
         recordings = find_recordings(argv[2])
         if not recordings:

@@ -192,6 +192,68 @@ class RecordingTests(unittest.TestCase):
         self.assertIn("Arrêts passés sans s'arrêter", text)
         self.assertIn("1 sur 1 cru(s) à l'arrêt à tort", text)
 
+    def test_alighting_stop_counts_the_end_of_the_ride_even_too_early(self):
+        # L'app finit le trajet à 160 s (son dernier état, l'enregistrement continue), le voyageur arrive à C à 170 s :
+        # 10 s trop tôt, et non « jamais détecté ».
+        lines = [line for line in self.lines if not (line.startswith("e ") and float(line.split(" ")[1]) > 160)]
+        recording = enregistrements.parse("\n".join(lines) + "\n")
+        scores = enregistrements.evaluate(recording)
+        item = next(item for item in scores["quais"] if item["gare"] == "Gare C")
+        self.assertEqual(item["retard"], -10.0)
+        self.assertTrue(item["descente"])
+        self.assertFalse(next(item for item in scores["quais"] if item["gare"] == "Gare B")["descente"])
+        text = enregistrements.report(self.folder, recording)
+        self.assertIn("Gare C | -10 s (arrêt de descente : fin de section)", text)
+
+    def test_position_at_the_quay_is_judged_against_the_car(self):
+        # Voiture de tête d'un RER : à quai à B, la position affichée est 90 m après le point de l'arrêt (vers C). Ce
+        # n'est pas une erreur de 90 m, c'est la place de la voiture (+0,4 × 225 m).
+        import math
+        a, b, c = STOPS
+        ux = math.radians(c["lon"] - a["lon"]) * math.cos(math.radians(b["lat"]))
+        uy = math.radians(c["lat"] - a["lat"])
+        norm = math.hypot(ux, uy)
+        ahead = (b["lat"] + math.degrees(90 / 6371000 * uy / norm),
+                 b["lon"] + math.degrees(90 / 6371000 * ux / norm / math.cos(math.radians(b["lat"]))))
+
+        def scores_for(car):
+            header = dict(HEADER, setup=dict(HEADER["setup"], voiture=car))
+            lines = ["h " + json.dumps(header), label(80, 0, "quai", "a-quai", "B"), label(100, 1, "depart", "en-marche", "B")]
+            lines += [state(float(t), docked="B", sensors="stopped", position=ahead, next_stop="C") for t in range(81, 100)]
+            return enregistrements.evaluate(enregistrements.parse("\n".join(lines) + "\n"))
+
+        front = scores_for("tete")
+        self.assertAlmostEqual(min(front["positionAQuai"]), 90, delta=2)
+        self.assertTrue(front["placeAQuai"])
+        for item in front["placeAQuai"]:
+            self.assertAlmostEqual(item["leLong"], 90, delta=2)
+            self.assertAlmostEqual(item["attendu"], 90, delta=0.1)
+            self.assertLess(item["ecart"], 3)
+        rear = scores_for("queue")
+        self.assertAlmostEqual(rear["placeAQuai"][0]["ecart"], 180, delta=3)
+        recording = enregistrements.parse("\n".join(["h " + json.dumps(HEADER), label(80, 0, "quai", "a-quai", "B")]
+                                                      + [state(float(t), docked="B", position=ahead) for t in range(81, 99)]) + "\n")
+        text = enregistrements.report(self.folder, recording)
+        self.assertIn("de la place attendue de la voiture", text)
+        self.assertIn("+90 m du point de l'arrêt, pour +90 m attendus", text)
+
+    def test_sensor_excerpts_are_anonymous(self):
+        recording = enregistrements.parse(enregistrements.read_text(self.folder))
+        excerpts = enregistrements.sensor_excerpts(recording)
+        self.assertTrue(excerpts)
+        text = json.dumps(excerpts, ensure_ascii=False)
+        for secret in ("Gare", "2026", "08:1", "chez moi", "secret", HEADER["id"], "RER A", "Marne"):
+            self.assertNotIn(secret, text)
+        for excerpt in excerpts:
+            self.assertEqual(set(excerpt), {"mode", "voiture", "telephone", "posture", "etat", "blocs", "pression", "gps",
+                                            "pas", "verite"})
+            # Vitesse GPS sans position : temps, vitesse, figée.
+            self.assertTrue(all(len(fix) == 3 for fix in excerpt["gps"]))
+            # Le temps de chaque extrait repart de zéro.
+            self.assertLess(excerpt["blocs"][0][0], 1)
+        with_gps = [fix for excerpt in excerpts for fix in excerpt["gps"]]
+        self.assertIn(0.1, [fix[1] for fix in with_gps])
+
     def test_report_mentions_the_measures(self):
         folder = self.folder
         text = enregistrements.report(folder, enregistrements.parse(enregistrements.read_text(folder)))

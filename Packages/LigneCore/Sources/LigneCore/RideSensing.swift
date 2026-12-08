@@ -2,13 +2,10 @@ import Foundation
 
 // Suivre la rame sans GPS (sous terre) avec les capteurs de l'iPhone.
 //
-// Méthode éprouvée (SubwayPS, Stockx, Hecht et Schöning, 2014 ; reprise par l'app Transit,
-// « GO Underground ») : en marche, une rame vibre et secoue sans arrêt dans tous les sens ;
-// à quai, ces petites accélérations retombent presque à zéro. On en déduit « à l'arrêt » ou
-// « en marche », puis on compte les stations en comparant la durée de chaque trajet entre deux
-// arrêts aux horaires (un arrêt trop tôt est un arrêt en pleine voie, à un signal).
-// Seul, l'accéléromètre reconnaît environ 85 % des arrêts ; d'où la fusion avec le temps réel
-// PRIM, le podomètre (on descend : on marche) et le GPS dès qu'il revient.
+// Les capteurs disent « à l'arrêt » ou « en marche » (TrainMotionDetector, TrainMotion.swift : la poussée de la rame
+// au départ, l'à-coup de fin de freinage à l'arrêt) ; on compte ensuite les stations en comparant la durée de
+// chaque trajet entre deux arrêts aux horaires (un arrêt trop tôt est un arrêt en pleine voie, à un signal).
+// D'où la fusion avec le temps réel PRIM, le podomètre (on descend : on marche) et le GPS dès qu'il revient.
 
 // MARK: - Recalage du trajet sur ce qu'on observe
 
@@ -88,251 +85,6 @@ extension Leg {
             stops[k].departure = min(stops[k].departure, time)
         }
         if index > 0, let first = stops.first { departure = min(departure, first.departure) }
-    }
-}
-
-// MARK: - Arrêt ou marche, d'après l'accéléromètre
-
-public enum TrainMotionPhase: String, Equatable, Sendable {
-    case unknown, stopped, moving
-}
-
-public struct TrainMotionEvent: Equatable, Sendable {
-    public enum Kind: String, Equatable, Sendable { case stopped, moving }
-    public var kind: Kind
-    /// Début réel de l'arrêt ou du départ : la détection arrive quelques secondes après.
-    public var at: Date
-    /// Les mesures étaient interrompues depuis cette heure (iPhone en main, marche) : la rame a pu
-    /// partir ou s'arrêter entre-temps sans qu'on le voie ; `at` est alors la reprise des mesures.
-    public var gapStart: Date?
-
-    public init(kind: Kind, at: Date, gapStart: Date? = nil) {
-        self.kind = kind
-        self.at = at
-        self.gapStart = gapStart
-    }
-}
-
-/// Détecte si la rame roule ou est arrêtée à partir de l'accélération de l'iPhone (sans la gravité).
-///
-/// - moyenne glissante sur 2 s de la norme de l'accélération (comme SubwayPS) ;
-/// - à l'arrêt après 5 s sous le seuil, en marche après 6 s au-dessus (hystérésis ±15 %) ;
-/// - seuil de départ 0,2 m/s², puis ajusté au voyage : sur les 10 dernières minutes, les niveaux
-///   forment deux groupes (à quai, en marche) ; le seuil se place entre les deux (méthode d'Otsu).
-///   Les métros sur pneus vibrent moins que les RER, chaque iPhone et chaque poche aussi ;
-/// - quand on manipule l'iPhone ou qu'on marche (grands chocs, rotations, pas), on n'en tire rien.
-///
-/// Une instance n'est pas partagée entre fils d'exécution : l'app la nourrit sur une seule file.
-public final class TrainMotionDetector {
-    public struct Settings: Sendable {
-        public var initialThreshold = 0.2
-        public var minThreshold = 0.06
-        public var maxThreshold = 0.35
-        public var blockDuration: TimeInterval = 0.5
-        public var smoothingBlocks = 4
-        public var stopDuration: TimeInterval = 5
-        public var moveDuration: TimeInterval = 8
-        /// Part des demi-secondes au-dessus du seuil pour parler de marche : une rame qui roule vibre
-        /// sans arrêt ; des voyageurs qui montent, des valises, la ventilation secouent par à-coups.
-        public var movingShare = 0.8
-        /// Au-delà, c'est la main ou un pas, pas la rame.
-        public var handlingPeak = 3.5
-        public var handlingRotation = 1.5
-        /// L'iPhone tenu en main s'incline sans cesse de quelques degrés ; posé ou en poche, même dans
-        /// une rame qui roule, il ne bouge presque pas. Au-delà de cette inclinaison (degrés par
-        /// demi-seconde), les secousses viennent de la main, pas de la rame.
-        public var handlingTilt = 1.5
-        public var walkingLevel = 1.4
-        /// Manipulé (ou en marche) plus longtemps que ça, on ne sait plus si la rame roule ou est à quai.
-        public var gapDuration: TimeInterval = 6
-
-        public init() {}
-    }
-
-    public let settings: Settings
-    public private(set) var phase: TrainMotionPhase = .unknown
-    public private(set) var phaseStart: Date?
-    /// Niveau de vibration lissé (m/s²).
-    public private(set) var level: Double = 0
-    public private(set) var threshold: Double
-    /// L'utilisateur bouge l'iPhone ou marche : les mesures sont ignorées.
-    public private(set) var isUserActive = false
-
-    private var blockStart: Date?
-    private var blockSum = 0.0
-    private var blockCount = 0
-    private var blockPeak = 0.0
-    private var blockRotation = 0.0
-    private var blockGravityStart: (x: Double, y: Double, z: Double)?
-    private var blockTilt = 0.0
-    private var recent: [Double] = []
-    private var lowSince: Date?
-    private var highSince: Date?
-    /// Pour chaque demi-seconde récente (vibrations au-dessus du seuil ?), et leur heure.
-    private var highFlags: [(above: Bool, time: Date)] = []
-    private var userActiveUntil: Date?
-    /// Début de la manipulation en cours, et de l'interruption des mesures qu'elle a causée.
-    private var activeSince: Date?
-    private var gapStart: Date?
-    /// Niveaux récents (logarithme), pour placer le seuil entre le calme et les vibrations.
-    private var history: [Double] = []
-    private var blocksSinceLearning = 0
-    private var events: [TrainMotionEvent] = []
-
-    public init(settings: Settings = Settings()) {
-        self.settings = settings
-        self.threshold = settings.initialThreshold
-    }
-
-    /// Une mesure : norme de l'accélération sans la gravité (m/s²) et vitesse de rotation (rad/s).
-    /// `gravity` : direction de la gravité vue par l'iPhone (sert à voir s'il est tenu en main).
-    public func add(acceleration: Double, rotation: Double = 0, gravity: (x: Double, y: Double, z: Double)? = nil, at time: Date) {
-        if blockStart == nil { blockStart = time }
-        if let gravity {
-            if blockGravityStart == nil { blockGravityStart = gravity }
-            if let start = blockGravityStart {
-                blockTilt = max(blockTilt, Self.angle(start, gravity))
-            }
-        }
-        blockSum += acceleration
-        blockCount += 1
-        blockPeak = max(blockPeak, acceleration)
-        blockRotation = max(blockRotation, rotation)
-        if let start = blockStart, time.timeIntervalSince(start) >= settings.blockDuration {
-            closeBlock(at: time)
-        }
-    }
-
-    /// Le podomètre a compté des pas : on marche, les vibrations ne disent rien de la rame.
-    public func userIsWalking(at time: Date, for duration: TimeInterval = 3) {
-        let until = time.addingTimeInterval(duration)
-        userActiveUntil = max(userActiveUntil ?? until, until)
-    }
-
-    /// Angle (degrés) entre deux directions de la gravité.
-    static func angle(_ a: (x: Double, y: Double, z: Double), _ b: (x: Double, y: Double, z: Double)) -> Double {
-        let na = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
-        let nb = (b.x * b.x + b.y * b.y + b.z * b.z).squareRoot()
-        guard na > 0, nb > 0 else { return 0 }
-        let cosine = max(-1, min(1, (a.x * b.x + a.y * b.y + a.z * b.z) / (na * nb)))
-        return acos(cosine) * 180 / .pi
-    }
-
-    /// Arrêts et départs détectés depuis le dernier appel.
-    public func drainEvents() -> [TrainMotionEvent] {
-        defer { events.removeAll() }
-        return events
-    }
-
-    private func closeBlock(at time: Date) {
-        let mean = blockCount > 0 ? blockSum / Double(blockCount) : 0
-        let peak = blockPeak, rotation = blockRotation, tilt = blockTilt
-        blockGravityStart = nil
-        blockTilt = 0
-        blockStart = time
-        blockSum = 0
-        blockCount = 0
-        blockPeak = 0
-        blockRotation = 0
-
-        recent.append(mean)
-        if recent.count > settings.smoothingBlocks { recent.removeFirst(recent.count - settings.smoothingBlocks) }
-        let smoothed = recent.reduce(0, +) / Double(recent.count)
-        level = smoothed
-
-        if peak > settings.handlingPeak || rotation > settings.handlingRotation || smoothed > settings.walkingLevel {
-            userIsWalking(at: time, for: 2)
-        }
-        if tilt > settings.handlingTilt {
-            // iPhone en main : on attend qu'il soit reposé (3 s) avant de croire aux vibrations.
-            userIsWalking(at: time, for: 3)
-        }
-        isUserActive = (userActiveUntil ?? .distantPast) > time
-        if isUserActive {
-            // Rien de fiable pendant qu'on bouge. Un coup d'œil (quelques secondes) met les compteurs en
-            // pause ; au-delà (voir plus bas), on oublie tout et on recommence à compter après.
-            if activeSince == nil { activeSince = time }
-            // Plusieurs secondes sans mesure : la rame a pu partir ou s'arrêter. L'état d'avant n'est plus
-            // sûr (« à quai » resterait affiché pendant que la rame roule) ; la prochaine décision le dira.
-            if let since = activeSince, time.timeIntervalSince(since) >= settings.gapDuration {
-                lowSince = nil
-                highSince = nil
-                if phase != .unknown {
-                    phase = .unknown
-                    phaseStart = nil
-                    gapStart = since
-                }
-            }
-            return
-        }
-        activeSince = nil
-
-        // Le lissage sur 2 s retarde la détection d'environ 1 s.
-        let lag = settings.blockDuration * Double(settings.smoothingBlocks) / 2
-        let start = time.addingTimeInterval(-lag)
-        if smoothed < threshold * 0.85 {
-            lowSince = lowSince ?? start
-            highSince = nil
-        } else if smoothed > threshold * 1.15 {
-            if highSince == nil {
-                highSince = start
-                highFlags.removeAll()
-            }
-            lowSince = nil
-        }
-        if highSince != nil {
-            highFlags.append((mean > threshold, time))
-            let window = Int(settings.moveDuration / settings.blockDuration)
-            if highFlags.count > window { highFlags.removeFirst(highFlags.count - window) }
-        }
-
-        if phase != .stopped, let since = lowSince, time.timeIntervalSince(since) >= settings.stopDuration {
-            phase = .stopped
-            phaseStart = since
-            events.append(TrainMotionEvent(kind: .stopped, at: since, gapStart: gapStart))
-            gapStart = nil
-        } else if phase != .moving, let since = highSince, time.timeIntervalSince(since) >= settings.moveDuration,
-                  highFlags.count >= Int(settings.moveDuration / settings.blockDuration),
-                  Double(highFlags.filter(\.above).count) >= Double(highFlags.count) * settings.movingShare {
-            // Début des vibrations continues (pas celui des premières secousses).
-            let begin = max(since, (highFlags.first?.time ?? since).addingTimeInterval(-lag))
-            phase = .moving
-            phaseStart = begin
-            events.append(TrainMotionEvent(kind: .moving, at: begin, gapStart: gapStart))
-            gapStart = nil
-        }
-        learn(smoothed)
-    }
-
-    /// Place le seuil entre les deux groupes de niveaux mesurés (calme à quai, vibrations en marche).
-    private func learn(_ value: Double) {
-        history.append(log(max(0.005, value)))
-        if history.count > 1200 { history.removeFirst(history.count - 1200) }
-        blocksSinceLearning += 1
-        guard blocksSinceLearning >= 20, history.count >= 60 else { return }
-        blocksSinceLearning = 0
-        if let split = Self.otsu(history) {
-            threshold = min(settings.maxThreshold, max(settings.minThreshold, split))
-        }
-    }
-
-    /// Seuil d'Otsu sur les logarithmes : `nil` si les niveaux ne forment pas deux groupes nets.
-    static func otsu(_ values: [Double]) -> Double? {
-        let sorted = values.sorted()
-        let n = Double(sorted.count)
-        let total = sorted.reduce(0, +)
-        var below = 0.0
-        var best: (score: Double, low: Double, high: Double, share: Double)?
-        for i in 0..<(sorted.count - 1) {
-            below += sorted[i]
-            let w0 = Double(i + 1) / n
-            let m0 = below / Double(i + 1)
-            let m1 = (total - below) / (n - Double(i + 1))
-            let score = w0 * (1 - w0) * (m1 - m0) * (m1 - m0)
-            if best == nil || score > best!.score { best = (score, m0, m1, w0) }
-        }
-        guard let best, best.share >= 0.15, best.share <= 0.85, best.high - best.low >= log(2.5) else { return nil }
-        return exp((best.low + best.high) / 2)
     }
 }
 
@@ -678,7 +430,11 @@ public enum Alighting {
         // mesurée sur la droite (plus courte que la voie), donne encore une arrivée « au plus tôt ».
         guard let fit = PolylineMath.fit(position, onto: track, cumulative: cum), fit.fits(max(80, accuracy + 30)) else { return nil }
         let along = fit.along
-        let remaining = PolylineMath.project(stop, onto: track, cumulative: cum) - along
+        // PRIM place l'arrêt vers le milieu du quai ; en queue de rame, on s'arrête jusqu'à 0,4 longueur de rame avant
+        // (RER C, 08/12 : voiture de tête 90 m après le point de l'arrêt, voiture de queue 85 m avant). Au plus tôt,
+        // c'est la queue qui compte.
+        let rear = 0.4 * (leg.line?.mode ?? .other).platformLength
+        let remaining = PolylineMath.project(stop, onto: track, cumulative: cum) - along - rear
         guard remaining > 40 else { return nil }
         let a = max(0.5, (leg.line?.mode ?? .other).typicalAcceleration)
         return now.addingTimeInterval(remaining / speed + speed / (2 * a))
@@ -715,23 +471,26 @@ public enum Alighting {
         }
     }
 
-    /// On marche alors que la rame est à quai à l'arrêt de descente
-    /// (ou arrêtée tout près de l'heure d'arrivée) : on est descendu.
+    /// Des pas après un arrêt vu : la rame est à quai à l'arrêt de descente (ou arrêtée tout près de l'heure
+    /// d'arrivée), on marche, on est descendu.
     ///
-    /// Pendant qu'on marche, l'accéléromètre ne dit plus rien de la rame (on se lève souvent avant
-    /// l'arrêt) : une marche d'au moins 12 s à l'heure d'arrivée suffit alors.
+    /// Sans arrêt vu (rame en marche, ou plus mesurée pendant qu'on marche), il faut une vraie marche : on se lève et
+    /// on va vers les portes avant l'arrêt. Métro 5, 08/12 : trajet clos 15 s avant le terminus, rame encore en marche.
     public static func byWalking(leg: Leg, dockedStop: Int?, motion: TrainMotionPhase, walkingFor: TimeInterval = 0, now: Date) -> Bool {
         guard leg.kind == .transit, leg.stops.count >= 2 else { return false }
         let last = leg.stops.count - 1
         if dockedStop == last { return true }
         if let docked = dockedStop, docked < last - 1 { return false }
         let arrival = leg.stops[last].arrival
-        if motion == .moving {
-            return walkingFor >= 12 && now >= arrival.addingTimeInterval(-45)
+        if motion == .stopped {
+            let window: TimeInterval = dockedStop == last - 1 ? 60 : 150
+            return now >= arrival.addingTimeInterval(-window)
         }
-        let window: TimeInterval = dockedStop == last - 1 ? 60 : 150
-        return now >= arrival.addingTimeInterval(-window)
+        return walkingFor >= walkOff && now >= arrival.addingTimeInterval(-60)
     }
+
+    /// Marche continue qui dit, sans arrêt vu, qu'on est descendu : aller vers les portes prend moins de temps.
+    public static let walkOff: TimeInterval = 20
 }
 
 // MARK: - Station repérée par le Wi-Fi ou les antennes
