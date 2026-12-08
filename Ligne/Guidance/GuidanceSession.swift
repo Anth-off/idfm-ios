@@ -420,6 +420,9 @@ final class GuidanceSession: Identifiable {
     func stop(record: Bool = true, strict: Bool = false) {
         isStopped = true
         TripJournal.shared.log("fin du guidage")
+        #if OUTILS || DEBUG
+        RideRecorder.shared.guidanceEnded()
+        #endif
         if record && !finished { recordTrip(strict: strict) }
         TripJournal.shared.stop()
         cancelStartReminder()
@@ -532,6 +535,14 @@ final class GuidanceSession: Identifiable {
 
     /// Calcul léger, 5 fois par seconde : capteurs, position et état de la rame affichés.
     private func updateMotion() {
+        updateLiveState()
+        #if OUTILS || DEBUG
+        // Enregistreur de trajets (version de test) : ce que croit l'app, une fois par seconde ou à chaque changement.
+        recordState()
+        #endif
+    }
+
+    private func updateLiveState() {
         processSensors()
         processStationFix()
         processDoors()
@@ -1399,15 +1410,27 @@ final class GuidanceSession: Identifiable {
             recordTrip()
             loop?.cancel()
             motionLoop?.cancel()
-            if !isDemo {
-                location.stopGuidance()
-                motion.stop()
-            }
+            if !isDemo { stopSensorsAtArrival() }
             await activity.end(state: activityState, dismissAfter: 300)
             await NotificationService.shared.cancel(prefix: TripAlerts.alightPrefix)
             await pushShare(status: .arrived)
             ActiveTripStore.clear()
         }
+    }
+
+    /// À l'arrivée : plus de localisation ni de capteurs. (Version de test : l'enregistreur de trajets les garde jusqu'à
+    /// sa fin, 10 minutes au plus, pour noter la vraie arrivée si l'app l'annonce trop tôt.)
+    private func stopSensorsAtArrival() {
+        #if OUTILS || DEBUG
+        if RideRecorder.shared.holdSensorsAtArrival(release: { [weak self] in self?.releaseSensors() }) { return }
+        #endif
+        releaseSensors()
+    }
+
+    private func releaseSensors() {
+        guard !isDemo else { return }
+        location.stopGuidance()
+        motion.stop()
     }
 
     /// Remplace le trajet suivi (retard, nouvel itinéraire) et remet tout à jour.
@@ -2226,3 +2249,62 @@ extension TripClock {
         realStart.addingTimeInterval(tripDate.timeIntervalSince(tripStart) / speed)
     }
 }
+
+#if OUTILS || DEBUG
+// MARK: - Enregistreur de trajets (version de test)
+
+extension GuidanceSession {
+    /// Une fois par seconde, ou dès que l'essentiel change (phase, section, prochain arrêt, à quai, capteurs, vue).
+    fileprivate func recordState() {
+        let recorder = RideRecorder.shared
+        guard recorder.isRecording else { return }
+        let p = progress
+        let view = rideView.map { "\($0)" } ?? "-"
+        let key = "\(p.phase.rawValue)|\(p.legIndex ?? -1)|\(p.nextStop?.id ?? "-")|\(stopState.key)|\(motion.phase.rawValue)|\(view)|\(liveIsEstimated)"
+        recorder.noteState(key: key) { recordingState() }
+    }
+
+    /// Ce que croit l'app à cet instant : phase, section, prochain arrêt, position affichée, état à quai, capteurs, GPS.
+    func recordingState() -> [String: Any] {
+        let p = progress
+        let current = now
+        var state: [String: Any] = [
+            "phase": p.phase.rawValue,
+            "est": liveIsEstimated,
+            "posEst": p.positionIsEstimated,
+            "quai": stopState.key,
+            "frac": RecordingJSON.number(p.legFraction, 4),
+            "fracTrajet": RecordingJSON.number(p.journeyFraction, 4),
+            "reste": RecordingJSON.number(p.remaining, 0),
+            "capteurs": motion.phase.rawValue,
+            "niveau": RecordingJSON.number(motion.level, 4),
+            "seuil": RecordingJSON.number(motion.threshold, 4),
+            "enMain": motion.isUserActive,
+            "marche": motion.isWalking(),
+            "gpsPerdu": gpsSignalLost,
+            "gpsVeille": location.isSavingPower,
+        ]
+        if let index = p.legIndex { state["section"] = index }
+        if let leg = p.leg, let line = leg.line { state["ligne"] = line.code }
+        if let next = p.nextStop {
+            state["prochain"] = next.id
+            state["prochainNom"] = next.name
+            state["prochainDans"] = RecordingJSON.number(next.arrival.timeIntervalSince(current), 0)
+        }
+        if let left = p.stopsRemaining { state["arretsRestants"] = left }
+        if let position = livePosition {
+            state["pos"] = [RecordingJSON.number(position.latitude, 6), RecordingJSON.number(position.longitude, 6)]
+        }
+        if let speed = liveSpeed { state["vitesse"] = RecordingJSON.number(speed, 1) }
+        if let fix = gpsFix {
+            state["gps"] = [RecordingJSON.number(fix.coordinate.latitude, 6), RecordingJSON.number(fix.coordinate.longitude, 6),
+                            RecordingJSON.number(fix.accuracy, 0)]
+        }
+        if let accuracy = gpsAccuracy { state["gpsPrecision"] = RecordingJSON.number(accuracy, 0) }
+        if let pressure = motion.pressure { state["hPa"] = RecordingJSON.number(pressure, 3) }
+        if let view = rideView { state["vue"] = "\(view)" }
+        if let fix = undergroundFix { state["sousTerre"] = fix.text }
+        return state
+    }
+}
+#endif

@@ -206,10 +206,15 @@ struct SettingsView: View {
                 } label: {
                     Label("Statistiques de l'app", systemImage: "chart.xyaxis.line")
                 }
+                NavigationLink {
+                    RecordingsListView()
+                } label: {
+                    Label("Enregistrements de trajets", systemImage: "record.circle")
+                }
             } header: {
                 Text("Outils de test")
             } footer: {
-                Text("Combien de personnes utilisent l'app, combien de temps, ce qu'elles consultent. Absent de la version App Store.")
+                Text("Statistiques : combien de personnes utilisent l'app, combien de temps, ce qu'elles consultent. Enregistrements : les trajets enregistrés pendant le guidage (bouton rouge), pour régler la localisation. Absents de la version App Store.")
             }
             #endif
 

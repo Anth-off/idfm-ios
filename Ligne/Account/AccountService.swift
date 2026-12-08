@@ -63,6 +63,11 @@ final class AccountService {
         static let deviceToken = "account.deviceToken"
     }
 
+    #if OUTILS || DEBUG
+    /// Le jeton de session, pour l'envoi des enregistrements de trajets (version de test).
+    static var sessionToken: String? { Keychain.read(account: Keys.token) }
+    #endif
+
     private static var ledgerURL: URL {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

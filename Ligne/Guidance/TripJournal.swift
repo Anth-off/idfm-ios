@@ -56,8 +56,11 @@ final class TripJournal {
     /// Une ligne datée (« fix », « capteurs », « portes », « recalage »…).
     func log(_ text: @autoclosure () -> String) {
         #if OUTILS || DEBUG
-        let line = "\(Self.time(Date())) \(text())\n"
+        let message = text()
+        let line = "\(Self.time(Date())) \(message)\n"
         queue.async { self.write(line) }
+        // L'enregistreur de trajets en garde une copie, à sa place dans le temps.
+        RecordingSink.shared.journal(message)
         #endif
     }
 

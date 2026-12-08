@@ -81,6 +81,12 @@ final class MotionService {
         manager.deviceMotionUpdateInterval = 1.0 / 50
         manager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: queue) { [weak self] motion, _ in
             guard let self, let motion else { return }
+            #if OUTILS || DEBUG
+            // Enregistreur de trajets (version de test) : chaque mesure brute, avec le magnétomètre.
+            if RecordingSink.shared.isActive {
+                RecordingSink.shared.motion(motion, magnetometer: self.manager.isMagnetometerActive ? self.manager.magnetometerData : nil)
+            }
+            #endif
             let a = motion.userAcceleration
             let r = motion.rotationRate
             let acceleration = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot() * 9.81
@@ -91,6 +97,9 @@ final class MotionService {
         if CMAltimeter.isRelativeAltitudeAvailable() {
             altimeter.startRelativeAltitudeUpdates(to: queue) { [weak self] data, _ in
                 guard let self, let data else { return }
+                #if OUTILS || DEBUG
+                RecordingSink.shared.pressure(data)
+                #endif
                 let hPa = data.pressure.doubleValue * 10
                 let now = Date()
                 self.doors.add(pressure: hPa, at: now)
@@ -105,6 +114,9 @@ final class MotionService {
         if CMPedometer.isStepCountingAvailable() {
             pedometer.startUpdates(from: Date()) { [weak self] data, _ in
                 guard let self, let data else { return }
+                #if OUTILS || DEBUG
+                RecordingSink.shared.steps(data)
+                #endif
                 let steps = data.numberOfSteps.intValue
                 self.queue.addOperation {
                     guard steps > self.lastStepCount else { return }
@@ -121,6 +133,9 @@ final class MotionService {
         guard isRunning else { return }
         isRunning = false
         manager.stopDeviceMotionUpdates()
+        #if OUTILS || DEBUG
+        manager.stopMagnetometerUpdates()
+        #endif
         pedometer.stopUpdates()
         altimeter.stopRelativeAltitudeUpdates()
         pressure = nil
@@ -169,3 +184,21 @@ final class MotionService {
         }
     }
 }
+
+#if OUTILS || DEBUG
+extension MotionService {
+    var hasMagnetometer: Bool { manager.isMagnetometerAvailable }
+
+    /// Enregistreur de trajets (version de test) : le magnétomètre brut, lu avec chaque mesure à 50 Hz (les moteurs de
+    /// la rame le font bouger quand elle accélère ou freine).
+    func setRecording(_ on: Bool) {
+        guard manager.isMagnetometerAvailable else { return }
+        if on {
+            manager.magnetometerUpdateInterval = 1.0 / 50
+            manager.startMagnetometerUpdates()
+        } else {
+            manager.stopMagnetometerUpdates()
+        }
+    }
+}
+#endif

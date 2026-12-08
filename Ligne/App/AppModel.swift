@@ -129,6 +129,10 @@ final class AppModel {
         self.forceDemo = forceDemo
         self.service = Self.makeService(config: config, forceDemo: forceDemo)
         self.account = AccountService(host: config.accountHost)
+        #if OUTILS || DEBUG
+        // Enregistreur de trajets (version de test) : les tranches laissées par un enregistrement interrompu partent.
+        RecordingStore.shared.configure(host: config.accountHost, appToken: config.proxyToken)
+        #endif
         self.home = Self.load(Place.self, key: Keys.home)
         self.work = Self.load(Place.self, key: Keys.work)
         self.favorites = Self.load([FavoritePlace].self, key: Keys.favorites) ?? []

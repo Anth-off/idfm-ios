@@ -35,9 +35,13 @@ on:
         type: boolean
         default: false
       cle:
-        description: "Clé publique RSA (PEM en base64) qui chiffre les commentaires : le dépôt est public"
+        description: "Clé publique RSA (PEM en base64) qui chiffre les commentaires ou les enregistrements : le dépôt est public"
         type: string
         default: ""
+      enregistrements:
+        description: "Enregistrements de trajets (version de test) seulement : copiés du serveur, analysés, chiffrés avec la clé ci-dessus"
+        type: boolean
+        default: false
       carte:
         description: "Photos de la carte en relief seulement : l'app au simulateur sur les vraies données (jeton Mapbox), en artefact"
         type: boolean
@@ -58,7 +62,7 @@ concurrency:
 jobs:
   relais:
     name: Tests du relais PRIM, du serveur et des scripts
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,16 +76,17 @@ jobs:
       - name: Tests du serveur des comptes
         run: npm test
         working-directory: server
-      - name: Tests des scripts (App Store Connect, clé SSH, captures, contrôle de localisation)
+      - name: Tests des scripts (App Store Connect, clé SSH, captures, contrôle de localisation, enregistrements)
         run: |
           python3 scripts/test_asc.py
           python3 scripts/test_ssh_key.py
           python3 scripts/test_captures.py
           python3 scripts/test_audit_localisation.py
+          python3 scripts/test_enregistrements.py
 
   site:
     name: Site web (types, tests, construction)
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -103,7 +108,7 @@ jobs:
 
   app:
     name: Tests LigneCore et compilation de l'app
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements }}
     runs-on: ${{ inputs.mac || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
@@ -498,3 +503,83 @@ jobs:
       - name: Nettoyer
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc" "$RUNNER_TEMP/commentaires" "$RUNNER_TEMP/commentaires.tgz" "$RUNNER_TEMP/secret.bin" "$VENV"
+
+  # Lancement manuel avec « enregistrements » : les enregistrements de trajets de la version de test (capteurs, GPS,
+  # repères du voyageur), copiés du serveur et analysés (scripts/enregistrements.py). Le dépôt est public : le journal ne
+  # montre que des nombres, et le dossier (tranches et rapport) est chiffré avec la clé publique « cle » (AES-256 +
+  # RSA-OAEP) ; seul le détenteur de la clé privée peut le lire.
+  enregistrements:
+    name: Enregistrements de trajets (chiffrés)
+    if: ${{ inputs.enregistrements }}
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ secrets.HETZNER_HOST }}
+      SSH_USER: ${{ secrets.HETZNER_USER || 'root' }}
+      SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+      DIR: /opt/mon-reseau-idf
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier la clé de chiffrement
+        env:
+          CLE: ${{ inputs.cle }}
+        run: |
+          printf '%s' "$CLE" | base64 -d > "$RUNNER_TEMP/cle.pem"
+          openssl pkey -pubin -in "$RUNNER_TEMP/cle.pem" -noout || { echo "::error::Clé publique invalide : rien n'est lu."; exit 1; }
+
+      - name: Copier les enregistrements du serveur
+        id: copie
+        run: |
+          mkdir -p ~/.ssh
+          python3 scripts/ssh_key.py ~/.ssh/deploiement
+          ssh-keyscan -T 10 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          # Une archive du dossier, sans rien lister dans le journal (les dossiers portent les identifiants des comptes).
+          ssh -i ~/.ssh/deploiement -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$SSH_USER@$HOST" \
+            "cd $DIR && docker compose exec -T api sh -c 'mkdir -p /data/enregistrements && tar -C /data -cf - enregistrements'" \
+            > "$RUNNER_TEMP/enregistrements.tar"
+          tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/enregistrements.tar"
+          rm -f "$RUNNER_TEMP/enregistrements.tar"
+          root="$RUNNER_TEMP/enregistrements"
+          count=$(find "$root" -mindepth 2 -maxdepth 2 -type d | wc -l)
+          parts=$(find "$root" -type f -name '*.z' | wc -l)
+          size=$(du -sk "$root" | cut -f1)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "$count enregistrement(s), $parts tranche(s), $size Ko" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Analyser (rapport dans le dossier chiffré)
+        if: steps.copie.outputs.count != '0'
+        run: |
+          root="$RUNNER_TEMP/enregistrements"
+          # Rien dans le journal : le rapport (gares, heures, réglages du voyageur) part avec le reste, chiffré.
+          if python3 scripts/enregistrements.py lire "$root" "$root/RAPPORT.md" > "$root/analyse.log" 2>&1; then
+            echo "Rapport d'analyse prêt."
+          else
+            echo "::warning::L'analyse a échoué : son journal est dans le dossier chiffré (analyse.log)."
+          fi
+
+      - name: Chiffrer
+        if: steps.copie.outputs.count != '0'
+        run: |
+          cd "$RUNNER_TEMP"
+          tar -czf enregistrements.tgz enregistrements
+          openssl rand 32 > secret.bin
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in enregistrements.tgz -out enregistrements.tgz.enc -pass file:secret.bin
+          openssl pkeyutl -encrypt -pubin -inkey cle.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 \
+            -in secret.bin -out secret.bin.enc
+          mkdir -p chiffre
+          mv enregistrements.tgz.enc secret.bin.enc chiffre/
+          rm -rf enregistrements enregistrements.tgz secret.bin
+
+      - name: Garder les enregistrements chiffrés (artefact)
+        if: steps.copie.outputs.count != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: enregistrements-chiffres
+          path: ${{ runner.temp }}/chiffre
+          retention-days: 3
+
+      - name: Nettoyer
+        if: always()
+        run: |
+          rm -f ~/.ssh/deploiement
+          rm -rf "$RUNNER_TEMP/enregistrements" "$RUNNER_TEMP/enregistrements.tar" "$RUNNER_TEMP/enregistrements.tgz" "$RUNNER_TEMP/secret.bin"

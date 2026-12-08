@@ -237,6 +237,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        #if OUTILS || DEBUG
+        // Enregistreur de trajets (version de test) : toutes les positions reçues, même imprécises.
+        RecordingSink.shared.locations(locations)
+        #endif
         // Garde la plus précise des positions reçues d'un coup.
         if let best = locations.filter({ $0.horizontalAccuracy >= 0 }).min(by: { $0.horizontalAccuracy < $1.horizontalAccuracy }) {
             location = best
@@ -246,11 +250,17 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        #if OUTILS || DEBUG
+        RecordingSink.shared.heading(newHeading)
+        #endif
         guard newHeading.headingAccuracy >= 0 else { return }
         heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        #if OUTILS || DEBUG
+        RecordingSink.shared.app("localisation-erreur \((error as NSError).code)")
+        #endif
         // Une erreur ponctuelle (sous terre, intérieur) n'empêche pas le guidage :
         // la position est alors estimée à partir des horaires.
     }

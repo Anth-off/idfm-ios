@@ -182,6 +182,10 @@ struct RootView: View {
                 model.releaseIfIdle()
                 model.guidance?.refreshNow()
                 resumeVehicleFollow()
+                #if OUTILS || DEBUG
+                // Enregistreur de trajets (version de test) : ce qui n'a pas pu partir repart.
+                RecordingStore.shared.upload()
+                #endif
                 // Le profil se met à jour à chaque retour dans l'app (changements faits sur un autre appareil),
                 // et les alertes du serveur sont relevées.
                 Task {

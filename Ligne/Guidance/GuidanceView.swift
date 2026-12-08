@@ -23,6 +23,8 @@ struct GuidanceView: View {
     @State private var celebrate = false
     #if OUTILS || DEBUG
     @State private var showSensorDetails = false
+    /// Enregistreur de trajets (version de test) : la fenêtre de départ.
+    @State private var showRecordingSetup = false
     #endif
     @State private var showDetail = false
     @State private var suggestionDetail: Journey?
@@ -210,6 +212,9 @@ struct GuidanceView: View {
                         if !usesMapbox {
                             MapCompass(scope: mapScope)
                         }
+                        #if OUTILS || DEBUG
+                        recordButton
+                        #endif
                         safetyButton
                         voiceButton
                         if !following {
@@ -234,6 +239,16 @@ struct GuidanceView: View {
                     .background(frameReader { frame in
                         if screenSize.height > 0 { bottomInset = max(120, screenSize.height - frame.minY + 8) }
                     })
+
+                    #if OUTILS || DEBUG
+                    // Enregistreur de trajets (version de test) : les gros boutons des repères, sous la carte.
+                    if RideRecorder.shared.isRecording {
+                        RecordingPanel(session: session)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 6)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    #endif
 
                     GuidanceSheet(session: session, isExpanded: $sheetExpanded,
                                   onShowTransfer: { showTransfer = true }, onShare: { showShare = true },
@@ -298,6 +313,12 @@ struct GuidanceView: View {
             GuidanceJourneyDetail(session: session)
                 .presentationDragIndicator(.visible)
         }
+        #if OUTILS || DEBUG
+        .sheet(isPresented: $showRecordingSetup) {
+            RecordingSetupSheet(session: session, signedIn: model.account.isSignedIn)
+                .presentationDragIndicator(.visible)
+        }
+        #endif
         .sheet(item: $suggestionDetail) { journey in
             JourneyDetailView(journey: journey, now: session.now)
                 .statistiques("detail_trajet")
@@ -407,6 +428,28 @@ struct GuidanceView: View {
         .buttonStyle(PressableStyle())
         .accessibilityLabel(voice.isEnabled ? String(localized: "Couper les annonces vocales") : String(localized: "Activer les annonces vocales"))
     }
+
+    #if OUTILS || DEBUG
+    /// Version de test : enregistrer ce trajet (capteurs, GPS, décisions de l'app et repères du voyageur), une fois les
+    /// capteurs du guidage démarrés.
+    @ViewBuilder
+    private var recordButton: some View {
+        if !session.isDemo && session.motion.isRunning && !RideRecorder.shared.isRecording {
+            Button {
+                showRecordingSetup = true
+            } label: {
+                Image(systemName: "record.circle")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.blocked)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.surface.opacity(0.94), in: Circle())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel("Enregistrer ce trajet")
+            .transition(.scale.combined(with: .opacity))
+        }
+    }
+    #endif
 
     /// La croix réduit le guidage : on navigue dans l'app, le trajet continue (barre en bas pour revenir).
     /// Une fois arrivé, elle termine le trajet.
