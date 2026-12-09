@@ -54,6 +54,21 @@ Sur le serveur (`ssh root@IP`) : `curl -fsSL https://get.docker.com | sh`, copie
 `/opt/mon-reseau-idf` (`rsync -az server/ root@IP:/opt/mon-reseau-idf/`), créez `.env` d'après `.env.example`, déposez
 la clé Apple dans `secrets/`, puis `docker compose up -d --build`.
 
+### Donner un accès SSH à un agent (IA dans le cloud, autre ordinateur)
+
+Depuis un téléphone, sans rien taper sur le serveur ni montrer de secret :
+
+1. L'agent crée sa propre clé, chez lui : `ssh-keygen -t ed25519 -N "" -f ~/.ssh/agent_ia`, puis donne la ligne de
+   `~/.ssh/agent_ia.pub` (sa clé **publique**, qui commence par `ssh-ed25519` : elle n'est pas secrète). Sa clé privée
+   ne quitte jamais sa machine.
+2. Onglet *Actions* › **CI** › *Run workflow* (sur la branche qui contient ce réglage), champ « Accès SSH d'un agent » :
+   collez cette ligne. Le résumé du lancement montre l'empreinte de la clé ajoutée et celle du serveur.
+3. L'agent se connecte en `root@<adresse IPv4 du serveur>` (console Hetzner) et vérifie, la première fois, que
+   l'empreinte annoncée par le serveur est bien celle du résumé.
+
+C'est un accès complet au serveur, donc aux données des utilisateurs. Pour le retirer : même champ, `retirer` (toutes les
+clés ajoutées ainsi partent, celle de GitHub reste) ; `liste` montre les empreintes sans rien changer.
+
 ### Sauvegardes
 
 La base est un seul fichier dans le volume `donnees`. Le workflow **Serveur** programme une copie cohérente datée

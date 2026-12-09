@@ -46,6 +46,10 @@ on:
         description: "Photos de la carte en relief seulement : l'app au simulateur sur les vraies données (jeton Mapbox), en artefact"
         type: boolean
         default: false
+      acces_ssh:
+        description: "Accès SSH d'un agent au serveur seulement : sa clé publique (« ssh-ed25519 AAAA… ») l'ajoute ; « retirer » enlève toutes les clés d'agents ; « liste » les montre"
+        type: string
+        default: ""
       mac:
         description: "Machine de GitHub pour les tests et la compilation de l'app (si les Mac Apple Silicon sont saturés : un Mac Intel, plus lent)"
         type: choice
@@ -62,7 +66,7 @@ concurrency:
 jobs:
   relais:
     name: Tests du relais PRIM, du serveur et des scripts
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements && !inputs.acces_ssh }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -86,7 +90,7 @@ jobs:
 
   site:
     name: Site web (types, tests, construction)
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements && !inputs.acces_ssh }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -108,7 +112,7 @@ jobs:
 
   app:
     name: Tests LigneCore et compilation de l'app
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements && !inputs.acces_ssh }}
     runs-on: ${{ inputs.mac || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
@@ -583,3 +587,71 @@ jobs:
         run: |
           rm -f ~/.ssh/deploiement
           rm -rf "$RUNNER_TEMP/enregistrements" "$RUNNER_TEMP/enregistrements.tar" "$RUNNER_TEMP/enregistrements.tgz" "$RUNNER_TEMP/secret.bin"
+
+  # Lancement manuel avec « acces_ssh » : donne un accès SSH au serveur à un agent (un agent IA dans le cloud, un autre
+  # ordinateur), sans rien taper sur le serveur. Seule sa clé publique passe par ici (elle n'est pas secrète) : sa clé
+  # privée ne quitte jamais sa machine. Les clés ajoutées portent l'étiquette « agent-ia » : « retirer » les enlève
+  # toutes (la clé de déploiement de ce dépôt reste), « liste » ne change rien. Le dépôt est public : le journal ne
+  # montre que des empreintes, jamais l'adresse du serveur.
+  acces:
+    name: Accès SSH d'un agent
+    if: ${{ inputs.acces_ssh }}
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ secrets.HETZNER_HOST }}
+      SSH_USER: ${{ secrets.HETZNER_USER || 'root' }}
+      SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+      DEMANDE: ${{ inputs.acces_ssh }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lire la demande
+        id: demande
+        run: |
+          demande=$(printf '%s' "$DEMANDE" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+          case "$demande" in
+            retirer|liste) echo "action=$demande" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          # Une seule ligne « type clé [commentaire] », sans options (command=, from=…) : rien d'autre n'est accepté.
+          if [ "$(printf '%s' "$demande" | wc -l)" -ne 0 ] \
+             || ! printf '%s' "$demande" | grep -Eq '^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) AAAA[A-Za-z0-9+/]+={0,3}( [^[:cntrl:]]*)?$'; then
+            echo "::error::Ce n'est pas une clé SSH publique : une seule ligne qui commence par « ssh-ed25519 AAAA »."
+            exit 1
+          fi
+          printf '%s\n' "$demande" | awk '{ print $1 " " $2 " agent-ia" }' > "$RUNNER_TEMP/agent.pub"
+          ssh-keygen -l -f "$RUNNER_TEMP/agent.pub" > /dev/null 2>&1 || { echo "::error::Clé SSH publique illisible."; exit 1; }
+          echo "action=ajouter" >> "$GITHUB_OUTPUT"
+
+      - name: Appliquer sur le serveur
+        env:
+          ACTION: ${{ steps.demande.outputs.action }}
+        run: |
+          mkdir -p ~/.ssh
+          python3 scripts/ssh_key.py ~/.ssh/deploiement
+          ssh-keyscan -T 10 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          serveur() { ssh -i ~/.ssh/deploiement -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$SSH_USER@$HOST" "$@"; }
+          case "$ACTION" in
+            ajouter)
+              # La clé arrive par l'entrée standard, jamais dans la commande : le serveur n'a rien à interpréter.
+              serveur 'umask 077; mkdir -p ~/.ssh; f=~/.ssh/authorized_keys; touch "$f"; k=$(cat)
+                if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then echo >> "$f"; fi
+                grep -qxF "$k" "$f" || printf "%s\n" "$k" >> "$f"' < "$RUNNER_TEMP/agent.pub"
+              echo "Clé ajoutée : $(ssh-keygen -l -f "$RUNNER_TEMP/agent.pub" | awk '{ print $2 }')" | tee -a "$GITHUB_STEP_SUMMARY"
+              ;;
+            retirer)
+              serveur 'f=~/.ssh/authorized_keys; if [ -f "$f" ]; then sed -i "/ agent-ia\$/d" "$f"; fi'
+              echo "Clés d'agents retirées." | tee -a "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
+          serveur 'grep " agent-ia$" ~/.ssh/authorized_keys || true' > "$RUNNER_TEMP/agents.pub"
+          n=$(grep -c . "$RUNNER_TEMP/agents.pub" || true)
+          echo "Clés d'agents autorisées sur le serveur : $n" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$n" -gt 0 ]; then
+            ssh-keygen -l -f "$RUNNER_TEMP/agents.pub" | awk '{ print "- " $2 }' | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          # Empreinte du serveur, que l'agent vérifie à sa première connexion (sans l'adresse, qui reste secrète).
+          ssh-keyscan -T 10 -t ed25519 "$HOST" 2>/dev/null | ssh-keygen -l -f - | awk '{ print "Empreinte du serveur : " $2 " " $NF }' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Nettoyer
+        if: always()
+        run: rm -f ~/.ssh/deploiement "$RUNNER_TEMP/agent.pub" "$RUNNER_TEMP/agents.pub"
