@@ -274,7 +274,7 @@ final class StopStateTests: XCTestCase {
         let station = metro.stops[index]
         let previous = metro.stops[index - 1]
 
-        XCTAssertEqual(state(at: station.arrival.addingTimeInterval(2)), .docked(station))
+        XCTAssertEqual(state(at: station.arrival.addingTimeInterval(2)), .arriving(station), "horaire seul : « arrive à », pas « à quai »")
         XCTAssertEqual(state(at: TripTracker.dwellEnd(station).addingTimeInterval(5)), .departing(station))
         XCTAssertEqual(state(at: station.arrival.addingTimeInterval(-20)), .arriving(station))
         XCTAssertEqual(state(at: TripTracker.dwellEnd(previous).addingTimeInterval(20)), .moving)

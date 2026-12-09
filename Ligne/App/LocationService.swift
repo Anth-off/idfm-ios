@@ -28,6 +28,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var isGuiding = false
     /// Dernière position assez bonne pour suivre une rame (± 150 m), même ancienne.
     private(set) var lastGoodFixAt: Date?
+    /// La dernière position est celle d'avant, resservie par iOS sans vitesse ni cap (sous terre, en sortie de tunnel) :
+    /// elle ne dit pas que la rame est arrêtée. RER C, Sermaise : « à quai » affiché 7 s après le départ.
+    private(set) var isFrozen = false
 
     /// Au-delà, la position GPS n'est pas assez fiable pour guider à pied vers un quai.
     static let maxAccuracy = 50.0
@@ -79,7 +82,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     /// Vitesse en m/s (nil si inconnue).
     var speed: Double? {
-        guard let location, location.speed >= 0, -location.timestamp.timeIntervalSinceNow < 20 else { return nil }
+        guard let location, !isFrozen, location.speed >= 0, -location.timestamp.timeIntervalSinceNow < 20 else { return nil }
         return location.speed
     }
 
@@ -106,16 +109,23 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// Vraie position GPS (avec une vitesse mesurée). Sous terre, iOS donne encore des positions
     /// Wi-Fi ou antennes, sans vitesse, qui restent collées à la gare pendant que la rame roule.
     var hasGPSSpeed: Bool {
-        guard let location else { return false }
+        guard let location, !isFrozen else { return false }
         return location.speed >= 0 && -location.timestamp.timeIntervalSinceNow < 15
     }
 
     /// Dans une rame : un GPS imprécis (jusqu'à ± 150 m) reste utile une fois recalé sur la voie,
     /// mais seulement un vrai GPS (une position Wi-Fi figée à la gare ferait croire la rame arrêtée).
     var vehicleFix: (coordinate: Coordinate, accuracy: Double)? {
-        guard isPrecise, let location, location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 150,
+        guard isPrecise, let location, !isFrozen, location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 150,
               location.speed >= 0, -location.timestamp.timeIntervalSinceNow < 15 else { return nil }
         return (Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude), location.horizontalAccuracy)
+    }
+
+    /// La dernière vitesse mesurée, pour les capteurs de mouvement : avec sa précision, son heure, et si la position
+    /// est figée (alors elle ne dit rien de la rame).
+    var speedFix: (speed: Double, accuracy: Double, at: Date, frozen: Bool)? {
+        guard let location, location.speed >= 0, location.horizontalAccuracy >= 0 else { return nil }
+        return (location.speed, location.horizontalAccuracy, location.timestamp, isFrozen)
     }
 
     /// Position approximative mais récente (Wi-Fi ou antennes dans une gare, à ± 1 km au pire),
@@ -243,9 +253,16 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         #endif
         // Garde la plus précise des positions reçues d'un coup.
         if let best = locations.filter({ $0.horizontalAccuracy >= 0 }).min(by: { $0.horizontalAccuracy < $1.horizontalAccuracy }) {
+            let frozen = location.map {
+                FrozenFix.isFrozen(previous: Coordinate(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude),
+                                   current: Coordinate(latitude: best.coordinate.latitude, longitude: best.coordinate.longitude),
+                                   speed: best.speed, course: best.course)
+            } ?? false
             location = best
-            // Un vrai GPS (avec une vitesse) : les positions Wi-Fi ou antennes, sous terre, ne comptent pas.
-            if best.horizontalAccuracy <= 150 && best.speed >= 0 { lastGoodFixAt = best.timestamp }
+            isFrozen = frozen
+            // Un vrai GPS (avec une vitesse) : les positions Wi-Fi ou antennes, sous terre, ne comptent pas, ni une
+            // position figée.
+            if best.horizontalAccuracy <= 150 && best.speed >= 0 && !frozen { lastGoodFixAt = best.timestamp }
         }
     }
 

@@ -560,7 +560,7 @@ struct GuidanceView: View {
                                   color: Theme.live)
         }
         if session.motion.isRunning && session.motion.isUserActive {
-            return PositionStatus(text: String(localized: "\(place) · iPhone en main · position estimée"),
+            return PositionStatus(text: String(localized: "\(place) · iPhone manipulé · position estimée"),
                                   icon: underground ? "tram.fill.tunnel" : "location.slash", color: Theme.textSecondary)
         }
         guard session.sensorsActive else {
@@ -569,7 +569,7 @@ struct GuidanceView: View {
         }
         let state: String
         if session.motion.isUserActive {
-            state = String(localized: "iPhone en main, capteurs en pause")
+            state = String(localized: "iPhone manipulé, capteurs en pause")
         } else if case .docked(let stop) = session.stopState {
             state = String(localized: "\((mode ?? .other).dockedLabel.lowercased()) à \(LigneFormat.shortName(stop.name))")
         } else if session.motion.phase == .stopped {
@@ -599,11 +599,11 @@ struct GuidanceView: View {
             case .stopped: phase = String(localized: "à l'arrêt")
             case .unknown: phase = String(localized: "en analyse")
             }
-            parts.append(String(localized: "vibrations \(Self.decimal(motion.level)) / seuil \(Self.decimal(motion.threshold)) m/s² · \(phase)"))
+            parts.append(String(localized: "poussée \(Self.decimal(motion.push)) / seuil \(Self.decimal(motion.threshold)) m/s² · vibrations \(Self.decimal(motion.level)) · \(phase)"))
             if motion.isWalking() {
                 parts.append(String(localized: "vous marchez"))
             } else if motion.isUserActive {
-                parts.append(String(localized: "iPhone en main : capteurs en pause"))
+                parts.append(String(localized: "iPhone manipulé : capteurs en pause"))
             }
         } else {
             parts.append(String(localized: "capteurs inactifs"))

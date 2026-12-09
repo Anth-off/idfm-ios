@@ -31,7 +31,7 @@
 "%@ · améliorée" = "%@ · enhanced";
 "%@ · d'après %lld voyageur%@" = "%@ · from %lld rider%@";
 "%@ · dir. %@" = "%@ · towards %@";
-"%@ · iPhone en main · position estimée" = "%@ · iPhone in hand · estimated position";
+"%@ · iPhone manipulé · position estimée" = "%@ · iPhone being handled · estimated position";
 "%@ · position d'après les horaires temps réel" = "%@ · position from live timetables";
 "%@ · premium" = "%@ · premium";
 "%@ · standard" = "%@ · standard";
@@ -619,8 +619,8 @@
 "en transport sans interruption" = "on transit without a break";
 "hôpital" = "hospital";
 "hôtel" = "hotel";
-"iPhone en main : capteurs en pause" = "iPhone in hand: sensors paused";
-"iPhone en main, capteurs en pause" = "iPhone in hand, sensors paused";
+"iPhone manipulé : capteurs en pause" = "iPhone being handled: sensors paused";
+"iPhone manipulé, capteurs en pause" = "iPhone being handled, sensors paused";
 "il y a %lld min" = "%lld min ago";
 "jour en transport" = "day on transit";
 "jours en transport" = "days on transit";
@@ -634,7 +634,6 @@
 "oui, trajet guidé en cours" = "yes, guided trip in progress";
 "par trajet · %@ %@ · %@" = "per trip · %@ %@ · %@";
 "perturbé" = "disrupted";
-"portes ouvertes à %@" = "doors open at %@";
 "position réelle" = "real position";
 "prim.iledefrance-mobilites.fr" = "prim.iledefrance-mobilites.fr";
 "recalé à %@" = "snapped at %@";
@@ -646,7 +645,7 @@
 "supermarché" = "supermarket";
 "trafic normal" = "good service";
 "vers %@" = "towards %@";
-"vibrations %@ / seuil %@ m/s² · %@" = "vibrations %@ / threshold %@ m/s² · %@";
+"poussée %@ / seuil %@ m/s² · vibrations %@ · %@" = "push %@ / threshold %@ m/s² · vibrations %@ · %@";
 "votre trajet" = "your trip";
 "vous marchez" = "you're walking";
 "· signalé il y a %lld min" = "· reported %lld min ago";

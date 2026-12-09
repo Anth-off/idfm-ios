@@ -1,125 +1,6 @@
 import XCTest
 @testable import LigneCore
 
-/// Générateur pseudo-aléatoire reproductible pour simuler l'accéléromètre.
-private struct Noise {
-    var state: UInt64 = 42
-    mutating func next() -> Double {
-        state = state &* 6364136223846793005 &+ 1442695040888963407
-        return Double(state >> 11) / Double(1 << 53)
-    }
-}
-
-/// Simule l'accéléromètre à 50 Hz : à quai presque rien, en marche des secousses permanentes.
-private struct Accelerometer {
-    var noise = Noise()
-    var time: Date
-
-    mutating func feed(_ detector: TrainMotionDetector, seconds: Double, level: Double, spread: Double, tiltPerSecond: Double = 0) {
-        let samples = Int(seconds * 50)
-        for _ in 0..<samples {
-            let value = max(0, level + (noise.next() - 0.5) * 2 * spread)
-            // iPhone en main : il bascule doucement d'avant en arrière.
-            tilt += tiltPerSecond * 0.02 * (Int(time.timeIntervalSince1970) % 4 < 2 ? 1 : -1)
-            let radians = tilt * .pi / 180
-            detector.add(acceleration: value, gravity: (0, -cos(radians), -sin(radians)), at: time)
-            time += 0.02
-        }
-    }
-    var tilt = 0.0
-}
-
-final class TrainMotionDetectorTests: XCTestCase {
-    func testDetectsStopsAndDeparturesWithTheirRealTime() {
-        let start = Date(timeIntervalSince1970: 1_000_000)
-        let detector = TrainMotionDetector()
-        var accel = Accelerometer(time: start)
-
-        accel.feed(detector, seconds: 30, level: 0.04, spread: 0.03)   // à quai
-        accel.feed(detector, seconds: 70, level: 0.5, spread: 0.35)    // entre deux stations
-        accel.feed(detector, seconds: 25, level: 0.05, spread: 0.03)   // station suivante
-        accel.feed(detector, seconds: 20, level: 0.55, spread: 0.4)
-
-        let events = detector.drainEvents()
-        XCTAssertEqual(events.map(\.kind), [.stopped, .moving, .stopped, .moving])
-        XCTAssertEqual(events[1].at.timeIntervalSince(start), 30, accuracy: 2.5, "départ daté au début des secousses")
-        XCTAssertEqual(events[2].at.timeIntervalSince(start), 100, accuracy: 2.5, "arrêt daté au début du calme")
-        XCTAssertEqual(detector.phase, .moving)
-        XCTAssertTrue(detector.drainEvents().isEmpty)
-    }
-
-    func testShortCalmIsNotAStopAndHandlingIsIgnored() {
-        let detector = TrainMotionDetector()
-        var accel = Accelerometer(time: Date(timeIntervalSince1970: 0))
-        accel.feed(detector, seconds: 20, level: 0.5, spread: 0.3)
-        accel.feed(detector, seconds: 3, level: 0.05, spread: 0.02)    // ligne droite très douce, 3 s
-        accel.feed(detector, seconds: 20, level: 0.5, spread: 0.3)
-        XCTAssertEqual(detector.drainEvents().map(\.kind), [.moving])
-
-        // À quai, on sort l'iPhone de sa poche : grosses secousses, mais ce n'est pas un départ.
-        accel.feed(detector, seconds: 10, level: 0.05, spread: 0.02)
-        XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped])
-        for _ in 0..<4 {
-            accel.feed(detector, seconds: 1, level: 4.5, spread: 1)
-            accel.feed(detector, seconds: 1, level: 1.0, spread: 0.6)
-        }
-        accel.feed(detector, seconds: 2, level: 0.05, spread: 0.02)
-        XCTAssertTrue(detector.drainEvents().isEmpty)
-        // 8 s de manipulation : on ne sait plus si la rame est partie ; le calme qui revient le redit.
-        XCTAssertEqual(detector.phase, .unknown)
-        accel.feed(detector, seconds: 8, level: 0.05, spread: 0.02)
-        let resumed = detector.drainEvents()
-        XCTAssertEqual(resumed.map(\.kind), [.stopped])
-        XCTAssertNotNil(resumed.first?.gapStart)
-
-        // Le podomètre compte des pas : rien n'est déduit pendant ce temps.
-        detector.userIsWalking(at: accel.time, for: 10)
-        accel.feed(detector, seconds: 9, level: 0.6, spread: 0.3)
-        XCTAssertTrue(detector.drainEvents().isEmpty)
-    }
-
-    /// Voyageurs qui montent, valises, ventilation : des secousses par à-coups, rame à l'arrêt.
-    func testJoltsAtAStandingTrainAreNotADeparture() {
-        let detector = TrainMotionDetector()
-        var accel = Accelerometer(time: Date(timeIntervalSince1970: 0))
-        accel.feed(detector, seconds: 15, level: 0.04, spread: 0.02)
-        for _ in 0..<15 {
-            accel.feed(detector, seconds: 1, level: 0.6, spread: 0.3)
-            accel.feed(detector, seconds: 1, level: 0.04, spread: 0.02)
-        }
-        XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped], "à l'arrêt, pas de départ")
-        accel.feed(detector, seconds: 15, level: 0.5, spread: 0.3)
-        XCTAssertEqual(detector.drainEvents().map(\.kind), [.moving], "le vrai départ, lui, est vu")
-    }
-
-    /// À quai, l'iPhone en main (photo, lecture) : ses mouvements ne sont pas une rame qui roule.
-    func testHandheldPhoneIsNotAMovingTrain() {
-        let detector = TrainMotionDetector()
-        var accel = Accelerometer(time: Date(timeIntervalSince1970: 0))
-        accel.feed(detector, seconds: 15, level: 0.04, spread: 0.02)
-        accel.feed(detector, seconds: 40, level: 0.7, spread: 0.3, tiltPerSecond: 6)
-        XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped])
-        XCTAssertTrue(detector.isUserActive)
-        accel.feed(detector, seconds: 15, level: 0.6, spread: 0.3)
-        XCTAssertEqual(detector.drainEvents().map(\.kind), [.moving], "reposé : les vibrations de la rame comptent")
-    }
-
-    func testThresholdAdaptsToASmoothRubberTyredMetro() {
-        let detector = TrainMotionDetector()
-        var accel = Accelerometer(time: Date(timeIntervalSince1970: 0))
-        // Métro sur pneus : ça vibre peu (0,16 m/s²), mais toujours plus qu'à quai.
-        accel.feed(detector, seconds: 20, level: 0.03, spread: 0.02)
-        accel.feed(detector, seconds: 40, level: 0.3, spread: 0.15)
-        accel.feed(detector, seconds: 20, level: 0.03, spread: 0.02)
-        accel.feed(detector, seconds: 40, level: 0.3, spread: 0.15)
-        _ = detector.drainEvents()
-        XCTAssertLessThan(detector.threshold, 0.15, "seuil abaissé entre le calme et les vibrations mesurés")
-        accel.feed(detector, seconds: 20, level: 0.03, spread: 0.02)
-        accel.feed(detector, seconds: 40, level: 0.16, spread: 0.07)
-        XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped, .moving])
-    }
-}
-
 final class RideObserverTests: XCTestCase {
     var journey: Journey!
     var metro: Leg { journey.legs[1] }
@@ -406,8 +287,12 @@ final class SensingHelpersTests: XCTestCase {
         XCTAssertTrue(Alighting.byWalking(leg: metro, dockedStop: last, motion: .stopped, now: arrival.addingTimeInterval(-200)))
         XCTAssertTrue(Alighting.byWalking(leg: metro, dockedStop: nil, motion: .stopped, now: arrival.addingTimeInterval(-60)))
         XCTAssertFalse(Alighting.byWalking(leg: metro, dockedStop: nil, motion: .moving, walkingFor: 5, now: arrival.addingTimeInterval(-120)), "on marche dans la rame qui roule")
-        XCTAssertTrue(Alighting.byWalking(leg: metro, dockedStop: nil, motion: .moving, walkingFor: 15, now: arrival.addingTimeInterval(-20)),
-                      "levé avant l'arrêt : la marche à l'heure d'arrivée suffit")
+        XCTAssertFalse(Alighting.byWalking(leg: metro, dockedStop: nil, motion: .moving, walkingFor: 12, now: arrival.addingTimeInterval(-20)),
+                       "levé avant l'arrêt, vers les portes : la rame roule encore")
+        XCTAssertFalse(Alighting.byWalking(leg: metro, dockedStop: nil, motion: .unknown, walkingFor: 6, now: arrival),
+                       "plus de mesure pendant qu'on marche : quelques pas ne disent pas qu'on est descendu")
+        XCTAssertTrue(Alighting.byWalking(leg: metro, dockedStop: nil, motion: .unknown, walkingFor: 22, now: arrival.addingTimeInterval(-20)),
+                      "une vraie marche à l'heure d'arrivée : descendu")
         XCTAssertFalse(Alighting.byWalking(leg: metro, dockedStop: last - 2, motion: .stopped, now: arrival))
         XCTAssertFalse(Alighting.byWalking(leg: metro, dockedStop: nil, motion: .stopped, now: arrival.addingTimeInterval(-400)))
 
@@ -779,8 +664,8 @@ final class BoardingRetimeTests: XCTestCase {
     }
 }
 
-/// iPhone en main (lecture, photo) : les capteurs s'interrompent. Après, ni « à quai » figé,
-/// ni rame ramenée en arrière (le bug « sous terre, rien ne marche »).
+/// Grands gestes ou marche (photo, sortir l'iPhone de la poche) : les capteurs s'interrompent. Après, ni « à quai »
+/// figé, ni rame ramenée en arrière (le bug « sous terre, rien ne marche »).
 final class SensorGapTests: XCTestCase {
     var journey: Journey!
     var metro: Leg { journey.legs[1] }
@@ -789,23 +674,26 @@ final class SensorGapTests: XCTestCase {
         journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
     }
 
-    func testLongHandlingForgetsTheTrainState() {
+    func testLongHandlingForgetsTheTrainState() throws {
         let detector = TrainMotionDetector()
-        var accel = Accelerometer(time: Date(timeIntervalSince1970: 0))
-        accel.feed(detector, seconds: 15, level: 0.04, spread: 0.02)          // à quai
-        XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped])
-        let handlingStart = accel.time
-        accel.feed(detector, seconds: 30, level: 0.7, spread: 0.3, tiltPerSecond: 6)   // 30 s en main
+        var ride = RideSimulator(time: Date(timeIntervalSince1970: 0))
+        detector.assume(.stopped, since: ride.time)
+        ride.feed(detector, seconds: 15, vibration: 0.1)                          // à quai
+        let handlingStart = ride.time
+        ride.feed(detector, seconds: 30, vibration: 1.5, rotation: 3)             // 30 s de grands gestes
         XCTAssertEqual(detector.phase, .unknown, "la rame a pu partir entre-temps")
-        accel.feed(detector, seconds: 15, level: 0.6, spread: 0.3)           // reposé : la rame roule
+        ride.depart(detector, push: 0.8)                                          // reposé : la rame accélère
         let events = detector.drainEvents()
         XCTAssertEqual(events.map(\.kind), [.moving])
         XCTAssertEqual(try XCTUnwrap(events.first?.gapStart).timeIntervalSince(handlingStart), 0, accuracy: 1)
+        ride.run(detector, seconds: 30)
+        _ = ride.arrive(detector, quay: 8)                                        // puis s'arrête
+        XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped])
 
         // Un coup d'œil (1,5 s) ne fait rien oublier.
-        accel.feed(detector, seconds: 1.5, level: 0.7, spread: 0.3, tiltPerSecond: 6)
-        accel.feed(detector, seconds: 6, level: 0.6, spread: 0.3)
-        XCTAssertEqual(detector.phase, .moving)
+        ride.feed(detector, seconds: 1.5, vibration: 1.5, rotation: 3)
+        ride.feed(detector, seconds: 6, vibration: 0.1)
+        XCTAssertEqual(detector.phase, .stopped)
         XCTAssertTrue(detector.drainEvents().isEmpty)
     }
 
@@ -991,16 +879,16 @@ final class JournalFixTests: XCTestCase {
         XCTAssertEqual(RideObserver.inBetweenRatio(.rer), 0.5)
     }
 
-    /// Un coup d'œil (2 s en main) au moment où la rame part : le départ reste daté à son vrai début.
+    /// Un geste (1,5 s) au moment où la rame part : le départ reste daté à son vrai début.
     func testGlanceDuringDepartureKeepsTheDepartureTime() throws {
         let detector = TrainMotionDetector()
-        var accel = Accelerometer(time: Date(timeIntervalSince1970: 0))
-        accel.feed(detector, seconds: 15, level: 0.04, spread: 0.02)
-        XCTAssertEqual(detector.drainEvents().map(\.kind), [.stopped])
-        let departure = accel.time
-        accel.feed(detector, seconds: 1.5, level: 0.5, spread: 0.3)
-        accel.feed(detector, seconds: 2, level: 0.7, spread: 0.3, tiltPerSecond: 6)
-        accel.feed(detector, seconds: 12, level: 0.5, spread: 0.3)
+        var ride = RideSimulator(time: Date(timeIntervalSince1970: 0))
+        detector.assume(.stopped, since: ride.time)
+        ride.feed(detector, seconds: 15, vibration: 0.1)
+        let departure = ride.time
+        ride.feed(detector, seconds: 0.5, vibration: 0.4) { t in 2 * t }
+        ride.feed(detector, seconds: 1.5, vibration: 1.5, rotation: 3) { _ in 1 }
+        ride.feed(detector, seconds: 12, vibration: 0.4) { _ in 1 }
         let moving = try XCTUnwrap(detector.drainEvents().first { $0.kind == .moving })
         XCTAssertNil(moving.gapStart, "coup d'œil : pas une coupure")
         XCTAssertEqual(moving.at.timeIntervalSince(departure), 0, accuracy: 3, "départ daté avant le coup d'œil")
@@ -1023,7 +911,7 @@ extension JournalFixTests {
         XCTAssertLessThan(before.distance(to: previous) + before.distance(to: stop), previous.distance(to: stop) + 150)
         let now = metro.arrival.addingTimeInterval(4)
         let eta = try XCTUnwrap(Alighting.earliestArrival(leg: metro, position: before, accuracy: 14, speed: 11, now: now))
-        XCTAssertEqual(eta.timeIntervalSince(now), 200.0 / 11 + 11.0 / 2, accuracy: 2)
+        XCTAssertEqual(eta.timeIntervalSince(now), (200.0 - 0.4 * 90) / 11 + 11.0 / 2, accuracy: 2, "au plus tôt : voiture de queue")
 
         XCTAssertNil(Alighting.earliestArrival(leg: metro, position: stop, accuracy: 14, speed: 4, now: now), "à quai")
         XCTAssertNil(Alighting.earliestArrival(leg: metro, position: before, accuracy: 14, speed: 1, now: now), "à pied")

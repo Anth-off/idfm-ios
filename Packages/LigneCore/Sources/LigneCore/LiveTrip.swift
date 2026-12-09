@@ -837,6 +837,8 @@ public enum StopState: Equatable, Sendable {
 extension TripTracker {
     /// État de la rame d'après les horaires, corrigé par le GPS quand il est disponible :
     /// immobile près d'un arrêt → à quai (même en avance) ; en mouvement → pas à quai.
+    /// L'horaire seul ne dit jamais « à quai », seulement « arrive à » : sous terre, le métro y était parfois 40 s plus
+    /// tard (enregistrements du 08/12). « À quai » vient de ce qu'on a vu : GPS, capteurs, bouton « Je suis à ».
     public static func stopState(for progress: TripProgress, now: Date, position: Coordinate? = nil, speed: Double? = nil) -> StopState {
         guard progress.phase == .riding, let leg = progress.leg, let mode = leg.line?.mode else { return .moving }
         let stops = leg.stops
@@ -855,9 +857,9 @@ extension TripTracker {
             }
         }
 
-        // D'après les horaires : quelques secondes de marge autour de l'arrêt.
+        // D'après les horaires : la rame devrait être à l'arrêt, mais rien ne l'a vue s'y arrêter.
         for stop in stops.dropFirst() where stop.arrival.addingTimeInterval(-5) <= now && now < dwellEnd(stop) {
-            return .docked(stop)
+            return .arriving(stop)
         }
         if let left = stops.last(where: { dwellEnd($0) <= now }), now.timeIntervalSince(dwellEnd(left)) < 15 {
             return .departing(left)
