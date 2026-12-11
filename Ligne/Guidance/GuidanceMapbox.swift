@@ -948,7 +948,7 @@ final class GuidanceMapboxCoordinator: NSObject {
 
     /// À plat : la position au milieu, au zoom choisi. Pendant une correspondance, le quai à rejoindre aussi, quitte à
     /// reculer : on voit d'où l'on part et où l'on va.
-    private func flatFrame(target: Coordinate, padding: UIEdgeInsets, bearing: Double) -> (center: Coordinate, zoom: Double) {
+    private func flatFrame(target: LigneCore.Coordinate, padding: UIEdgeInsets, bearing: Double) -> (center: LigneCore.Coordinate, zoom: Double) {
         guard let companion = input?.follow.companion, let mapView else { return (target, flatZoom) }
         let size = mapView.bounds.inset(by: padding).size
         guard size.width > 40, size.height > 40 else { return (target, flatZoom) }
