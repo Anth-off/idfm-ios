@@ -63,7 +63,7 @@ extension Journey {
     }
 
     /// Passe validé dans un bus qui n'est pas encore parti (terminus, bus en avance à l'arrêt) : ce qui précède est
-    /// fini (marche, attente, section d'avant), le bus part à son heure. Le 12/08, monté dans le 4452 au terminus
+    /// fini (marche, attente, section d'avant), le bus part à son heure. Le 08/12, monté dans le 4452 au terminus
     /// 4 min avant son départ, le voyageur restait « à pied » à l'écran jusqu'au départ.
     public func boardedBeforeDeparture(legIndex: Int, at time: Date) -> Journey {
         guard legs.indices.contains(legIndex), legs[legIndex].kind == .transit, legs[legIndex].stops.count >= 2,

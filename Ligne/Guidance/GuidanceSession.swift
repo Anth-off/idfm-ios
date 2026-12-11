@@ -1895,7 +1895,7 @@ final class GuidanceSession: Identifiable {
                 // remettre « partie », l'écran basculerait sans cesse entre « à bord » et « en attente ».
                 let departs = journey.legs[index].departure.addingTimeInterval(delta)
                 if isAboard(leg), delta > 300 {
-                    // À bord avant le départ (terminus) : notre bus part à son heure, à quelques minutes près. Le 12/08,
+                    // À bord avant le départ (terminus) : notre bus part à son heure, à quelques minutes près. Le 08/12,
                     // PRIM annonçait le 4452 où l'on était assis 30 min plus tard, à l'instant même où il partait.
                     TripJournal.shared.log("départ annoncé \(Int(delta)) s plus tard ignoré (à bord)")
                 } else if departs >= now.addingTimeInterval(-30) || boardedLegs.contains(leg.id) {
