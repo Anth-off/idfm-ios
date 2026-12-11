@@ -62,6 +62,23 @@ extension Journey {
         return copy.departed(legIndex: legIndex, stopIndex: 0, at: time)
     }
 
+    /// Passe validé dans un bus qui n'est pas encore parti (terminus, bus en avance à l'arrêt) : ce qui précède est
+    /// fini (marche, attente, section d'avant), le bus part à son heure. Le 12/08, monté dans le 4452 au terminus
+    /// 4 min avant son départ, le voyageur restait « à pied » à l'écran jusqu'au départ.
+    public func boardedBeforeDeparture(legIndex: Int, at time: Date) -> Journey {
+        guard legs.indices.contains(legIndex), legs[legIndex].kind == .transit, legs[legIndex].stops.count >= 2,
+              legs[legIndex].departure > time else { return boardedManually(legIndex: legIndex, at: time) }
+        var copy = self
+        for j in legs.indices where j < legIndex && copy.legs[j].kind == .transit
+            && !copy.legs[j].stops.isEmpty && copy.legs[j].arrival > time {
+            copy = copy.arrived(legIndex: j, stopIndex: copy.legs[j].stops.count - 1, at: time)
+        }
+        copy.legs[legIndex] = legs[legIndex]
+        copy.pullEarlierLegs(before: legIndex, notAfter: time)
+        copy.departure = min(copy.departure, copy.legs.first?.departure ?? time)
+        return copy
+    }
+
     /// Bouton « Je suis descendu » : la section se termine maintenant (si on la croyait plus longue).
     public func alightedManually(legIndex: Int, at time: Date) -> Journey {
         guard legs.indices.contains(legIndex), legs[legIndex].kind == .transit, !legs[legIndex].stops.isEmpty,
@@ -409,7 +426,11 @@ public enum Alighting {
     public static func byGPS(leg: Leg, next: Leg?, position: Coordinate, speed: Double?, now: Date) -> Bool {
         guard leg.kind == .transit, let alight = leg.alightingStop, let mode = leg.line?.mode,
               (speed ?? 0) < 3, now >= alight.arrival.addingTimeInterval(-600) else { return false }
-        if let stop = alight.coordinate, position.distance(to: stop) <= mode.atStopTolerance + 30 { return true }
+        // Bus, tram : arrêté pour de bon (portes ouvertes), pas au pas derrière un feu ou dans la gare routière.
+        // Bus 9103, 11/12 : « descendu » à 58 m de l'arrêt, le bus roulant encore à 2,5 m/s ; il s'est arrêté 14 s plus
+        // tard, à 35 m du point de l'arrêt. Une rame, elle, ne roule pas au pas le long du quai.
+        let stopped = !mode.sharesTheRoad || (speed ?? 0) < 1
+        if stopped, let stop = alight.coordinate, position.distance(to: stop) <= mode.atStopTolerance + 30 { return true }
         guard let next, next.kind != .transit, next.path.count >= 2,
               let stop = alight.coordinate, position.distance(to: stop) <= 800 else { return false }
         let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
@@ -444,10 +465,14 @@ public enum Alighting {
     /// descente d'après un GPS précis : elle n'y sera pas avant l'heure renvoyée, même à sa vitesse la plus haute.
     /// Bus 4451 arrêté à Hôpital, à 450 m de Gare de Dourdan, 3 min en retard (07/12) : l'horaire décrétait la
     /// descente et l'app passait à la correspondance. `nil` près de l'arrêt, loin de la ligne, ou GPS imprécis.
+    ///
+    /// Bus et tram : dès 60 m. Bus 9103 arrêté au feu à 82 m de son terminus (11/12) : l'horaire
+    /// finissait le bus, l'écran passait au RER, puis revenait au bus quand il repartait.
+    /// Au moins 10 s : une retenue plus courte expirait entre deux mises à jour (l'écran clignotait).
     public static func stillBefore(leg: Leg, position: Coordinate, accuracy: Double, now: Date) -> Date? {
         guard leg.kind == .transit, accuracy <= 50, let mode = leg.line?.mode,
               let stop = leg.alightingStop?.coordinate else { return nil }
-        let margin = max(150, mode.atStopTolerance + 100)
+        let margin = mode.sharesTheRoad ? max(60, mode.atStopTolerance + 30) : max(150, mode.atStopTolerance + 100)
         // À vol d'oiseau aussi : une ligne qui repasse près de l'arrêt ne fait pas croire qu'on en est loin.
         guard position.distance(to: stop) > margin * 0.8 else { return nil }
         let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
@@ -457,7 +482,7 @@ public enum Alighting {
         let along = fit.along
         let remaining = PolylineMath.project(stop, onto: track, cumulative: cum) - along
         guard remaining > margin else { return nil }
-        return now.addingTimeInterval(remaining / topSpeed(mode))
+        return now.addingTimeInterval(max(10, remaining / topSpeed(mode)))
     }
 
     /// La vitesse la plus haute d'une rame de ce mode (m/s) : pour une arrivée « au plus tôt ».

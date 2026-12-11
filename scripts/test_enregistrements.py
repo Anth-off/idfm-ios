@@ -192,6 +192,13 @@ class RecordingTests(unittest.TestCase):
         self.assertIn("Arrêts passés sans s'arrêter", text)
         self.assertIn("1 sur 1 cru(s) à l'arrêt à tort", text)
 
+    def test_bus_is_twelve_metres_long(self):
+        # La place attendue de la voiture se compte sur la longueur du véhicule : 12 m pour un bus, pas 90 m.
+        bus = dict(HEADER, trajet=[dict(HEADER["trajet"][0], ligne={"code": "68", "mode": "bus", "nom": "Bus 68",
+                                                                     "direction": "Châtillon"})])
+        self.assertEqual(enregistrements.track_offset(bus, "B", (48.8600, 2.3200))[2], 12.0)
+        self.assertEqual(enregistrements.track_offset(HEADER, "B", (48.8600, 2.3200))[2], 225.0)
+
     def test_alighting_stop_counts_the_end_of_the_ride_even_too_early(self):
         # L'app finit le trajet à 160 s (son dernier état, l'enregistrement continue), le voyageur arrive à C à 170 s :
         # 10 s trop tôt, et non « jamais détecté ».

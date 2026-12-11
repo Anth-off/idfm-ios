@@ -974,3 +974,144 @@ final class ReplanContinuationTests: XCTestCase {
         XCTAssertEqual(Journey.bestContinuation([nextHour, viaBus], ride: ride, nextStop: 1)?.id, "bus")
     }
 }
+
+/// Bus 9103 à son terminus (11/12) : arrêté au feu à 82 m du point de l'arrêt, puis au pas dans la
+/// gare routière (1,4 à 2,5 m/s), arrêté pour de bon à 35 m (PRIM place l'arrêt plus loin). Positions synthétiques
+/// sur une ligne droite, aux mêmes distances.
+final class BusApproachTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 300_000)
+    private let start = Coordinate(latitude: 48.70, longitude: 2.25)
+
+    /// Un point à `meters` au nord du départ (sur la ligne).
+    private func north(_ meters: Double) -> Coordinate {
+        Coordinate(latitude: start.latitude + meters / 111_200, longitude: start.longitude)
+    }
+
+    private func leg(_ mode: TransitMode) -> Leg {
+        let line = LineInfo(id: "line:x", code: "91-03", mode: mode, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare")
+        let stops = [
+            StopTime(id: "a", name: "Départ", coordinate: start, arrival: t0, departure: t0),
+            StopTime(id: "b", name: "Gare", coordinate: north(2_000), arrival: t0 + 300, departure: t0 + 300),
+        ]
+        return Leg(id: "bus", kind: .transit, departure: t0, arrival: t0 + 300, from: nil, to: nil, line: line, stops: stops,
+                   path: stride(from: 0.0, through: 2_000, by: 100).map(north))
+    }
+
+    func testStoppedAtTheLightBeforeTheStopIsNotThere() throws {
+        let bus = leg(.bus)
+        let now = t0 + 305
+        let atLight = north(2_000 - 82)
+        XCTAssertFalse(Alighting.byGPS(leg: bus, next: nil, position: atLight, speed: 0.1, now: now))
+        let eta = try XCTUnwrap(Alighting.stillBefore(leg: bus, position: atLight, accuracy: 5, now: now), "le bus n'y est pas encore")
+        XCTAssertEqual(eta.timeIntervalSince(now), 10, accuracy: 0.5, "au moins 10 s, puis on regarde à nouveau")
+    }
+
+    func testCrawlingNearTheStopIsNotAlighted() {
+        let bus = leg(.bus)
+        XCTAssertFalse(Alighting.byGPS(leg: bus, next: nil, position: north(2_000 - 58), speed: 2.5, now: t0 + 305),
+                       "au pas dans la gare routière : encore à bord")
+        XCTAssertNil(Alighting.stillBefore(leg: bus, position: north(2_000 - 58), accuracy: 5, now: t0 + 305),
+                     "presque à l'arrêt : plus de retenue")
+    }
+
+    func testStoppedAtTheStopIsAlighted() {
+        let bus = leg(.bus)
+        XCTAssertTrue(Alighting.byGPS(leg: bus, next: nil, position: north(2_000 - 35), speed: 0.1, now: t0 + 305))
+        XCTAssertTrue(Alighting.byGPS(leg: bus, next: nil, position: north(2_000 - 35), speed: nil, now: t0 + 305),
+                      "sans vitesse GPS, la position suffit comme avant")
+    }
+
+    /// Le temps réel annonce le bus 29 min plus tard alors que le GPS le voit à mi-chemin, à l'heure : annonce écartée.
+    func testRealtimeContradictedByTheBusPositionIsIgnored() {
+        let bus = leg(.bus)
+        let now = t0 + 150
+        let halfway = north(1_000)
+        func plausible(_ seconds: TimeInterval) -> Bool {
+            Realtime.isPlausibleOnTheRoad(arrival: now + seconds, leg: bus, position: halfway, accuracy: 6, now: now)
+        }
+        XCTAssertTrue(plausible(150), "à l'heure")
+        XCTAssertTrue(plausible(150 + 200), "un peu de retard : vraisemblable")
+        XCTAssertTrue(plausible(150 - 120))
+        XCTAssertFalse(plausible(150 + 1_762), "+29 min sur un bus à l'heure")
+        XCTAssertFalse(plausible(150 + 400), "+6 min 40 sur 2 min 30 de route : trop loin de la position")
+        XCTAssertTrue(Realtime.isPlausibleOnTheRoad(arrival: now + 1_900, leg: bus, position: Coordinate(latitude: 48.80, longitude: 2.40),
+                                                    accuracy: 6, now: now), "loin de la ligne : on ne juge pas")
+        XCTAssertTrue(Realtime.isPlausibleOnTheRoad(arrival: now + 1_900, leg: bus, position: halfway, accuracy: 200, now: now),
+                      "GPS imprécis : on ne juge pas")
+        var rer = bus
+        rer.line?.mode = .rer
+        XCTAssertTrue(Realtime.isPlausibleOnTheRoad(arrival: now + 1_900, leg: rer, position: halfway, accuracy: 6, now: now),
+                      "rail : son temps réel l'emporte")
+    }
+
+    /// Une rame ne roule pas au pas le long du quai : la règle ferrée ne change pas.
+    func testRailKeepsTheSlowRule() {
+        var rer = leg(.rer)
+        rer.line?.mode = .rer
+        XCTAssertTrue(Alighting.byGPS(leg: rer, next: nil, position: north(2_000 - 58), speed: 2.5, now: t0 + 305))
+    }
+}
+
+/// À l'abri d'un arrêt de bus, sans vitesse GPS : immobile d'après les positions seules.
+final class StillnessTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 400_000)
+    private let stop = Coordinate(latitude: 48.6000, longitude: 2.0000)
+
+    private func fixes(every step: TimeInterval = 2, for duration: TimeInterval, drift: Double) -> [Stillness.Fix] {
+        stride(from: 0.0, through: duration, by: step).map { t in
+            // Jusqu'à `drift` mètres d'écart (bruit du GPS), alternés de part et d'autre.
+            let offset = (Int(t) % 4 == 0 ? 1.0 : -1.0) * drift / 111_200
+            return Stillness.Fix(coordinate: Coordinate(latitude: stop.latitude + offset, longitude: stop.longitude), accuracy: 10, at: t0 + t)
+        }
+    }
+
+    func testWaitingUnderTheShelterIsStill() {
+        XCTAssertTrue(Stillness.isStill(fixes(for: 60, drift: 6), now: t0 + 60))
+    }
+
+    func testWalkingIsNotStill() {
+        let walk = stride(from: 0.0, through: 60, by: 2).map { t in
+            Stillness.Fix(coordinate: Coordinate(latitude: stop.latitude + 1.3 * t / 111_200, longitude: stop.longitude), accuracy: 8, at: t0 + t)
+        }
+        XCTAssertFalse(Stillness.isStill(walk, now: t0 + 60))
+    }
+
+    func testTooFewOrTooOldFixesSayNothing() {
+        XCTAssertFalse(Stillness.isStill(fixes(for: 10, drift: 3), now: t0 + 10), "moins de 25 s de positions")
+        XCTAssertFalse(Stillness.isStill(fixes(for: 60, drift: 3), now: t0 + 90), "plus de position depuis 30 s")
+        let vague = fixes(for: 60, drift: 3).map { Stillness.Fix(coordinate: $0.coordinate, accuracy: 120, at: $0.at) }
+        XCTAssertFalse(Stillness.isStill(vague, now: t0 + 60), "positions imprécises")
+    }
+}
+
+/// « Bus raté » seulement si le temps réel le prouve : un bus en retard sans suivi n'est plus dans les horaires.
+final class BusLeftTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 500_000)
+    private let line = LineInfo(id: "line:IDFM:C01234", code: "4451", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF",
+                                direction: "Gare")
+
+    private func leg() -> Leg {
+        let stops = [
+            StopTime(id: "a", name: "Départ", coordinate: nil, arrival: t0, departure: t0, baseDeparture: t0, baseArrival: t0),
+            StopTime(id: "b", name: "Arrêt 2", coordinate: nil, arrival: t0 + 60, departure: t0 + 60),
+        ]
+        return Leg(id: "bus", kind: .transit, departure: t0, arrival: t0 + 240, from: nil, to: nil, line: line, stops: stops)
+    }
+
+    private func passage(_ time: Date, base: Date?, realtime: Bool) -> Departure {
+        Departure(time: time, baseTime: base, direction: "Gare", line: line, stopPointID: nil, isRealtime: realtime)
+    }
+
+    func testTimetableAloneProvesNothing() {
+        let later = [passage(t0 + 1_800, base: t0 + 1_800, realtime: false)]
+        XCTAssertFalse(Realtime.hasLeft(leg(), in: later, now: t0 + 60), "le suivant, théorique : notre bus est peut-être en retard")
+        XCTAssertFalse(Realtime.hasLeft(leg(), in: [], now: t0 + 60))
+    }
+
+    func testRealtimeShowsItLeft() {
+        XCTAssertTrue(Realtime.hasLeft(leg(), in: [passage(t0 + 10, base: t0, realtime: true)], now: t0 + 60), "parti à t0 + 10 s")
+        XCTAssertFalse(Realtime.hasLeft(leg(), in: [passage(t0 + 90, base: t0, realtime: true)], now: t0 + 60), "en retard, encore à venir")
+        XCTAssertTrue(Realtime.hasLeft(leg(), in: [passage(t0 + 1_800, base: t0 + 1_800, realtime: true)], now: t0 + 60),
+                      "le suivant suivi en temps réel, le nôtre n'y est plus")
+    }
+}

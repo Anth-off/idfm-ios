@@ -324,8 +324,12 @@ struct GuidanceSheet: View {
     private func nextRow(_ p: TripProgress) -> AnyView? {
         guard p.phase != .arrived, let target = session.upcomingTransit, let line = target.line else { return nil }
         let walk = session.connectionLeg.map { LigneFormat.duration($0.duration) }
-        let title = walk.map { String(localized: "\($0) à pied vers \(LigneFormat.shortName(target.boardingStop?.name ?? ""))") }
-            ?? "\(line.displayName) à \(LigneFormat.shortName(target.boardingStop?.name ?? ""))"
+        // Où aller, pas le nom de la gare : souvent celui de l'arrêt où l'on vient de descendre.
+        let title = walk.map { minutes in
+            line.mode.sharesTheRoad
+                ? String(localized: "\(minutes) à pied jusqu'à l'arrêt du \(line.displayName)")
+                : String(localized: "\(minutes) à pied jusqu'au quai du \(line.displayName)")
+        } ?? "\(line.displayName) à \(LigneFormat.shortName(target.boardingStop?.name ?? ""))"
         return AnyView(
             HStack(spacing: 12) {
                 Image(systemName: "figure.walk")

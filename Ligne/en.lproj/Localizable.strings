@@ -820,3 +820,6 @@
 /* Mes trajets : prix d'un passage dans sa course. */
 "inclus" = "included";
 "correspondance" = "connection";
+"%@ à pied jusqu'à l'arrêt du %@" = "%@ on foot to the %@ stop";
+"%@ à pied jusqu'au quai du %@" = "%@ on foot to the %@ platform";
+"Passe validé : vous êtes dans le %@." = "Pass validated: you're on the %@.";

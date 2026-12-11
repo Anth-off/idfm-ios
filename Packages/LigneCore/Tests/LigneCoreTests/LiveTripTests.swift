@@ -287,6 +287,107 @@ final class StopStateTests: XCTestCase {
     }
 }
 
+/// Bus dans une impasse : il monte jusqu'au demi-tour et redescend par l'autre voie, 20 m à côté. Synthétique
+/// (repère local en mètres), comme le rond-point pris par le 9103 le 11/12 après un arrêt.
+final class BusRideDisplayTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 300_000)
+
+    private func at(_ x: Double, _ y: Double) -> Coordinate {
+        Coordinate(latitude: 48.60 + y / 111_195, longitude: 2.00 + x / 73_533)
+    }
+
+    private func journey() -> Journey {
+        let bus = LineInfo(id: "line:bus", code: "91-03", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare")
+        let stops = [
+            StopTime(id: "a", name: "Départ", coordinate: at(0, 0), arrival: t0, departure: t0),
+            StopTime(id: "b", name: "Impasse", coordinate: at(0, 990), arrival: t0 + 300, departure: t0 + 310),
+            StopTime(id: "c", name: "Gare", coordinate: at(1500, 600), arrival: t0 + 600, departure: t0 + 600),
+        ]
+        let path = [at(0, 0), at(0, 1100), at(20, 1100), at(20, 600), at(1500, 600)]
+        let leg = Leg(id: "bus", kind: .transit, departure: t0, arrival: t0 + 600, from: nil, to: nil, line: bus, stops: stops, path: path)
+        return Journey(id: "j", departure: t0, arrival: t0 + 600, transfers: 0, walkingDuration: 0, fareCents: nil, status: nil, legs: [leg])
+    }
+
+    private func progress(_ trip: Journey, at time: TimeInterval, _ x: Double, _ y: Double) -> TripProgress {
+        TripTracker.progress(for: trip, at: t0 + time, userLocation: at(x, y), userAccuracy: 5)
+    }
+
+    private func state(_ trip: Journey, at time: TimeInterval, _ x: Double, _ y: Double, speed: Double) -> StopState {
+        TripTracker.stopState(for: progress(trip, at: time, x, y), now: t0 + time, position: at(x, y), speed: speed)
+    }
+
+    func testPassedStopIsNotCountedAgainOnTheWayBack() {
+        let trip = journey()
+        // 15 m avant l'arrêt : il est atteint, et le GPS le confirme.
+        let near = progress(trip, at: 200, 0, 975)
+        XCTAssertEqual(near.stopsRemaining, 1)
+        let passed = TripTracker.passedStop(in: near, position: at(0, 975), accuracy: 5, current: nil)
+        XCTAssertEqual(passed, PassedStop(legID: "bus", stopID: "b"))
+        XCTAssertNil(TripTracker.passedStop(in: near, position: at(0, 975), accuracy: 5, current: passed), "déjà noté")
+
+        // Au retour, le GPS à 8 m du brin aller (12 m du sien) : recalé avant l'arrêt, le compte remonterait.
+        var back = progress(trip, at: 330, 8, 900)
+        XCTAssertEqual(back.stopsRemaining, 2, "sans plancher, le compte remonte")
+        TripTracker.keepPassed(&back, passed: passed)
+        XCTAssertEqual(back.stopsRemaining, 1)
+        XCTAssertEqual(back.nextStop?.id, "c")
+        XCTAssertEqual(back.upcomingStops.map(\.id), ["c"])
+
+        // Le plancher d'une autre section ne s'applique pas.
+        var other = progress(trip, at: 330, 8, 900)
+        TripTracker.keepPassed(&other, passed: PassedStop(legID: "autre", stopID: "b"))
+        XCTAssertEqual(other.stopsRemaining, 2)
+    }
+
+    func testAJumpForwardIsNotKept() {
+        let trip = journey()
+        // En montant, un point GPS dévié de 14 m vers l'autre voie : le recalage saute après l'arrêt, à 190 m de lui.
+        let jump = progress(trip, at: 100, 14, 800)
+        XCTAssertEqual(jump.stopsRemaining, 1)
+        XCTAssertNil(TripTracker.passedStop(in: jump, position: at(14, 800), accuracy: 5, current: nil))
+        // Le point suivant, sur la bonne voie : le compte revient à 2.
+        var next = progress(trip, at: 101, 2, 810)
+        TripTracker.keepPassed(&next, passed: nil)
+        XCTAssertEqual(next.stopsRemaining, 2)
+        // Un GPS imprécis ne confirme rien.
+        XCTAssertNil(TripTracker.passedStop(in: progress(trip, at: 200, 0, 975), position: at(0, 975), accuracy: 80, current: nil))
+    }
+
+    func testArrivingIsJudgedOnTheDistanceLeft() {
+        let trip = journey()
+        let stop = trip.legs[0].stops[1]
+        XCTAssertEqual(state(trip, at: 280, 0, 500, speed: 8), .moving, "l'horaire dit 20 s, le bus est à 490 m")
+        XCTAssertEqual(state(trip, at: 280, 0, 830, speed: 8), .arriving(stop), "160 m à 8 m/s : 20 s")
+        XCTAssertEqual(state(trip, at: 250, 0, 908, speed: 0), .arriving(stop), "arrêté au feu 82 m avant : pas « à l'arrêt »")
+        XCTAssertEqual(state(trip, at: 250, 0, 840, speed: 2), .moving, "au pas à 150 m : pas encore")
+        XCTAssertEqual(state(trip, at: 250, 0, 985, speed: 0), .docked(stop))
+        // En retard : l'horaire le dit reparti, le GPS le voit encore loin avant l'arrêt.
+        XCTAssertEqual(state(trip, at: 320, 0, 500, speed: 8), .moving)
+        XCTAssertEqual(state(trip, at: 320, 0, 1040, speed: 6), .departing(stop), "50 m après l'arrêt")
+        // Sans GPS, l'horaire décide comme avant.
+        let p = TripTracker.progress(for: trip, at: t0 + 290)
+        XCTAssertEqual(TripTracker.stopState(for: p, now: t0 + 290), .arriving(stop))
+    }
+
+    /// La route fait le tour d'un pâté de maisons avant l'arrêt : à 150 m à vol d'oiseau, il reste 750 m à faire.
+    func testArrivingCountsTheRoadNotTheStraightLine() {
+        let bus = LineInfo(id: "line:bus", code: "91-03", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare")
+        let stops = [
+            StopTime(id: "a", name: "Départ", coordinate: at(0, 0), arrival: t0, departure: t0),
+            StopTime(id: "b", name: "Place", coordinate: at(150, 300), arrival: t0 + 300, departure: t0 + 310),
+            StopTime(id: "c", name: "Gare", coordinate: at(150, 0), arrival: t0 + 400, departure: t0 + 400),
+        ]
+        let path = [at(0, 0), at(0, 600), at(150, 600), at(150, 0)]
+        let leg = Leg(id: "bus", kind: .transit, departure: t0, arrival: t0 + 400, from: nil, to: nil, line: bus, stops: stops, path: path)
+        let trip = Journey(id: "j", departure: t0, arrival: t0 + 400, transfers: 0, walkingDuration: 0, fareCents: nil, status: nil, legs: [leg])
+        XCTAssertEqual(leg.distanceAhead(from: at(0, 300), toStop: 1), 750, accuracy: 3)
+        XCTAssertEqual(state(trip, at: 280, 0, 300, speed: 6), .moving, "150 m à vol d'oiseau, 750 m par la route")
+        XCTAssertEqual(state(trip, at: 280, 150, 420, speed: 6), .arriving(stops[1]), "120 m par la route")
+        // Loin de la ligne (GPS faux ou détour), on garde la distance directe.
+        XCTAssertEqual(leg.distanceAhead(from: at(75, 300), toStop: 1), 75, accuracy: 2)
+    }
+}
+
 final class TrackTests: XCTestCase {
     /// Juvisy → Paris : la voie suit la Seine et s'écarte de plus de 2 km de la ligne droite entre les gares.
     func testLongCurvedTrackIsKept() {
@@ -312,5 +413,148 @@ final class TrackTests: XCTestCase {
         let cleaned = PathCleaner.clean(path: east + junk + west, stops: [a, b])
         XCTAssertLessThan(cleaned.map(\.latitude).max() ?? 99, 48.86, "rien du morceau parasite")
         XCTAssertGreaterThan(cleaned.map(\.latitude).max() ?? 0, 48.853, "on suit l'arc de la voie")
+    }
+}
+
+/// Bus puis correspondance à pied puis RER : la marche ne doit jamais finir avant l'arrivée du bus.
+/// Rejoue la suite d'annonces du 11/12 (bus 9103 puis RER B) : retard aberrant du bus, départ du RER recalé
+/// plusieurs fois, puis le temps réel du bus qui revient. L'écran passait de « dans le bus » à « en attente
+/// du RER » sans jamais montrer la correspondance.
+final class ConnectionChainTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 200_000)
+
+    private func journey() -> Journey {
+        let bus = LineInfo(id: "line:bus", code: "91-03", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare routière")
+        let rer = LineInfo(id: "line:rer", code: "B", mode: .rer, modeName: "RER", colorHex: "5291CE", textColorHex: "FFFFFF", direction: "Terminus Nord")
+        let busStops = [
+            StopTime(id: "a", name: "Départ", coordinate: Coordinate(latitude: 48.60, longitude: 2.00), arrival: t0 + 72, departure: t0 + 72),
+            StopTime(id: "b", name: "Milieu", coordinate: Coordinate(latitude: 48.65, longitude: 2.05), arrival: t0 + 1000, departure: t0 + 1020),
+            StopTime(id: "c", name: "Gare routière", coordinate: Coordinate(latitude: 48.7000, longitude: 2.1000), arrival: t0 + 1692, departure: t0 + 1692),
+        ]
+        let rerStops = [
+            StopTime(id: "d", name: "Quai", coordinate: Coordinate(latitude: 48.7005, longitude: 2.1020), arrival: t0 + 2426, departure: t0 + 2426),
+            StopTime(id: "e", name: "Fin", coordinate: Coordinate(latitude: 48.80, longitude: 2.20), arrival: t0 + 3674, departure: t0 + 3674),
+        ]
+        let legs = [
+            Leg(id: "walk", kind: .walk, departure: t0, arrival: t0 + 72, from: nil, to: nil),
+            Leg(id: "bus", kind: .transit, departure: t0 + 72, arrival: t0 + 1692, from: nil, to: nil, line: bus, stops: busStops),
+            Leg(id: "transfer", kind: .transfer, departure: t0 + 1692, arrival: t0 + 1966, from: nil, to: nil),
+            Leg(id: "wait", kind: .wait, departure: t0 + 1966, arrival: t0 + 2426, from: nil, to: nil),
+            Leg(id: "rer", kind: .transit, departure: t0 + 2426, arrival: t0 + 3674, from: nil, to: nil, line: rer, stops: rerStops),
+            Leg(id: "end", kind: .walk, departure: t0 + 3674, arrival: t0 + 3800, from: nil, to: nil),
+        ]
+        return Journey(id: "j", departure: t0, arrival: t0 + 3800, transfers: 1, walkingDuration: 420, fareCents: nil, status: nil, legs: legs)
+    }
+
+    /// La marche suit toujours le bus et garde sa durée ; l'attente comble jusqu'au RER.
+    private func assertChained(_ trip: Journey, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(trip.legs[2].departure, trip.legs[1].arrival, "la correspondance part à l'arrivée du bus", file: file, line: line)
+        XCTAssertEqual(trip.legs[2].duration, 274, accuracy: 0.5, "la marche garde sa durée", file: file, line: line)
+        XCTAssertEqual(trip.legs[3].departure, trip.legs[2].arrival, file: file, line: line)
+        XCTAssertEqual(trip.legs[3].arrival, max(trip.legs[2].arrival, trip.legs[4].departure), "l'attente finit au départ du RER", file: file, line: line)
+    }
+
+    /// Passe validé dans le bus au terminus, 4 min avant son départ : la marche est finie, le bus part à son heure.
+    func testValidatedInTheBusBeforeItLeaves() {
+        let early = t0 - 170
+        let trip = journey().boardedBeforeDeparture(legIndex: 1, at: early)
+        XCTAssertEqual(trip.legs[1].departure, t0 + 72, "le bus part à son heure")
+        XCTAssertLessThanOrEqual(trip.legs[0].arrival, early, "la marche est finie")
+        XCTAssertEqual(TripTracker.progress(for: trip, at: early + 1).phase, .waiting)
+        XCTAssertEqual(TripTracker.progress(for: trip, at: t0 + 80).phase, .riding)
+        XCTAssertEqual(trip.arrival, journey().arrival)
+        assertChained(trip)
+        // Bus déjà parti : comme le bouton « Je suis dans ».
+        XCTAssertEqual(journey().boardedBeforeDeparture(legIndex: 1, at: t0 + 100), journey().boardedManually(legIndex: 1, at: t0 + 100))
+    }
+
+    func testRealtimeAnnouncementsKeepTheTransferWalk() {
+        var trip = journey()
+        trip = trip.delayed(by: 1762, fromLeg: 1, stop: 2)
+        assertChained(trip)
+        XCTAssertEqual(trip.firstBrokenConnection(after: t0 + 1064), 4, "le RER est compromis tant que le bus a 29 min de retard")
+
+        // Le départ du RER annoncé : ce n'est pas une montée, le bus et la marche ne sont pas ramenés avant.
+        trip = trip.boardingRetimed(legIndex: 4, departingAt: t0 + 2503)
+        XCTAssertEqual(trip.legs[1].arrival, t0 + 1692 + 1762, "le bus garde son heure")
+        XCTAssertEqual(trip.legs[4].departure, t0 + 2503)
+        assertChained(trip)
+
+        for delta in [-548.0, -321] { trip = trip.delayed(by: delta, fromLeg: 1, stop: 2); assertChained(trip) }
+        trip = trip.boardingRetimed(legIndex: 4, departingAt: t0 + 2413)
+        assertChained(trip)
+        for delta in [368.0, 162] { trip = trip.delayed(by: delta, fromLeg: 1, stop: 2); assertChained(trip) }
+
+        // Le bus arrive pour de vrai : la correspondance commence là et dure ses 4 min 34.
+        trip = trip.arrived(legIndex: 1, stopIndex: 2, at: t0 + 1714)
+        assertChained(trip)
+        XCTAssertEqual(trip.legs[2].departure, t0 + 1714)
+        XCTAssertEqual(trip.legs[4].departure, t0 + 2413, "le RER garde l'heure annoncée")
+        XCTAssertEqual(TripTracker.progress(for: trip, at: t0 + 1720).phase, .transfer)
+        XCTAssertEqual(TripTracker.progress(for: trip, at: t0 + 1980).phase, .transfer)
+        XCTAssertEqual(TripTracker.progress(for: trip, at: t0 + 2000).phase, .waiting)
+        XCTAssertNil(trip.firstBrokenConnection(after: t0 + 1720))
+        XCTAssertEqual(trip.arrival, t0 + 3787, "l'arrivée ne bouge qu'avec le RER (13 s plus tôt)")
+    }
+
+    /// Un RER annoncé plus tôt que la fin de la marche : la correspondance est cassée, on ne fait pas comme si
+    /// le voyageur était déjà au quai.
+    func testEarlierTrainThanTheWalkBreaksTheConnection() {
+        let trip = journey().boardingRetimed(legIndex: 4, departingAt: t0 + 1900)
+        XCTAssertEqual(trip.legs[2].arrival, t0 + 1966, "la marche n'est pas raccourcie par une annonce")
+        XCTAssertEqual(trip.legs[3].duration, 0)
+        XCTAssertEqual(trip.firstBrokenConnection(after: t0 + 1500), 4)
+    }
+
+    /// À bord pour de vrai (validation, bouton) : là, les sections d'avant sont finies.
+    func testRealBoardingEndsTheEarlierLegs() {
+        let trip = journey().boardedManually(legIndex: 4, at: t0 + 1900)
+        XCTAssertLessThanOrEqual(trip.legs[1].arrival, t0 + 1900)
+        XCTAssertLessThanOrEqual(trip.legs[2].arrival, t0 + 1900)
+        XCTAssertEqual(TripTracker.progress(for: trip, at: t0 + 1910).phase, .riding)
+    }
+
+    /// Descendu du bus : la carte dit où aller (le quai du RER B, voie 2), à combien de minutes, avec quelle marge,
+    /// et pas le nom de la gare où l'on est déjà.
+    func testTransferCardSaysWhereToGo() throws {
+        let trip = journey()
+        let now = t0 + 1720
+        let progress = TripTracker.progress(for: trip, at: now)
+        XCTAssertEqual(progress.phase, .transfer)
+        let guide = try XCTUnwrap(TransferGuide.make(progress: progress, distanceToQuay: 300, atQuay: false, platform: "2", now: now))
+        XCTAssertEqual(guide.caption, "À pied jusqu'au quai")
+        XCTAssertEqual(guide.headline, "RER B · voie 2")
+        XCTAssertEqual(guide.walkMinutes, 5, "300 m : un peu moins de 5 min à pied")
+        XCTAssertTrue(guide.departure.hasSuffix("7 min d'avance"), guide.departure)
+        XCTAssertEqual(guide.urgency, .relaxed)
+
+        XCTAssertEqual(TransferGuide.make(progress: progress, distanceToQuay: nil, atQuay: false, platform: nil, now: now)?.headline, "RER B",
+                       "sans GPS ni voie connue : la ligne")
+        XCTAssertNil(TransferGuide.make(progress: progress, distanceToQuay: 10, atQuay: true, platform: "2", now: now),
+                     "déjà au quai : la carte d'attente habituelle")
+    }
+
+    /// L'horaire dit « sur le quai » mais le GPS voit le voyageur encore loin : on lui dit toujours où aller.
+    func testStillWalkingWhenTheScheduleSaysWaiting() throws {
+        let trip = journey()
+        let now = t0 + 2000
+        let progress = TripTracker.progress(for: trip, at: now)
+        XCTAssertEqual(progress.phase, .waiting)
+        XCTAssertNotNil(TransferGuide.make(progress: progress, distanceToQuay: 150, atQuay: false, platform: "2", now: now))
+        XCTAssertNil(TransferGuide.make(progress: progress, distanceToQuay: nil, atQuay: false, platform: "2", now: now),
+                     "sans GPS, on croit l'horaire")
+        let late = try XCTUnwrap(TransferGuide.make(progress: TripTracker.progress(for: trip, at: t0 + 2300), distanceToQuay: 400,
+                                                    atQuay: false, platform: nil, now: t0 + 2300))
+        XCTAssertEqual(late.urgency, .compromised, "2 min avant le départ, à 400 m")
+        XCTAssertNil(TransferGuide.make(progress: TripTracker.progress(for: trip, at: t0 + 1000), distanceToQuay: 300,
+                                        atQuay: false, platform: nil, now: t0 + 1000), "dans le bus : la carte du trajet")
+    }
+
+    /// Un retard sur la dernière ligne déplace l'arrivée de la même façon, marche finale comprise.
+    func testDelayOnTheLastLineMovesTheFinalWalk() {
+        let trip = journey().delayed(by: 120, fromLeg: 4, stop: 1)
+        XCTAssertEqual(trip.legs[5].departure, t0 + 3794)
+        XCTAssertEqual(trip.legs[5].duration, 126, accuracy: 0.5)
+        XCTAssertEqual(trip.arrival, t0 + 3920)
     }
 }

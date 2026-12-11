@@ -38,6 +38,17 @@ public struct TripProgress: Equatable, Sendable {
     }
 }
 
+/// Le dernier arrêt d'une section où l'on a vu passer la rame : le compte des arrêts restants n'y revient plus.
+public struct PassedStop: Equatable, Sendable {
+    public let legID: String
+    public let stopID: String
+
+    public init(legID: String, stopID: String) {
+        self.legID = legID
+        self.stopID = stopID
+    }
+}
+
 public enum TripTracker {
     /// Écart maximal (en mètres) entre le GPS et le tracé pour croire le GPS dans une rame.
     public static let gpsOnTrackTolerance = 150.0
@@ -188,6 +199,36 @@ public enum TripTracker {
         progress.nextStop = stops[k + 1]
         progress.stopsRemaining = stops.count - 1 - k
         progress.upcomingStops = Array(stops[(k + 1)...])
+    }
+
+    /// Le compte des arrêts restants ne remonte jamais avant un arrêt vu passé. Le 11/12, le bus 9103 prenait
+    /// après un arrêt un rond-point où son tracé repasse à quelques mètres de lui-même : recalé sur
+    /// l'autre brin, le GPS le remettait avant l'arrêt, et le compte faisait 3 → 2 → 3 → 2.
+    public static func keepPassed(_ progress: inout TripProgress, passed: PassedStop?) {
+        guard let passed, progress.phase == .riding, let leg = progress.leg, leg.id == passed.legID,
+              let remaining = progress.stopsRemaining else { return }
+        let stops = leg.stops
+        guard let i = stops.firstIndex(where: { $0.id == passed.stopID }), i <= stops.count - 2,
+              stops.count - 1 - remaining < i else { return }
+        progress.nextStop = stops[i + 1]
+        progress.stopsRemaining = stops.count - 1 - i
+        progress.upcomingStops = Array(stops[(i + 1)...])
+    }
+
+    /// L'arrêt que la progression dit atteint, quand un GPS précis le confirme (la rame à moins d'un demi-quai
+    /// et de la marge GPS de l'arrêt) : il devient le plancher du compte. Un saut du GPS en avant, sur un tracé
+    /// qui se replie, ne confirme rien : loin de l'arrêt, il reste sans suite.
+    public static func passedStop(in progress: TripProgress, position: Coordinate?, accuracy: Double?, current: PassedStop?) -> PassedStop? {
+        guard progress.phase == .riding, let leg = progress.leg, let mode = leg.line?.mode,
+              let remaining = progress.stopsRemaining, let position, let accuracy, accuracy <= 50 else { return nil }
+        let stops = leg.stops
+        let k = stops.count - 1 - remaining
+        guard k > 0, k < stops.count, let point = stops[k].coordinate,
+              position.distance(to: point) <= mode.atStopTolerance + 30 + accuracy else { return nil }
+        if let current, current.legID == leg.id, let i = stops.firstIndex(where: { $0.id == current.stopID }), i >= k {
+            return nil
+        }
+        return PassedStop(legID: leg.id, stopID: stops[k].id)
     }
 
     private static func fillRiding(_ progress: inout TripProgress, leg: Leg, now: Date) {

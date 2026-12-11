@@ -307,6 +307,9 @@ struct GuidanceMap: View {
 /// laissent voir, où la garder au centre.
 struct MapFollow: Equatable {
     var target: Coordinate?
+    /// Le quai à rejoindre pendant une correspondance : la carte le garde à l'écran avec la position (on voit où l'on
+    /// est et où aller, pas seulement son point bleu).
+    var companion: Coordinate?
     /// En coordonnées de l'écran (`.global`).
     var visible: CGRect = .zero
     var isOn = true

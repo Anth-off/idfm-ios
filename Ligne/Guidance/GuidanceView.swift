@@ -54,9 +54,19 @@ struct GuidanceView: View {
         return session.rideView
     }
 
+    /// En correspondance (ou en marchant vers la ligne à prendre), pas encore au quai : le quai, que la carte garde à
+    /// l'écran avec la position (jusqu'à 800 m). Elle ne suivait que le point bleu : on ne voyait pas où aller.
+    private var quayCompanion: Coordinate? {
+        guard let finder = quayFinder, !finder.isThere, finder.distance <= 800 else { return nil }
+        return session.boardingQuay?.coordinate
+    }
+
     /// Ce que la carte garde au milieu : la position ; à l'approche de l'arrêt où descendre, le milieu entre la rame
-    /// et lui, pour voir les deux.
+    /// et lui, pour voir les deux ; en correspondance, le milieu entre soi et le quai.
     private func followTarget(_ p: TripProgress, ride: RideMapPolicy.View?) -> Coordinate? {
+        if ride == nil, let quay = quayCompanion, let position = session.livePosition {
+            return RideMapPolicy.midpoint(position, quay)
+        }
         guard ride == .approach, let position = session.livePosition,
               let stop = p.leg?.alightingStop?.coordinate else { return session.livePosition }
         return RideMapPolicy.midpoint(position, stop)
@@ -95,7 +105,7 @@ struct GuidanceView: View {
                         vehiclePath: p.phase == .riding ? (p.leg?.path ?? []) : [],
                         ride: ride,
                         alighting: p.phase == .riding ? p.leg?.alightingStop : nil,
-                        follow: MapFollow(target: session.livePosition, visible: visibleRect, isOn: following, token: recenterToken),
+                        follow: MapFollow(target: session.livePosition, companion: quayCompanion, visible: visibleRect, isOn: following, token: recenterToken),
                         options: LiveMapOptions(relief: mapRelief, light: mapLight, weather: mapShowsWeather),
                         weather: mapShowsWeather ? mapWeather : nil,
                         active: scenePhase == .active,
@@ -124,7 +134,7 @@ struct GuidanceView: View {
                         ride: ride,
                         alighting: p.leg?.alightingStop?.coordinate,
                         rideMode: p.leg?.line?.mode,
-                        follow: MapFollow(target: followTarget(p, ride: ride), visible: visibleRect, isOn: following, token: recenterToken),
+                        follow: MapFollow(target: followTarget(p, ride: ride), companion: quayCompanion, visible: visibleRect, isOn: following, token: recenterToken),
                         scope: mapScope,
                         onUserMove: { mapTouch.last = Date() },
                         camera: $camera
@@ -735,8 +745,20 @@ struct InstructionCard: View {
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: stopState.key)
     }
 
+    /// En correspondance, pas encore au quai : où aller, en combien de minutes à pied, avec quelle marge.
+    private var guide: TransferGuide? {
+        TransferGuide.make(progress: progress, distanceToQuay: finder?.toEdge, atQuay: finder?.isThere ?? false,
+                           platform: boarding?.platform, now: now)
+    }
+
+    /// La phase affichée : arrivé au quai avant la fin prévue de la correspondance, on attend déjà le train.
+    private var displayPhase: TripProgress.Phase {
+        progress.phase == .transfer && finder?.isThere == true ? .waiting : progress.phase
+    }
+
     private var displayedLine: LineInfo? {
-        switch progress.phase {
+        if let guide { return guide.line }
+        switch displayPhase {
         case .riding: return progress.leg?.line
         case .waiting: return progress.nextTransitLeg?.line
         default: return nil
@@ -744,7 +766,8 @@ struct InstructionCard: View {
     }
 
     private var caption: String {
-        switch progress.phase {
+        if let guide { return guide.caption }
+        switch displayPhase {
         case .notStarted: return String(localized: "Départ dans")
         case .walking: return String(localized: "Marchez jusqu'à")
         case .transfer: return String(localized: "Correspondance vers")
@@ -755,7 +778,8 @@ struct InstructionCard: View {
     }
 
     private var headline: String {
-        progress.phase == .notStarted && progress.targetName.isEmpty ? String(localized: "votre trajet") : progress.targetName
+        if let guide { return guide.headline }
+        return progress.phase == .notStarted && progress.targetName.isEmpty ? String(localized: "votre trajet") : progress.targetName
     }
 
     @ViewBuilder
@@ -782,7 +806,8 @@ struct InstructionCard: View {
     }
 
     private var numberAndUnit: (Int, String) {
-        switch progress.phase {
+        if let guide { return (guide.walkMinutes, "min") }
+        switch displayPhase {
         case .riding:
             let stops = progress.stopsRemaining ?? 0
             return (stops, stops <= 1 ? String(localized: "arrêt") : String(localized: "arrêts"))
@@ -796,7 +821,27 @@ struct InstructionCard: View {
 
     @ViewBuilder
     private var footer: some View {
-        switch progress.phase {
+        if let guide {
+            // Où aller (flèche et distance) et l'heure du train, avec la marge en y allant à pied.
+            VStack(alignment: .leading, spacing: 8) {
+                if let finder {
+                    QuayFinderRow(finder: finder)
+                }
+                Label(guide.departure, systemImage: guide.urgency == .relaxed ? "clock" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: guide.urgency == .relaxed ? .regular : .semibold))
+                    .foregroundStyle(guide.urgency == .relaxed ? Theme.textSecondary : (guide.urgency == .hurry ? Theme.warning : Theme.blocked))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .transition(.push(from: .bottom))
+        } else {
+            phaseFooter
+        }
+    }
+
+    @ViewBuilder
+    private var phaseFooter: some View {
+        switch displayPhase {
         case .riding:
             if stopState == .moving {
                 HStack(spacing: 10) {
@@ -837,7 +882,7 @@ struct InstructionCard: View {
                 if let finder {
                     QuayFinderRow(finder: finder)
                 }
-                if let boarding, progress.phase == .waiting {
+                if let boarding, displayPhase == .waiting {
                     BoardingLabel(info: boarding)
                 }
             }

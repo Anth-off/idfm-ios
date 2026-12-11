@@ -185,3 +185,9 @@
 "Arrêt touché : %@" = "Affected stop: %@";
 "Arrêts touchés : %@" = "Affected stops: %@";
 "Travaux en cours" = "Engineering works";
+"À pied jusqu'à l'arrêt" = "Walk to the stop";
+"À pied jusqu'au quai" = "Walk to the platform";
+"%@ · voie %@" = "%@ · platform %@";
+"Départ %@ · %@ min d'avance" = "Departs %@ · %@ min to spare";
+"Départ %@ · pressez le pas" = "Departs %@ · hurry up";
+"Départ %@ · correspondance compromise" = "Departs %@ · connection at risk";

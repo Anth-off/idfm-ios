@@ -844,11 +844,23 @@ final class GuidanceMapboxCoordinator: NSObject {
         let padding = visiblePadding()
         let rect = mapView.bounds.inset(by: padding)
         guard rect.width > 40, rect.height > 40 else { return }
+        let first = !placed
+        if let companion = input?.follow.companion {
+            // Correspondance : la position et le quai dans la partie visible. On ne bouge que si l'un des deux en sort
+            // (ou presque), ou si le zoom voulu a nettement changé.
+            let state = mapView.mapboxMap.cameraState
+            let frame = flatFrame(target: target, padding: padding, bearing: Double(state.bearing))
+            let margin = rect.insetBy(dx: 24, dy: 24)
+            let inside = [target, companion].allSatisfy { margin.contains(mapView.mapboxMap.point(for: $0.cl)) }
+            placed = true
+            guard force || !inside || abs(Double(state.zoom) - frame.zoom) > 0.8 else { return }
+            animateCamera(CameraOptions(center: frame.center.cl, padding: padding, zoom: CGFloat(frame.zoom)), duration: first ? 0 : 0.8)
+            return
+        }
         let point = mapView.mapboxMap.point(for: target.cl)
         let offscreen = point.x < 0 && point.y < 0
         let offset = offscreen ? CGFloat.infinity : hypot(point.x - rect.midX, point.y - rect.midY)
         let zone = force ? 4 : max(28, min(rect.width, rect.height) * 0.12)
-        let first = !placed
         placed = true
         guard offset > zone else { return }
         animateCamera(CameraOptions(center: target.cl, padding: padding), duration: first ? 0 : 0.55)
@@ -928,8 +940,21 @@ final class GuidanceMapboxCoordinator: NSObject {
             return Shot(center: frame.center.cl, zoom: zoom, bearing: approachBearing, pitch: 0, padding: padding)
         case nil:
             guard let target = input.follow.target ?? shownPosition else { return nil }
-            return Shot(center: target.cl, zoom: flatZoom, bearing: flatBearing, pitch: 0, padding: visiblePadding())
+            let padding = visiblePadding()
+            let frame = flatFrame(target: target, padding: padding, bearing: flatBearing)
+            return Shot(center: frame.center.cl, zoom: frame.zoom, bearing: flatBearing, pitch: 0, padding: padding)
         }
+    }
+
+    /// À plat : la position au milieu, au zoom choisi. Pendant une correspondance, le quai à rejoindre aussi, quitte à
+    /// reculer : on voit d'où l'on part et où l'on va.
+    private func flatFrame(target: Coordinate, padding: UIEdgeInsets, bearing: Double) -> (center: Coordinate, zoom: Double) {
+        guard let companion = input?.follow.companion, let mapView else { return (target, flatZoom) }
+        let size = mapView.bounds.inset(by: padding).size
+        guard size.width > 40, size.height > 40 else { return (target, flatZoom) }
+        let frame = RideMapPolicy.approachFrame(vehicle: target, stop: companion, bearing: bearing,
+                                                visibleWidth: Double(size.width), visibleHeight: Double(size.height))
+        return (frame.center, min(flatZoom, frame.zoom))
     }
 
     /// Fait suivre la caméra : à chaque image à bord (relief, vue du dessus) et pendant un passage d'une vue à

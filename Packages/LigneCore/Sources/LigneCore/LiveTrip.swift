@@ -76,6 +76,29 @@ public enum Realtime {
         }
     }
 
+    /// Le temps réel prouve-t-il que notre véhicule a quitté l'arrêt de montée ? Annoncé parti (en temps réel), ou
+    /// absent alors que les suivants, en temps réel, le sont. Des horaires seuls ne prouvent rien : un bus en retard
+    /// sans suivi n'y figure plus une fois son heure passée. Bus 4451 (09/12) : « bus raté » 21 s avant qu'il arrive.
+    public static func hasLeft(_ leg: Leg, in passages: [Departure], now: Date) -> Bool {
+        guard passages.contains(where: \.isRealtime) else { return false }
+        if let ours = passage(of: leg, at: 0, arrival: false, in: passages) {
+            return ours.isRealtime && ours.time < now.addingTimeInterval(-20)
+        }
+        return hasPassed(leg, stopIndex: 0, in: passages, now: now)
+    }
+
+    /// Bus, tram : l'arrivée annoncée par le temps réel tient-elle debout, vu où le GPS place le véhicule ?
+    /// De là, les temps de parcours prévus donnent une arrivée ; une annonce qui s'en écarte de plus de 5 min (ou de
+    /// 60 % du temps restant, sur un long trajet) vient d'une autre course ou d'une erreur du transporteur.
+    /// Bus 9103 (11/12) : +29 min, puis −9, −5, +6 et +3 min sur un bus resté à l'heure ; le RER était déclaré
+    /// compromis et la correspondance bougeait sans cesse. `true` quand on ne peut pas juger (pas de GPS précis,
+    /// loin de la ligne, rail : son temps réel est fiable et la rame peut être retenue plus loin).
+    public static func isPlausibleOnTheRoad(arrival: Date, leg: Leg, position: Coordinate, accuracy: Double, now: Date) -> Bool {
+        guard leg.kind == .transit, leg.line?.mode.sharesTheRoad == true, accuracy <= 50,
+              let remaining = leg.plannedTimeRemaining(from: position, accuracy: accuracy) else { return true }
+        return abs(arrival.timeIntervalSince(now.addingTimeInterval(remaining))) <= max(300, 0.6 * remaining)
+    }
+
     /// Métro, tram, navettes : on ne sait pas dans quelle rame on est monté (celle qui venait), seulement
     /// où on en est. Notre rame est le passage annoncé (même ligne, même sens) le plus proche de l'heure
     /// estimée, à condition d'en être assez près pour ne pas la confondre avec la précédente ou la
@@ -142,8 +165,8 @@ public enum Realtime {
 extension Journey {
     /// Applique un retard à partir de l'arrêt `stop` de la section `legIndex`.
     ///
-    /// La marche et l'attente qui suivent sont décalées, mais pas la prochaine ligne :
-    /// elle ne nous attend pas. Si la correspondance devient impossible,
+    /// La marche et l'attente qui suivent sont remises bout à bout derrière (`relayConnection`), mais
+    /// pas la prochaine ligne : elle ne nous attend pas. Si la correspondance devient impossible,
     /// `firstBrokenConnection(after:)` le signale.
     public func delayed(by delta: TimeInterval, fromLeg legIndex: Int, stop: Int = 0) -> Journey {
         guard abs(delta) >= 1, legs.indices.contains(legIndex) else { return self }
@@ -153,25 +176,57 @@ extension Journey {
         if delta < 0, stop > 0, copy.legs[legIndex].stops.indices.contains(stop) {
             copy.legs[legIndex].clampStops(before: stop, notAfter: copy.legs[legIndex].stops[stop].arrival)
         }
-        var index = legIndex + 1
-        while index < legs.count, legs[index].kind != .transit {
-            copy.legs[index] = legs[index].retimed(by: delta)
-            index += 1
+        let next = copy.relayConnection(after: legIndex)
+        if next >= legs.count, let before = legs.last?.arrival, let after = copy.legs.last?.arrival {
+            copy.arrival += after.timeIntervalSince(before)
         }
-        if index >= legs.count { copy.arrival += delta }
         if legIndex == 0 && stop == 0 { copy.departure += delta }
         return copy
     }
 
+    /// Remet bout à bout ce qui suit la section `legIndex` jusqu'à la prochaine ligne : la marche (ou la
+    /// correspondance) part à l'arrivée de la section d'avant et garde sa durée prévue (on ne marche pas plus
+    /// vite parce que le bus est en retard) ; l'attente au quai va de là au départ de la ligne suivante, rien
+    /// si la marche finit après (correspondance cassée). Une marche décalée seule, sans la section d'avant,
+    /// finissait avant l'arrivée du bus (bus 9103 puis RER, 11/12) : l'écran passait de « dans le bus » à « en attente du
+    /// RER » sans jamais montrer la correspondance. Renvoie l'index de la prochaine ligne (`legs.count` sans).
+    @discardableResult
+    mutating func relayConnection(after legIndex: Int) -> Int {
+        guard legs.indices.contains(legIndex) else { return legs.count }
+        var end = legs[legIndex].arrival
+        var index = legIndex + 1
+        while index < legs.count, legs[index].kind != .transit {
+            let leg = legs[index]
+            legs[index] = leg.retimed(by: end.timeIntervalSince(leg.departure))
+            if leg.kind == .wait, index + 1 < legs.count, legs[index + 1].kind == .transit {
+                legs[index].arrival = max(end, legs[index + 1].departure)
+            }
+            end = legs[index].arrival
+            index += 1
+        }
+        return index
+    }
+
     /// Avant de monter : la rame à prendre part à `time`, plus tôt ou plus tard que prévu (temps réel, ou
-    /// rame d'avant au métro). Une rame plus tôt écourte la marche ou l'attente d'avant : sinon l'attente
-    /// prévue au quai durerait encore alors que la rame est partie avec nous.
+    /// rame d'avant au métro). Une rame plus tôt écourte l'attente au quai : sinon elle durerait encore alors
+    /// que la rame est partie avec nous.
+    ///
+    /// Ce n'est qu'une annonce, pas une montée : la marche et la ligne d'avant gardent leurs heures. Les
+    /// ramener avant ce départ (comme quand on est vraiment à bord) faisait finir la correspondance à pied
+    /// avant même l'arrivée du bus (11/12). Si elles finissent trop tard, `firstBrokenConnection` le signale.
     public func boardingRetimed(legIndex: Int, departingAt time: Date) -> Journey {
         guard legs.indices.contains(legIndex) else { return self }
         var copy = delayed(by: time.timeIntervalSince(legs[legIndex].departure), fromLeg: legIndex)
-        copy.pullEarlierLegs(before: legIndex, notAfter: copy.legs[legIndex].departure)
+        copy.shortenWait(before: legIndex)
         copy.departure = min(copy.departure, copy.legs[legIndex].departure)
         return copy
+    }
+
+    /// L'attente au quai juste avant la section `index` finit au plus tard à son départ (jamais avant son début).
+    mutating func shortenWait(before index: Int) {
+        guard legs.indices.contains(index), index > 0, legs[index - 1].kind == .wait else { return }
+        let wait = legs[index - 1]
+        legs[index - 1].arrival = max(wait.departure, min(wait.arrival, legs[index].departure))
     }
 
     /// Même itinéraire (mêmes lignes, mêmes arrêts de montée, départs à 2 min près) : un recalcul qui
@@ -699,13 +754,11 @@ extension Journey {
         for j in 0...legIndex {
             copy.legs[j] = legs[j].retimed(by: delta)
         }
-        var index = legIndex + 1
-        while index < legs.count, legs[index].kind != .transit {
-            copy.legs[index] = legs[index].retimed(by: delta)
-            index += 1
-        }
+        let index = copy.relayConnection(after: legIndex)
         copy.departure += delta
-        if index >= legs.count { copy.arrival += delta }
+        if index >= legs.count, let before = legs.last?.arrival, let after = copy.legs.last?.arrival {
+            copy.arrival += after.timeIntervalSince(before)
+        }
         // Dans un train plus tardif : les sections d'avant sont finies, même si on les croyait plus longues.
         copy.pullEarlierLegs(before: legIndex, notAfter: copy.legs[legIndex].departure)
         return copy
@@ -848,6 +901,18 @@ extension TripTracker {
                distance(position, nearest) <= mode.atStopTolerance, nearest.id != stops.first?.id || now >= leg.departure {
                 return .docked(nearest)
             }
+            // La position des arrêts connue, « arrive à » et « repart de » se jugent sur la distance, pas sur
+            // l'horaire : le 11/12, un horaire avancé par le temps réel annonçait l'arrêt suivant du bus 9103
+            // 72 s trop tôt, le bus encore à plusieurs centaines de mètres.
+            // La distance se prend le long du tracé : la route du 9103 fait le tour d'un arrêt, et à
+            // 50 m de l'arrêt à vol d'oiseau il restait 300 m à faire.
+            if let next = progress.nextStop, next.coordinate != nil, let k = stops.firstIndex(where: { $0.id == next.id }) {
+                if leg.distanceAhead(from: position, toStop: k) <= max(mode.approachRadius, speed * 25) { return .arriving(next) }
+                if speed > 3, k > 0, distance(position, stops[k - 1]) <= max(mode.approachRadius, speed * 15) {
+                    return .departing(stops[k - 1])
+                }
+                return .moving
+            }
             if speed > 3 {
                 if let left = stops.last(where: { dwellEnd($0) <= now }), now.timeIntervalSince(dwellEnd(left)) < 15 {
                     return .departing(left)
@@ -875,5 +940,83 @@ extension TripTracker {
 
     private static func distance(_ position: Coordinate, _ stop: StopTime) -> Double {
         stop.coordinate.map { position.distance(to: $0) } ?? .infinity
+    }
+}
+
+extension Leg {
+    /// Ce qu'il reste à faire de la position jusqu'à l'arrêt n° `index`, le long du tracé (sur la ligne, pas à vol
+    /// d'oiseau) ; à vol d'oiseau faute de tracé fiable (position loin de la ligne, ligne droite tirée entre deux
+    /// gares, arrêts sans position). Jamais moins que la distance directe ; l'infini sans position de l'arrêt.
+    func distanceAhead(from position: Coordinate, toStop index: Int) -> Double {
+        guard stops.indices.contains(index), let target = stops[index].coordinate else { return .infinity }
+        let straight = position.distance(to: target)
+        let track = path.count >= 2 ? path : stops.compactMap(\.coordinate)
+        guard track.count >= 2 else { return straight }
+        let cum = PolylineMath.cumulative(track)
+        guard let fit = PolylineMath.fit(position, onto: track, cumulative: cum), !fit.coarse, fit.offset <= 60 else {
+            return straight
+        }
+        // La position de l'arrêt sur le tracé, jamais avant celle des arrêts d'avant (tracé qui repasse par là).
+        var mark = 0.0
+        for stop in stops[...index] {
+            guard let coordinate = stop.coordinate else { return straight }
+            mark = max(mark, PolylineMath.project(coordinate, onto: track, cumulative: cum))
+        }
+        return max(straight, mark - fit.along)
+    }
+
+    /// Temps de parcours prévu de la position GPS jusqu'à l'arrêt de descente, d'après l'avancée le long de la ligne
+    /// et les horaires théoriques (sinon ceux de la section : un retard déjà appliqué ne déforme qu'un tronçon).
+    /// nil loin de la ligne, sur une ligne droite tirée faute de géométrie, ou sans les positions des arrêts.
+    func plannedTimeRemaining(from position: Coordinate, accuracy: Double) -> TimeInterval? {
+        let track = path.count >= 2 ? path : stops.compactMap(\.coordinate)
+        guard stops.count >= 2, track.count >= 2 else { return nil }
+        let cum = PolylineMath.cumulative(track)
+        guard let fit = PolylineMath.fit(position, onto: track, cumulative: cum), !fit.coarse,
+              fit.offset <= max(60, accuracy + 25) else { return nil }
+        var positions: [Double] = []
+        for stop in stops {
+            guard let coordinate = stop.coordinate else { return nil }
+            positions.append(max(positions.last ?? 0, PolylineMath.project(coordinate, onto: track, cumulative: cum)))
+        }
+        let base = stops.allSatisfy { $0.baseArrival != nil && $0.baseDeparture != nil }
+        func arrival(_ i: Int) -> Date { base ? stops[i].baseArrival! : stops[i].arrival }
+        func departure(_ i: Int) -> Date { base ? stops[i].baseDeparture! : stops[i].departure }
+        let last = stops.count - 1
+        guard fit.along < positions[last] else { return 0 }
+        guard let next = positions.firstIndex(where: { $0 > fit.along }), next > 0 else {
+            return max(0, arrival(last).timeIntervalSince(departure(0)))
+        }
+        let length = positions[next] - positions[next - 1]
+        let left = length > 1 ? (positions[next] - fit.along) / length : 1
+        let segment = max(0, arrival(next).timeIntervalSince(departure(next - 1)))
+        return left * segment + max(0, arrival(last).timeIntervalSince(arrival(next)))
+    }
+}
+
+/// Immobile d'après les positions seules. À l'abri d'un arrêt de bus, iOS donne des positions précises (± 10 m) sans
+/// vitesse (bus 4452, 09/12 : 199 positions sur 210) : l'app ne voyait pas qu'on attendait, les
+/// capteurs (iPhone en main) disaient « en marche », la montée n'était pas retenue et le bus était déclaré raté.
+public enum Stillness {
+    public struct Fix: Equatable, Sendable {
+        public var coordinate: Coordinate
+        public var accuracy: Double
+        public var at: Date
+        public init(coordinate: Coordinate, accuracy: Double, at: Date) {
+            self.coordinate = coordinate
+            self.accuracy = accuracy
+            self.at = at
+        }
+    }
+
+    /// Sur les `window` dernières secondes (au moins), toutes les positions précises tiennent à `radius` m de leur
+    /// centre : on ne bouge pas (à quelques pas près). Faux sans assez de positions pour le dire.
+    public static func isStill(_ fixes: [Fix], now: Date, window: TimeInterval = 25, radius: Double = 15) -> Bool {
+        let recent = fixes.filter { $0.accuracy <= 30 && $0.at <= now && $0.at >= now.addingTimeInterval(-(window + 15)) }
+        guard recent.count >= 3, let oldest = recent.map(\.at).min(), let newest = recent.map(\.at).max(),
+              oldest <= now.addingTimeInterval(-window), newest >= now.addingTimeInterval(-10) else { return false }
+        let center = Coordinate(latitude: recent.map(\.coordinate.latitude).reduce(0, +) / Double(recent.count),
+                                longitude: recent.map(\.coordinate.longitude).reduce(0, +) / Double(recent.count))
+        return recent.allSatisfy { $0.coordinate.distance(to: center) <= radius }
     }
 }

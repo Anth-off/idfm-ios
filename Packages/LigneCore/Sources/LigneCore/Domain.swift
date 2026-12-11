@@ -116,6 +116,13 @@ public enum TransitMode: String, Codable, Sendable {
     /// Distance au point du quai en deçà de laquelle on est « sur le quai » (moitié du quai + marge GPS).
     public var atStopTolerance: Double { platformLength / 2 + 25 }
 
+    /// Bus et tram roulent dans la rue : feux, bouchons, gare routière au pas. Arrêtés ou lents près de l'arrêt,
+    /// ils n'y sont pas forcément ; et PRIM place parfois l'arrêt plusieurs dizaines de mètres plus loin.
+    public var sharesTheRoad: Bool { self == .bus || self == .tram }
+
+    /// Distance à l'arrêt suivant où l'on dit « arrive à », au pas ou à l'arrêt (plus loin à grande vitesse).
+    public var approachRadius: Double { sharesTheRoad ? 120 : 300 }
+
     /// À côté du point de la gare, le GPS ne sait pas à quel étage on est (hall, couloir, quai) :
     /// on dit « à la gare » ou « à la station », pas « sur le quai ».
     public var arrivedLabel: String {

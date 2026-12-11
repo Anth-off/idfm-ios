@@ -193,7 +193,8 @@ def app_ends(recording):
 
 # Longueur d'une rame (m) et place de la voiture où l'on est, en fraction de rame depuis le milieu : PRIM place l'arrêt
 # vers le milieu du quai ; en tête, on s'arrête ~0,4 rame après lui, en queue ~0,4 rame avant (RER C : +90 m, -85 m).
-TRAIN_LENGTH = {"rer": 225.0, "train": 225.0, "metro": 90.0, "tram": 45.0}
+# Un bus fait 12 m : à l'avant ou à l'arrière, sa place ne s'écarte que de quelques mètres de l'arrêt.
+TRAIN_LENGTH = {"rer": 225.0, "train": 225.0, "metro": 90.0, "tram": 45.0, "bus": 12.0}
 CAR_PLACE = {"tete": 0.4, "queue": -0.4}
 
 
