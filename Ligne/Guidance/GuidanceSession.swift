@@ -590,6 +590,9 @@ final class GuidanceSession: Identifiable {
                 // « Départ de » seulement d'un arrêt où l'on a vu la rame à quai : le 11/12, le bus 9103 passait
                 // un arrêt sans s'y arrêter, et l'écran disait qu'il en repartait.
                 state = .moving
+            case .arriving(let stop) where dockedStops.contains("\(leg.id)|\(stop.id)"):
+                // Vu à quai à cet arrêt, il en repart au pas : ce n'est pas une arrivée.
+                state = .departing(stop)
             default:
                 break
             }

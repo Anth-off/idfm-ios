@@ -907,7 +907,12 @@ extension TripTracker {
             // La distance se prend le long du tracé : la route du 9103 fait le tour d'un arrêt, et à
             // 50 m de l'arrêt à vol d'oiseau il restait 300 m à faire.
             if let next = progress.nextStop, next.coordinate != nil, let k = stops.firstIndex(where: { $0.id == next.id }) {
-                if leg.distanceAhead(from: position, toStop: k) <= max(mode.approachRadius, speed * 25) { return .arriving(next) }
+                let reach = max(mode.approachRadius, speed * 25)
+                // Un arrêt compte pour passé 30 m avant d'y être : la rame y arrive encore.
+                if k > 1, let left = leg.alongAhead(from: position, toStop: k - 1), left > 0, left <= reach {
+                    return .arriving(stops[k - 1])
+                }
+                if leg.distanceAhead(from: position, toStop: k) <= reach { return .arriving(next) }
                 if speed > 3, k > 0, distance(position, stops[k - 1]) <= max(mode.approachRadius, speed * 15) {
                     return .departing(stops[k - 1])
                 }
@@ -950,19 +955,26 @@ extension Leg {
     func distanceAhead(from position: Coordinate, toStop index: Int) -> Double {
         guard stops.indices.contains(index), let target = stops[index].coordinate else { return .infinity }
         let straight = position.distance(to: target)
+        return max(straight, alongAhead(from: position, toStop: index) ?? straight)
+    }
+
+    /// Ce qu'il reste à faire jusqu'à l'arrêt n° `index` le long du tracé, négatif une fois passé ; nil sans tracé
+    /// fiable (position à plus de 60 m de la ligne, ligne droite tirée entre deux gares, arrêts sans position).
+    func alongAhead(from position: Coordinate, toStop index: Int) -> Double? {
+        guard stops.indices.contains(index) else { return nil }
         let track = path.count >= 2 ? path : stops.compactMap(\.coordinate)
-        guard track.count >= 2 else { return straight }
+        guard track.count >= 2 else { return nil }
         let cum = PolylineMath.cumulative(track)
         guard let fit = PolylineMath.fit(position, onto: track, cumulative: cum), !fit.coarse, fit.offset <= 60 else {
-            return straight
+            return nil
         }
         // La position de l'arrêt sur le tracé, jamais avant celle des arrêts d'avant (tracé qui repasse par là).
         var mark = 0.0
         for stop in stops[...index] {
-            guard let coordinate = stop.coordinate else { return straight }
+            guard let coordinate = stop.coordinate else { return nil }
             mark = max(mark, PolylineMath.project(coordinate, onto: track, cumulative: cum))
         }
-        return max(straight, mark - fit.along)
+        return mark - fit.along
     }
 
     /// Temps de parcours prévu de la position GPS jusqu'à l'arrêt de descente, d'après l'avancée le long de la ligne

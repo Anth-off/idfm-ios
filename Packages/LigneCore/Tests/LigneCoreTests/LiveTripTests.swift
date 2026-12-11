@@ -303,9 +303,23 @@ final class BusRideDisplayTests: XCTestCase {
             StopTime(id: "b", name: "Impasse", coordinate: at(0, 990), arrival: t0 + 300, departure: t0 + 310),
             StopTime(id: "c", name: "Gare", coordinate: at(1500, 600), arrival: t0 + 600, departure: t0 + 600),
         ]
-        let path = [at(0, 0), at(0, 1100), at(20, 1100), at(20, 600), at(1500, 600)]
+        let path = road([(0, 0), (0, 1100), (20, 1100), (20, 600), (1500, 600)])
         let leg = Leg(id: "bus", kind: .transit, departure: t0, arrival: t0 + 600, from: nil, to: nil, line: bus, stops: stops, path: path)
         return Journey(id: "j", departure: t0, arrival: t0 + 600, transfers: 0, walkingDuration: 0, fareCents: nil, status: nil, legs: [leg])
+    }
+
+    /// Un tracé de rue, un point tous les 100 m au plus (une ligne droite de plus d'un kilomètre passe pour un tracé
+    /// tiré faute de géométrie).
+    private func road(_ corners: [(Double, Double)]) -> [Coordinate] {
+        var points = [at(corners[0].0, corners[0].1)]
+        for (a, b) in zip(corners, corners.dropFirst()) {
+            let steps = max(1, Int((hypot(b.0 - a.0, b.1 - a.1) / 100).rounded(.up)))
+            for i in 1...steps {
+                let f = Double(i) / Double(steps)
+                points.append(at(a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f))
+            }
+        }
+        return points
     }
 
     private func progress(_ trip: Journey, at time: TimeInterval, _ x: Double, _ y: Double) -> TripProgress {
@@ -351,6 +365,10 @@ final class BusRideDisplayTests: XCTestCase {
         XCTAssertEqual(next.stopsRemaining, 2)
         // Un GPS imprécis ne confirme rien.
         XCTAssertNil(TripTracker.passedStop(in: progress(trip, at: 200, 0, 975), position: at(0, 975), accuracy: 80, current: nil))
+        // À 58 m de l'arrêt, même après lui sur le tracé, rien n'est sûr : la route peut en faire le tour.
+        let after = progress(trip, at: 330, 20, 935)
+        XCTAssertEqual(after.stopsRemaining, 1)
+        XCTAssertNil(TripTracker.passedStop(in: after, position: at(20, 935), accuracy: 5, current: nil))
     }
 
     func testArrivingIsJudgedOnTheDistanceLeft() {
@@ -361,6 +379,7 @@ final class BusRideDisplayTests: XCTestCase {
         XCTAssertEqual(state(trip, at: 250, 0, 908, speed: 0), .arriving(stop), "arrêté au feu 82 m avant : pas « à l'arrêt »")
         XCTAssertEqual(state(trip, at: 250, 0, 840, speed: 2), .moving, "au pas à 150 m : pas encore")
         XCTAssertEqual(state(trip, at: 250, 0, 985, speed: 0), .docked(stop))
+        XCTAssertEqual(state(trip, at: 250, 0, 975, speed: 5), .arriving(stop), "15 m avant, déjà compté passé : il y arrive encore")
         // En retard : l'horaire le dit reparti, le GPS le voit encore loin avant l'arrêt.
         XCTAssertEqual(state(trip, at: 320, 0, 500, speed: 8), .moving)
         XCTAssertEqual(state(trip, at: 320, 0, 1040, speed: 6), .departing(stop), "50 m après l'arrêt")
@@ -377,7 +396,7 @@ final class BusRideDisplayTests: XCTestCase {
             StopTime(id: "b", name: "Place", coordinate: at(150, 300), arrival: t0 + 300, departure: t0 + 310),
             StopTime(id: "c", name: "Gare", coordinate: at(150, 0), arrival: t0 + 400, departure: t0 + 400),
         ]
-        let path = [at(0, 0), at(0, 600), at(150, 600), at(150, 0)]
+        let path = road([(0, 0), (0, 600), (150, 600), (150, 0)])
         let leg = Leg(id: "bus", kind: .transit, departure: t0, arrival: t0 + 400, from: nil, to: nil, line: bus, stops: stops, path: path)
         let trip = Journey(id: "j", departure: t0, arrival: t0 + 400, transfers: 0, walkingDuration: 0, fareCents: nil, status: nil, legs: [leg])
         XCTAssertEqual(leg.distanceAhead(from: at(0, 300), toStop: 1), 750, accuracy: 3)

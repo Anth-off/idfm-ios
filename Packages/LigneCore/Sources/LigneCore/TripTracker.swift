@@ -217,14 +217,15 @@ public enum TripTracker {
 
     /// L'arrêt que la progression dit atteint, quand un GPS précis le confirme (la rame à moins d'un demi-quai
     /// et de la marge GPS de l'arrêt) : il devient le plancher du compte. Un saut du GPS en avant, sur un tracé
-    /// qui se replie, ne confirme rien : loin de l'arrêt, il reste sans suite.
+    /// qui se replie, ne confirme rien : loin de l'arrêt, il reste sans suite. Le 11/12, la route du 9103 faisait
+    /// le tour d'un arrêt : à 58 m de lui à vol d'oiseau, il restait 210 m à faire, et le recalage avait sauté après.
     public static func passedStop(in progress: TripProgress, position: Coordinate?, accuracy: Double?, current: PassedStop?) -> PassedStop? {
         guard progress.phase == .riding, let leg = progress.leg, let mode = leg.line?.mode,
               let remaining = progress.stopsRemaining, let position, let accuracy, accuracy <= 50 else { return nil }
         let stops = leg.stops
         let k = stops.count - 1 - remaining
         guard k > 0, k < stops.count, let point = stops[k].coordinate,
-              position.distance(to: point) <= mode.atStopTolerance + 30 + accuracy else { return nil }
+              position.distance(to: point) <= mode.atStopTolerance + accuracy else { return nil }
         if let current, current.legID == leg.id, let i = stops.firstIndex(where: { $0.id == current.stopID }), i >= k {
             return nil
         }
