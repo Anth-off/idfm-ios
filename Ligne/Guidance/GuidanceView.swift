@@ -973,9 +973,9 @@ struct SuggestionBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: suggestion.isInfo ? "checkmark.circle" : "exclamationmark.triangle")
+                Image(systemName: suggestion.isInfo ? "checkmark.circle" : suggestion.isBetter ? "hare" : "exclamationmark.triangle")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(suggestion.isInfo ? Theme.live : Theme.warning)
+                    .foregroundStyle(suggestion.isInfo || suggestion.isBetter ? Theme.live : Theme.warning)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(suggestion.reason)
                         .font(.system(size: 14, weight: .semibold))
@@ -1036,7 +1036,7 @@ struct SuggestionBanner: View {
             }
         }
         .padding(14)
-        .background((suggestion.isInfo ? Theme.surfaceRaised : Theme.warningBackground).opacity(0.97),
+        .background((suggestion.isInfo || suggestion.isBetter ? Theme.surfaceRaised : Theme.warningBackground).opacity(0.97),
                     in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
     }

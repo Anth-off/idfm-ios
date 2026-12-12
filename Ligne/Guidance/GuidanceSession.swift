@@ -16,6 +16,8 @@ final class GuidanceSession: Identifiable {
         let reason: String
         /// Une information (le trajet actuel reste le meilleur), pas une alerte.
         var isInfo = false
+        /// Une solution plus rapide pendant une longue attente : une chance, pas un problème.
+        var isBetter = false
     }
 
     /// Un proche prévenu par SMS à chaque moment clé du trajet.
@@ -147,6 +149,9 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var onBoardCheckedAt = Date.distantPast
     @ObservationIgnored private var missedCheckedAt = Date.distantPast
     @ObservationIgnored private var riskSuggestedFor: String?
+    /// Recherches d'une solution plus tôt pendant une longue attente : par ligne à prendre et heure de départ.
+    @ObservationIgnored private var earlierChecks: [String: Int] = [:]
+    @ObservationIgnored private var earlierCheckedAt = Date.distantPast
     @ObservationIgnored private var lastSentArrival: Date?
     @ObservationIgnored private var sentArrived = false
     /// Arrêts et départs de la rame d'après les capteurs, rapprochés des horaires.
@@ -1699,6 +1704,9 @@ final class GuidanceSession: Identifiable {
             await refreshDeparturesIfNeeded()
             await checkConnections()
         }
+        if !isDemo, sensorsStarted {
+            await checkEarlierOption()
+        }
         // Arrêté pendant un appel réseau : on n'envoie ni ne dit plus rien.
         guard !isStopped else { return }
         if progress.milestone != lastMilestone {
@@ -2395,6 +2403,61 @@ final class GuidanceSession: Identifiable {
         else { return }
         riskSuggestedFor = leg.id
         await replan(reason: String(localized: "Vous risquez de rater le \(line.displayName) de \(LigneFormat.time(leg.departure))"))
+    }
+
+    /// Longue attente avant la prochaine ligne (bus suivant dans 30 min, rame prise plus tôt que prévu) : un autre bus
+    /// ou une autre ligne, souvent d'un arrêt voisin, arrive peut-être plus tôt au même endroit. On le propose, sans rien
+    /// changer tout seul. Une recherche dès que l'attente apparaît, puis toutes les 4 min, 3 au plus par départ.
+    private func checkEarlierOption() async {
+        guard suggestion == nil, !isReplanning, progress.phase != .arrived, progress.phase != .notStarted,
+              let destination = journey.destination else { return }
+        let riding = progress.phase == .riding ? progress.legIndex : nil
+        guard let next = EarlierOption.nextWait(in: journey, now: now, riding: riding), next.wait >= EarlierOption.longWait else { return }
+        let leg = journey.legs[next.legIndex]
+        // Déjà dans ce bus (monté avant son départ) ou entré dans sa gare : rien à chercher.
+        guard !isAboard(leg), validatedAt[leg.id] == nil else { return }
+        let key = "\(leg.id)@\(Int(leg.departure.timeIntervalSince1970 / 60))"
+        let count = earlierChecks[key] ?? 0
+        guard count < 3, Date().timeIntervalSince(earlierCheckedAt) >= (count == 0 ? 20 : 240) else { return }
+        earlierChecks[key] = count + 1
+        earlierCheckedAt = Date()
+
+        var ride: (leg: Leg, stop: Int)?
+        let from: Place
+        let date: Date
+        if let index = riding, let alighting = journey.legs[index].alightingStop {
+            // Dans la rame d'avant : depuis l'arrêt où l'on descendra, à l'heure où l'on y sera.
+            from = Journey.replanStart(for: alighting)
+            date = max(now, alighting.arrival)
+            ride = (journey.legs[index], journey.legs[index].stops.count - 1)
+        } else if let here = location.coordinate {
+            from = .currentLocation(here)
+            date = now
+        } else if let place = estimatedPlace {
+            from = place
+            date = now
+        } else {
+            return
+        }
+        isReplanning = true
+        defer { isReplanning = false }
+        let options = (try? await service.journeys(JourneyRequest(from: from, to: destination, date: date,
+                                                                   wheelchair: UserDefaults.standard.bool(forKey: "search.wheelchair")))) ?? []
+        guard !isStopped, suggestion == nil else { return }
+        guard let best = EarlierOption.pick(options, current: journey, from: date) else {
+            TripJournal.shared.log("attente de \(Int(next.wait / 60)) min avant la section \(next.legIndex) : rien de plus tôt (\(options.count) solutions)")
+            return
+        }
+        var proposal = ride.map { journey.splicing(ride: $0.leg, upToStop: $0.stop, then: best) } ?? best
+        proposal.departure = min(proposal.departure, now)
+        let reason = EarlierOption.reason(for: best, current: journey)
+        TripJournal.shared.log("attente de \(Int(next.wait / 60)) min avant la section \(next.legIndex) : solution plus tôt proposée")
+        suggestion = Suggestion(journey: proposal, reason: reason, isBetter: true)
+        await NotificationService.shared.notifyNow(
+            id: "ligne.earlier",
+            title: String(localized: "Une solution plus rapide"),
+            body: String(localized: "\(reason). Ouvrez Mon Réseau IDF pour choisir.")
+        )
     }
 
     func acceptSuggestion() async {

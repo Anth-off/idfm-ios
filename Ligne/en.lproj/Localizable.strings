@@ -826,3 +826,5 @@
 "Quai" = "Platform";
 "Passe validé : vous êtes sorti de la gare." = "Pass validated: you've left the station.";
 "Toujours dans le %@ : guidage jusqu'à %@." = "Still on the %@: guiding you to %@.";
+"Une solution plus rapide" = "A faster option";
+"%@. Ouvrez Mon Réseau IDF pour choisir." = "%@. Open Mon Réseau IDF to choose.";

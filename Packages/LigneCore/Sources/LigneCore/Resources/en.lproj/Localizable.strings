@@ -199,3 +199,5 @@
 "%@ à %@ · pressez le pas" = "%@ at %@ · hurry up";
 "%@ à %@ · vous risquez de le manquer" = "%@ at %@ · you may miss it";
 "Quai" = "Platform";
+"Arrivée possible à %@ au lieu de %@" = "Possible arrival at %@ instead of %@";
+"Plus tôt : %@ à %@ depuis %@, arrivée à %@ au lieu de %@" = "Sooner: %@ at %@ from %@, arriving at %@ instead of %@";
