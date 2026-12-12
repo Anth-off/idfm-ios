@@ -173,8 +173,8 @@ export class Pont {
 
   // « agent », « claude » ou null. Pour /mcp/<clé>, la clé du chemin passe avant les en-têtes.
   async role(request, chemin) {
-    const cles = await this.stock.get("cles");
-    if (!cles) return null;
+    // Avant l'installation, seules les sessions de Claude reliées par la CI sont reconnues (le journal se remplit déjà).
+    const cles = (await this.stock.get("cles")) || {};
     const dansChemin = chemin.match(/^\/mcp\/([A-Za-z0-9_-]{16,128})$/);
     const entete = (request.headers.get("authorization") || "").match(/^Bearer\s+(\S+)\s*$/i);
     const cle = dansChemin ? dansChemin[1] : (request.headers.get("x-pont-key") || "").trim() || (entete ? entete[1] : "");
@@ -698,9 +698,11 @@ function pageInstallation(base) {
   </div>
   <div class="carte">
     <h2>2. Claude</h2>
-    <p>Colle cette clé dans le formulaire sécurisé que Claude t'ouvre dans l'app. Ne l'envoie pas dans la discussion.</p>
-    <span class="cle" id="cleClaude"></span>
-    <button data-copie="cleClaude">Copier la clé de Claude</button>
+    <p>Rien à faire : chaque session de Claude se relie seule au pont.</p>
+    <details><summary>Clé de secours de Claude (inutile en temps normal, ne l'envoie pas dans la discussion)</summary>
+      <span class="cle" id="cleClaude"></span>
+      <button class="second" data-copie="cleClaude">Copier</button>
+    </details>
   </div>
   <div class="carte">
     <h2>3. Toi</h2>

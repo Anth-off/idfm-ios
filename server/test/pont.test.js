@@ -237,3 +237,15 @@ test("une session de Claude se relie avec l'empreinte de sa clé, envoyée par l
   // Sans jeton configuré : enregistrement fermé.
   assert.equal((await appel(nouveauPont(), "/admin/cle-claude", { method: "POST", cle: jeton, corps: { empreinte: sha(cleSession) } })).status, 503);
 });
+
+test("une session de Claude reliée publie avant même l'installation", async () => {
+  const jeton = "jeton-admin-de-test-0123456789";
+  const pont = new Pont({ storage: stockagePont(":memory:") }, { HASH_INSTALLATION: sha(CODE), JETON_ADMIN: jeton }, { base: "/pont" });
+  const cleSession = "pc_cle_creee_par_la_session_0123456789";
+  await appel(pont, "/admin/cle-claude", { method: "POST", cle: jeton, corps: { empreinte: sha(cleSession) } });
+  assert.equal((await appel(pont, "/claude/journal", { method: "POST", cle: cleSession, corps: { texte: "Déjà là" } })).status, 200);
+  assert.equal((await appel(pont, "/mcp/pa_0123456789abcdef0123", { method: "POST", corps: { jsonrpc: "2.0", id: 1, method: "ping" } })).status, 401);
+  const { cle_agent } = await (await appel(pont, "/installer", { method: "POST", corps: { code: CODE } })).json();
+  const fil = (await outil(pont, cle_agent, "suivre_claude")).structuredContent.entrees.map((e) => e.texte);
+  assert.ok(fil.includes("Déjà là"));
+});
