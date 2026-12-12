@@ -936,6 +936,20 @@ final class GuidanceSession: Identifiable {
             }
             recordTrip()
         } else if progress.phase != .arrived, let leg = upcomingTransit {
+            // Descendu du RER ou du train, en correspondance : la première validation est la sortie de la gare (hors de
+            // Paris), pas la montée dans le bus. Elle était comptée comme montée : « vous êtes dans le bus » dans le
+            // hall de la gare, puis un bus qui « roulait » sans nous. La montée viendra d'une autre validation, du
+            // GPS ou des capteurs.
+            if progress.phase == .transfer, leg.line?.mode.sharesTheRoad == true, let index = progress.legIndex,
+               let previous = journey.legs[..<index].last(where: { $0.kind == .transit }),
+               previous.line?.mode == .rer || previous.line?.mode == .train,
+               exitValidations[previous.id] == nil, at.timeIntervalSince(previous.arrival) < 6 * 60 {
+                exitValidations[previous.id] = at
+                TripHistory.shared.markExit(validationAt: at, station: previous.alightingStop?.name)
+                showBriefly(String(localized: "Passe validé : vous êtes sorti de la gare."))
+                recordTrip()
+                return
+            }
             // À l'arrêt, le bus arrive : on valide en y montant.
             if leg.line?.mode == .bus, isBoardingWindow(leg, at: at), let index = journey.legs.firstIndex(where: { $0.id == leg.id }) {
                 boardOnValidation(legIndex: index, at: at)
@@ -1314,8 +1328,14 @@ final class GuidanceSession: Identifiable {
         let mode = leg.line?.mode ?? .other
         // Sans vitesse GPS (à l'abri d'un arrêt de bus), des positions précises qui ne bougent pas près de l'arrêt.
         let stillAtStop = !location.hasGPSSpeed && isStillNear(first, mode: mode)
+        let gpsSpeed = location.hasGPSSpeed ? location.speed : nil
+        let nearBoardingStop = gpsCoordinate.flatMap { here in first.coordinate.map { here.distance(to: $0) <= mode.atStopTolerance + 60 } } ?? false
         if motion.walkingDuration() >= 6 {
             // On marche (podomètre, fiable même iPhone en main) : encore dans les couloirs ou sur le quai.
+            notAboard = true
+        } else if let speed = gpsSpeed, speed < 1, nearBoardingStop {
+            // Le GPS, précis et immobile à l'arrêt de montée, passe avant les capteurs : iPhone en main ou en poche, ils
+            // sentaient « en marche » sur le trottoir, la retenue tombait et le bus « partait » sans nous.
             notAboard = true
         } else if stillAtStop {
             // Immobile à l'arrêt : les capteurs (iPhone en main) peuvent dire « en marche » à tort. 4452, 09/12 : pas de
@@ -1345,15 +1365,17 @@ final class GuidanceSession: Identifiable {
         // Jamais plus de 6 min (métro, navettes) ou 2 min (RER, train) : ensuite, l'horaire reprend la main (et
         // « train raté » si on est vraiment resté sur le quai). Bus, tram : un retard de 5 à 10 min sans temps réel est
         // courant ; tant qu'on attend à l'arrêt (GPS), on attend le bus jusqu'à 15 min.
-        let atStop = stillAtStop || (gpsCoordinate.flatMap { here in first.coordinate.map { here.distance(to: $0) <= mode.atStopTolerance + 60 } } ?? false)
+        let atStop = stillAtStop || nearBoardingStop
         let cap: TimeInterval = frequent ? 360 : (mode.sharesTheRoad && atStop ? 900 : 120)
         guard Date().timeIntervalSince(since) < cap else { return }
         // On attend la prochaine rame annoncée sur ce quai (même ligne, même sens), y compris celle qui
         // entre en station ou y est encore : c'est elle qu'on prend, pas la suivante (sinon le trajet suit
         // une rame de retard). On revérifie 15 s plus tard ; sans annonce, 15 s de plus aussi.
         let announced = departuresKey != nil && departuresKey == Self.quayKey(for: leg) ? departures : []
+        // Bus, tram : seulement les passages suivis en temps réel. L'horaire théorique de la course suivante faisait
+        // sauter le départ de 5 min d'un coup, alors que notre bus, en retard sans suivi, arrivait.
         let nextTrain = announced
-            .filter { $0.time >= now.addingTimeInterval(-30) && Realtime.sameDirection(leg.line, $0) }
+            .filter { $0.time >= now.addingTimeInterval(-30) && Realtime.sameDirection(leg.line, $0) && ($0.isRealtime || !mode.sharesTheRoad) }
             .map(\.time).min()
         let hold = min(max(nextTrain ?? now, now.addingTimeInterval(15)), now.addingTimeInterval(frequent ? 600 : 300))
         TripJournal.shared.log("retenue au quai : départ au plus tôt \(TripJournal.time(hold))")
@@ -1757,7 +1779,7 @@ final class GuidanceSession: Identifiable {
                 TripJournal.shared.log("temps réel : rame plus annoncée à la descente (rien d'autre ne l'a vue arriver)")
                 return
             }
-            correction = Realtime.delta(of: current, at: last, in: arrivals)
+            correction = Realtime.delta(of: current, at: last, in: arrivals, realtimeOnly: true)
         }
         guard let delta = correction, abs(delta) >= 30 else { return }
         // Le temps réel ne clôt jamais la section : une avance qui la ferait arriver dans moins de 30 s (ou déjà) vient
@@ -1805,7 +1827,8 @@ final class GuidanceSession: Identifiable {
         guard let passages = try? await service.passages(stopPointID: stop.id, line: line, arrivals: false, count: 6),
               journey.legs.indices.contains(index), journey.legs[index].id == leg.id else { return }
         let current = journey.legs[index]
-        guard let ours = Realtime.passage(of: current, at: 0, arrival: false, in: passages),
+        // Seulement une heure suivie en temps réel : l'horaire théorique d'une autre course n'est pas notre rame à quai.
+        guard let ours = Realtime.passage(of: current, at: 0, arrival: false, in: passages), ours.isRealtime,
               ours.time > now.addingTimeInterval(10) else { return }
         journey = journey.departed(legIndex: index, stopIndex: 0, at: ours.time)
         // Un départ « senti » par les capteurs était faux : on repart de zéro pour cette rame.
@@ -1827,7 +1850,7 @@ final class GuidanceSession: Identifiable {
     private func departureCorrection(legIndex index: Int, passages: [Departure]) -> TimeInterval? {
         let leg = journey.legs[index]
         guard leg.line?.mode.isFrequent ?? true else {
-            return Realtime.delta(of: leg, at: 0, arrival: false, in: passages)
+            return Realtime.delta(of: leg, at: 0, arrival: false, in: passages, realtimeOnly: true)
         }
         guard boardingHeldSince[leg.id] == nil else { return nil }
         let planned = plannedDepartures[leg.id] ?? leg.departure
@@ -1837,7 +1860,7 @@ final class GuidanceSession: Identifiable {
             return train.time.timeIntervalSince(leg.departure)
         }
         // Les passages annoncés ne vont pas jusque-là : l'heure réelle de la rame de l'itinéraire.
-        return Realtime.delta(of: leg, at: 0, arrival: false, in: passages)
+        return Realtime.delta(of: leg, at: 0, arrival: false, in: passages, realtimeOnly: true)
     }
 
     /// Heure à partir de laquelle on peut monter dans la section `index` : fin de la section d'avant
@@ -2217,7 +2240,7 @@ final class GuidanceSession: Identifiable {
             found = try? await service.departures(stopPointID: stop.id, lineID: line.id, count: 4)
         }
         if let passages = found,
-           let delta = Realtime.delta(of: leg, at: 0, arrival: false, in: passages),
+           let delta = Realtime.delta(of: leg, at: 0, arrival: false, in: passages, realtimeOnly: true),
            stop.departure.addingTimeInterval(delta) > now.addingTimeInterval(-20) {
             // Le train n'est pas encore parti : simple retard.
             await apply(journey.delayed(by: delta, fromLeg: index))

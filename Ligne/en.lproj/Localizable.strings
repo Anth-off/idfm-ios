@@ -824,3 +824,4 @@
 "%@ à pied jusqu'au quai du %@" = "%@ on foot to the %@ platform";
 "Passe validé : vous êtes dans le %@." = "Pass validated: you're on the %@.";
 "Quai" = "Platform";
+"Passe validé : vous êtes sorti de la gare." = "Pass validated: you've left the station.";

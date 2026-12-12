@@ -28,39 +28,55 @@ public enum Realtime {
             ? stop.baseArrival ?? stop.baseDeparture ?? stop.arrival
             : stop.baseDeparture ?? stop.baseArrival ?? stop.departure
         func gap(_ p: Departure) -> TimeInterval { abs((p.baseTime ?? p.time).timeIntervalSince(reference)) }
+        // Deux rames identifiées différemment ne sont pas la même rame.
+        func otherVehicle(_ p: Departure) -> Bool {
+            guard let ours = leg.vehicleJourneyID, let theirs = p.vehicleJourneyID else { return false }
+            return baseVehicleJourney(ours) != baseVehicleJourney(theirs)
+        }
 
         if let ours = leg.vehicleJourneyID.map(baseVehicleJourney) {
             if let exact = passages.filter({ $0.vehicleJourneyID.map(baseVehicleJourney) == ours }).min(by: { gap($0) < gap($1) }) {
                 return exact
             }
         }
-        if let trip = leg.tripName {
-            if let same = passages.filter({ $0.tripName == trip && gap($0) <= 1800 }).min(by: { gap($0) < gap($1) }) {
+        if let trip = leg.tripName, identifiesTrip(trip, line: leg.line, in: passages) {
+            // Bus, tram : jamais plus de 10 min d'écart sur l'horaire théorique (au-delà, c'est la course suivante).
+            let window: TimeInterval = leg.line?.mode.sharesTheRoad == true ? 600 : 1800
+            if let same = passages.filter({ $0.tripName == trip && gap($0) <= window && !otherVehicle($0) }).min(by: { gap($0) < gap($1) }) {
                 return same
             }
         }
         let candidates = passages.filter { p in
-            guard let base = p.baseTime, abs(base.timeIntervalSince(reference)) <= tolerance else { return false }
-            // Deux rames identifiées différemment ne sont pas la même rame.
-            if let ours = leg.vehicleJourneyID, let theirs = p.vehicleJourneyID,
-               baseVehicleJourney(ours) != baseVehicleJourney(theirs) { return false }
+            guard let base = p.baseTime, abs(base.timeIntervalSince(reference)) <= tolerance, !otherVehicle(p) else { return false }
             if let ours = leg.tripName, let theirs = p.tripName, ours != theirs { return false }
             return sameDirection(leg.line, p)
         }
         return candidates.min { gap($0) < gap($1) }
     }
 
+    /// Le « numéro de course » désigne-t-il une seule course ? Pour un bus ou un tram, Navitia y met souvent le nom de
+    /// la ligne, commun à toutes ses courses : porté par des passages à plus de 10 min l'un de l'autre, il ne désigne
+    /// pas la nôtre. En bus, la course suivante, 30 min plus tard, était prise pour la nôtre (« +30 min » de retard).
+    static func identifiesTrip(_ trip: String, line: LineInfo?, in passages: [Departure]) -> Bool {
+        guard line?.mode.sharesTheRoad == true else { return true }
+        let times = passages.filter { $0.tripName == trip }.map { $0.baseTime ?? $0.time }
+        guard let first = times.min(), let last = times.max() else { return true }
+        return last.timeIntervalSince(first) <= 600
+    }
+
     /// Écart (en secondes) entre l'heure en temps réel de notre rame à l'arrêt `stopIndex` et l'heure retenue.
-    /// `nil` si la rame n'est pas retrouvée ou si l'écart est invraisemblable.
-    public static func delta(of leg: Leg, at stopIndex: Int, arrival: Bool = true, in passages: [Departure]) -> TimeInterval? {
-        guard let match = passage(of: leg, at: stopIndex, arrival: arrival, in: passages) else { return nil }
+    /// `nil` si la rame n'est pas retrouvée ou si l'écart est invraisemblable. `realtimeOnly` : seulement d'après une
+    /// heure suivie en temps réel. Un horaire théorique ne dit rien du retard : il défaisait un retard déjà constaté,
+    /// ou recalait le trajet sur une autre course.
+    public static func delta(of leg: Leg, at stopIndex: Int, arrival: Bool = true, in passages: [Departure], realtimeOnly: Bool = false) -> TimeInterval? {
+        guard let match = passage(of: leg, at: stopIndex, arrival: arrival, in: passages), !realtimeOnly || match.isRealtime else { return nil }
         let stop = leg.stops[stopIndex]
         let delta = match.time.timeIntervalSince(arrival ? stop.arrival : stop.departure)
-        // Rame reconnue avec certitude (même rame ou même numéro de train) : on accepte un gros retard.
-        // Sinon, prudence.
-        let sure = (leg.vehicleJourneyID != nil && match.vehicleJourneyID != nil)
-            || (leg.tripName != nil && match.tripName == leg.tripName)
-        return abs(delta) <= (sure ? 3600 : 900) ? delta : nil
+        // Rame reconnue avec certitude (même rame, ou même numéro de train hors bus et tram, où ce numéro est souvent
+        // celui de la ligne) : on accepte un gros retard. Sinon, prudence.
+        let sameVehicle = leg.vehicleJourneyID.map(baseVehicleJourney).map { $0 == match.vehicleJourneyID.map(baseVehicleJourney) } ?? false
+        let sameTrip = leg.tripName != nil && match.tripName == leg.tripName && leg.line?.mode.sharesTheRoad != true
+        return abs(delta) <= (sameVehicle || sameTrip ? 3600 : 900) ? delta : nil
     }
 
     /// Notre rame n'apparaît plus aux prochaines arrivées alors que les suivantes y sont,
