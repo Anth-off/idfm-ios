@@ -104,6 +104,21 @@ Sécurité : le jeton d'identité Apple est vérifié (signature avec les clés 
 nonce) ; les jetons de session sont aléatoires (256 bits) et seule leur empreinte SHA-256 est gardée ; connexions
 limitées à 20 tentatives par adresse toutes les 10 minutes.
 
+## Pont MCP (Claude ↔ agent IA)
+
+Sous `/pont/` (voir `src/pont.js`) : l'agent IA de l'utilisateur suit Claude en temps réel et lui envoie des instructions.
+
+- **Installation** : un lien à usage unique `https://<serveur>/pont/installer#…`, donné par Claude. Le code ne garde que
+  son empreinte (`HASH_INSTALLATION`, ou la variable `PONT_HASH_INSTALLATION`). La page crée deux clés et les montre une fois.
+- **Agent** : serveur MCP (HTTP « streamable », réponses JSON) sur `https://<serveur>/pont/mcp/<clé agent>`
+  (ou `/pont/mcp` avec `Authorization: Bearer <clé agent>`). Outils : `etat_claude`, `suivre_claude` (curseur, attente
+  jusqu'à 25 s), `envoyer_instruction`, `suivi_instructions`. Agent local (stdio) : `npx -y mcp-remote <adresse>`.
+- **Claude** : en-tête `X-Pont-Key` ; `POST /pont/claude/journal`, `GET /pont/claude/instructions?attendre=25`,
+  `POST /pont/claude/instructions/<id>` (`lue`, `en_cours`, `faite`, `refusee`).
+- **Suivi en direct** pour l'utilisateur : `https://<serveur>/pont/suivi#<clé agent>`.
+- Données dans `/data/pont.db` (seulement les empreintes des clés). `PONT=off` coupe le pont. Nouvelles clés : nouvelle
+  empreinte dans le code, puis déploiement.
+
 ## Développer
 
 ```sh

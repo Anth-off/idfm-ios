@@ -1,32 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import worker, { Pont, OUTILS } from "../src/index.js";
-
-// Stockage d'objet durable en mémoire (get/put/delete/list, comme Cloudflare).
-class Stockage {
-  constructor() { this.m = new Map(); }
-  async get(k) { return structuredClone(this.m.get(k)); }
-  async put(k, v) {
-    if (typeof k === "object") for (const [a, b] of Object.entries(k)) this.m.set(a, structuredClone(b));
-    else this.m.set(k, structuredClone(v));
-  }
-  async delete(k) { return this.m.delete(k); }
-  async list({ prefix = "", start, limit = Infinity, reverse = false } = {}) {
-    const cles = [...this.m.keys()].filter((k) => k.startsWith(prefix) && (start === undefined || k >= start)).sort();
-    if (reverse) cles.reverse();
-    return new Map(cles.slice(0, limit).map((k) => [k, structuredClone(this.m.get(k))]));
-  }
-}
+import { OUTILS, Pont, cheminSansCle, stockagePont } from "../src/pont.js";
+import { setup } from "./helpers.js";
 
 const CODE = "code-de-test-0123456789";
 const sha = (t) => createHash("sha256").update(t).digest("hex");
-const nouveauPont = (code = CODE, stock = new Stockage()) => new Pont({ storage: stock }, { HASH_INSTALLATION: sha(code) });
+const nouveauPont = (code = CODE, stock = stockagePont(":memory:")) => new Pont({ storage: stock }, { HASH_INSTALLATION: sha(code) }, { base: "/pont" });
 
 function appel(pont, chemin, { method = "GET", corps, cle } = {}) {
   const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
   if (cle) headers.Authorization = `Bearer ${cle}`;
-  return pont.fetch(new Request(`https://pont.test${chemin}`, { method, headers, body: corps === undefined ? undefined : JSON.stringify(corps) }));
+  return pont.fetch(new Request(`https://pont.test/pont${chemin}`, { method, headers, body: corps === undefined ? undefined : JSON.stringify(corps) }));
 }
 
 async function installe() {
@@ -53,7 +38,7 @@ test("installation : mauvais lien refusé, bon lien une seule fois", async () =>
 });
 
 test("un nouveau lien réinstalle et remplace les clés", async () => {
-  const stock = new Stockage();
+  const stock = stockagePont(":memory:");
   const premier = await (await appel(nouveauPont(CODE, stock), "/installer", { method: "POST", corps: { code: CODE } })).json();
   const pont = nouveauPont("autre-code-0123456789", stock);
   const second = await (await appel(pont, "/installer", { method: "POST", corps: { code: "autre-code-0123456789" } })).json();
@@ -178,7 +163,55 @@ test("pages et en-têtes", async () => {
   assert.match(await (await appel(pont, "/suivi")).text(), /Claude en direct/);
   assert.equal(accueil.headers.get("access-control-allow-origin"), "*");
   assert.equal((await appel(pont, "/inconnu")).status, 404);
-  const options = await worker.fetch(new Request("https://pont.test/mcp", { method: "OPTIONS" }), {});
+  const options = await appel(pont, "/mcp", { method: "OPTIONS" });
   assert.equal(options.status, 204);
   assert.match(options.headers.get("access-control-allow-headers"), /Mcp-Session-Id/);
+});
+
+test("la clé de Claude passe aussi par l'en-tête X-Pont-Key", async () => {
+  const { pont, cle_claude } = await installe();
+  const r = await pont.fetch(new Request("https://pont.test/pont/claude/journal", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Pont-Key": cle_claude }, body: JSON.stringify({ texte: "Bonjour" }),
+  }));
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).id, 2);
+});
+
+test("écritures simultanées : aucun numéro en double", async () => {
+  const { pont, cle_agent, cle_claude } = await installe();
+  await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2
+    ? journal(pont, cle_claude, { texte: `Étape ${i}` })
+    : outil(pont, cle_agent, "envoyer_instruction", { texte: `Instruction ${i}` }))));
+  const { entrees } = (await outil(pont, cle_agent, "suivre_claude", { limite: 100 })).structuredContent;
+  assert.equal(entrees.length, 21);
+  assert.equal(new Set(entrees.map((e) => e.id)).size, 21);
+  assert.equal((await outil(pont, cle_agent, "suivi_instructions", { limite: 50 })).structuredContent.instructions.length, 10);
+});
+
+test("hors de /pont : introuvable ; journal du serveur sans la clé", async () => {
+  const pont = nouveauPont();
+  const r = await pont.fetch(new Request("https://pont.test/pontage"));
+  assert.equal(r.status, 404);
+  assert.equal(cheminSansCle("/pont/mcp/pa_secret123"), "/pont/mcp/…");
+});
+
+test("serveur complet : le pont répond sous /pont, la clé n'apparaît pas au journal", async () => {
+  const lignes = [];
+  const pont = nouveauPont();
+  const { call, close } = await setup({ deps: { pont, log: (l) => lignes.push(l) } });
+  try {
+    const sante = await call("GET", "/pont/sante");
+    assert.equal(sante.status, 200);
+    assert.equal(sante.body.installe, false);
+    const install = await call("POST", "/pont/installer", { body: { code: CODE } });
+    assert.equal(install.status, 200);
+    const agent = install.body.cle_agent;
+    const init = await call("POST", `/pont/mcp/${agent}`, { body: { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } } });
+    assert.equal(init.body.result.serverInfo.name, "pont-claude");
+    await call("POST", "/pont/mcp/pa_mauvaise_cle_0123456789", { body: { jsonrpc: "2.0", id: 1, method: "ping" } });
+    assert.ok(lignes.some((l) => l.startsWith("POST /pont/mcp/… 401")));
+    assert.ok(lignes.every((l) => !l.includes(agent) && !l.includes("pa_mauvaise")));
+  } finally {
+    await close();
+  }
 });

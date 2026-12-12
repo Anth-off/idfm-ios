@@ -13,6 +13,7 @@ import { createRelay } from './relay.js';
 import { loadLineColors } from './opendata.js';
 import { InfoTrafic } from './trafic.js';
 import { PlanB } from './planb.js';
+import { HASH_INSTALLATION, Pont, stockagePont } from './pont.js';
 import { startVehicleService } from './vehicles-service.js';
 import { Weather } from './weather.js';
 import { STATS_RETENTION } from './usage.js';
@@ -90,7 +91,13 @@ const weather = new Weather({ log });
 const follows = vehicles ? new Follows({ vehicles, push, log }) : null;
 follows?.start();
 
+// Pont MCP : l'agent IA de l'utilisateur suit Claude en temps réel et lui envoie des instructions (sous /pont/).
+const pont = env('PONT') === 'off'
+  ? null
+  : new Pont({ storage: stockagePont(join(dirname(databasePath), 'pont.db')) }, { HASH_INSTALLATION: env('PONT_HASH_INSTALLATION', HASH_INSTALLATION) }, { base: '/pont' });
+
 const handle = createApp({
+  pont,
   store,
   apple,
   engine,

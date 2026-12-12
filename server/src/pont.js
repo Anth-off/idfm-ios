@@ -1,13 +1,21 @@
-// Pont MCP entre Claude (Claude Code) et l'agent IA de l'utilisateur.
+// Pont MCP entre Claude (Claude Code) et l'agent IA de l'utilisateur, servi sous /pont/.
 //
 // - L'agent se connecte en MCP (transport HTTP « streamable », réponses JSON) sur
-//   /mcp/<clé agent>, ou sur /mcp avec l'en-tête « Authorization: Bearer <clé agent> ».
+//   /pont/mcp/<clé agent>, ou sur /pont/mcp avec l'en-tête « Authorization: Bearer <clé agent> ».
 //   Elle suit Claude en temps réel et lui envoie des instructions.
-// - Claude publie ses étapes et lit les instructions sur /claude/…, avec sa propre clé.
-// - /suivi : la même chose dans une page web, pour l'utilisateur.
+// - Claude publie ses étapes et lit les instructions sur /pont/claude/…, avec sa propre clé
+//   (en-tête « X-Pont-Key », ou « Authorization: Bearer »).
+// - /pont/suivi : la même chose dans une page web, pour l'utilisateur.
 // - Les deux clés sont créées une seule fois, à l'installation, par un lien à usage unique.
-//   Le dépôt ne contient que l'empreinte SHA-256 de ce lien (HASH_INSTALLATION), et le
-//   stockage seulement les empreintes des clés.
+//   Le dépôt ne contient que l'empreinte SHA-256 de ce lien (HASH_INSTALLATION), et la base
+//   (pont.db, à côté de la base principale) seulement les empreintes des clés.
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+// Empreinte du lien d'installation en cours. En changer (puis déployer) permet une
+// réinstallation, qui remplace les deux clés.
+export const HASH_INSTALLATION = "0e83de40856bd6405e5d3fad14d40f73b41d1a115adef244360432c4dd5a37eb";
 
 const VERSION = "1.0.0";
 const VERSIONS_MCP = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -91,38 +99,47 @@ export const OUTILS = [
   },
 ];
 
-export default {
-  async fetch(request, env) {
-    if (request.method === "OPTIONS") return avecEntetes(new Response(null, { status: 204 }));
-    return env.PONT.get(env.PONT.idFromName("pont")).fetch(request);
-  },
-};
-
-// Un seul objet durable garde tout : clés (empreintes), journal, instructions, état.
+// Garde tout : clés (empreintes), journal, instructions, état. « storage » : get, put, delete, list
+// (voir stockagePont) ; « base » : le préfixe des adresses (« /pont » sur le serveur).
 export class Pont {
-  constructor(ctx, env) {
-    this.stock = ctx.storage;
-    this.env = env || {};
+  constructor({ storage }, env = {}, { base = "" } = {}) {
+    this.stock = storage;
+    this.env = env;
+    this.base = base.replace(/\/+$/, "");
     this.attentes = [];
+    this.file = Promise.resolve();
   }
 
   async fetch(request) {
     try {
+      if (request.method === "OPTIONS") return avecEntetes(new Response(null, { status: 204 }));
       return avecEntetes(await this.aiguiller(request));
     } catch {
       return avecEntetes(json({ erreur: "Erreur interne du pont." }, 500));
     }
   }
 
+  // Les écritures passent une à une (lecture du compteur puis écriture, sans entrelacement).
+  exclusif(action) {
+    const resultat = this.file.then(() => action());
+    this.file = resultat.then(() => {}, () => {});
+    return resultat;
+  }
+
   async aiguiller(request) {
     const url = new URL(request.url);
-    const chemin = url.pathname.replace(/\/+$/, "") || "/";
+    let chemin = url.pathname;
+    if (this.base) {
+      if (chemin !== this.base && !chemin.startsWith(`${this.base}/`)) return json({ erreur: "Introuvable." }, 404);
+      chemin = chemin.slice(this.base.length);
+    }
+    chemin = chemin.replace(/\/+$/, "") || "/";
     const methode = request.method;
     if (chemin === "/" && methode === "GET") return page(pageAccueil(await this.installe()));
     if (chemin === "/sante") return json({ ok: true, installe: await this.installe(), version: VERSION });
-    if (chemin === "/installer" && methode === "GET") return page(PAGE_INSTALLATION);
+    if (chemin === "/installer" && methode === "GET") return page(pageInstallation(this.base));
     if (chemin === "/installer" && methode === "POST") return this.installer(request);
-    if (chemin === "/suivi" && methode === "GET") return page(PAGE_SUIVI);
+    if (chemin === "/suivi" && methode === "GET") return page(pageSuivi(this.base));
     if (chemin === "/mcp" || chemin.startsWith("/mcp/")) return this.mcp(request, chemin);
     if (chemin.startsWith("/claude/")) return this.claude(request, chemin, url);
     return json({ erreur: "Introuvable." }, 404);
@@ -137,27 +154,29 @@ export class Pont {
   async installer(request) {
     const attendu = String(this.env.HASH_INSTALLATION || "").trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(attendu)) return json({ erreur: "Installation non configurée." }, 503);
-    const avant = await this.stock.get("cles");
-    if (avant && avant.lien === attendu) {
-      return json({ erreur: "Ce lien a déjà servi : le pont est installé. Demande un nouveau lien à Claude s'il faut changer les clés." }, 409);
-    }
     const corps = await lireJSON(request);
     const code = typeof corps?.code === "string" ? corps.code.trim() : "";
-    if (!code || !egal(await empreinte(code), attendu)) return json({ erreur: "Lien d'installation invalide." }, 403);
-    const agent = "pa_" + aleatoire(32);
-    const claude = "pc_" + aleatoire(32);
-    await this.stock.put("cles", { agent: await empreinte(agent), claude: await empreinte(claude), lien: attendu, creees: Date.now() });
-    await this.noter({ type: "systeme", texte: avant ? "Clés du pont changées." : "Pont installé." });
-    return json({ cle_agent: agent, cle_claude: claude });
+    return this.exclusif(async () => {
+      const avant = await this.stock.get("cles");
+      if (avant && avant.lien === attendu) {
+        return json({ erreur: "Ce lien a déjà servi : le pont est installé. Demande un nouveau lien à Claude s'il faut changer les clés." }, 409);
+      }
+      if (!code || !egal(await empreinte(code), attendu)) return json({ erreur: "Lien d'installation invalide." }, 403);
+      const agent = "pa_" + aleatoire(32);
+      const claude = "pc_" + aleatoire(32);
+      await this.stock.put("cles", { agent: await empreinte(agent), claude: await empreinte(claude), lien: attendu, creees: Date.now() });
+      await this.noter({ type: "systeme", texte: avant ? "Clés du pont changées." : "Pont installé." });
+      return json({ cle_agent: agent, cle_claude: claude });
+    });
   }
 
-  // « agent », « claude » ou null. Pour /mcp/<clé>, la clé du chemin passe avant l'en-tête.
+  // « agent », « claude » ou null. Pour /mcp/<clé>, la clé du chemin passe avant les en-têtes.
   async role(request, chemin) {
     const cles = await this.stock.get("cles");
     if (!cles) return null;
     const dansChemin = chemin.match(/^\/mcp\/([A-Za-z0-9_-]{16,128})$/);
     const entete = (request.headers.get("authorization") || "").match(/^Bearer\s+(\S+)\s*$/i);
-    const cle = dansChemin ? dansChemin[1] : entete ? entete[1] : "";
+    const cle = dansChemin ? dansChemin[1] : (request.headers.get("x-pont-key") || "").trim() || (entete ? entete[1] : "");
     if (!cle) return null;
     const e = await empreinte(cle);
     if (egal(e, cles.agent)) return "agent";
@@ -240,7 +259,7 @@ export class Pont {
     if (nom === "envoyer_instruction") {
       const texte = nettoyer(a.texte, 4000);
       if (!texte) return { content: [{ type: "text", text: "Le texte de l'instruction est vide." }], isError: true };
-      const i = await this.ajouterInstruction(texte, a.urgente === true);
+      const i = await this.exclusif(() => this.ajouterInstruction(texte, a.urgente === true));
       const e = await this.etat();
       const quand = e.presence === "hors ligne"
         ? "Claude n'est pas connecté en ce moment : il la lira à son retour."
@@ -255,38 +274,42 @@ export class Pont {
 
   async claude(request, chemin, url) {
     if ((await this.role(request, chemin)) !== "claude") return json({ erreur: "Clé de Claude absente ou invalide." }, 401);
-    await this.vu();
+    await this.exclusif(() => this.vu());
     if (chemin === "/claude/journal" && request.method === "POST") {
       const c = (await lireJSON(request)) || {};
       const texte = nettoyer(c.texte, 4000);
       if (!texte) return json({ erreur: "Texte vide." }, 400);
       const type = TYPES_CLAUDE.includes(c.type) ? c.type : "etape";
-      const entree = await this.noter({ type, texte, tache: nettoyer(c.tache, 200), etape: nettoyer(c.etape, 200) }, true);
-      return json({ id: entree.id, instructions: await this.prendreInstructions() });
+      return this.exclusif(async () => {
+        const entree = await this.noter({ type, texte, tache: nettoyer(c.tache, 200), etape: nettoyer(c.etape, 200) }, true);
+        return json({ id: entree.id, instructions: await this.prendreInstructions() });
+      });
     }
     if (chemin === "/claude/instructions" && request.method === "GET") {
       if (url.searchParams.has("toutes")) return json({ instructions: await this.dernieresInstructions(20) });
       const attendre = entier(url.searchParams.get("attendre"), 0, ATTENTE_MAX) ?? 0;
-      let liste = await this.prendreInstructions();
+      let liste = await this.exclusif(() => this.prendreInstructions());
       if (!liste.length && attendre > 0) {
         await this.attendre("instruction", attendre * 1000);
-        liste = await this.prendreInstructions();
+        liste = await this.exclusif(() => this.prendreInstructions());
       }
       return json({ instructions: liste });
     }
     const n = chemin.match(/^\/claude\/instructions\/(\d+)$/);
     if (n && request.method === "POST") {
-      const i = await this.stock.get(cle("i", Number(n[1])));
-      if (!i) return json({ erreur: "Instruction introuvable." }, 404);
       const c = (await lireJSON(request)) || {};
       if (!STATUTS.includes(c.statut)) return json({ erreur: `Statut attendu : ${STATUTS.join(", ")}.` }, 400);
       const texte = nettoyer(c.reponse, 4000);
-      i.statut = c.statut;
-      i.t_reponse = Date.now();
-      if (texte) i.reponse = texte;
-      await this.stock.put(cle("i", i.id), i);
-      await this.noter({ type: "reponse", texte: `Instruction #${i.id} ${LIBELLES_STATUT[i.statut]}${texte ? " : " + texte : "."}` }, true);
-      return json({ instruction: publiqueInstruction(i) });
+      return this.exclusif(async () => {
+        const i = await this.stock.get(cle("i", Number(n[1])));
+        if (!i) return json({ erreur: "Instruction introuvable." }, 404);
+        i.statut = c.statut;
+        i.t_reponse = Date.now();
+        if (texte) i.reponse = texte;
+        await this.stock.put(cle("i", i.id), i);
+        await this.noter({ type: "reponse", texte: `Instruction #${i.id} ${LIBELLES_STATUT[i.statut]}${texte ? " : " + texte : "."}` }, true);
+        return json({ instruction: publiqueInstruction(i) });
+      });
     }
     return json({ erreur: "Introuvable." }, 404);
   }
@@ -416,6 +439,55 @@ export class Pont {
       a.resolve();
     }
   }
+}
+
+// Stockage du pont dans une petite base SQLite à part (clé → JSON), avec l'interface d'un
+// objet durable Cloudflare : get, put (une clé ou un objet de clés), delete, list.
+export function stockagePont(chemin) {
+  if (chemin !== ":memory:") mkdirSync(dirname(chemin), { recursive: true });
+  const db = new DatabaseSync(chemin);
+  db.exec("PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS pont (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL) WITHOUT ROWID;");
+  const lire = db.prepare("SELECT valeur FROM pont WHERE cle = ?");
+  const ecrire = db.prepare("INSERT INTO pont (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur");
+  const effacer = db.prepare("DELETE FROM pont WHERE cle = ?");
+  const plage = db.prepare("SELECT cle, valeur FROM pont WHERE cle >= ? AND cle < ? ORDER BY cle ASC LIMIT ?");
+  const plageInverse = db.prepare("SELECT cle, valeur FROM pont WHERE cle >= ? AND cle < ? ORDER BY cle DESC LIMIT ?");
+  return {
+    async get(k) {
+      const r = lire.get(k);
+      return r ? JSON.parse(r.valeur) : undefined;
+    },
+    async put(k, v) {
+      if (typeof k !== "object") {
+        ecrire.run(k, JSON.stringify(v));
+        return;
+      }
+      db.exec("BEGIN");
+      try {
+        for (const [a, b] of Object.entries(k)) ecrire.run(a, JSON.stringify(b));
+        db.exec("COMMIT");
+      } catch (erreur) {
+        db.exec("ROLLBACK");
+        throw erreur;
+      }
+    },
+    async delete(k) {
+      return effacer.run(k).changes > 0;
+    },
+    async list({ prefix = "", start, limit = 1000, reverse = false } = {}) {
+      const debut = start !== undefined && start > prefix ? start : prefix;
+      const rangees = (reverse ? plageInverse : plage).all(debut, `${prefix}￿`, Math.min(limit, 1000));
+      return new Map(rangees.map((r) => [r.cle, JSON.parse(r.valeur)]));
+    },
+    close() {
+      db.close();
+    },
+  };
+}
+
+// Le chemin d'une requête du pont, sans la clé de l'agent, pour le journal du serveur.
+export function cheminSansCle(chemin) {
+  return chemin.replace(/\/mcp\/[^/]+/, "/mcp/…");
 }
 
 // ---- Outils ----
@@ -577,7 +649,8 @@ function pageAccueil(installe) {
     `</div></main></body></html>`;
 }
 
-const PAGE_INSTALLATION = tete("Installer le pont") + `
+function pageInstallation(base) {
+  return tete("Installer le pont") + `
 <h1>Pont vers Claude</h1>
 <p class="doux">Relie ton agent IA à Claude : elle suit ce qu'il fait en temps réel et peut lui donner des instructions.</p>
 <div id="debut" class="carte">
@@ -611,12 +684,13 @@ const PAGE_INSTALLATION = tete("Installer le pont") + `
   <div class="carte">
     <h2>3. Toi</h2>
     <p>Suivi en direct dans ton navigateur, avec envoi d'instructions. Garde ce lien pour toi : il donne le même accès que ton agent.</p>
-    <a id="suivi" href="/suivi">Ouvrir le suivi en direct</a>
+    <a id="suivi" href="${base}/suivi">Ouvrir le suivi en direct</a>
     <button class="second" data-copie="lienSuivi">Copier le lien</button><span id="lienSuivi" hidden></span>
   </div>
 </div>
 </main>
 <script>
+var BASE = ${JSON.stringify(base)};
 var code = decodeURIComponent(location.hash.slice(1));
 function $(id) { return document.getElementById(id); }
 function erreur(t) { var e = $("erreur"); e.textContent = t; e.hidden = false; }
@@ -624,19 +698,19 @@ if (!code) { $("installer").disabled = true; erreur("Lien incomplet : ouvre le l
 $("installer").onclick = async function () {
   $("installer").disabled = true;
   try {
-    var r = await fetch("/installer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code }) });
+    var r = await fetch(BASE + "/installer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code }) });
     var d = await r.json();
     if (!r.ok) { erreur(d.erreur || "Échec de l'installation."); return; }
     history.replaceState(null, "", location.pathname);
-    var base = location.origin + "/mcp";
+    var base = location.origin + BASE + "/mcp";
     $("url").textContent = base + "/" + d.cle_agent;
     $("base").textContent = base;
     $("cleAgent").textContent = d.cle_agent;
     $("config").textContent = JSON.stringify({ mcpServers: { claude: { url: base, headers: { Authorization: "Bearer " + d.cle_agent } } } }, null, 2);
     $("configLocal").textContent = JSON.stringify({ mcpServers: { claude: { command: "npx", args: ["-y", "mcp-remote", base + "/" + d.cle_agent] } } }, null, 2);
     $("cleClaude").textContent = d.cle_claude;
-    $("suivi").href = "/suivi#" + d.cle_agent;
-    $("lienSuivi").textContent = location.origin + "/suivi#" + d.cle_agent;
+    $("suivi").href = BASE + "/suivi#" + d.cle_agent;
+    $("lienSuivi").textContent = location.origin + BASE + "/suivi#" + d.cle_agent;
     $("debut").hidden = true; $("fin").hidden = false;
   } catch (e) { erreur("Pas de réponse du pont. Réessaie."); $("installer").disabled = false; }
 };
@@ -649,8 +723,10 @@ document.addEventListener("click", async function (ev) {
   setTimeout(function () { bouton.textContent = avant; }, 1600);
 });
 </script></body></html>`;
+}
 
-const PAGE_SUIVI = tete("Claude en direct") + `
+function pageSuivi(base) {
+  return tete("Claude en direct") + `
 <h1>Claude en direct</h1>
 <div id="etat" class="carte doux">Connexion…</div>
 <div class="carte">
@@ -665,12 +741,13 @@ const PAGE_SUIVI = tete("Claude en direct") + `
 <ol id="journal" class="journal"></ol>
 </main>
 <script>
+var BASE = ${JSON.stringify(base)};
 var TYPES = { etape: "Étape", message: "Message", question: "Question", resultat: "Résultat", fin: "Fin", instruction: "Instruction", reponse: "Réponse", systeme: "Pont" };
 var cle = decodeURIComponent(location.hash.slice(1)) || prompt("Clé de l'agent (pa_…)") || "";
 var curseur, numero = 0;
 function $(id) { return document.getElementById(id); }
 async function outil(nom, args) {
-  var r = await fetch("/mcp", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json, text/event-stream", "Authorization": "Bearer " + cle },
+  var r = await fetch(BASE + "/mcp", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json, text/event-stream", "Authorization": "Bearer " + cle },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++numero, method: "tools/call", params: { name: nom, arguments: args } }) });
   if (r.status === 401) throw new Error("cle");
   var d = await r.json();
@@ -713,3 +790,4 @@ $("formulaire").onsubmit = async function (ev) {
 };
 boucle();
 </script></body></html>`;
+}

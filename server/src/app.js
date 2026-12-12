@@ -6,6 +6,7 @@ import { KINDS as REPORT_KINDS, POSITIONS, activeGroups, cleanLine, groupKey, li
 import { accountStats, cleanInstall, cleanStats, summarizeStats } from './usage.js';
 import { KINDS } from './db.js';
 import { computeHabits } from './habits.js';
+import { cheminSansCle } from './pont.js';
 import { privacyPage } from './privacy.js';
 import { isRelayPath, sendWebResponse, toWebRequest } from './relay.js';
 import { supportPage } from './support.js';
@@ -28,6 +29,7 @@ function publicUser(user) {
 
 /** Requêtes fréquentes, comptées à l'heure plutôt qu'écrites une à une dans le journal. */
 // Les statistiques d'utilisation ne laissent aucune trace dans le journal (ni adresse, ni heure de requête).
+const journalise = (chemin) => (chemin.startsWith('/pont/') ? cheminSansCle(chemin) : chemin);
 const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding', '/v1/reliability', '/v1/stats', '/v1/weather', '/v1/tracks']);
 
 /**
@@ -101,7 +103,7 @@ export function cleanProbe(body, nowMs) {
  * @param {import('./db.js').Store} deps.store
  * @param {import('./apple.js').AppleAuth} deps.apple
  */
-export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, traffic = null, weather = null, follows = null, recordings = null, config = {}, now = () => Date.now(), log = () => {} }) {
+export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, traffic = null, weather = null, follows = null, recordings = null, pont = null, config = {}, now = () => Date.now(), log = () => {} }) {
   // Le site web (app web et son API) : servi à la même adresse que l'API des comptes et le relais.
   const site = web ?? createWeb({ relay, appToken: config.appToken ?? null, config, now, log });
   const sessionDays = config.sessionDays ?? 180;
@@ -726,6 +728,16 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
         return;
       }
       if (!globalLimiter.allow(clientAddress(req))) throw new HTTPError(429, 'rate_limited', 'Trop de requêtes');
+      // Pont MCP entre Claude et l'agent IA de l'utilisateur (voir pont.js) : ses longues attentes (jusqu'à 25 s)
+      // n'encombrent pas le journal, seules ses erreurs y vont, sans la clé de l'agent.
+      if (pont && (url.pathname === '/pont' || url.pathname.startsWith('/pont/'))) {
+        const proto = trustProxy ? (req.headers['x-forwarded-proto'] ?? 'https') : 'http';
+        const response = await pont.fetch(await toWebRequest(req, `${proto}://${req.headers.host ?? 'localhost'}`));
+        status = response.status;
+        quiet = status < 400;
+        await sendWebResponse(res, response);
+        return;
+      }
       if (url.pathname.startsWith('/api/')) {
         const proto = trustProxy ? (req.headers['x-forwarded-proto'] ?? 'https') : 'http';
         const result = await site.handleApi(req, url, clientAddress(req), { proto });
@@ -766,7 +778,7 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
     } catch (error) {
       const known = error instanceof HTTPError;
       status = known ? error.status : 500;
-      if (!known) log(`erreur ${req.method} ${url.pathname} : ${error.stack ?? error}`);
+      if (!known) log(`erreur ${req.method} ${journalise(url.pathname)} : ${error.stack ?? error}`);
       if (!res.headersSent) {
         res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(known ? error.headers : {}) });
         res.end(JSON.stringify({ error: { code: known ? error.code : 'server_error', message: known ? error.message : 'Erreur du serveur' } }));
@@ -774,7 +786,7 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
     } finally {
       // Le contrôle de santé (toutes les 30 s), la carte et les positions des voyageurs (comptées à l'heure)
       // n'encombrent pas le journal.
-      if (!quiet && !(QUIET_PATHS.has(url.pathname) && status < 300)) log(`${req.method} ${url.pathname} ${status} ${now() - started} ms`);
+      if (!quiet && !(QUIET_PATHS.has(url.pathname) && status < 300)) log(`${req.method} ${journalise(url.pathname)} ${status} ${now() - started} ms`);
     }
   };
 }
