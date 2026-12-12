@@ -93,12 +93,21 @@ const follows = vehicles ? new Follows({ vehicles, push, log }) : null;
 follows?.start();
 
 // Pont MCP : l'agent IA de l'utilisateur suit Claude en temps réel et lui envoie des instructions (sous /pont/).
+// Permanent : sans session de Claude joignable, le pont en lance une par le déclencheur API de la tâche Claude Code
+// « Pont » (son identifiant trig_… et son jeton : PONT_ROUTINE_ID et PONT_ROUTINE_TOKEN, écrits par serveur.yml).
+const routineId = env('PONT_ROUTINE_ID');
 const pont = env('PONT') === 'off'
   ? null
   : new Pont({ storage: stockagePont(join(dirname(databasePath), 'pont.db')) }, {
     HASH_INSTALLATION: env('PONT_HASH_INSTALLATION', HASH_INSTALLATION),
     // Jeton qui enregistre la clé d'une session de Claude : la CI le calcule du même secret (ci.yml, « pont_claude »).
     JETON_ADMIN: env('PRIM_API_KEY') ? createHash('sha256').update(`ligne-pont:${env('PRIM_API_KEY')}`).digest('hex') : null,
+    ROUTINE_URL: routineId ? `https://api.anthropic.com/v1/claude_code/routines/${routineId}/fire` : null,
+    ROUTINE_TOKEN: env('PONT_ROUTINE_TOKEN'),
+    // L'adresse donnée aux sessions lancées : celle du serveur (Caddy, HTTPS), pas celle vue dans une requête.
+    ADRESSE: env('DOMAIN') ? `https://${env('DOMAIN')}/pont` : null,
+    LANCEMENTS_HEURE: env('PONT_LANCEMENTS_HEURE'),
+    LANCEMENTS_JOUR: env('PONT_LANCEMENTS_JOUR'),
   }, { base: '/pont' });
 
 const handle = createApp({

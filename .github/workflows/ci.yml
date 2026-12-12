@@ -63,8 +63,10 @@ on:
           - macos-15-intel
         default: macos-26
 
+# Une liaison au pont (« pont_claude ») a son propre groupe : elle n'annule pas la CI en cours sur la branche, et n'est
+# pas annulée par elle.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ inputs.pont_claude && format('pont-{0}', github.run_id) || format('ci-{0}', github.ref) }}
   cancel-in-progress: true
 
 jobs:
@@ -84,13 +86,14 @@ jobs:
       - name: Tests du serveur des comptes
         run: npm test
         working-directory: server
-      - name: Tests des scripts (App Store Connect, clé SSH, captures, contrôle de localisation, enregistrements)
+      - name: Tests des scripts (App Store Connect, clé SSH, captures, contrôle de localisation, enregistrements, pont)
         run: |
           python3 scripts/test_asc.py
           python3 scripts/test_ssh_key.py
           python3 scripts/test_captures.py
           python3 scripts/test_audit_localisation.py
           python3 scripts/test_enregistrements.py
+          python3 scripts/test_pont.py
 
   site:
     name: Site web (types, tests, construction)
@@ -661,18 +664,23 @@ jobs:
         run: rm -f ~/.ssh/deploiement "$RUNNER_TEMP/agent.pub" "$RUNNER_TEMP/agents.pub"
 
   # Lancement manuel avec « pont_claude » : relie une session de Claude au pont MCP du serveur (server/src/pont.js).
-  # La session crée sa clé et ne donne que son empreinte : rien de secret dans l'entrée ni dans le journal.
+  # La session crée sa clé et ne donne que son empreinte : rien de secret dans l'entrée ni dans le journal. Avec « cle »
+  # (sa clé publique RSA), elle reçoit aussi l'adresse du pont, chiffrée pour elle seule, dans l'artefact
+  # « pont-<16 premiers caractères de l'empreinte> » : l'adresse du serveur n'est ni dans le dépôt ni dans le journal.
+  # Client : .claude/pont/pont.py relier.
   pont_claude:
     name: Clé de Claude pour le pont
     if: ${{ inputs.pont_claude }}
     runs-on: ubuntu-latest
     env:
       EMPREINTE: ${{ inputs.pont_claude }}
+      CLE: ${{ inputs.cle }}
       PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
       HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
       DOMAIN_SETTING: ${{ vars.LIGNE_ACCOUNT_HOST }}
     steps:
       - name: Enregistrer l'empreinte sur le serveur
+        id: enregistrer
         run: |
           if ! [[ "$EMPREINTE" =~ ^[0-9a-f]{64}$ ]]; then
             echo "::error::Empreinte attendue : 64 caractères hexadécimaux."
@@ -686,12 +694,38 @@ jobs:
           if [ -z "$domain" ]; then
             if [[ "$HETZNER_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then domain="${HETZNER_HOST//./-}.sslip.io"; else domain="$HETZNER_HOST"; fi
           fi
+          echo "::add-mask::$domain"
           jeton=$(printf 'ligne-pont:%s' "$PRIM_API_KEY" | sha256sum | cut -c1-64)
           echo "::add-mask::$jeton"
-          code=$(curl -sS -o reponse.json -w '%{http_code}' -X POST "https://$domain/pont/admin/cle-claude" \
+          # La clé publique d'abord : refusée, rien n'est enregistré.
+          if [ -n "$CLE" ]; then
+            printf '%s' "$CLE" | base64 -d > "$RUNNER_TEMP/cle.pem" 2>/dev/null || true
+            if ! openssl pkey -pubin -in "$RUNNER_TEMP/cle.pem" -noout 2>/dev/null; then
+              echo "::error::Clé publique invalide (PEM en base64 attendu) : rien n'est enregistré."
+              exit 1
+            fi
+          fi
+          code=$(curl -sS -o "$RUNNER_TEMP/reponse.json" -w '%{http_code}' -X POST "https://$domain/pont/admin/cle-claude" \
             -H "Authorization: Bearer $jeton" -H 'Content-Type: application/json' -d "{\"empreinte\":\"$EMPREINTE\"}")
           if [ "$code" != "200" ]; then
-            echo "::error::Le serveur a refusé l'empreinte (HTTP $code) : $(cat reponse.json)"
+            echo "::error::Le serveur a refusé l'empreinte (HTTP $code) : $(cat "$RUNNER_TEMP/reponse.json")"
             exit 1
           fi
-          echo "Empreinte enregistrée : la session peut publier sur le pont."
+          echo "Empreinte enregistrée : la session peut publier sur le pont ($(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("session", "?"))' "$RUNNER_TEMP/reponse.json"))."
+          if [ -n "$CLE" ]; then
+            # RSA-OAEP (SHA-256) : seule la session, qui garde la clé privée, lit l'adresse.
+            mkdir -p "$RUNNER_TEMP/pont"
+            printf '{"adresse":"https://%s/pont"}' "$domain" | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/cle.pem" \
+              -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -out "$RUNNER_TEMP/pont/adresse.enc"
+            echo "nom=pont-${EMPREINTE:0:16}" >> "$GITHUB_OUTPUT"
+            echo "Adresse du pont chiffrée pour la session : artefact pont-${EMPREINTE:0:16}."
+          fi
+          rm -f "$RUNNER_TEMP/reponse.json" "$RUNNER_TEMP/cle.pem"
+
+      - name: Adresse du pont, chiffrée (artefact)
+        if: ${{ steps.enregistrer.outputs.nom != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.enregistrer.outputs.nom }}
+          path: ${{ runner.temp }}/pont/adresse.enc
+          retention-days: 1

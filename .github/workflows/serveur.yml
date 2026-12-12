@@ -60,6 +60,14 @@ jobs:
       LIGNE_PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
       # Requêtes PRIM par jour pour le site web (le reste du quota reste à l'app iPhone) ; 500 si vide.
       WEB_PRIM_BUDGET: ${{ vars.WEB_PRIM_BUDGET }}
+      # Pont : sans session de Claude joignable, le serveur en lance une par le déclencheur API de la tâche Claude Code
+      # « Pont » (claude.ai/code/routines : Modifier › Déclencheur › API › Générer un jeton, à mettre dans le secret
+      # PONT_ROUTINE_TOKEN). Sans jeton, pas de lancement automatique ; le reste du pont marche.
+      PONT_ROUTINE_ID: ${{ vars.PONT_ROUTINE_ID || 'trig_01HBiq42er47z6RMGQNWNESF' }}
+      PONT_ROUTINE_TOKEN: ${{ secrets.PONT_ROUTINE_TOKEN }}
+      # Lancements par heure et par jour (6 et 30 si vides).
+      PONT_LANCEMENTS_HEURE: ${{ vars.PONT_LANCEMENTS_HEURE }}
+      PONT_LANCEMENTS_JOUR: ${{ vars.PONT_LANCEMENTS_JOUR }}
       DIR: /opt/mon-reseau-idf
     steps:
       - uses: actions/checkout@v4
@@ -168,6 +176,15 @@ jobs:
               echo "APPLE_PUSH_KEY_ID=$(printf '%s' "$APNS_KEY_ID" | tr -d '[:space:]')"
               echo "APPLE_PUSH_KEY_FILE=/run/secrets/ApnsKey.p8"
             fi
+            # Pont : le déclencheur API de la tâche « Pont » (identifiant et jeton, sans espaces collés par erreur).
+            routine_id=$(printf '%s' "$PONT_ROUTINE_ID" | tr -d '[:space:]')
+            routine_jeton=$(printf '%s' "$PONT_ROUTINE_TOKEN" | tr -d '[:space:]')
+            if [ -n "$routine_id" ] && [ -n "$routine_jeton" ]; then
+              echo "PONT_ROUTINE_ID=$routine_id"
+              echo "PONT_ROUTINE_TOKEN=$routine_jeton"
+            fi
+            if [ -n "$PONT_LANCEMENTS_HEURE" ]; then echo "PONT_LANCEMENTS_HEURE=$PONT_LANCEMENTS_HEURE"; fi
+            if [ -n "$PONT_LANCEMENTS_JOUR" ]; then echo "PONT_LANCEMENTS_JOUR=$PONT_LANCEMENTS_JOUR"; fi
           } | $SSH "cat > $DIR/.env && chmod 600 $DIR/.env"
           if [ -n "$APPLE_KEY_P8" ] && [ -n "$APPLE_KEY_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then
             printf '%s\n' "$APPLE_KEY_P8" | tr -d '\r' | $SSH "cat > $DIR/secrets/AuthKey.p8 && chown 1000:1000 $DIR/secrets/AuthKey.p8 && chmod 600 $DIR/secrets/AuthKey.p8"
@@ -190,6 +207,11 @@ jobs:
             echo "Clé des notifications Apple installée : Live Activity du véhicule suivi et alertes poussées."
           else
             echo "::notice::Pas de clé des notifications Apple (secrets APNS_KEY_P8 et APNS_KEY_ID) : la Live Activity du véhicule suivi ne peut pas être mise à jour."
+          fi
+          if [ -z "$(printf '%s' "$PONT_ROUTINE_TOKEN" | tr -d '[:space:]')" ]; then
+            echo "::notice::Pas de jeton du déclencheur API de la tâche « Pont » (secret PONT_ROUTINE_TOKEN) : le pont ne lance pas de session de Claude tout seul."
+          else
+            echo "Pont : lancement automatique d'une session de Claude configuré."
           fi
 
       - name: Démarrer
