@@ -306,23 +306,14 @@ struct PlaceSearchView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         }
-        ForEach(results.order, id: \.self) { section in
-            let items = results.items(section)
-            if !items.isEmpty {
-                Section {
-                    ForEach(items) { place in
-                        row(icon: PlaceIcon.name(for: place), title: place.name,
-                            subtitle: place.label == place.name ? nil : place.label,
-                            distance: PlaceSearch.distance(place, from: reference)) {
-                            if pickingArea { chooseArea(place) } else { choose(place) }
-                        }
-                    }
-                } header: {
-                    Text(header(for: section))
-                }
+        ForEach(results.sections) { section in
+            if let title = header(for: section) {
+                Section { resultList(section.places) } header: { Text(title) }
+            } else {
+                Section { resultList(section.places) }
             }
         }
-        if !pickingArea, area == nil, !model.location.isAuthorized, !results.places.isEmpty {
+        if !pickingArea, area == nil, !model.location.isAuthorized, !results.isEmpty {
             Text("Activez la localisation pour voir d'abord les lieux les plus proches de vous.")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.faint)
@@ -331,13 +322,60 @@ struct PlaceSearchView: View {
         }
     }
 
-    private func header(for section: PlaceResults.Section) -> String {
-        guard section == .places, !pickingArea, reference != nil else { return section.title }
-        if let area { return String(localized: "Les plus proches de \(LigneFormat.shortName(area.name))") }
-        return String(localized: "Les plus proches de vous")
+    private func resultList(_ places: [Place]) -> some View {
+        ForEach(places) { place in
+            let text = describe(place)
+            row(icon: PlaceIcon.name(for: place), title: text.title, subtitle: text.subtitle,
+                distance: PlaceSearch.distance(place, from: reference), highlighting: currentText) {
+                if pickingArea { chooseArea(place) } else { choose(place) }
+            }
+        }
     }
 
-    private func row(icon: String, title: String, subtitle: String?, distance: Double? = nil, action: @escaping () -> Void) -> some View {
+    /// Le titre d'une section : le meilleur résultat à part, les plus proches (de vous, du lieu choisi ou du lieu
+    /// nommé dans la recherche), puis les autres. Une liste de résultats à peu près égaux n'a pas de titre.
+    private func header(for section: PlaceResults.Section) -> String? {
+        switch section.group {
+        case .best: return String(localized: "Meilleur résultat")
+        case .nearest:
+            if let near = section.near { return String(localized: "Près de \(LigneFormat.shortName(near.name))") }
+            if !pickingArea, let area { return String(localized: "Les plus proches de \(LigneFormat.shortName(area.name))") }
+            return String(localized: "Les plus proches de vous")
+        case .results: return nil
+        case .others: return String(localized: "Autres résultats")
+        case .approximate: return String(localized: "Résultats approchants")
+        }
+    }
+
+    /// « Parc Floral (Paris) » → « Parc Floral », « Paris » : le nom seul en titre, la ville dessous ; l'adresse ou la
+    /// catégorie de Plans quand il y en a une. Le repère d'un arrêt de gare routière (« (C4) ») reste dans le nom.
+    private func describe(_ place: Place) -> (title: String, subtitle: String?) {
+        let title = LigneFormat.stopCode(place.name) == nil ? LigneFormat.shortName(place.name) : place.name
+        let city = [place.name, place.label].lazy.compactMap { text -> String? in
+            guard LigneFormat.stopCode(text) == nil, LigneFormat.shortName(text) == title, text != title else { return nil }
+            return String(text.dropFirst(title.count + 2).dropLast())
+        }.first
+        if place.label != place.name, place.label != title, LigneFormat.shortName(place.label) != title {
+            return (title, place.label)
+        }
+        return (title, city)
+    }
+
+    /// Le nom, les mots qui répondent à la recherche en gras (« **Gare de Lyon** », « Parking **Val Fleuri** »).
+    private func highlighted(_ title: String, query: String) -> AttributedString {
+        let segments = PlaceSearch.highlights(in: title, query: query)
+        let partial = segments.contains(where: \.matched) && !segments.allSatisfy(\.matched)
+        var text = AttributedString()
+        for segment in segments {
+            var part = AttributedString(segment.text)
+            part.font = Font.system(size: 15, weight: partial && !segment.matched ? .regular : .semibold)
+            text += part
+        }
+        return text
+    }
+
+    private func row(icon: String, title: String, subtitle: String?, distance: Double? = nil, highlighting query: String? = nil,
+                     action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
@@ -346,10 +384,12 @@ struct PlaceSearchView: View {
                     .frame(width: 34, height: 34)
                     .background(Theme.chip, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(2)
+                    Group {
+                        if let query, !query.isEmpty { Text(highlighted(title, query: query)) } else { Text(title) }
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(2)
                     if let subtitle {
                         Text(subtitle)
                             .font(.system(size: 13))
@@ -417,7 +457,10 @@ struct PlaceSearchView: View {
         async let nearby: [Place] = withMaps ? NearbySearch.places(matching: text, around: around) : []
         let (fromTransit, fromMaps) = await (transit, nearby)
         guard !Task.isCancelled else { return }
-        results = PlaceSearch.merge(query: text, transit: fromTransit ?? [], nearby: fromMaps, around: around)
+        // Les lieux déjà choisis (maison, travail, favoris, récents) se retrouvent aussi en tapant leur nom.
+        let saved = ([model.home, model.work].compactMap { $0 } + model.favorites.map(\.place) + model.recents)
+            .filter { $0.kind != .currentLocation && $0.coordinate != nil }
+        results = PlaceSearch.merge(query: text, transit: fromTransit ?? [], nearby: fromMaps, around: around, saved: saved)
         if fromTransit == nil && fromMaps.isEmpty {
             state = .failed(String(localized: "Recherche impossible pour l'instant. Vérifiez la connexion."))
         } else {

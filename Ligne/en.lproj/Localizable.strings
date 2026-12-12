@@ -138,6 +138,7 @@
 "Autour de…" = "Around…";
 "Autre app" = "Other app";
 "Autre itinéraire : arrivée à %@%@" = "Another route: arrival at %@%@";
+"Autres résultats" = "Other results";
 "Avant l'annonce officielle. Touchez « Moi aussi » si vous le constatez, « C'est reparti » sinon." = "Before the official announcement. Tap “Me too” if you see it, “Back to normal” otherwise.";
 "Avec un autre titre" = "With another pass";
 "Avec vos trajets de %@, %@ vous aurait coûté %@ de moins." = "With your trips in %@, %@ would have cost you %@ less.";
@@ -348,6 +349,7 @@
 "Mauvais sens : nouvel itinéraire depuis votre position" = "Wrong direction: new route from your position";
 "Mauvais sens ?" = "Wrong direction?";
 "Me prévenir quand partir" = "Remind me when to leave";
+"Meilleur résultat" = "Top result";
 "Merci, c'est signalé" = "Thanks, it's reported";
 "Mes trajets" = "My trips";
 "Message prérempli : %@" = "Pre-filled message: %@";
@@ -378,6 +380,7 @@
 "Ouvrir Raccourcis" = "Open Shortcuts";
 "Ouvrir les réglages iOS" = "Open iOS Settings";
 "Où va-t-on ?" = "Where to?";
+"Près de %@" = "Near %@";
 "PRIM en direct" = "PRIM direct";
 "PRIM · temps réel" = "PRIM · live";
 "Par rapport au même trajet seul en voiture thermique. Estimation d'après les ordres de grandeur de l'ADEME (impactco2.fr), sur les trajets guidés dont la distance est connue." = "Compared with the same trip alone in a petrol car. Estimate based on ADEME orders of magnitude (impactco2.fr), for guided trips whose distance is known.";
@@ -469,6 +472,7 @@
 "Rendez-vous du Calendrier" = "Calendar appointments";
 "Renommer" = "Rename";
 "Renommer le favori" = "Rename favourite";
+"Résultats approchants" = "Close matches";
 "Retard de %lld min" = "%lld min late";
 "Retard estimé" = "Estimated delay";
 "Retard, travaux, correspondance compromise : un autre itinéraire vous est proposé, jamais imposé." = "Delay, works, connection at risk: another route is suggested, never imposed.";

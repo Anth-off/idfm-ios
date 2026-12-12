@@ -8,8 +8,10 @@ enum NearbySearch {
     static func places(matching text: String, around center: Coordinate?) async -> [Place] {
         let reference = center.flatMap { PlaceSearch.isInIleDeFrance($0) ? $0 : nil } ?? PlaceSearch.parisCenter
         var items = await search(text, around: reference, meters: 12_000)
-        // Peu de lieux tout près (une enseigne rare, une grande surface) : toute l'Île-de-France.
-        if items.filter({ $0.pointOfInterestCategory != nil }).count < 4 {
+        // Peu de lieux tout près (une enseigne rare, une grande surface), ou aucun qui porte le nom cherché (le lieu est
+        // plus loin, et Plans proposait seulement ce qui s'en approche autour de vous) : toute l'Île-de-France.
+        let named = items.contains { PlaceSearch.nameMatches($0.name ?? "", query: text) }
+        if items.filter({ $0.pointOfInterestCategory != nil }).count < 4 || !named {
             items += await search(text, around: reference, meters: 90_000)
         }
         var seen = Set<String>()
