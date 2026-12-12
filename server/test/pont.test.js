@@ -5,8 +5,10 @@ import { OUTILS, Pont, cheminSansCle, stockagePont } from "../src/pont.js";
 import { setup } from "./helpers.js";
 
 const CODE = "code-de-test-0123456789";
+const JETON = "jeton-admin-de-test-0123456789";
 const sha = (t) => createHash("sha256").update(t).digest("hex");
-const nouveauPont = (code = CODE, stock = stockagePont(":memory:")) => new Pont({ storage: stock }, { HASH_INSTALLATION: sha(code) }, { base: "/pont" });
+const nouveauPont = (code = CODE, stock = stockagePont(":memory:"), jeton = JETON) =>
+  new Pont({ storage: stock }, { HASH_INSTALLATION: sha(code), JETON_ADMIN: jeton }, { base: "/pont" });
 
 function appel(pont, chemin, { method = "GET", corps, cle } = {}) {
   const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
@@ -14,11 +16,14 @@ function appel(pont, chemin, { method = "GET", corps, cle } = {}) {
   return pont.fetch(new Request(`https://pont.test/pont${chemin}`, { method, headers, body: corps === undefined ? undefined : JSON.stringify(corps) }));
 }
 
+// Le pont installé, et une session de Claude reliée comme le fait la CI (empreinte de sa clé, jeton d'administration).
 async function installe() {
   const pont = nouveauPont();
   const r = await appel(pont, "/installer", { method: "POST", corps: { code: CODE } });
   assert.equal(r.status, 200);
-  return { pont, ...(await r.json()) };
+  const cle_claude = "pc_cle_de_la_session_de_test_0123456789";
+  assert.equal((await appel(pont, "/admin/cle-claude", { method: "POST", cle: JETON, corps: { empreinte: sha(cle_claude) } })).status, 200);
+  return { pont, ...(await r.json()), cle_claude };
 }
 
 const rpc = async (pont, agent, method, params, id = 1) =>
@@ -32,7 +37,7 @@ test("installation : mauvais lien refusé, bon lien une seule fois", async () =>
   const r = await appel(pont, "/installer", { method: "POST", corps: { code: CODE } });
   const d = await r.json();
   assert.match(d.cle_agent, /^pa_[A-Za-z0-9_-]{40,}$/);
-  assert.match(d.cle_claude, /^pc_[A-Za-z0-9_-]{40,}$/);
+  assert.equal(d.cle_claude, undefined, "plus de clé de secours pour Claude : les sessions se relient par la CI");
   assert.equal((await appel(pont, "/installer", { method: "POST", corps: { code: CODE } })).status, 409);
   assert.deepEqual(await (await appel(pont, "/sante")).json(), { ok: true, installe: true, version: "1.0.0" });
 });
@@ -86,7 +91,7 @@ test("MCP : notifications sans réponse, GET refusé, lot de requêtes", async (
 test("Claude publie, l'agent suit avec le curseur", async () => {
   const { pont, cle_agent, cle_claude } = await installe();
   const debut = await outil(pont, cle_agent, "suivre_claude");
-  assert.equal(debut.structuredContent.entrees.length, 1); // « Pont installé. »
+  assert.deepEqual(debut.structuredContent.entrees.map((e) => e.texte), ["Pont installé.", "Nouvelle session de Claude reliée au pont."]);
   const curseur = debut.structuredContent.curseur;
   await journal(pont, cle_claude, { texte: "Je corrige le bus", tache: "Bus", etape: "Correction" });
   await journal(pont, cle_claude, { texte: "Tests : 281 sur 281", type: "resultat" });
@@ -174,7 +179,7 @@ test("la clé de Claude passe aussi par l'en-tête X-Pont-Key", async () => {
     method: "POST", headers: { "Content-Type": "application/json", "X-Pont-Key": cle_claude }, body: JSON.stringify({ texte: "Bonjour" }),
   }));
   assert.equal(r.status, 200);
-  assert.equal((await r.json()).id, 2);
+  assert.equal((await r.json()).id, 3, "après « Pont installé. » et la liaison de la session");
 });
 
 test("écritures simultanées : aucun numéro en double", async () => {
@@ -183,8 +188,8 @@ test("écritures simultanées : aucun numéro en double", async () => {
     ? journal(pont, cle_claude, { texte: `Étape ${i}` })
     : outil(pont, cle_agent, "envoyer_instruction", { texte: `Instruction ${i}` }))));
   const { entrees } = (await outil(pont, cle_agent, "suivre_claude", { limite: 100 })).structuredContent;
-  assert.equal(entrees.length, 21);
-  assert.equal(new Set(entrees.map((e) => e.id)).size, 21);
+  assert.equal(entrees.length, 22, "installation, liaison de la session, puis les 20 écritures");
+  assert.equal(new Set(entrees.map((e) => e.id)).size, 22);
   assert.equal((await outil(pont, cle_agent, "suivi_instructions", { limite: 50 })).structuredContent.instructions.length, 10);
 });
 
@@ -235,7 +240,7 @@ test("une session de Claude se relie avec l'empreinte de sa clé, envoyée par l
   // La clé de Claude ne sert pas d'adresse MCP.
   assert.equal((await appel(pont, "/mcp", { method: "POST", cle: cleSession, corps: { jsonrpc: "2.0", id: 1, method: "ping" } })).status, 401);
   // Sans jeton configuré : enregistrement fermé.
-  assert.equal((await appel(nouveauPont(), "/admin/cle-claude", { method: "POST", cle: jeton, corps: { empreinte: sha(cleSession) } })).status, 503);
+  assert.equal((await appel(nouveauPont(CODE, stockagePont(":memory:"), null), "/admin/cle-claude", { method: "POST", cle: jeton, corps: { empreinte: sha(cleSession) } })).status, 503);
 });
 
 test("une session de Claude reliée publie avant même l'installation", async () => {
@@ -248,4 +253,13 @@ test("une session de Claude reliée publie avant même l'installation", async ()
   const { cle_agent } = await (await appel(pont, "/installer", { method: "POST", corps: { code: CODE } })).json();
   const fil = (await outil(pont, cle_agent, "suivre_claude")).structuredContent.entrees.map((e) => e.texte);
   assert.ok(fil.includes("Déjà là"));
+});
+
+test("l'ancienne clé de secours de Claude, d'avant la liaison par la CI, est refusée", async () => {
+  const stock = stockagePont(":memory:");
+  const ancienne = "pc_ancienne_cle_de_secours_0123456789";
+  await stock.put("cles", { agent: sha("pa_agent_0123456789abcdef"), claude: sha(ancienne), lien: sha(CODE), creees: 0 });
+  const pont = nouveauPont(CODE, stock);
+  assert.equal((await appel(pont, "/claude/journal", { method: "POST", cle: ancienne, corps: { texte: "Usurpation" } })).status, 401);
+  assert.deepEqual((await rpc(pont, "pa_agent_0123456789abcdef", "ping", {})).result, {}, "la clé de l'agent reste valable");
 });

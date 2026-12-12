@@ -109,7 +109,8 @@ limitées à 20 tentatives par adresse toutes les 10 minutes.
 Sous `/pont/` (voir `src/pont.js`) : l'agent IA de l'utilisateur suit Claude en temps réel et lui envoie des instructions.
 
 - **Installation** : un lien à usage unique `https://<serveur>/pont/installer#…`, donné par Claude. Le code ne garde que
-  son empreinte (`HASH_INSTALLATION`, ou la variable `PONT_HASH_INSTALLATION`). La page crée deux clés et les montre une fois.
+  son empreinte (`HASH_INSTALLATION`, ou la variable `PONT_HASH_INSTALLATION`). La page crée la clé de l'agent et la
+  montre une fois.
 - **Agent** : serveur MCP (HTTP « streamable », réponses JSON) sur `https://<serveur>/pont/mcp/<clé agent>`
   (ou `/pont/mcp` avec `Authorization: Bearer <clé agent>`). Outils : `etat_claude`, `suivre_claude` (curseur, attente
   jusqu'à 25 s), `envoyer_instruction`, `suivi_instructions`. Agent local (stdio) : `npx -y mcp-remote <adresse>`.

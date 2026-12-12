@@ -163,11 +163,11 @@ export class Pont {
         return json({ erreur: "Ce lien a déjà servi : le pont est installé. Demande un nouveau lien à Claude s'il faut changer les clés." }, 409);
       }
       if (!code || !egal(await empreinte(code), attendu)) return json({ erreur: "Lien d'installation invalide." }, 403);
+      // Seule la clé de l'agent naît ici : chaque session de Claude relie la sienne par la CI.
       const agent = "pa_" + aleatoire(32);
-      const claude = "pc_" + aleatoire(32);
-      await this.stock.put("cles", { agent: await empreinte(agent), claude: await empreinte(claude), lien: attendu, creees: Date.now() });
+      await this.stock.put("cles", { agent: await empreinte(agent), lien: attendu, creees: Date.now() });
       await this.noter({ type: "systeme", texte: avant ? "Clés du pont changées." : "Pont installé." });
-      return json({ cle_agent: agent, cle_claude: claude });
+      return json({ cle_agent: agent });
     });
   }
 
@@ -181,7 +181,7 @@ export class Pont {
     if (!cle) return null;
     const e = await empreinte(cle);
     if (egal(e, cles.agent)) return "agent";
-    if (egal(e, cles.claude)) return "claude";
+    // L'ancienne clé de secours de Claude (cles.claude, d'avant la liaison par la CI) ne vaut plus rien.
     const claudes = (await this.stock.get("claudes")) || [];
     return claudes.some((c) => egal(e, c.empreinte)) ? "claude" : null;
   }
@@ -698,11 +698,7 @@ function pageInstallation(base) {
   </div>
   <div class="carte">
     <h2>2. Claude</h2>
-    <p>Rien à faire : chaque session de Claude se relie seule au pont.</p>
-    <details><summary>Clé de secours de Claude (inutile en temps normal, ne l'envoie pas dans la discussion)</summary>
-      <span class="cle" id="cleClaude"></span>
-      <button class="second" data-copie="cleClaude">Copier</button>
-    </details>
+    <p>Rien à faire : chaque session de Claude se relie seule au pont. Aucune clé à copier pour lui.</p>
   </div>
   <div class="carte">
     <h2>3. Toi</h2>
@@ -731,7 +727,6 @@ $("installer").onclick = async function () {
     $("cleAgent").textContent = d.cle_agent;
     $("config").textContent = JSON.stringify({ mcpServers: { claude: { url: base, headers: { Authorization: "Bearer " + d.cle_agent } } } }, null, 2);
     $("configLocal").textContent = JSON.stringify({ mcpServers: { claude: { command: "npx", args: ["-y", "mcp-remote", base + "/" + d.cle_agent] } } }, null, 2);
-    $("cleClaude").textContent = d.cle_claude;
     $("suivi").href = BASE + "/suivi#" + d.cle_agent;
     $("lienSuivi").textContent = location.origin + BASE + "/suivi#" + d.cle_agent;
     $("debut").hidden = true; $("fin").hidden = false;
