@@ -1,4 +1,5 @@
 // Point d'entrée : lit la configuration (variables d'environnement), ouvre la base et sert l'API.
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
@@ -94,7 +95,11 @@ follows?.start();
 // Pont MCP : l'agent IA de l'utilisateur suit Claude en temps réel et lui envoie des instructions (sous /pont/).
 const pont = env('PONT') === 'off'
   ? null
-  : new Pont({ storage: stockagePont(join(dirname(databasePath), 'pont.db')) }, { HASH_INSTALLATION: env('PONT_HASH_INSTALLATION', HASH_INSTALLATION) }, { base: '/pont' });
+  : new Pont({ storage: stockagePont(join(dirname(databasePath), 'pont.db')) }, {
+    HASH_INSTALLATION: env('PONT_HASH_INSTALLATION', HASH_INSTALLATION),
+    // Jeton qui enregistre la clé d'une session de Claude : la CI le calcule du même secret (ci.yml, « pont_claude »).
+    JETON_ADMIN: env('PRIM_API_KEY') ? createHash('sha256').update(`ligne-pont:${env('PRIM_API_KEY')}`).digest('hex') : null,
+  }, { base: '/pont' });
 
 const handle = createApp({
   pont,

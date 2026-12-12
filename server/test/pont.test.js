@@ -215,3 +215,25 @@ test("serveur complet : le pont répond sous /pont, la clé n'apparaît pas au j
     await close();
   }
 });
+
+test("une session de Claude se relie avec l'empreinte de sa clé, envoyée par la CI", async () => {
+  const stock = stockagePont(":memory:");
+  const jeton = "jeton-admin-de-test-0123456789";
+  const pont = new Pont({ storage: stock }, { HASH_INSTALLATION: sha(CODE), JETON_ADMIN: jeton }, { base: "/pont" });
+  const { cle_agent } = await (await appel(pont, "/installer", { method: "POST", corps: { code: CODE } })).json();
+  const cleSession = "pc_cle_creee_par_la_session_0123456789";
+  // Jeton absent ou faux, empreinte invalide : refusé.
+  assert.equal((await appel(pont, "/admin/cle-claude", { method: "POST", corps: { empreinte: sha(cleSession) } })).status, 401);
+  assert.equal((await appel(pont, "/admin/cle-claude", { method: "POST", cle: "faux", corps: { empreinte: sha(cleSession) } })).status, 401);
+  assert.equal((await appel(pont, "/admin/cle-claude", { method: "POST", cle: jeton, corps: { empreinte: "abc" } })).status, 400);
+  assert.equal((await appel(pont, "/claude/journal", { method: "POST", cle: cleSession, corps: { texte: "trop tôt" } })).status, 401);
+  // Bon jeton : la clé de la session marche, celle de l'agent reste valable.
+  assert.equal((await appel(pont, "/admin/cle-claude", { method: "POST", cle: jeton, corps: { empreinte: sha(cleSession) } })).status, 200);
+  assert.equal((await appel(pont, "/claude/journal", { method: "POST", cle: cleSession, corps: { texte: "Je suis là" } })).status, 200);
+  const fil = (await outil(pont, cle_agent, "suivre_claude")).structuredContent.entrees.map((e) => e.texte);
+  assert.deepEqual(fil.slice(-2), ["Nouvelle session de Claude reliée au pont.", "Je suis là"]);
+  // La clé de Claude ne sert pas d'adresse MCP.
+  assert.equal((await appel(pont, "/mcp", { method: "POST", cle: cleSession, corps: { jsonrpc: "2.0", id: 1, method: "ping" } })).status, 401);
+  // Sans jeton configuré : enregistrement fermé.
+  assert.equal((await appel(nouveauPont(), "/admin/cle-claude", { method: "POST", cle: jeton, corps: { empreinte: sha(cleSession) } })).status, 503);
+});

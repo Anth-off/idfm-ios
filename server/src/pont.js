@@ -142,6 +142,7 @@ export class Pont {
     if (chemin === "/suivi" && methode === "GET") return page(pageSuivi(this.base));
     if (chemin === "/mcp" || chemin.startsWith("/mcp/")) return this.mcp(request, chemin);
     if (chemin.startsWith("/claude/")) return this.claude(request, chemin, url);
+    if (chemin === "/admin/cle-claude" && methode === "POST") return this.enregistrerClaude(request);
     return json({ erreur: "Introuvable." }, 404);
   }
 
@@ -181,7 +182,27 @@ export class Pont {
     const e = await empreinte(cle);
     if (egal(e, cles.agent)) return "agent";
     if (egal(e, cles.claude)) return "claude";
-    return null;
+    const claudes = (await this.stock.get("claudes")) || [];
+    return claudes.some((c) => egal(e, c.empreinte)) ? "claude" : null;
+  }
+
+  // Une session de Claude crée sa clé elle-même et n'en donne que l'empreinte, par la CI du dépôt
+  // (jeton JETON_ADMIN, dérivé d'un secret que seuls le serveur et la CI connaissent).
+  async enregistrerClaude(request) {
+    const jeton = String(this.env.JETON_ADMIN || "");
+    if (!jeton) return json({ erreur: "Enregistrement non configuré." }, 503);
+    const donne = (request.headers.get("authorization") || "").match(/^Bearer\s+(\S+)\s*$/i)?.[1] || "";
+    if (!egal(donne, jeton)) return json({ erreur: "Jeton d'administration invalide." }, 401);
+    const corps = (await lireJSON(request)) || {};
+    const valeur = String(corps.empreinte || "").toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(valeur)) return json({ erreur: "Empreinte attendue : 64 caractères hexadécimaux." }, 400);
+    return this.exclusif(async () => {
+      const claudes = ((await this.stock.get("claudes")) || []).filter((c) => c.empreinte !== valeur);
+      claudes.push({ empreinte: valeur, ajoutee: Date.now() });
+      await this.stock.put("claudes", claudes.slice(-10));
+      await this.noter({ type: "systeme", texte: "Nouvelle session de Claude reliée au pont." });
+      return json({ ok: true });
+    });
   }
 
   // ---- MCP (côté agent) ----

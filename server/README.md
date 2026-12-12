@@ -113,7 +113,9 @@ Sous `/pont/` (voir `src/pont.js`) : l'agent IA de l'utilisateur suit Claude en 
 - **Agent** : serveur MCP (HTTP « streamable », réponses JSON) sur `https://<serveur>/pont/mcp/<clé agent>`
   (ou `/pont/mcp` avec `Authorization: Bearer <clé agent>`). Outils : `etat_claude`, `suivre_claude` (curseur, attente
   jusqu'à 25 s), `envoyer_instruction`, `suivi_instructions`. Agent local (stdio) : `npx -y mcp-remote <adresse>`.
-- **Claude** : en-tête `X-Pont-Key` ; `POST /pont/claude/journal`, `GET /pont/claude/instructions?attendre=25`,
+- **Claude** : chaque session crée sa clé et n'en donne que l'empreinte SHA-256, par la CI (`ci.yml`, entrée
+  `pont_claude`) ; le serveur l'accepte avec un jeton que seuls lui et la CI savent calculer (dérivé de `PRIM_API_KEY`).
+  Ensuite, en-tête `X-Pont-Key` : `POST /pont/claude/journal`, `GET /pont/claude/instructions?attendre=25`,
   `POST /pont/claude/instructions/<id>` (`lue`, `en_cours`, `faite`, `refusee`).
 - **Suivi en direct** pour l'utilisateur : `https://<serveur>/pont/suivi#<clé agent>`.
 - Données dans `/data/pont.db` (seulement les empreintes des clés). `PONT=off` coupe le pont. Nouvelles clés : nouvelle
