@@ -56,7 +56,7 @@ test('plan B : l\'itinéraire le plus tôt arrivé qui évite la ligne, résumé
   ];
   const prim = fakePrim(journeys);
   const planB = new PlanB({ prim, now: () => at('07:30') });
-  const plan = await planB.compute({ origin: "Place d'Italie", destination: 'Javel', avoid: [rerC.id], at: at('08:10'), usualDuration: 34 * 60 });
+  const plan = await planB.compute({ origin: "Invalides", destination: 'Javel', avoid: [rerC.id], at: at('08:10'), usualDuration: 34 * 60 });
   assert.equal(plan.summary, 'Métro 7 puis Métro 10, arrivée 9:02 (50 min, +16)');
   const journeysCall = prim.calls.find((p) => p.startsWith('v2/navitia/journeys'));
   const query = new URLSearchParams(journeysCall.split('?')[1]);
@@ -64,7 +64,7 @@ test('plan B : l\'itinéraire le plus tôt arrivé qui évite la ligne, résumé
   assert.equal(query.get('datetime'), '20261130T081000');
   // Gardé dix minutes : pas de nouvelle requête.
   const count = prim.calls.length;
-  await planB.compute({ origin: "Place d'Italie", destination: 'Javel', avoid: [rerC.id], at: at('08:10') });
+  await planB.compute({ origin: "Invalides", destination: 'Javel', avoid: [rerC.id], at: at('08:10') });
   assert.equal(prim.calls.length, count);
 });
 
@@ -77,7 +77,7 @@ test('plan B : rien sans itinéraire de remplacement, ni sans PRIM', async () =>
 
 test('alerte de perturbation : de quoi calculer le plan B', () => {
   const habits = {
-    routes: [{ origin: "Place d'Italie", destination: 'Dourdan', count: 5, usualDeparture: '08:10', onWeekdays: true, lines: [rerC], averageMinutes: 70 }],
+    routes: [{ origin: "Invalides", destination: 'Pontoise', count: 5, usualDeparture: '08:10', onWeekdays: true, lines: [rerC], averageMinutes: 70 }],
     lines: [{ line: rerC, count: 5 }],
   };
   const disruption = { id: 'd1', level: 'blocked', title: 'Trafic interrompu', status: 'active', periods: [{ begin: at('06:00'), end: at('12:00') }] };
@@ -85,7 +85,7 @@ test('alerte de perturbation : de quoi calculer le plan B', () => {
   const [alert] = computeAlerts({ now: at('07:30'), habits, statuses });
   assert.equal(alert.kind, 'disruption');
   assert.deepEqual(alert.planB.avoid, [rerC.id]);
-  assert.equal(alert.planB.origin, "Place d'Italie");
+  assert.equal(alert.planB.origin, "Invalides");
   assert.equal(alert.planB.at, at('08:10'), 'au départ habituel');
   assert.equal(alert.planB.usualDuration, 70 * 60);
 });

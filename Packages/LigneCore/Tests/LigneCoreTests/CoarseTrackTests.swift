@@ -1,7 +1,7 @@
 import XCTest
 @testable import LigneCore
 
-/// RER C du 07/12 : PRIM ne donne qu'une ligne droite d'une gare desservie à la suivante (Bibliothèque François-Mitterrand
+/// RER C : PRIM ne donne qu'une ligne droite d'une gare desservie à la suivante (Bibliothèque François-Mitterrand
 /// → Juvisy, 15,5 km), alors que la voie longe la Seine jusqu'à 2,8 km plus à l'est. Le GPS, à ± 10 m et 130 km/h,
 /// était ignoré : la rame restait affichée des kilomètres en arrière, « Sans GPS ».
 final class CoarseTrackTests: XCTestCase {
@@ -21,7 +21,7 @@ final class CoarseTrackTests: XCTestCase {
             StopTime(id: "bretigny", name: "Brétigny", coordinate: bretigny, arrival: base + 1200, departure: base + 1200),
         ]
         let line = LineInfo(id: "line:IDFM:C01727", code: "C", mode: .rer, modeName: "RER", colorHex: "FFCE00",
-                            textColorHex: "000000", direction: "Dourdan")
+                            textColorHex: "000000", direction: "Saint-Martin d'Étampes")
         return Leg(id: "rer-c", kind: .transit, departure: base, arrival: base + 1200, from: nil, to: nil, line: line, stops: stops)
     }
 
@@ -102,7 +102,7 @@ final class CoarseTrackTests: XCTestCase {
 final class DoorCycleDoubtTests: XCTestCase {
     let t = Date(timeIntervalSince1970: 1_765_000_000)
 
-    /// Ligne 5 (07/12) : « Je suis à Bréguet-Sabin » (7), puis des portes « vues » à Richard-Lenoir (6).
+    /// Métro : « Je suis à » la station 7, puis des portes « vues » à la station 6, juste avant.
     func testDoorsBehindASureAnchorAreIgnored() {
         let anchor = RideAnchor(legID: "m5", stop: 7, at: t)
         XCTAssertEqual(DoorCycleDoubt.check(open: t - 90, close: t + 17, stop: 6, legID: "m5", anchor: anchor, motion: [], gpsMovingAt: nil),
@@ -147,7 +147,7 @@ final class DoorCycleDoubtTests: XCTestCase {
 }
 
 final class RealtimeShiftTests: XCTestCase {
-    /// RER C (07/12, 18:18) : −87 s annoncées à la descente alors que la rame arrivait à Bibliothèque dans 50 s.
+    /// RER : −87 s annoncées à la descente alors que la rame arrivait à la gare dans 50 s.
     func testEarlyArrivalDoesNotPullAnImminentStop() {
         let base = Date(timeIntervalSince1970: 1_765_000_000)
         let stops = (0..<4).map { k in
@@ -162,7 +162,7 @@ final class RealtimeShiftTests: XCTestCase {
 
         let journey = Journey(id: "j", departure: base, arrival: base + 540, transfers: 0, walkingDuration: 0, fareCents: nil, status: nil, legs: [leg])
         let shifted = journey.delayed(by: -87, fromLeg: 0, stop: leg.realtimeShiftStart(from: 1, delta: -87, now: now))
-        XCTAssertEqual(shifted.legs[0].stops[1].arrival, stops[1].arrival, "Bibliothèque n'arrive pas plus tôt")
+        XCTAssertEqual(shifted.legs[0].stops[1].arrival, stops[1].arrival, "la gare n'arrive pas plus tôt")
         XCTAssertEqual(shifted.legs[0].stops[3].arrival, stops[3].arrival - 87)
     }
 }

@@ -96,7 +96,7 @@ test("ce qu'une ligne affiche : l'info trafic d'abord, l'état officiel s'il est
   assert.deepEqual(T.perturbed(statuses, feed).map((s) => s.line.code), ['7B', '13']);
   assert.deepEqual(T.perturbed(statuses, null).map((s) => s.line.code), ['13']);
 
-  // RER C, le 4 décembre à 18 h 42 : l'état officiel ne voyait que les travaux de Saint-Michel, l'info trafic avait la
+  // RER C, un soir : l'état officiel ne voyait que les travaux de Saint-Michel, l'info trafic avait la
   // panne de signalisation depuis 18 h 15. L'incident passe devant.
   const travaux = { line: m13, level: 'disrupted' as const, messages: ['Saint-Michel du 14/09 au 19/12.'] };
   assert.deepEqual(T.describe(m13, travaux, feed), { headline: 'Trafic perturbé', details: ['Incident technique sur un train - Trafic perturbé'], tone: 'warning' });

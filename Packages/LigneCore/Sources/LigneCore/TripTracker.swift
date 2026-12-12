@@ -149,8 +149,8 @@ public enum TripTracker {
                         } else if accuracy <= 65, fit.fits(tolerance) {
                             // Tracé grossier (ligne droite d'une gare à l'autre, faute de géométrie PRIM) : c'est le
                             // tracé qui est faux, pas le GPS. La rame est là où le GPS la voit, et les arrêts se
-                            // comptent d'après sa projection. Le 07/12, le RER C roulait à 130 km/h avec un GPS à
-                            // ± 10 m, à 2 km de la ligne droite Bibliothèque → Juvisy : l'app restait « sans GPS ».
+                            // comptent d'après sa projection. Un RER roulait à 130 km/h avec un GPS à
+                            // ± 10 m, à 2 km de la ligne droite entre deux gares : l'app restait « sans GPS ».
                             progress.position = userLocation
                             progress.positionIsEstimated = false
                             alignStops(&progress, leg: leg, along: fit.along, track: track, cumulative: cum)
@@ -205,7 +205,7 @@ public enum TripTracker {
         progress.upcomingStops = Array(stops[(k + 1)...])
     }
 
-    /// Le compte des arrêts restants ne remonte jamais avant un arrêt vu passé. Le 11/12, le bus 9103 prenait
+    /// Le compte des arrêts restants ne remonte jamais avant un arrêt vu passé. Un bus prenait
     /// après un arrêt un rond-point où son tracé repasse à quelques mètres de lui-même : recalé sur
     /// l'autre brin, le GPS le remettait avant l'arrêt, et le compte faisait 3 → 2 → 3 → 2.
     public static func keepPassed(_ progress: inout TripProgress, passed: PassedStop?) {
@@ -221,7 +221,7 @@ public enum TripTracker {
 
     /// L'arrêt que la progression dit atteint, quand un GPS précis le confirme (la rame à moins d'un demi-quai
     /// et de la marge GPS de l'arrêt) : il devient le plancher du compte. Un saut du GPS en avant, sur un tracé
-    /// qui se replie, ne confirme rien : loin de l'arrêt, il reste sans suite. Le 11/12, la route du 9103 faisait
+    /// qui se replie, ne confirme rien : loin de l'arrêt, il reste sans suite. La route d'un bus faisait
     /// le tour d'un arrêt : à 58 m de lui à vol d'oiseau, il restait 210 m à faire, et le recalage avait sauté après.
     public static func passedStop(in progress: TripProgress, position: Coordinate?, accuracy: Double?, current: PassedStop?) -> PassedStop? {
         guard progress.phase == .riding, let leg = progress.leg, let mode = leg.line?.mode,

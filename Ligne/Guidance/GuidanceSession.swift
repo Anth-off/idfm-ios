@@ -212,7 +212,7 @@ final class GuidanceSession: Identifiable {
     /// Depuis quand on retient le départ faute de preuve qu'on est à bord.
     @ObservationIgnored private var boardingHeldSince: [String: Date] = [:]
     /// Dernière retenue au quai par section : une retenue reprise après une pause (départ recalé plus tard entre-temps)
-    /// recommence son compte au lieu d'hériter de l'ancien (bus 4451, 09/12 : plus de retenue du tout).
+    /// recommence son compte au lieu d'hériter de l'ancien (en bus : plus de retenue du tout).
     @ObservationIgnored private var boardingHeldAt: [String: Date] = [:]
     /// Les positions de la dernière minute, pour savoir si l'on attend sans bouger quand iOS ne donne pas de vitesse.
     @ObservationIgnored private var recentFixes: [Stillness.Fix] = []
@@ -589,7 +589,7 @@ final class GuidanceSession: Identifiable {
             case .docked(let stop):
                 dockedStops.insert("\(leg.id)|\(stop.id)")
             case .departing(let stop) where gps != nil && !dockedStops.contains("\(leg.id)|\(stop.id)"):
-                // « Départ de » seulement d'un arrêt où l'on a vu la rame à quai : le 11/12, le bus 9103 passait
+                // « Départ de » seulement d'un arrêt où l'on a vu la rame à quai : un bus passait
                 // un arrêt sans s'y arrêter, et l'écran disait qu'il en repartait.
                 state = .moving
             case .arriving(let stop) where dockedStops.contains("\(leg.id)|\(stop.id)"):
@@ -701,7 +701,7 @@ final class GuidanceSession: Identifiable {
             return
         }
         // Le GPS voyait la rame rouler il y a moins de 30 s (pont, tranchée, position manquée) : un « arrêt » senti
-        // maintenant est une rame qui file sans secousses, pas une station. RER C le 07/12 : « à quai à Bibliothèque »
+        // maintenant est une rame qui file sans secousses, pas une station. En RER : « à quai »
         // à 80 km/h, 2 km plus loin, et la rame restait affichée à la gare.
         if Date().timeIntervalSince(gpsMovingAt) < 30 {
             for event in events {
@@ -764,7 +764,7 @@ final class GuidanceSession: Identifiable {
 
     /// L'arrêt de descente n'est jamais décrété par l'horaire seul quand les capteurs sentent la rame rouler : son
     /// arrivée recule par pas de 10 s, 90 s au plus, jusqu'à l'arrêt vu (capteurs, GPS), aux pas après l'arrêt, au
-    /// passe ou au bouton. Métro 5, 08/12 : trajet clos 8 s avant Austerlitz, la rame freinait encore.
+    /// passe ou au bouton. En métro : trajet clos 8 s avant la station, la rame freinait encore.
     private func holdArrivalOnSensors() {
         guard !isDemo, progress.phase == .riding, let index = progress.legIndex else { return }
         let leg = journey.legs[index]
@@ -860,8 +860,8 @@ final class GuidanceSession: Identifiable {
 
     /// Ce qui s'est vraiment passé va dans l'historique des trajets et des dépenses : un trajet par passage au portique
     /// (validation Navigo), avec la ligne prise depuis ; sans validation, les lignes où la montée a été constatée. Jamais
-    /// une section d'après l'heure seule : le 07/12, le funiculaire de Montmartre, pas pris, avait été ajouté à un
-    /// guidage arrêté à Anvers. Appelé à chaque passage au portique (la ligne s'affiche tout de suite) et à la fin.
+    /// une section d'après l'heure seule : un funiculaire, pas pris, avait été ajouté à un
+    /// guidage arrêté à la station d'avant. Appelé à chaque passage au portique (la ligne s'affiche tout de suite) et à la fin.
     private func recordTrip(strict: Bool = false) {
         guard !isDemo else { return }
         let history = TripHistory.shared
@@ -894,7 +894,7 @@ final class GuidanceSession: Identifiable {
         if progress.phase == .riding, let index = progress.legIndex {
             let leg = journey.legs[index]
             // Bus, tram : on valide en montant, jamais en descendant. Pas encore vu à bord, au début de la section :
-            // c'est la montée. Bus 4451 en retard (09/12) : la validation en montant avait clos le trajet (« descendu »).
+            // c'est la montée. Bus en retard : la validation en montant avait clos le trajet (« descendu »).
             if leg.line?.mode.sharesTheRoad == true, !isAboard(leg), isBoardingWindow(leg, at: at) {
                 if leg.line?.mode == .bus {
                     boardOnValidation(legIndex: index, at: at)
@@ -1014,7 +1014,7 @@ final class GuidanceSession: Identifiable {
 
     /// Le GPS voit la rame encore lancée avant l'arrêt de descente (viaduc, surface) : la section ne se
     /// termine pas avant qu'elle y soit. Sinon l'app passe à la correspondance 30 s trop tôt, comme sur le
-    /// viaduc de la ligne 5 avant Austerlitz (journal du 29/11).
+    /// viaduc d'un métro aérien.
     private func holdArrivalOnGPS() {
         guard !isDemo, location.hasGPSSpeed, let fix = gpsFix else { return }
         let speed = location.speed ?? 0
@@ -1036,7 +1036,7 @@ final class GuidanceSession: Identifiable {
         guard leg.stops.count >= 2, leg.arrival <= now.addingTimeInterval(20),
               let eta = gpsEarliestArrival(leg, fix: fix, speed: speed), eta > leg.arrival.addingTimeInterval(5) else { return }
         // Section déjà finie par l'horaire : on ne la rouvre que pour un vrai bout de route. Pour quelques secondes,
-        // l'écran revenait au bus puis repartait à la correspondance (bus 9103, 11/12).
+        // l'écran revenait au bus puis repartait à la correspondance.
         if progress.phase != .riding || progress.legIndex != index, eta < now.addingTimeInterval(20) { return }
         TripJournal.shared.log("GPS : la rame roule encore, arrivée au plus tôt \(TripJournal.time(eta))")
         journey = journey.arrived(legIndex: index, stopIndex: leg.stops.count - 1, at: eta)
@@ -1134,7 +1134,7 @@ final class GuidanceSession: Identifiable {
     }
 
     /// Portes ouvertes puis refermées (baromètre) : seulement écrites au journal. En métro, 4 « portes » sur 23
-    /// tombaient à quai (enregistrements du 08/12) : elles ne recalent plus la rame et ne disent jamais « à quai ».
+    /// tombaient à quai (d'après des enregistrements) : elles ne recalent plus la rame et ne disent jamais « à quai ».
     private func processDoors() {
         let events = motion.drainDoorEvents()
         guard !isDemo, !events.isEmpty, progress.phase == .riding else { return }
@@ -1195,7 +1195,7 @@ final class GuidanceSession: Identifiable {
         boardingHeldSince[leg.id] = nil
         var updated = journey.boardedManually(legIndex: index, at: now)
         // Les capteurs sentent la rame rouler depuis peu : elle est partie à ce moment-là, avec nous
-        // (Austerlitz, 29/11 : partie à 15:16:34, l'app attendait encore 15:16:47).
+        // (l'app l'attendait encore 13 s après son départ).
         if motion.phase == .moving, let since = motion.phaseSince, now.timeIntervalSince(since) < 120,
            since < updated.legs[index].departure {
             updated = updated.departed(legIndex: index, stopIndex: 0, at: since)
@@ -1231,8 +1231,8 @@ final class GuidanceSession: Identifiable {
         onBoardLegID = leg.id
         boardedLegs.insert(leg.id)
         boardingHeldSince[leg.id] = nil
-        // Deuxième geste juste après le premier (mauvais arrêt touché) : on repart du trajet d'avant le premier. Le 07/12,
-        // « Juvisy » touché par erreur puis « Bibliothèque » laissait Juvisy à 2 min de Bibliothèque au lieu de 10.
+        // Deuxième geste juste après le premier (mauvais arrêt touché) : on repart du trajet d'avant le premier. Un arrêt
+        // touché par erreur, puis le bon, laissait le premier à 2 min du second au lieu de 10.
         if let undo = manualStationUndo, undo.legID == leg.id, Date().timeIntervalSince(undo.at) < 60,
            undo.journey.legs.indices.contains(index), undo.journey.legs[index].id == leg.id {
             journey = undo.journey
@@ -1338,7 +1338,7 @@ final class GuidanceSession: Identifiable {
             // sentaient « en marche » sur le trottoir, la retenue tombait et le bus « partait » sans nous.
             notAboard = true
         } else if stillAtStop {
-            // Immobile à l'arrêt : les capteurs (iPhone en main) peuvent dire « en marche » à tort. 4452, 09/12 : pas de
+            // Immobile à l'arrêt : les capteurs (iPhone en main) peuvent dire « en marche » à tort. En bus : pas de
             // retenue, « Départ de… » puis « Arrive à… » affichés sur le trottoir, puis « bus raté ».
             notAboard = true
         } else if sensorsReliable, motion.phase == .moving, !motion.isWalking() {
@@ -1783,14 +1783,14 @@ final class GuidanceSession: Identifiable {
         }
         guard let delta = correction, abs(delta) >= 30 else { return }
         // Le temps réel ne clôt jamais la section : une avance qui la ferait arriver dans moins de 30 s (ou déjà) vient
-        // souvent d'une autre rame. Métro 5, 08/12 : « −71 s, rame la plus proche », trajet clos une minute avant
-        // Austerlitz.
+        // souvent d'une autre rame. En métro : « −71 s, rame la plus proche », trajet clos une minute avant
+        // la station.
         if delta < 0, current.stops[last].arrival.addingTimeInterval(delta) < now.addingTimeInterval(30) {
             TripJournal.shared.log("temps réel à la descente : \(Int(delta)) s ignoré (la rame arriverait dans moins de 30 s)")
             return
         }
         // Bus, tram : une annonce que la position GPS du véhicule dément (autre course, erreur du transporteur) est
-        // écartée. Bus 9103, 11/12 : +29 min sur un bus à l'heure, le RER déclaré compromis à tort.
+        // écartée. En bus : +29 min sur un bus à l'heure, la correspondance déclarée compromise à tort.
         if let fix = gpsFix,
            !Realtime.isPlausibleOnTheRoad(arrival: current.stops[last].arrival.addingTimeInterval(delta), leg: current,
                                          position: fix.coordinate, accuracy: fix.accuracy, now: now) {
@@ -1920,8 +1920,8 @@ final class GuidanceSession: Identifiable {
                 // remettre « partie », l'écran basculerait sans cesse entre « à bord » et « en attente ».
                 let departs = journey.legs[index].departure.addingTimeInterval(delta)
                 if isAboard(leg), delta > 300 {
-                    // À bord avant le départ (terminus) : notre bus part à son heure, à quelques minutes près. Le 08/12,
-                    // PRIM annonçait le 4452 où l'on était assis 30 min plus tard, à l'instant même où il partait.
+                    // À bord avant le départ (terminus) : notre bus part à son heure, à quelques minutes près. PRIM a
+                    // déjà annoncé le bus où l'on était assis 30 min plus tard, à l'instant même où il partait.
                     TripJournal.shared.log("départ annoncé \(Int(delta)) s plus tard ignoré (à bord)")
                 } else if departs >= now.addingTimeInterval(-30) || boardedLegs.contains(leg.id) {
                     TripJournal.shared.log("départ recalé (temps réel) : \(TripJournal.time(departs))")
@@ -1987,7 +1987,7 @@ final class GuidanceSession: Identifiable {
         location.setHeadingNeeded(!riding)
         let nearEnd = (progress.stopsRemaining ?? 99) <= 1
         // Jamais à l'air libre (RER en banlieue, tram, bus) : un GPS qui peine y revient vite, et la veille
-        // (précision à 100 m) l'aurait fait attendre 2 min de plus. Le 07/12, le RER C restait « sans GPS ».
+        // (précision à 100 m) l'aurait fait attendre 2 min de plus. Un RER restait ainsi « sans GPS ».
         let underground = Underground.isLikely(mode: progress.leg?.line?.mode, at: livePosition ?? progress.position)
         guard riding, !nearEnd, underground, location.hasLostSignal(for: 90) else {
             powerSavingSince = nil
@@ -2144,7 +2144,7 @@ final class GuidanceSession: Identifiable {
         } else if progress.phase == .waiting || progress.phase == .transfer,
                   let stop = estimatedPlace, stop.kind == .stopPoint {
             // Sans GPS, sur le quai ou en correspondance : on repart de l'arrêt où monter. Depuis une position
-            // estimée, le 07/12 à Stalingrad, le nouveau trajet commençait par une marche fictive plus tard.
+            // estimée, le nouveau trajet commençait par une marche fictive plus tard.
             from = stop
             date = now
         } else if let position = progress.position {
@@ -2247,7 +2247,7 @@ final class GuidanceSession: Identifiable {
             missedCheckedAt = Date().addingTimeInterval(45)
             return
         }
-        // Bus, tram : en retard sans suivi, il ressemble à un bus raté (4451, 09/12 : « raté » 21 s avant qu'il arrive).
+        // Bus, tram : en retard sans suivi, il ressemble à un bus raté (« raté » 21 s avant qu'il arrive).
         // Sans preuve du temps réel qu'il est passé, on propose une autre solution sans changer de trajet tout seul.
         if certain, line.mode.sharesTheRoad, !Realtime.hasLeft(leg, in: found ?? [], now: now) {
             certain = false

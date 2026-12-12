@@ -168,8 +168,8 @@ public enum PolylineMath {
         public var coarse: Bool { segmentLength >= PolylineMath.coarseSegment }
 
         /// L'écart toléré pour croire la position sur la voie : `tolerance` sur un vrai tracé ; sur une ligne droite
-        /// tirée faute de géométrie, la vraie voie s'en écarte jusqu'au quart de sa longueur (RER C entre Bibliothèque
-        /// François-Mitterrand et Juvisy : 15 km tout droit, la voie longe la Seine jusqu'à 2,8 km plus à l'est).
+        /// tirée faute de géométrie, la vraie voie s'en écarte jusqu'au quart de sa longueur (RER entre deux
+        /// gares : 15 km tout droit, la voie longe un fleuve jusqu'à 2,8 km de là).
         public func allowance(_ tolerance: Double) -> Double {
             coarse ? max(tolerance, min(5000, segmentLength * 0.25)) : tolerance
         }

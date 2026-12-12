@@ -361,8 +361,8 @@ const SECTION_REVERSED_PENALTY = 50;
 
 /**
  * Le tracé réel d'une section d'un trajet guidé : la voie de la ligne d'un arrêt desservi au suivant. Le calculateur
- * d'itinéraires (PRIM) ne donne souvent, pour un RER ou un train, qu'une ligne droite d'une gare à l'autre : 15 km de
- * Bibliothèque François Mitterrand à Juvisy, quand la voie longe la Seine jusqu'à 3,3 km de là (RER C, 7 décembre).
+ * d'itinéraires (PRIM) ne donne souvent, pour un RER ou un train, qu'une ligne droite d'une gare à l'autre : 15 km
+ * tout droit entre deux gares de RER, quand la voie longe un fleuve jusqu'à 3,3 km de là.
  * Pour chaque paire d'arrêts qui se suivent : le morceau de tracé de la ligne qui les relie dans le bon sens, sans
  * détour (au plus 1,8 fois la distance à vol d'oiseau, plus 400 m), le même que pour la paire précédente de
  * préférence. Une paire sans morceau garde sa ligne droite.
@@ -654,8 +654,8 @@ const MAX_HOLD_DISTANCE = 1500;
 
 /**
  * Pas de retour en arrière : la nouvelle trajectoire (`points`) met le véhicule, à `now`, derrière l'endroit où la
- * précédente (`shown`) le montre, le plus souvent parce que son retard a grandi d'une réponse à l'autre (le bus 4451
- * « à quai » à 14 h 28, puis « à l'approche » à 14 h 29, le 7 décembre 2026). Il reste alors là où il était, comme
+ * précédente (`shown`) le montre, le plus souvent parce que son retard a grandi d'une réponse à l'autre (un bus
+ * « à quai », puis « à l'approche » une minute plus tard). Il reste alors là où il était, comme
  * arrêté à un feu ou à quai, jusqu'à ce que la nouvelle trajectoire l'y rejoigne, puis il la suit. Les points d'avant
  * `now` restent ceux de la nouvelle trajectoire (un GPS de voyageur reçu entre-temps y est comparé). `speed` (m/s) :
  * au-delà du dernier point.

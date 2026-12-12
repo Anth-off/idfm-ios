@@ -288,7 +288,7 @@ final class StopStateTests: XCTestCase {
 }
 
 /// Bus dans une impasse : il monte jusqu'au demi-tour et redescend par l'autre voie, 20 m à côté. Synthétique
-/// (repère local en mètres), comme le rond-point pris par le 9103 le 11/12 après un arrêt.
+/// (repère local en mètres), comme un rond-point pris par un bus après un arrêt.
 final class BusRideDisplayTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 300_000)
 
@@ -297,7 +297,7 @@ final class BusRideDisplayTests: XCTestCase {
     }
 
     private func journey() -> Journey {
-        let bus = LineInfo(id: "line:bus", code: "91-03", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare")
+        let bus = LineInfo(id: "line:bus", code: "13", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare")
         let stops = [
             StopTime(id: "a", name: "Départ", coordinate: at(0, 0), arrival: t0, departure: t0),
             StopTime(id: "b", name: "Impasse", coordinate: at(0, 990), arrival: t0 + 300, departure: t0 + 310),
@@ -390,7 +390,7 @@ final class BusRideDisplayTests: XCTestCase {
 
     /// La route fait le tour d'un pâté de maisons avant l'arrêt : à 150 m à vol d'oiseau, il reste 750 m à faire.
     func testArrivingCountsTheRoadNotTheStraightLine() {
-        let bus = LineInfo(id: "line:bus", code: "91-03", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare")
+        let bus = LineInfo(id: "line:bus", code: "13", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare")
         let stops = [
             StopTime(id: "a", name: "Départ", coordinate: at(0, 0), arrival: t0, departure: t0),
             StopTime(id: "b", name: "Place", coordinate: at(150, 300), arrival: t0 + 300, departure: t0 + 310),
@@ -436,14 +436,14 @@ final class TrackTests: XCTestCase {
 }
 
 /// Bus puis correspondance à pied puis RER : la marche ne doit jamais finir avant l'arrivée du bus.
-/// Rejoue la suite d'annonces du 11/12 (bus 9103 puis RER B) : retard aberrant du bus, départ du RER recalé
+/// Rejoue une suite d'annonces réelle (bus puis RER B) : retard aberrant du bus, départ du RER recalé
 /// plusieurs fois, puis le temps réel du bus qui revient. L'écran passait de « dans le bus » à « en attente
 /// du RER » sans jamais montrer la correspondance.
 final class ConnectionChainTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 200_000)
 
     private func journey() -> Journey {
-        let bus = LineInfo(id: "line:bus", code: "91-03", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare routière")
+        let bus = LineInfo(id: "line:bus", code: "13", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare routière")
         let rer = LineInfo(id: "line:rer", code: "B", mode: .rer, modeName: "RER", colorHex: "5291CE", textColorHex: "FFFFFF", direction: "Terminus Nord")
         let busStops = [
             StopTime(id: "a", name: "Départ", coordinate: Coordinate(latitude: 48.60, longitude: 2.00), arrival: t0 + 72, departure: t0 + 72),

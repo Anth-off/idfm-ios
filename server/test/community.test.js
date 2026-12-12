@@ -17,7 +17,7 @@ test('signaler : visible de tous, confirmé à deux, oublié avec le temps', asy
   const { a, b } = await twoUsers(s);
 
   assert.equal((await s.call('POST', '/v1/reports', { body: { line: rerC, kind: 'delay' } })).status, 401, 'il faut un compte');
-  const first = await s.call('POST', '/v1/reports', { token: a, body: { line: rerC, direction: 'Dourdan', stop: 'Juvisy', kind: 'delay', minutes: 10 } });
+  const first = await s.call('POST', '/v1/reports', { token: a, body: { line: rerC, direction: 'Pontoise', stop: 'Javel', kind: 'delay', minutes: 10 } });
   assert.equal(first.status, 201);
   assert.equal(first.body.report.count, 1);
   assert.equal(first.body.report.confirmed, false);
@@ -31,7 +31,7 @@ test('signaler : visible de tous, confirmé à deux, oublié avec le temps', asy
   assert.equal((await s.call('GET', '/v1/reports?lines=line:IDFM:autre')).body.reports.length, 0);
 
   // Le même voyageur précise : toujours un seul voyageur.
-  await s.call('POST', '/v1/reports', { token: a, body: { line: rerC, direction: 'Dourdan', kind: 'delay', minutes: 20 } });
+  await s.call('POST', '/v1/reports', { token: a, body: { line: rerC, direction: 'Pontoise', kind: 'delay', minutes: 20 } });
   assert.equal((await s.call('GET', '/v1/reports')).body.reports[0].count, 1);
 
   // Un deuxième voyageur confirme : signalement confirmé.
@@ -94,12 +94,12 @@ test('où monter dans la rame : l\'avis le plus partagé', async (t) => {
   const s = await setup();
   t.after(s.close);
   const { a, b, c } = await twoUsers(s);
-  const tip = (position) => ({ line: rerC, stop: 'Gare d\'Austerlitz', direction: 'Dourdan', purpose: 'correspondance 10', position });
+  const tip = (position) => ({ line: rerC, stop: 'Gare d\'Austerlitz', direction: 'Pontoise', purpose: 'correspondance 10', position });
   assert.equal((await s.call('POST', '/v1/tips', { token: a, body: tip('tete') })).status, 204);
   await s.call('POST', '/v1/tips', { token: b, body: tip('tete') });
   await s.call('POST', '/v1/tips', { token: c, body: tip('queue') });
   assert.equal((await s.call('POST', '/v1/tips', { token: a, body: tip('nulle-part') })).status, 400);
-  const url = `/v1/tips?line=${encodeURIComponent(rerC.id)}&stop=${encodeURIComponent('Gare d’Austerlitz')}&direction=Dourdan`;
+  const url = `/v1/tips?line=${encodeURIComponent(rerC.id)}&stop=${encodeURIComponent('Gare d’Austerlitz')}&direction=Pontoise`;
   const { body } = await s.call('GET', url);
   assert.deepEqual(body.tips, [{ purpose: 'correspondance 10', position: 'tete', count: 2, total: 3 }]);
 });

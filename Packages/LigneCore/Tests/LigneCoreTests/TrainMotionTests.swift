@@ -120,7 +120,7 @@ final class TrainMotionDetectorTests: XCTestCase {
         XCTAssertEqual(detector.phase, .moving)
     }
 
-    /// Sermaise : une position figée (la même, vitesse nulle, sans cap) n'est pas une rame à l'arrêt.
+    /// Une position figée (la même, vitesse nulle, sans cap) n'est pas une rame à l'arrêt.
     func testFrozenGPSIsNotAStopButAStillTrainIs() throws {
         let detector = TrainMotionDetector(settings: .rer)
         var ride = RideSimulator(time: start)

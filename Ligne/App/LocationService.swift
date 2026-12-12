@@ -29,7 +29,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// Dernière position assez bonne pour suivre une rame (± 150 m), même ancienne.
     private(set) var lastGoodFixAt: Date?
     /// La dernière position est celle d'avant, resservie par iOS sans vitesse ni cap (sous terre, en sortie de tunnel) :
-    /// elle ne dit pas que la rame est arrêtée. RER C, Sermaise : « à quai » affiché 7 s après le départ.
+    /// elle ne dit pas que la rame est arrêtée. En RER : « à quai » affiché 7 s après le départ.
     private(set) var isFrozen = false
 
     /// Au-delà, la position GPS n'est pas assez fiable pour guider à pied vers un quai.

@@ -37,8 +37,8 @@ public enum RideMapPolicy {
 
     /// Vue du dessus quand la rame arrive à l'arrêt où descendre (ou y est) : c'est le prochain arrêt, et elle en est
     /// à moins de 600 m ; sans GPS fiable, aussi à moins de 45 s de l'heure d'arrivée. En 3D de côté sinon : la vue
-    /// du dessus, centrée entre la rame et l'arrêt, ne doit jamais faire sortir la rame de l'écran (RER C, 07/12 : en
-    /// retard, la rame était encore à des kilomètres de Dourdan à l'heure prévue).
+    /// du dessus, centrée entre la rame et l'arrêt, ne doit jamais faire sortir la rame de l'écran (RER en
+    /// retard : la rame était encore à des kilomètres de la gare à l'heure prévue).
     public static func view(alighting: StopTime?, stopsRemaining: Int?, stopState: StopState, position: Coordinate?,
                             positionIsEstimated: Bool, now: Date, current: View? = nil) -> View {
         guard let alighting else { return .relief }

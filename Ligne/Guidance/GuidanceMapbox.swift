@@ -757,7 +757,7 @@ final class GuidanceMapboxCoordinator: NSObject {
     private func updateFollow(_ new: Input, old: Input?) {
         let wasFollowing = following
         // Un geste dont la fin n'est jamais venue (geste interrompu, élan coupé) laissait la carte figée pour le reste
-        // du trajet, sans bouton « Recentrer » : l'écran, lui, avait repris le suivi au bout de 8 s. Le 12/12, en
+        // du trajet, sans bouton « Recentrer » : l'écran, lui, avait repris le suivi au bout de 8 s. En
         // marchant vers l'arrêt, la carte restait sur l'arrêt et la position était sous le panneau. « Recentrer », la
         // reprise automatique ou 10 s sans geste annoncé l'effacent.
         if !gestures.isEmpty, new.follow.isOn,

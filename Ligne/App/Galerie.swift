@@ -25,7 +25,7 @@ struct GalerieView: View {
             AlightingSheet(trip: Self.busTrip, suggestion: nil)
         } else if page == 6 {
             // Pour une validation au portique : sa sortie, proposée d'après la validation suivante.
-            AlightingSheet(trip: Self.validation, suggestion: (name: "Massy - Palaiseau", at: Self.today(15, 25)))
+            AlightingSheet(trip: Self.validation, suggestion: (name: "Valfleury - Bellerive", at: Self.today(15, 25)))
         } else {
             pages
         }
@@ -37,22 +37,22 @@ struct GalerieView: View {
 
     private static var busTrip: TripRecord {
         let start = today(14, 30)
-        let bus = LineInfo(id: "galerie:4451", code: "4451", mode: .bus, modeName: "Bus", colorHex: "8CC9E8", textColorHex: "000000",
-                           direction: "Gare de Dourdan")
-        var trip = TripRecord(id: "galerie-4451", start: start, end: start.addingTimeInterval(9 * 60), origin: "Rue de Châteaudun",
-                              destination: "Gare de Dourdan", lines: [bus], source: .guidance, isBusOnly: true, distance: 2100,
+        let bus = LineInfo(id: "galerie:27", code: "27", mode: .bus, modeName: "Bus", colorHex: "8CC9E8", textColorHex: "000000",
+                           direction: "Gare Routière")
+        var trip = TripRecord(id: "galerie-27", start: start, end: start.addingTimeInterval(9 * 60), origin: "Mairie",
+                              destination: "Gare Routière", lines: [bus], source: .guidance, isBusOnly: true, distance: 2100,
                               distanceByMode: ["bus": 2100])
         trip.stops = [
-            TripRecord.Stop(name: "Hôpital", arrival: start.addingTimeInterval(4 * 60), distance: 700),
+            TripRecord.Stop(name: "Les Tilleuls", arrival: start.addingTimeInterval(4 * 60), distance: 700),
             TripRecord.Stop(name: "Place du Marché", arrival: start.addingTimeInterval(6 * 60), distance: 1300),
-            TripRecord.Stop(name: "Gare de Dourdan", arrival: start.addingTimeInterval(9 * 60), distance: 2100),
+            TripRecord.Stop(name: "Gare Routière", arrival: start.addingTimeInterval(9 * 60), distance: 2100),
         ]
         return trip
     }
 
     private static var validation: TripRecord {
         let date = today(14, 51)
-        return TripRecord(id: "navigo-galerie", start: date, end: date, origin: "Gare de Dourdan", destination: "", lines: [], source: .navigo)
+        return TripRecord(id: "navigo-galerie", start: date, end: date, origin: "Gare Routière", destination: "", lines: [], source: .navigo)
     }
 
     private var pages: some View {

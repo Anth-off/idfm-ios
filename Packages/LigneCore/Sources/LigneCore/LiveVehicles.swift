@@ -333,7 +333,7 @@ public struct LiveTrack: Sendable {
 
 /// À bord d'un trajet guidé, avec un vrai GPS : la ligne où l'on est (« C01742 »), la position de l'iPhone et le sens
 /// où il avance. Dans l'onglet Carte, le véhicule où l'on est suit alors l'iPhone au lieu de son estimation : le serveur
-/// ne le recale qu'à la réponse suivante (le 7 décembre, le bus 4451 était dessiné 100 m devant le voyageur assis dedans).
+/// ne le recale qu'à la réponse suivante (un bus était dessiné 100 m devant le voyageur assis dedans).
 public struct LiveOnBoard: Equatable, Sendable {
     public struct Candidate: Equatable, Sendable {
         public let id: String

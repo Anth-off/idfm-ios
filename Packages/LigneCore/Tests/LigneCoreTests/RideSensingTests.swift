@@ -418,14 +418,14 @@ final class LineNameTests: XCTestCase {
 }
 
 final class RoadStateTests: XCTestCase {
-    /// Bus 350 vers Roissypôle (nord-est) ; le voyageur part vers le sud-ouest dans le bus d'en face.
+    /// Bus vers le nord-est ; le voyageur part vers le sud-ouest dans le bus d'en face.
     func testRightBusWrongWayAndAtStop() {
         let base = Date(timeIntervalSince1970: 100_000)
         let stops = (0..<6).map { k in
             StopTime(id: "s\(k)", name: "Arrêt \(k)", coordinate: Coordinate(latitude: 48.95 + 0.004 * Double(k), longitude: 2.50 + 0.004 * Double(k)),
                      arrival: base + Double(k) * 90, departure: base + Double(k) * 90 + 20)
         }
-        let line = LineInfo(id: nil, code: "350", mode: .bus, modeName: "Bus", colorHex: "662483", textColorHex: "FFFFFF", direction: "Roissypôle")
+        let line = LineInfo(id: nil, code: "27", mode: .bus, modeName: "Bus", colorHex: "662483", textColorHex: "FFFFFF", direction: "Zone Nord")
         let leg = Leg(id: "bus", kind: .transit, departure: base + 20, arrival: base + 470, from: nil, to: nil, line: line, stops: stops)
 
         XCTAssertEqual(OnBoard.roadState(leg: leg, position: stops[0].coordinate!, speed: 0, course: nil, walking: false), .atStop)
@@ -442,7 +442,7 @@ final class RoadStateTests: XCTestCase {
         XCTAssertFalse(Missed.departure(of: leg, now: base + 200, position: ahead, speed: 0))
     }
 
-    /// Car 9103 sur l'A10 (07/12, 15:07) : à 99 km/h entre Dourdan et la gare autoroutière de Briis, à des
+    /// Car express sur l'autoroute : à 99 km/h entre la gare routière et la gare autoroutière, à des
     /// kilomètres de tout arrêt, dans le bon sens. L'app le comparait au premier arrêt après la montée, déjà loin
     /// derrière, et criait au mauvais sens.
     func testExpressCoachBetweenFarStopsIsNotGoingTheWrongWay() {
@@ -452,22 +452,22 @@ final class RoadStateTests: XCTestCase {
                      arrival: base + minutes * 60, departure: base + minutes * 60)
         }
         let stops = [
-            stop(0, "Gare de Dourdan", 48.5296, 2.0168, 0),
-            stop(1, "Les Croix Blanches", 48.5420, 2.0300, 4),
-            stop(2, "Gare Autoroutière", 48.6190, 2.1350, 25),
-            stop(3, "Gare de Massy - Palaiseau", 48.7253, 2.2593, 40),
+            stop(0, "Gare Routière", 48.5296, 2.9168, 0),
+            stop(1, "Zone d'Activités", 48.5420, 2.9300, 4),
+            stop(2, "Gare Autoroutière", 48.6190, 3.0350, 25),
+            stop(3, "Gare de Valfleury - Bellerive", 48.7253, 3.1593, 40),
         ]
-        let line = LineInfo(id: nil, code: "9103", mode: .bus, modeName: "Bus", colorHex: "0064B0", textColorHex: "FFFFFF", direction: "Gare de Massy - Palaiseau")
-        let leg = Leg(id: "9103", kind: .transit, departure: base, arrival: base + 2400, from: nil, to: nil, line: line, stops: stops)
+        let line = LineInfo(id: nil, code: "12", mode: .bus, modeName: "Bus", colorHex: "0064B0", textColorHex: "FFFFFF", direction: "Gare de Valfleury - Bellerive")
+        let leg = Leg(id: "12", kind: .transit, departure: base, arrival: base + 2400, from: nil, to: nil, line: line, stops: stops)
 
-        // Sur l'autoroute, 4 km après Les Croix Blanches, cap au nord-est.
-        let highway = Coordinate(latitude: 48.5650, longitude: 2.0700)
+        // Sur l'autoroute, 4 km après la zone d'activités, cap au nord-est.
+        let highway = Coordinate(latitude: 48.5650, longitude: 2.9700)
         XCTAssertEqual(OnBoard.roadState(leg: leg, position: highway, speed: 27.5, course: 40, walking: false), .aboard(nearStop: nil))
         // L'autoroute s'écarte de la ligne droite entre deux arrêts : pas d'alerte non plus, on va vers le terminus.
-        let detour = Coordinate(latitude: 48.5500, longitude: 2.1250)
+        let detour = Coordinate(latitude: 48.5500, longitude: 3.0250)
         XCTAssertNotEqual(OnBoard.roadState(leg: leg, position: detour, speed: 27.5, course: 20, walking: false), .wrongWay)
-        // Mais parti dans l'autre sens depuis Dourdan, vers le sud-ouest : toujours l'alerte.
-        let southWest = Coordinate(latitude: 48.5000, longitude: 1.9800)
+        // Mais parti dans l'autre sens depuis la gare routière, vers le sud-ouest : toujours l'alerte.
+        let southWest = Coordinate(latitude: 48.5000, longitude: 2.8800)
         XCTAssertEqual(OnBoard.roadState(leg: leg, position: southWest, speed: 22, course: 220, walking: false), .wrongWay)
     }
 }
@@ -801,15 +801,15 @@ final class StationFixTests: XCTestCase {
     }
 }
 
-/// Le bug de Place d'Italie : guidage lancé à 14:38 pour un métro 5 prévu à 15:02:50 (calé sur le RER C) ;
-/// l'app avait pris la rame de 14:38:55 et vous croyait en route alors que vous marchiez dans les couloirs.
+/// Guidage lancé à 14:38 pour un métro prévu à 15:02:50 (calé sur le RER qui suit) : l'app avait pris la rame de
+/// 14:38:55 et vous croyait en route alors que vous marchiez dans les couloirs.
 final class EarlyStartTests: XCTestCase {
     private let line = LineInfo(id: "line:IDFM:C01375", code: "5", mode: .metro, modeName: "Métro", colorHex: "FF7E2E", textColorHex: "000000",
                                 direction: "Bobigny - Pablo Picasso")
 
     private func at(_ h: Int, _ m: Int, _ s: Int = 0) -> Date {
         var c = DateComponents()
-        c.year = 2026; c.month = 11; c.day = 29; c.hour = h; c.minute = m; c.second = s
+        c.year = 2026; c.month = 11; c.day = 3; c.hour = h; c.minute = m; c.second = s
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = NavitiaDate.timeZone
         return cal.date(from: c)!
@@ -837,7 +837,7 @@ final class EarlyStartTests: XCTestCase {
     }
 }
 
-/// Tirés du journal Place d'Italie → Austerlitz → RER C du 29/11.
+/// Situations tirées d'un journal de trajet (métro puis RER), rejouées sur un trajet type.
 final class JournalFixTests: XCTestCase {
     var journey: Journey!
 
@@ -863,7 +863,7 @@ final class JournalFixTests: XCTestCase {
         XCTAssertNil(other.handle(TrainMotionEvent(kind: .stopped, at: early.addingTimeInterval(10)), journey: journey, legIndex: 1, riding: true))
     }
 
-    /// RER C Austerlitz → Bibliothèque : 2 min 40 prévues, 1 min 38 en vrai. À 55 % du temps prévu,
+    /// RER entre deux gares parisiennes : 2 min 40 prévues, 1 min 38 en vrai. À 55 % du temps prévu,
     /// un RER est à la station ; un métro, lui, est encore arrêté en pleine voie.
     func testPaddedRERScheduleStillCountsTheStation() throws {
         let index = try XCTUnwrap(journey.legs.firstIndex { $0.line?.mode == .rer })
@@ -896,8 +896,8 @@ final class JournalFixTests: XCTestCase {
 }
 
 extension JournalFixTests {
-    /// Viaduc de la ligne 5 : à 14:59:52, la rame roule à 11 m/s à 200 m d'Austerlitz ; l'horaire la voyait
-    /// arrivée à 14:59:48. Elle ne peut pas y être avant une vingtaine de secondes.
+    /// Métro aérien : la rame roule à 11 m/s à 200 m de la station ; l'horaire la voyait
+    /// arrivée 4 s plus tôt. Elle ne peut pas y être avant une vingtaine de secondes.
     func testGPSSeesTheTrainStillRunningBeforeTheStop() throws {
         let metro = journey.legs[1]
         let last = metro.stops.count - 1
@@ -918,7 +918,7 @@ extension JournalFixTests {
         XCTAssertNil(Alighting.earliestArrival(leg: metro, position: before, accuracy: 300, speed: 11, now: now), "GPS imprécis")
     }
 
-    /// Bus 4451 (07/12) : arrêté à Hôpital, à 450 m de l'arrêt où descendre, alors que l'horaire le voyait arrivé.
+    /// Bus arrêté à l'arrêt d'avant, à 450 m de celui où descendre, alors que l'horaire le voyait arrivé.
     /// Même à l'arrêt, il n'y sera pas avant d'avoir roulé jusque-là.
     func testGPSSeesTheVehicleStoppedWellBeforeTheStop() throws {
         let metro = journey.legs[1]
@@ -940,10 +940,10 @@ extension JournalFixTests {
     }
 }
 
-/// « Recalculer » dans le RER C avant Dourdan : la rame continue, on garde la sienne (pas celle d'1 h plus tard).
+/// « Recalculer » dans le RER avant son terminus : la rame continue, on garde la sienne (pas celle d'1 h plus tard).
 final class ReplanContinuationTests: XCTestCase {
-    private let rerC = LineInfo(id: "line:IDFM:C01727", code: "C", mode: .rer, modeName: "RER", colorHex: "F3D311", textColorHex: "000000", direction: "Dourdan")
-    private let bus = LineInfo(id: "bus:1", code: "91-07", mode: .bus, modeName: "Bus", colorHex: "0064B0", textColorHex: "FFFFFF", direction: "Dourdan")
+    private let rerC = LineInfo(id: "line:IDFM:C01727", code: "C", mode: .rer, modeName: "RER", colorHex: "F3D311", textColorHex: "000000", direction: "Bois-Joli")
+    private let bus = LineInfo(id: "bus:1", code: "17", mode: .bus, modeName: "Bus", colorHex: "0064B0", textColorHex: "FFFFFF", direction: "Bois-Joli")
     private let t0 = Date(timeIntervalSince1970: 1_000_000)
 
     private func stop(_ id: String, _ name: String, _ arrival: TimeInterval, _ departure: TimeInterval) -> StopTime {
@@ -951,23 +951,23 @@ final class ReplanContinuationTests: XCTestCase {
     }
 
     private func journey(_ id: String, line: LineInfo, from: String, departure: TimeInterval, arrival: TimeInterval) -> Journey {
-        let stops = [stop("sp:\(from)", from, departure, departure), stop("sp:dourdan", "Dourdan", arrival, arrival)]
+        let stops = [stop("sp:\(from)", from, departure, departure), stop("sp:boisjoli", "Bois-Joli", arrival, arrival)]
         let leg = Leg(id: "\(id)-leg", kind: .transit, departure: t0 + departure, arrival: t0 + arrival, from: nil, to: nil, line: line, stops: stops)
         return Journey(id: id, departure: t0 + departure, arrival: t0 + arrival, transfers: 0, walkingDuration: 0, fareCents: nil, status: nil, legs: [leg])
     }
 
     func testKeepsOurTrainEvenIfTheScheduleRanLate() throws {
-        // Notre RER : à Sermaise à 0 s (horaire recalé), départ à 40 s ; IDFM le fait partir à 10 s.
+        // Notre RER : à Bellefond à 0 s (horaire recalé), départ à 40 s ; IDFM le fait partir à 10 s.
         let ride = Leg(id: "ride", kind: .transit, departure: t0 - 600, arrival: t0 + 400, from: nil, to: nil, line: rerC,
-                       stops: [stop("sp:bfm", "Saint-Chéron", -600, -600), stop("sp:sermaise", "Sermaise", 0, 40), stop("sp:dourdan", "Dourdan", 400, 400)])
-        let ours = journey("ours", line: rerC, from: "Sermaise", departure: 10, arrival: 380)
-        let nextHour = journey("next", line: rerC, from: "Sermaise", departure: 3600, arrival: 3980)
-        let viaBus = journey("bus", line: bus, from: "Sermaise", departure: 120, arrival: 1500)
+                       stops: [stop("sp:bfm", "Montfleury", -600, -600), stop("sp:bellefond", "Bellefond", 0, 40), stop("sp:boisjoli", "Bois-Joli", 400, 400)])
+        let ours = journey("ours", line: rerC, from: "Bellefond", departure: 10, arrival: 380)
+        let nextHour = journey("next", line: rerC, from: "Bellefond", departure: 3600, arrival: 3980)
+        let viaBus = journey("bus", line: bus, from: "Bellefond", departure: 120, arrival: 1500)
         let picked = try XCTUnwrap(Journey.bestContinuation([nextHour, viaBus, ours], ride: ride, nextStop: 1))
         XCTAssertEqual(picked.id, "ours")
 
         // Un autre itinéraire nettement plus rapide (plus de 3 min) l'emporte quand même.
-        let faster = journey("faster", line: bus, from: "Sermaise", departure: 60, arrival: 100)
+        let faster = journey("faster", line: bus, from: "Bellefond", departure: 60, arrival: 100)
         XCTAssertEqual(Journey.bestContinuation([ours, faster], ride: ride, nextStop: 1)?.id, "faster")
 
         // Notre rame absente des résultats : le plus rapide de ceux qu'on peut encore prendre.
@@ -975,7 +975,7 @@ final class ReplanContinuationTests: XCTestCase {
     }
 }
 
-/// Bus 9103 à son terminus (11/12) : arrêté au feu à 82 m du point de l'arrêt, puis au pas dans la
+/// Bus à son terminus : arrêté au feu à 82 m du point de l'arrêt, puis au pas dans la
 /// gare routière (1,4 à 2,5 m/s), arrêté pour de bon à 35 m (PRIM place l'arrêt plus loin). Positions synthétiques
 /// sur une ligne droite, aux mêmes distances.
 final class BusApproachTests: XCTestCase {
@@ -988,7 +988,7 @@ final class BusApproachTests: XCTestCase {
     }
 
     private func leg(_ mode: TransitMode) -> Leg {
-        let line = LineInfo(id: "line:x", code: "91-03", mode: mode, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare")
+        let line = LineInfo(id: "line:x", code: "13", mode: mode, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF", direction: "Gare")
         let stops = [
             StopTime(id: "a", name: "Départ", coordinate: start, arrival: t0, departure: t0),
             StopTime(id: "b", name: "Gare", coordinate: north(2_000), arrival: t0 + 300, departure: t0 + 300),
@@ -1087,7 +1087,7 @@ final class StillnessTests: XCTestCase {
 /// « Bus raté » seulement si le temps réel le prouve : un bus en retard sans suivi n'est plus dans les horaires.
 final class BusLeftTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 500_000)
-    private let line = LineInfo(id: "line:IDFM:C01234", code: "4451", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF",
+    private let line = LineInfo(id: "line:IDFM:C01234", code: "27", mode: .bus, modeName: "Bus", colorHex: "00A88F", textColorHex: "FFFFFF",
                                 direction: "Gare")
 
     private func leg() -> Leg {

@@ -28,7 +28,7 @@ final class LiveMap3DTests: XCTestCase {
         XCTAssertEqual(at("2026-12-06T12:00:00Z"), .day)
         XCTAssertEqual(at("2026-12-06T07:20:00Z"), .dawn, "8 h 20 à Paris, juste avant le lever")
         XCTAssertEqual(at("2026-12-06T16:00:00Z"), .dusk, "17 h, juste après le coucher")
-        XCTAssertEqual(at("2026-12-06T17:22:00Z"), .night, "18 h 22 : la nuit, comme dans la vidéo")
+        XCTAssertEqual(at("2026-12-06T17:22:00Z"), .night, "18 h 22 : la nuit")
         XCTAssertEqual(at("2026-12-06T02:00:00Z"), .night)
         XCTAssertEqual(at("2026-06-21T19:00:00Z"), .day, "21 h en été, il fait encore jour")
         XCTAssertTrue(MapAmbiance.night.isDark)
@@ -203,15 +203,15 @@ final class LiveMap3DTests: XCTestCase {
     }
 
     func testProgressNeverGoesBackWhenTheDelayGrows() throws {
-        // Le bus 4451 le 7 décembre : à quai à Rue de Châteaudun à 14 h 28, puis « à l'approche » à 14 h 29, son
+        // Un bus à quai, puis « à l'approche » une minute plus tard, son
         // retard ayant grandi d'une minute entre deux réponses.
-        func detail(_ chateaudun: Int, _ lebrun: Int) throws -> LiveVehicleDetail {
+        func detail(_ mairie: Int, _ ecoles: Int) throws -> LiveVehicleDetail {
             try JSONDecoder().decode(LiveVehicleDetail.self, from: Data("""
-            {"id":"b","line":{"id":"C00001"},"prev":{"name":"Bâtiment Bresse","at":1000},
-             "calls":[{"name":"Rue de Châteaudun","at":\(chateaudun)},{"name":"Rue Lebrun","at":\(lebrun)},{"name":"Hôpital","at":1300}]}
+            {"id":"b","line":{"id":"C00001"},"prev":{"name":"Les Acacias","at":1000},
+             "calls":[{"name":"Mairie","at":\(mairie)},{"name":"Rue des Écoles","at":\(ecoles)},{"name":"Les Tilleuls","at":1300}]}
             """.utf8))
         }
-        let vehicle = LiveVehicle(id: "b", line: "C00001", dest: "Gare de Dourdan", next: "Rue de Châteaudun", nextAt: 1060, delay: 60, t0: 1000, p: [])
+        let vehicle = LiveVehicle(id: "b", line: "C00001", dest: "Gare Routière", next: "Mairie", nextAt: 1060, delay: 60, t0: 1000, p: [])
         let hold = LiveProgressHold()
         let docked = hold.apply(LiveVehicleProgress(vehicle: vehicle, detail: try detail(1060, 1180), now: Date(timeIntervalSince1970: 1070)), vehicleID: "b")
         XCTAssertEqual(docked.fraction, 1)
@@ -222,15 +222,15 @@ final class LiveMap3DTests: XCTestCase {
         let held = hold.apply(raw, vehicleID: "b")
         XCTAssertEqual(held.fraction, 1, "la barre reste pleine")
         XCTAssertEqual(held.nextETA(now: Date(timeIntervalSince1970: 1100)), "à quai")
-        // Reparti : vers Rue Lebrun, la barre repart de zéro.
+        // Reparti : vers Rue des Écoles, la barre repart de zéro.
         let left = hold.apply(LiveVehicleProgress(vehicle: vehicle, detail: try detail(1120, 1240), now: Date(timeIntervalSince1970: 1160)), vehicleID: "b")
-        XCTAssertEqual(left.previous?.name, "Rue de Châteaudun")
-        XCTAssertEqual(left.upcoming.first?.name, "Rue Lebrun")
+        XCTAssertEqual(left.previous?.name, "Mairie")
+        XCTAssertEqual(left.upcoming.first?.name, "Rue des Écoles")
         XCTAssertLessThan(try XCTUnwrap(left.fraction), 0.5)
         // Rue de Châteaudun revient en tête (son heure a encore reculé) : elle reste derrière.
         let again = hold.apply(LiveVehicleProgress(vehicle: vehicle, detail: try detail(1200, 1300), now: Date(timeIntervalSince1970: 1170)), vehicleID: "b")
-        XCTAssertEqual(again.previous?.name, "Rue de Châteaudun")
-        XCTAssertEqual(again.upcoming.first?.name, "Rue Lebrun")
+        XCTAssertEqual(again.previous?.name, "Mairie")
+        XCTAssertEqual(again.upcoming.first?.name, "Rue des Écoles")
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(again.fraction), try XCTUnwrap(left.fraction))
         // Un autre véhicule : tout repart de zéro.
         let other = hold.apply(raw, vehicleID: "autre")
@@ -247,7 +247,7 @@ final class LiveMap3DTests: XCTestCase {
         let facing = LiveOnBoard.Candidate(id: "en-face", line: "C00001", position: at(30), heading: 270)
         let otherLine = LiveOnBoard.Candidate(id: "autre-ligne", line: "C00002", position: at(5), heading: 90)
         let far = LiveOnBoard.Candidate(id: "loin", line: "C00001", position: at(600), heading: 90)
-        // Le bus 4451, dessiné 120 m devant le voyageur assis dedans : c'est le sien (pas celui d'en face, ni d'une
+        // Un bus, dessiné 120 m devant le voyageur assis dedans : c'est le sien (pas celui d'en face, ni d'une
         // autre ligne).
         XCTAssertEqual(board.vehicle(among: [far, otherLine, facing, ahead], previous: nil), "devant")
         // Retenu, il le reste à 350 m (le serveur l'a mal placé), pas au-delà de 400 m.
@@ -289,24 +289,24 @@ final class LiveMap3DTests: XCTestCase {
     }
 
     func testProgressAtTheOriginTerminus() throws {
-        // Un RER qui attend à Dourdan, d'où il part à 1600 : à quai depuis qu'il est montré (10 minutes avant).
+        // Un RER qui attend à son terminus, Bois-Joli, d'où il part à 1600 : à quai depuis qu'il est montré (10 minutes avant).
         let json = #"""
         {"id":"c","line":{"id":"C01727"},"dest":"Musée d'Orsay",
-         "calls":[{"name":"Dourdan","at":1600,"arr":1000},{"name":"Sermaise","at":1900,"arr":1870}]}
+         "calls":[{"name":"Bois-Joli","at":1600,"arr":1000},{"name":"Bellefond","at":1900,"arr":1870}]}
         """#
         let detail = try JSONDecoder().decode(LiveVehicleDetail.self, from: Data(json.utf8))
-        let vehicle = LiveVehicle(id: "c", line: "C01727", dest: "Musée d'Orsay", next: "Dourdan", nextAt: 1600, delay: nil, t0: 1200, p: [])
+        let vehicle = LiveVehicle(id: "c", line: "C01727", dest: "Musée d'Orsay", next: "Bois-Joli", nextAt: 1600, delay: nil, t0: 1200, p: [])
         let waiting = LiveVehicleProgress(vehicle: vehicle, detail: detail, now: Date(timeIntervalSince1970: 1240))
         XCTAssertTrue(waiting.docked)
         XCTAssertNil(waiting.previous)
-        XCTAssertEqual(waiting.upcoming.first?.name, "Dourdan")
+        XCTAssertEqual(waiting.upcoming.first?.name, "Bois-Joli")
         XCTAssertEqual(waiting.fraction, 1, "à quai : barre pleine, pas « 6 min »")
         XCTAssertEqual(LiveVehicleProgress.eta(try XCTUnwrap(waiting.upcoming.first).arrivesAt, now: Date(timeIntervalSince1970: 1240)), "à quai")
-        // Parti : Dourdan derrière lui, Sermaise devant.
+        // Parti : Bois-Joli derrière lui, Bellefond devant.
         let gone = LiveVehicleProgress(vehicle: vehicle, detail: detail, now: Date(timeIntervalSince1970: 1700))
         XCTAssertFalse(gone.docked)
-        XCTAssertEqual(gone.previous?.name, "Dourdan")
-        XCTAssertEqual(gone.upcoming.first?.name, "Sermaise")
+        XCTAssertEqual(gone.previous?.name, "Bois-Joli")
+        XCTAssertEqual(gone.upcoming.first?.name, "Bellefond")
     }
 
     func testHeadingOfTheTrackFromTheServer() throws {

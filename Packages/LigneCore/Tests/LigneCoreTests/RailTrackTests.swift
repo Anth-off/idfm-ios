@@ -14,7 +14,7 @@ private actor TrackCalls {
     func failing(_ value: Bool) { fail = value }
 }
 
-/// La voie réelle des sections ferrées (serveur de l'app) à la place des lignes droites de PRIM : RER C du 07/12,
+/// La voie réelle des sections ferrées (serveur de l'app) à la place des lignes droites de PRIM : RER C,
 /// Bibliothèque François Mitterrand → Juvisy → Brétigny, où la voie longe la Seine par Choisy-le-Roi.
 final class RailTrackTests: XCTestCase {
     let base = Date(timeIntervalSince1970: 1_765_000_000)
@@ -34,7 +34,7 @@ final class RailTrackTests: XCTestCase {
     }
 
     func line(_ mode: TransitMode, id: String? = "line:IDFM:C01727") -> LineInfo {
-        LineInfo(id: id, code: "C", mode: mode, modeName: "RER", colorHex: "FFCE00", textColorHex: "000000", direction: "Dourdan")
+        LineInfo(id: id, code: "C", mode: mode, modeName: "RER", colorHex: "FFCE00", textColorHex: "000000", direction: "Saint-Martin d'Étampes")
     }
 
     func leg(_ mode: TransitMode = .rer, id: String? = "line:IDFM:C01727") -> Leg {

@@ -116,7 +116,7 @@ export function activeGroups(reports, votes, { now, viewerId = null, lineKeys = 
   return result.sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
 }
 
-/** « 3 voyageurs signalent un retard (~10 min) sur le RER C vers Dourdan ». */
+/** « 3 voyageurs signalent un retard (~10 min) sur le RER C vers Pontoise ». */
 export function describe(group) {
   const who = group.count >= 2 ? `${group.count} voyageurs signalent` : 'Un voyageur signale';
   const what = group.kind === 'delay' && group.minutes ? `un retard (~${group.minutes} min)` : KINDS[group.kind].label;

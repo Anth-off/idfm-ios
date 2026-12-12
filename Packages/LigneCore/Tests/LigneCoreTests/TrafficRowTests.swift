@@ -26,7 +26,7 @@ final class TrafficRowTests: XCTestCase {
         L10n.use(language: "fr")
     }
 
-    /// RER C, le 4 décembre 2026 à 18 h 42 : l'état officiel ne voyait que les travaux de Saint-Michel, l'info trafic
+    /// RER C, un soir : l'état officiel ne voyait que les travaux de Saint-Michel, l'info trafic
     /// avait la panne de signalisation depuis 18 h 15. L'incident passe devant.
     func testIncidentBeforeOldWorks() throws {
         let feed = try feed()

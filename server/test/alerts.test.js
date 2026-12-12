@@ -8,7 +8,7 @@ import { tripData } from './helpers.js';
 
 const rerC = { id: 'line:IDFM:C01727', code: 'C', mode: 'rer', colorHex: 'F6C813' };
 const habits = {
-  routes: [{ origin: "Place d'Italie", destination: 'Dourdan', count: 5, usualDeparture: '08:10', onWeekdays: true, lines: [rerC] }],
+  routes: [{ origin: "Invalides", destination: 'Pontoise', count: 5, usualDeparture: '08:10', onWeekdays: true, lines: [rerC] }],
   lines: [{ line: rerC, count: 5 }],
 };
 // Lundi 30 novembre 2026, heure de Paris (UTC+1).
@@ -50,22 +50,22 @@ test('perturbation sur la ligne habituelle : prévenu dans l\'heure avant le dé
   assert.equal(alerts[0].kind, 'disruption');
   assert.equal(alerts[0].title, 'RER C perturbé');
   assert.match(alerts[0].body, /malaise voyageur/);
-  assert.match(alerts[0].body, /8 h 10 vers Dourdan/);
+  assert.match(alerts[0].body, /8 h 10 vers Pontoise/);
   assert.equal(computeAlerts({ now: at('07:30', '2026-11-28'), habits, statuses: statusesWith(disruption) }).length, 0, 'pas le samedi');
   assert.equal(computeAlerts({ now: at('07:30'), habits, statuses: statusesWith(disruption), settings: { alerts: false } }).length, 0);
 });
 
 test('signalement confirmé par les voyageurs, rappel de départ', () => {
   const reports = [
-    { group_key: `${rerC.id}|dourdan|delay`, line_key: rerC.id, line: JSON.stringify(rerC), direction: 'Dourdan', stop: 'Juvisy', kind: 'delay', minutes: 15, user_id: 'u1', created_at: at('07:40') },
-    { group_key: `${rerC.id}|dourdan|delay`, line_key: rerC.id, line: JSON.stringify(rerC), direction: 'Dourdan', stop: null, kind: 'delay', minutes: 15, user_id: 'u2', created_at: at('07:45') },
+    { group_key: `${rerC.id}|pontoise|delay`, line_key: rerC.id, line: JSON.stringify(rerC), direction: 'Pontoise', stop: 'Javel', kind: 'delay', minutes: 15, user_id: 'u1', created_at: at('07:40') },
+    { group_key: `${rerC.id}|pontoise|delay`, line_key: rerC.id, line: JSON.stringify(rerC), direction: 'Pontoise', stop: null, kind: 'delay', minutes: 15, user_id: 'u2', created_at: at('07:45') },
   ];
   const groups = activeGroups(reports, [], { now: at('07:50') });
   const alerts = computeAlerts({ now: at('07:56'), habits, statuses: new Map(), groups, settings: { departureReminder: true } });
   const report = alerts.find((a) => a.kind === 'report');
-  assert.match(report.body, /2 voyageurs signalent un retard \(~15 min\) sur le RER C vers Dourdan \(Juvisy\)/);
+  assert.match(report.body, /2 voyageurs signalent un retard \(~15 min\) sur le RER C vers Pontoise \(Javel\)/);
   const reminder = alerts.find((a) => a.kind === 'departure');
-  assert.equal(reminder.title, 'Départ vers Dourdan dans 14 min');
+  assert.equal(reminder.title, 'Départ vers Pontoise dans 14 min');
   assert.equal(reminder.body, 'RER C : trafic normal');
 });
 

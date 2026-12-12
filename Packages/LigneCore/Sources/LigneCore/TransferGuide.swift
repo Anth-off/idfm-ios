@@ -4,11 +4,11 @@ import Foundation
 /// minutes à pied, quelle ligne, à quelle heure, avec quelle marge.
 ///
 /// En correspondance, la carte nomme la ligne et sa voie, pas la gare : c'est souvent celle de l'arrêt où l'on est
-/// déjà. Le 11/12, descendu du bus devant la gare, on lisait « Prochain départ depuis » et le nom de cette gare : on ne
+/// déjà. Descendu du bus devant la gare, on lisait « Prochain départ depuis » et le nom de cette gare : on ne
 /// savait ni où l'on était, ni où aller.
 ///
 /// Vers la première ligne (en marchant, ou en attendant l'heure de partir), elle nomme l'arrêt ou la gare à rejoindre,
-/// et l'heure de passage de la ligne. Le 12/12, à 300 m de l'arrêt, on lisait « 0 min · Départ dans » et le nom de
+/// et l'heure de passage de la ligne. À 300 m de l'arrêt, on lisait « 0 min · Départ dans » et le nom de
 /// l'arrêt : on croyait le bus parti, alors qu'il fallait se mettre en route.
 public struct TransferGuide: Equatable, Sendable {
     public enum Urgency: Equatable, Sendable {
@@ -22,7 +22,7 @@ public struct TransferGuide: Equatable, Sendable {
 
     /// « À pied jusqu'au quai », « À pied jusqu'à l'arrêt », « Partez dans ».
     public var caption: String
-    /// En correspondance : « RER B · voie 2 », « Bus 91-03 ». Vers la première ligne : l'arrêt ou la gare à rejoindre.
+    /// En correspondance : « RER B · voie 2 », « Bus 27 ». Vers la première ligne : l'arrêt ou la gare à rejoindre.
     public var headline: String
     public var line: LineInfo
     /// Le grand nombre de la carte : les minutes de marche ; avant l'heure de partir, les minutes qui restent.

@@ -228,7 +228,7 @@ final class TripHistory {
     }
 
     /// Les trajets guidés d'avant le découpage par passage au portique : un trajet qui a une ligne qu'aucun passage ne
-    /// justifie (le funiculaire du 07/12, jamais pris) laisse la place à ses passages, chacun avec sa ligne. Appelé une
+    /// justifie (un funiculaire jamais pris) laisse la place à ses passages, chacun avec sa ligne. Appelé une
     /// fois la synchronisation branchée, pour que le serveur suive ; `onlyTrip` : un seul trajet, venu d'un autre appareil.
     func migrateLegacy(onlyTrip id: String? = nil) {
         let scope = trips.filter { $0.source == .guidance && $0.validations == nil && (id == nil || $0.id == id) }

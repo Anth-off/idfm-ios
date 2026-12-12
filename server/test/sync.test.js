@@ -90,27 +90,27 @@ test('habitudes : trajet fréquent et heure habituelle, lignes, mois', async (t)
     { kind: 'trip', id: 'b', updatedAt: 1, data: tripData({ start: '2026-11-24T07:12:00Z' }) },
     { kind: 'trip', id: 'c', updatedAt: 1, data: tripData({ start: '2026-11-25T07:08:00Z', minutes: 45 }) },
     { kind: 'trip', id: 'd', updatedAt: 1, data: tripData({ start: '2026-11-28T15:00:00Z', origin: 'Châtelet', destination: 'La Défense', lines: [{ code: '1', mode: 'metro', colorHex: 'FFCD00' }] }) },
-    { kind: 'validation', id: 'v1', updatedAt: 1, data: JSON.stringify({ date: '2026-11-23T07:05:00Z', station: "Place d'Italie" }) },
-    { kind: 'validation', id: 'v2', updatedAt: 1, data: JSON.stringify({ date: '2026-11-24T07:05:00Z', station: "Place d'Italie" }) },
+    { kind: 'validation', id: 'v1', updatedAt: 1, data: JSON.stringify({ date: '2026-11-23T07:05:00Z', station: "Invalides" }) },
+    { kind: 'validation', id: 'v2', updatedAt: 1, data: JSON.stringify({ date: '2026-11-24T07:05:00Z', station: "Invalides" }) },
   ];
   await s.call('POST', '/v1/sync', { token, body: { since: 0, items } });
   const habits = (await s.call('GET', '/v1/habits', { token })).body;
   assert.equal(habits.tripCount, 4);
   assert.equal(habits.routes.length, 1, 'un trajet unique n\'est pas une habitude');
   const route = habits.routes[0];
-  assert.equal(route.origin, "Place d'Italie");
-  assert.equal(route.destination, 'Dourdan');
+  assert.equal(route.origin, "Invalides");
+  assert.equal(route.destination, 'Pontoise');
   assert.equal(route.count, 3);
   assert.equal(route.usualDeparture, '08:10');
   assert.equal(route.onWeekdays, true);
   assert.equal(route.averageMinutes, 38);
   assert.equal(habits.lines[0].line.code, 'C');
   assert.equal(habits.lines[0].count, 3);
-  assert.deepEqual(habits.stations, [{ name: "Place d'Italie", count: 2 }]);
+  assert.deepEqual(habits.stations, [{ name: "Invalides", count: 2 }]);
   assert.equal(habits.months.length, 6);
   assert.deepEqual(habits.months.at(-1), { month: '2026-11', trips: 4, minutes: 35 + 35 + 45 + 35 });
 
   const exported = (await s.call('GET', '/v1/me/export', { token })).body;
   assert.equal(exported.data.trip.length, 4);
-  assert.equal(exported.data.trip[0].data.origin, "Place d'Italie");
+  assert.equal(exported.data.trip[0].data.origin, "Invalides");
 });

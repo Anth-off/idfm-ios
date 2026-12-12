@@ -4,8 +4,8 @@ import XCTest
 final class CommunityTests: XCTestCase {
     func testReportsDecodeFromServer() throws {
         let json = """
-        {"reports":[{"key":"line:IDFM:C01727|dourdan|delay","line":{"id":"line:IDFM:C01727","code":"C","mode":"rer","modeName":"RER",
-        "colorHex":"F6C813","textColorHex":"000000","direction":""},"direction":"Dourdan","kind":"delay","minutes":15,"stops":["Juvisy"],
+        {"reports":[{"key":"line:IDFM:C01727|pontoise|delay","line":{"id":"line:IDFM:C01727","code":"C","mode":"rer","modeName":"RER",
+        "colorHex":"F6C813","textColorHex":"000000","direction":""},"direction":"Pontoise","kind":"delay","minutes":15,"stops":["Javel"],
         "count":3,"confirmed":true,"firstAt":"2026-11-30T06:40:00.000Z","lastAt":"2026-11-30T06:45:00.000Z","mine":false,"myVote":null},
         {"key":"x","line":{"code":"N","mode":"inconnu"},"direction":null,"kind":"cancelled","minutes":null,"stops":[],"count":1,
         "confirmed":false,"firstAt":"2026-11-30T06:40:00Z","lastAt":"2026-11-30T06:41:00Z","mine":true,"myVote":null}]}
@@ -20,10 +20,10 @@ final class CommunityTests: XCTestCase {
     }
 
     func testReportConcernsTheRightLineAndDirection() {
-        let rer = LineInfo(id: "line:IDFM:C01727", code: "C", mode: .rer, modeName: "RER", colorHex: "F6C813", textColorHex: "000000", direction: "Dourdan (Essonne)")
-        let report = CommunityReport(key: "k", line: rer, direction: "Dourdan", kind: .delay, minutes: 10, stops: [], count: 2,
+        let rer = LineInfo(id: "line:IDFM:C01727", code: "C", mode: .rer, modeName: "RER", colorHex: "F6C813", textColorHex: "000000", direction: "Versailles Château (Yvelines)")
+        let report = CommunityReport(key: "k", line: rer, direction: "Versailles Château", kind: .delay, minutes: 10, stops: [], count: 2,
                                      confirmed: true, firstAt: Date(), lastAt: Date())
-        XCTAssertTrue(report.concerns(rer, direction: "Dourdan (Essonne)"))
+        XCTAssertTrue(report.concerns(rer, direction: "Versailles Château (Yvelines)"))
         XCTAssertFalse(report.concerns(rer, direction: "Pontoise"), "l'autre sens n'est pas concerné")
         XCTAssertTrue(report.concerns(rer), "sens inconnu : la ligne suffit")
         var other = rer

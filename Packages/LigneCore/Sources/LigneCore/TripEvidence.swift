@@ -2,7 +2,7 @@ import Foundation
 
 // Ce qui prouve un trajet : les passages au portique (validations Navigo transmises par l'automatisation Raccourcis) et
 // la montée constatée par le guidage (GPS, capteurs, Wi-Fi des stations, bouton « Je suis dans »). L'horaire seul ne
-// prouve rien : le 07/12, un guidage arrêté à Anvers avait ajouté le funiculaire de Montmartre, jamais pris, parce que
+// prouve rien : un guidage arrêté à une station avait ajouté le funiculaire qui suivait, jamais pris, parce que
 // son heure de départ était passée.
 
 extension TransitMode {
@@ -11,8 +11,8 @@ extension TransitMode {
     public var staysInRailNetwork: Bool { self == .metro || self == .rer || self == .train }
 }
 
-/// Les noms de gares et d'arrêts, comparés sans les « Gare de », les accents ni la ponctuation : « Gare de Massy -
-/// Palaiseau » et « Massy-Palaiseau » sont la même gare.
+/// Les noms de gares et d'arrêts, comparés sans les « Gare de », les accents ni la ponctuation : « Gare d'Ermont -
+/// Eaubonne » et « Ermont-Eaubonne » sont la même gare.
 public enum StationName {
     public static func key(_ name: String) -> String {
         var text = name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "fr_FR")).lowercased()
@@ -23,7 +23,7 @@ public enum StationName {
         return text.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    /// La même gare (ou l'une dans le nom de l'autre : « Massy - Palaiseau » et « Massy - Palaiseau RER »).
+    /// La même gare (ou l'une dans le nom de l'autre : « Ermont - Eaubonne » et « Ermont - Eaubonne RER »).
     public static func same(_ a: String, _ b: String) -> Bool {
         let x = key(a), y = key(b)
         guard !x.isEmpty, !y.isEmpty else { return false }
@@ -249,7 +249,7 @@ public enum TripTimeline {
     }
 
     /// Un ancien trajet guidé qui a eu des passages au portique : s'il a une ligne sans passage pour la justifier (le
-    /// funiculaire du 07/12), il laisse la place à ses passages, chacun avec sa ligne, dans l'ordre ; sinon il reste,
+    /// funiculaire jamais pris), il laisse la place à ses passages, chacun avec sa ligne, dans l'ordre ; sinon il reste,
     /// rattaché à ses passages. Une ligne de métro, RER ou train qui suit une autre sans passage est une correspondance
     /// sans portique : elle va avec le passage d'avant.
     public static func migrate(trips: [TripRecord], validations: [NavigoValidation]) -> Migration {

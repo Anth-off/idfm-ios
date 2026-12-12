@@ -7,8 +7,8 @@ import FoundationNetworking
 /// suivant, d'après les tracés d'Île-de-France Mobilités (serveur de l'app, « POST /v1/tracks »).
 ///
 /// Le calculateur d'itinéraires (PRIM) ne donne souvent, pour un RER ou un train, qu'une ligne droite d'une gare à la
-/// suivante : 15 km de Bibliothèque François Mitterrand à Juvisy, quand la voie longe la Seine jusqu'à 3,3 km de là
-/// (RER C, 7 décembre). La ligne dessinée passait à côté des voies, la rame filait tout droit à travers la ville, et
+/// suivante : 15 km tout droit entre deux gares de RER, quand la voie longe un fleuve jusqu'à 3,3 km
+/// de là. La ligne dessinée passait à côté des voies, la rame filait tout droit à travers la ville, et
 /// le GPS, pourtant juste, semblait loin de la ligne. Les bus n'en ont pas besoin : PRIM suit déjà leur route.
 public enum RailTrack {
     /// Une section à demander : la ligne (« C01727 ») et ses arrêts desservis, dans l'ordre ([lat, lon], au mètre).

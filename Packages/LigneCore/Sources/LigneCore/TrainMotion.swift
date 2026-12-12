@@ -65,7 +65,7 @@ public struct MotionBlock: Equatable, Sendable {
 
 public enum FrozenFix {
     /// La même position qu'avant (au centimètre près), sans vitesse ni cap : iOS ressert la dernière (sous terre, en
-    /// sortie de tunnel). Elle ne dit pas que la rame est arrêtée : RER C, Sermaise, « à quai » 7 s après le départ.
+    /// sortie de tunnel). Elle ne dit pas que la rame est arrêtée : en RER, « à quai » 7 s après le départ.
     public static func isFrozen(previous: Coordinate, current: Coordinate, speed: Double, course: Double) -> Bool {
         abs(previous.latitude - current.latitude) < 1e-7 && abs(previous.longitude - current.longitude) < 1e-7
             && speed <= 0.05 && course < 0

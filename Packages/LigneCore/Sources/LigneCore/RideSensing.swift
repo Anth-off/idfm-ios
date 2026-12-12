@@ -63,7 +63,7 @@ extension Journey {
     }
 
     /// Passe validé dans un bus qui n'est pas encore parti (terminus, bus en avance à l'arrêt) : ce qui précède est
-    /// fini (marche, attente, section d'avant), le bus part à son heure. Le 08/12, monté dans le 4452 au terminus
+    /// fini (marche, attente, section d'avant), le bus part à son heure. Monté dans le bus au terminus
     /// 4 min avant son départ, le voyageur restait « à pied » à l'écran jusqu'au départ.
     public func boardedBeforeDeparture(legIndex: Int, at time: Date) -> Journey {
         guard legs.indices.contains(legIndex), legs[legIndex].kind == .transit, legs[legIndex].stops.count >= 2,
@@ -135,7 +135,7 @@ public struct RideObserver: Equatable, Sendable {
     /// Un arrêt plus tôt que 65 % du temps prévu jusqu'à la station suivante est un arrêt en pleine voie.
     public static let inBetweenRatio = 0.65
 
-    /// RER et trains : leurs horaires sont larges (Austerlitz → Bibliothèque : 2 min 40 prévues, 1 min 38
+    /// RER et trains : leurs horaires sont larges (entre deux gares parisiennes : 2 min 40 prévues, 1 min 38
     /// en vrai, d'après un journal de trajet) ; la limite descend à 50 %.
     public static func inBetweenRatio(_ mode: TransitMode?) -> Double {
         mode == .rer || mode == .train ? 0.5 : inBetweenRatio
@@ -427,7 +427,7 @@ public enum Alighting {
         guard leg.kind == .transit, let alight = leg.alightingStop, let mode = leg.line?.mode,
               (speed ?? 0) < 3, now >= alight.arrival.addingTimeInterval(-600) else { return false }
         // Bus, tram : arrêté pour de bon (portes ouvertes), pas au pas derrière un feu ou dans la gare routière.
-        // Bus 9103, 11/12 : « descendu » à 58 m de l'arrêt, le bus roulant encore à 2,5 m/s ; il s'est arrêté 14 s plus
+        // En bus : « descendu » à 58 m de l'arrêt, le bus roulant encore à 2,5 m/s ; il s'est arrêté 14 s plus
         // tard, à 35 m du point de l'arrêt. Une rame, elle, ne roule pas au pas le long du quai.
         let stopped = !mode.sharesTheRoad || (speed ?? 0) < 1
         if stopped, let stop = alight.coordinate, position.distance(to: stop) <= mode.atStopTolerance + 30 { return true }
@@ -438,7 +438,7 @@ public enum Alighting {
             && PolylineMath.distance(from: position, to: track) >= 120
     }
 
-    /// En surface (viaduc de la ligne 5 avant Austerlitz, RER en banlieue), le GPS voit la rame encore lancée
+    /// En surface (métro aérien, RER en banlieue), le GPS voit la rame encore lancée
     /// avant l'arrêt de descente : elle n'y sera pas avant l'heure renvoyée (vitesse actuelle, puis freinage).
     /// `nil` si elle est à quai ou presque, trop lente, loin de la ligne, ou si le GPS est imprécis.
     public static func earliestArrival(leg: Leg, position: Coordinate, accuracy: Double, speed: Double?, now: Date) -> Date? {
@@ -452,7 +452,7 @@ public enum Alighting {
         guard let fit = PolylineMath.fit(position, onto: track, cumulative: cum), fit.fits(max(80, accuracy + 30)) else { return nil }
         let along = fit.along
         // PRIM place l'arrêt vers le milieu du quai ; en queue de rame, on s'arrête jusqu'à 0,4 longueur de rame avant
-        // (RER C, 08/12 : voiture de tête 90 m après le point de l'arrêt, voiture de queue 85 m avant). Au plus tôt,
+        // (en RER : voiture de tête 90 m après le point de l'arrêt, voiture de queue 85 m avant). Au plus tôt,
         // c'est la queue qui compte.
         let rear = 0.4 * (leg.line?.mode ?? .other).platformLength
         let remaining = PolylineMath.project(stop, onto: track, cumulative: cum) - along - rear
@@ -463,10 +463,10 @@ public enum Alighting {
 
     /// Arrêtée ou lente (feu rouge, arrêt intermédiaire, bouchon), la rame est encore nettement avant l'arrêt de
     /// descente d'après un GPS précis : elle n'y sera pas avant l'heure renvoyée, même à sa vitesse la plus haute.
-    /// Bus 4451 arrêté à Hôpital, à 450 m de Gare de Dourdan, 3 min en retard (07/12) : l'horaire décrétait la
+    /// Bus arrêté à l'arrêt d'avant, à 450 m de celui où descendre, 3 min en retard : l'horaire décrétait la
     /// descente et l'app passait à la correspondance. `nil` près de l'arrêt, loin de la ligne, ou GPS imprécis.
     ///
-    /// Bus et tram : dès 60 m. Bus 9103 arrêté au feu à 82 m de son terminus (11/12) : l'horaire
+    /// Bus et tram : dès 60 m. Bus arrêté au feu à 82 m de son terminus : l'horaire
     /// finissait le bus, l'écran passait au RER, puis revenait au bus quand il repartait.
     /// Au moins 10 s : une retenue plus courte expirait entre deux mises à jour (l'écran clignotait).
     public static func stillBefore(leg: Leg, position: Coordinate, accuracy: Double, now: Date) -> Date? {
@@ -500,7 +500,7 @@ public enum Alighting {
     /// d'arrivée), on marche, on est descendu.
     ///
     /// Sans arrêt vu (rame en marche, ou plus mesurée pendant qu'on marche), il faut une vraie marche : on se lève et
-    /// on va vers les portes avant l'arrêt. Métro 5, 08/12 : trajet clos 15 s avant le terminus, rame encore en marche.
+    /// on va vers les portes avant l'arrêt. En métro : trajet clos 15 s avant le terminus, rame encore en marche.
     public static func byWalking(leg: Leg, dockedStop: Int?, motion: TrainMotionPhase, walkingFor: TimeInterval = 0, now: Date) -> Bool {
         guard leg.kind == .transit, leg.stops.count >= 2 else { return false }
         let last = leg.stops.count - 1

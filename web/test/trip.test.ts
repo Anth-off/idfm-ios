@@ -66,7 +66,7 @@ test('dans la rame, le GPS ne compte que sur la voie', () => {
 });
 
 test('RER sans vraie géométrie : un GPS précis loin de la ligne droite est cru', () => {
-  // RER C du 07/12 : PRIM ne donne qu'une ligne droite Bibliothèque François-Mitterrand → Juvisy (15,5 km) ; la voie
+  // RER C : PRIM ne donne qu'une ligne droite Bibliothèque François-Mitterrand → Juvisy (15,5 km) ; la voie
   // longe la Seine jusqu'à 2,8 km plus à l'est. Comme CoarseTrackTests côté iPhone.
   const t0 = rer.departure;
   const stop = (id: string, name: string, lat: number, lon: number, arrival: number, departure = arrival) => ({

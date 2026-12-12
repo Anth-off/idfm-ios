@@ -463,7 +463,7 @@ public struct LiveVehicleProgress: Equatable, Sendable {
 }
 
 /// La fiche d'un véhicule ne recule pas : un retard qui grandit d'une réponse à l'autre ferait revenir la barre en
-/// arrière (le bus 4451 « à quai » à Rue de Châteaudun à 14 h 28, puis « à l'approche » à 14 h 29, le 7 décembre 2026).
+/// arrière (un bus « à quai », puis « à l'approche » une minute plus tard).
 /// En route vers le même arrêt, la barre garde où elle en était (pleine : « à quai » jusqu'au départ) ; un arrêt déjà
 /// quitté qui revient en tête (son heure a reculé) reste derrière. Gardée par la fiche le temps qu'elle est ouverte :
 /// une classe, que la mettre à jour pendant l'affichage ne redessine pas.

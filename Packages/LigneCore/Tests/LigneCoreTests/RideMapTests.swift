@@ -2,20 +2,20 @@ import XCTest
 @testable import LigneCore
 
 /// La carte à bord : en 3D de côté pendant le trajet, vue du dessus seulement quand la rame arrive vraiment à l'arrêt
-/// où descendre, et la rame toujours dans le cadre. RER C du 07/12 : en retard, la rame était encore à des
-/// kilomètres de Dourdan à l'heure prévue ; la vue du dessus, centrée entre elle et la gare, la faisait sortir de
+/// où descendre, et la rame toujours dans le cadre. Un RER en retard était encore à des
+/// kilomètres de la gare à l'heure prévue ; la vue du dessus, centrée entre elle et la gare, la faisait sortir de
 /// l'écran.
 final class RideMapTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_765_000_000)
-    let dourdan = Coordinate(latitude: 48.53376, longitude: 2.00876)
+    let station = Coordinate(latitude: 48.53376, longitude: 2.90876)
 
     var alighting: StopTime {
-        StopTime(id: "dourdan", name: "Dourdan", coordinate: dourdan, arrival: now + 10, departure: now + 10)
+        StopTime(id: "station", name: "Bois-Joli", coordinate: station, arrival: now + 10, departure: now + 10)
     }
 
-    /// Un point à `meters` à l'est de Dourdan, sur la voie qui arrive de Sermaise.
+    /// Un point à `meters` à l'est de la gare, sur la voie qui y arrive.
     func east(_ meters: Double) -> Coordinate {
-        Coordinate(latitude: dourdan.latitude, longitude: dourdan.longitude + meters / (111_195 * cos(dourdan.latitude * .pi / 180)))
+        Coordinate(latitude: station.latitude, longitude: station.longitude + meters / (111_195 * cos(station.latitude * .pi / 180)))
     }
 
     func view(at position: Coordinate?, estimated: Bool = false, remaining: Int? = 1, state: StopState = .moving,
@@ -52,17 +52,17 @@ final class RideMapTests: XCTestCase {
         let width = 390.0, height = 330.0
         // Tout près : le milieu de la rame et de la gare, les deux à l'écran.
         let near = east(300)
-        let close = RideMapPolicy.approachFrame(vehicle: near, stop: dourdan, bearing: 0, visibleWidth: width, visibleHeight: height)
-        let middle = RideMapPolicy.midpoint(near, dourdan)
+        let close = RideMapPolicy.approachFrame(vehicle: near, stop: station, bearing: 0, visibleWidth: width, visibleHeight: height)
+        let middle = RideMapPolicy.midpoint(near, station)
         XCTAssertEqual(close.center.latitude, middle.latitude, accuracy: 1e-9)
         XCTAssertEqual(close.center.longitude, middle.longitude, accuracy: 1e-9)
 
         // Encore à 4 km (zoom au plus loin) : le centre glisse vers la rame, qui reste dans le cadre, marges comprises.
         let far = east(4000)
-        let frame = RideMapPolicy.approachFrame(vehicle: far, stop: dourdan, bearing: 0, visibleWidth: width, visibleHeight: height)
+        let frame = RideMapPolicy.approachFrame(vehicle: far, stop: station, bearing: 0, visibleWidth: width, visibleHeight: height)
         XCTAssertEqual(frame.zoom, RideMapPolicy.approachZoomRange.lowerBound, accuracy: 1e-9)
-        let metersPerPoint = 40_075_016.686 * cos(dourdan.latitude * .pi / 180) / (512 * pow(2, frame.zoom))
+        let metersPerPoint = 40_075_016.686 * cos(station.latitude * .pi / 180) / (512 * pow(2, frame.zoom))
         XCTAssertLessThanOrEqual(frame.center.distance(to: far) / metersPerPoint, width / 2 - 56 + 1)
-        XCTAssertGreaterThan(frame.center.distance(to: dourdan), frame.center.distance(to: far), "plus près de la rame")
+        XCTAssertGreaterThan(frame.center.distance(to: station), frame.center.distance(to: far), "plus près de la rame")
     }
 }

@@ -94,7 +94,7 @@ public enum Realtime {
 
     /// Le temps réel prouve-t-il que notre véhicule a quitté l'arrêt de montée ? Annoncé parti (en temps réel), ou
     /// absent alors que les suivants, en temps réel, le sont. Des horaires seuls ne prouvent rien : un bus en retard
-    /// sans suivi n'y figure plus une fois son heure passée. Bus 4451 (09/12) : « bus raté » 21 s avant qu'il arrive.
+    /// sans suivi n'y figure plus une fois son heure passée. En bus : « bus raté » 21 s avant qu'il arrive.
     public static func hasLeft(_ leg: Leg, in passages: [Departure], now: Date) -> Bool {
         guard passages.contains(where: \.isRealtime) else { return false }
         if let ours = passage(of: leg, at: 0, arrival: false, in: passages) {
@@ -106,7 +106,7 @@ public enum Realtime {
     /// Bus, tram : l'arrivée annoncée par le temps réel tient-elle debout, vu où le GPS place le véhicule ?
     /// De là, les temps de parcours prévus donnent une arrivée ; une annonce qui s'en écarte de plus de 5 min (ou de
     /// 60 % du temps restant, sur un long trajet) vient d'une autre course ou d'une erreur du transporteur.
-    /// Bus 9103 (11/12) : +29 min, puis −9, −5, +6 et +3 min sur un bus resté à l'heure ; le RER était déclaré
+    /// Un bus resté à l'heure : +29 min, puis −9, −5, +6 et +3 min annoncés ; le RER d'après était déclaré
     /// compromis et la correspondance bougeait sans cesse. `true` quand on ne peut pas juger (pas de GPS précis,
     /// loin de la ligne, rail : son temps réel est fiable et la rame peut être retenue plus loin).
     public static func isPlausibleOnTheRoad(arrival: Date, leg: Leg, position: Coordinate, accuracy: Double, now: Date) -> Bool {
@@ -145,8 +145,8 @@ public enum Realtime {
 
     /// La rame qu'on prendra : la première qui part une fois sur le quai (`readyAt`, à 20 s près), mais
     /// jamais plus de 2 min 30 avant celle de l'itinéraire (`planned`). Guidage lancé 20 min en avance
-    /// pour un métro calé sur un RER : on ne suppose pas qu'on saute dans la première rame venue (le bug
-    /// de Place d'Italie) ; si on la prend quand même, capteurs, Wi-Fi ou bouton le diront.
+    /// pour un métro calé sur un RER : on ne suppose pas qu'on saute dans la première rame venue ;
+    /// si on la prend quand même, capteurs, Wi-Fi ou bouton le diront.
     public static func catchableTrain(planned: Date, readyAt: Date, line: LineInfo?, in passages: [Departure],
                                       margin: TimeInterval = 20, maxAdvance: TimeInterval = 150) -> Departure? {
         let earliest = max(readyAt.addingTimeInterval(-margin), planned.addingTimeInterval(-maxAdvance))
@@ -204,7 +204,7 @@ extension Journey {
     /// correspondance) part à l'arrivée de la section d'avant et garde sa durée prévue (on ne marche pas plus
     /// vite parce que le bus est en retard) ; l'attente au quai va de là au départ de la ligne suivante, rien
     /// si la marche finit après (correspondance cassée). Une marche décalée seule, sans la section d'avant,
-    /// finissait avant l'arrivée du bus (bus 9103 puis RER, 11/12) : l'écran passait de « dans le bus » à « en attente du
+    /// finissait avant l'arrivée du bus (bus puis RER) : l'écran passait de « dans le bus » à « en attente du
     /// RER » sans jamais montrer la correspondance. Renvoie l'index de la prochaine ligne (`legs.count` sans).
     @discardableResult
     mutating func relayConnection(after legIndex: Int) -> Int {
@@ -229,7 +229,7 @@ extension Journey {
     ///
     /// Ce n'est qu'une annonce, pas une montée : la marche et la ligne d'avant gardent leurs heures. Les
     /// ramener avant ce départ (comme quand on est vraiment à bord) faisait finir la correspondance à pied
-    /// avant même l'arrivée du bus (11/12). Si elles finissent trop tard, `firstBrokenConnection` le signale.
+    /// avant même l'arrivée du bus. Si elles finissent trop tard, `firstBrokenConnection` le signale.
     public func boardingRetimed(legIndex: Int, departingAt time: Date) -> Journey {
         guard legs.indices.contains(legIndex) else { return self }
         var copy = delayed(by: time.timeIntervalSince(legs[legIndex].departure), fromLeg: legIndex)
@@ -563,7 +563,7 @@ extension Journey {
     /// dans notre rame (même ligne, départ de cette gare à l'heure de notre rame à 5 min près), sauf si un
     /// autre arrive au moins 3 min plus tôt ; sinon le plus rapide de ceux qui partent après notre arrivée
     /// à cette gare. Sans quoi, d'un horaire recalé un peu tard, notre propre RER passe pour raté et on
-    /// propose le suivant, une heure plus tard le dimanche (Sermaise → Dourdan, 29/11).
+    /// propose le suivant, une heure plus tard le dimanche.
     public static func bestContinuation(_ options: [Journey], ride: Leg, nextStop index: Int) -> Journey? {
         guard ride.stops.indices.contains(index), let ours = ride.line else { return options.min { $0.arrival < $1.arrival } }
         let stop = ride.stops[index]
@@ -733,7 +733,7 @@ extension OnBoard {
     }
 
     /// Entre deux arrêts consécutifs de la section, plus loin que le premier : la ligne y passe, on y avance. Car
-    /// 9103 sur l'A10 entre Dourdan et Briis (07/12), à des kilomètres de tout arrêt : il allait dans le bon sens, et
+    /// sur l'autoroute, à des kilomètres de tout arrêt : il allait dans le bon sens, et
     /// l'app le comparait au premier arrêt après la montée, déjà loin derrière.
     static func betweenLaterStops(of leg: Leg, position: Coordinate) -> Bool {
         let points = leg.stops.dropFirst().compactMap(\.coordinate)
@@ -917,7 +917,7 @@ extension TripTracker {
     /// État de la rame d'après les horaires, corrigé par le GPS quand il est disponible :
     /// immobile près d'un arrêt → à quai (même en avance) ; en mouvement → pas à quai.
     /// L'horaire seul ne dit jamais « à quai », seulement « arrive à » : sous terre, le métro y était parfois 40 s plus
-    /// tard (enregistrements du 08/12). « À quai » vient de ce qu'on a vu : GPS, capteurs, bouton « Je suis à ».
+    /// tard (d'après des enregistrements). « À quai » vient de ce qu'on a vu : GPS, capteurs, bouton « Je suis à ».
     public static func stopState(for progress: TripProgress, now: Date, position: Coordinate? = nil, speed: Double? = nil) -> StopState {
         guard progress.phase == .riding, let leg = progress.leg, let mode = leg.line?.mode else { return .moving }
         let stops = leg.stops
@@ -928,9 +928,9 @@ extension TripTracker {
                 return .docked(nearest)
             }
             // La position des arrêts connue, « arrive à » et « repart de » se jugent sur la distance, pas sur
-            // l'horaire : le 11/12, un horaire avancé par le temps réel annonçait l'arrêt suivant du bus 9103
+            // l'horaire : un horaire avancé par le temps réel annonçait l'arrêt suivant d'un bus
             // 72 s trop tôt, le bus encore à plusieurs centaines de mètres.
-            // La distance se prend le long du tracé : la route du 9103 fait le tour d'un arrêt, et à
+            // La distance se prend le long du tracé : la route d'un bus peut faire le tour d'un arrêt, et à
             // 50 m de l'arrêt à vol d'oiseau il restait 300 m à faire.
             if let next = progress.nextStop, next.coordinate != nil, let k = stops.firstIndex(where: { $0.id == next.id }) {
                 let reach = max(mode.approachRadius, speed * 25)
@@ -1033,7 +1033,7 @@ extension Leg {
 }
 
 /// Immobile d'après les positions seules. À l'abri d'un arrêt de bus, iOS donne des positions précises (± 10 m) sans
-/// vitesse (bus 4452, 09/12 : 199 positions sur 210) : l'app ne voyait pas qu'on attendait, les
+/// vitesse (en bus : 199 positions sur 210) : l'app ne voyait pas qu'on attendait, les
 /// capteurs (iPhone en main) disaient « en marche », la montée n'était pas retenue et le bus était déclaré raté.
 public enum Stillness {
     public struct Fix: Equatable, Sendable {

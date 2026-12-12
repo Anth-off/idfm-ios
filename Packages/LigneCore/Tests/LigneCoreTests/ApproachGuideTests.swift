@@ -61,7 +61,7 @@ final class ApproachGuideTests: XCTestCase {
         XCTAssertEqual(g.departure, "Bus 27 à \(busTime) · 2 min d'avance")
     }
 
-    /// Le cas du 12/12 : en route, à 310 m de l'arrêt, le bus dans 5 min. La marche vient du GPS, et ça se joue à la
+    /// En route, à 310 m de l'arrêt, le bus dans 5 min. La marche vient du GPS, et ça se joue à la
     /// minute.
     func testWalkingWithGPSSaysHurry() throws {
         let now = t0 + 60

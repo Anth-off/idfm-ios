@@ -153,7 +153,7 @@ export function progress(journey: Journey, now: number, userLocation: LatLon | n
           if (acc <= 65) alignStops(p, leg, f.along, track, cum);
         } else if (f && acc <= 65 && f.offset <= geo.allowance(f, tolerance)) {
           // Tracé grossier (ligne droite d'une gare à l'autre, faute de géométrie PRIM) : c'est le tracé qui est faux,
-          // pas le GPS. Le 07/12, le RER C roulait à 130 km/h, GPS à ± 10 m, à 2 km de la droite Bibliothèque → Juvisy.
+          // pas le GPS. Un RER roulait à 130 km/h, GPS à ± 10 m, à 2 km de la droite entre deux gares.
           p.position = riderLocation;
           p.positionIsEstimated = false;
           alignStops(p, leg, f.along, track, cum);

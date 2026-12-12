@@ -137,8 +137,8 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
         guard let first = ridden.first, let last = ridden.last else { return nil }
         let finished = last.arrival <= end
         // Le trajet entier est fait (sa dernière ligne prise et finie) : sa destination. Sinon, l'arrêt où l'on descend
-        // de la dernière ligne prise : guidage relancé en route après le bus 4451, enregistré « Rue de Châteaudun →
-        // Montmartre » alors qu'il n'y va pas (07/12).
+        // de la dernière ligne prise : guidage relancé en route après un bus, enregistré jusqu'à la destination
+        // finale alors qu'il n'y va pas.
         let complete = finished && journey.legs.last(where: { $0.kind == .transit })?.id == last.id
         var byMode: [String: Double] = [:]
         for leg in ridden {
@@ -222,7 +222,7 @@ public struct TripRecord: Codable, Hashable, Identifiable, Sendable {
     }
 
     /// Où l'on est sans doute descendu : là où commence, peu après, le trajet suivant (validation ou trajet guidé),
-    /// s'il part d'ailleurs. Le 07/12 : bus 4451 fini à 14:34, validation à 14:51 à la Gare de Dourdan.
+    /// s'il part d'ailleurs. Par exemple : bus fini à 14:34, validation à 14:51 à la gare où il arrive.
     public func likelyExit(among trips: [TripRecord], within window: TimeInterval = 2 * 3600) -> (name: String, at: Date)? {
         let next = trips
             .filter { $0.id != id && $0.start > start && $0.start >= end.addingTimeInterval(-60) && $0.start <= end.addingTimeInterval(window) }

@@ -149,8 +149,8 @@ public struct RideAnchor: Equatable, Sendable {
 }
 
 /// Pourquoi ne pas croire un cycle de portes vu au baromètre : il se trompe en sortant d'un tunnel ou au passage d'une
-/// rame. Le 07/12, deux faux cycles avaient remis la ligne 5 à Richard-Lenoir juste après « Je suis à Bréguet-Sabin »,
-/// puis à Bastille alors qu'elle sortait du tunnel vers Quai de la Rapée.
+/// rame. Deux faux cycles avaient remis une rame de métro à la station d'avant juste après « Je suis à … »,
+/// puis encore en arrière alors qu'elle sortait du tunnel.
 public enum DoorCycleDoubt: Equatable, Sendable {
     /// La station est en arrière du repère sûr `stop`.
     case behindAnchor(stop: Int)
@@ -189,7 +189,7 @@ public enum DoorCycleDoubt: Equatable, Sendable {
 extension Leg {
     /// Temps réel annoncé à la descente (`delta`) : premier arrêt à décaler, à partir de `from`. De l'avance ne fait pas
     /// arriver plus tôt un arrêt tout proche (moins d'une minute une fois décalé), que la rame n'a pas encore atteint :
-    /// le 07/12, −87 s à Dourdan avaient fait « arriver » d'un coup le RER C à Bibliothèque François-Mitterrand.
+    /// −87 s annoncées avaient fait « arriver » d'un coup un RER à la gare suivante.
     public func realtimeShiftStart(from: Int, delta: TimeInterval, now: Date) -> Int {
         var k = from
         guard delta < 0 else { return k }

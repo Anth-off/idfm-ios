@@ -57,7 +57,7 @@ export async function setup({ clock = { now: Date.parse('2026-11-30T10:00:00Z') 
 }
 
 /** Un trajet tel que l'app l'encode (dates ISO 8601). */
-export function tripData({ start, minutes = 35, origin = "Place d'Italie", destination = 'Dourdan', lines = [{ code: 'C', mode: 'rer', colorHex: 'F6C813' }] }) {
+export function tripData({ start, minutes = 35, origin = 'Invalides', destination = 'Pontoise', lines = [{ code: 'C', mode: 'rer', colorHex: 'F6C813' }] }) {
   const end = new Date(Date.parse(start) + minutes * 60_000).toISOString();
   return JSON.stringify({ id: `trajet-${start}`, start, end, origin, destination, lines, source: 'guidance', isBusOnly: false });
 }

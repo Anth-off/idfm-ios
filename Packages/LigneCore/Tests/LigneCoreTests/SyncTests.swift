@@ -57,9 +57,9 @@ final class SyncLedgerTests: XCTestCase {
 
 final class SyncCodingTests: XCTestCase {
     func testTripRoundTripWithISODates() throws {
-        let line = LineInfo(id: "line:IDFM:C01727", code: "C", mode: .rer, modeName: "RER", colorHex: "F6C813", textColorHex: "000000", direction: "Dourdan")
+        let line = LineInfo(id: "line:IDFM:C01727", code: "C", mode: .rer, modeName: "RER", colorHex: "F6C813", textColorHex: "000000", direction: "Pontoise")
         let start = Date(timeIntervalSince1970: 1_795_000_000.123)
-        let trip = TripRecord(id: "t1", start: start, end: start.addingTimeInterval(1800), origin: "Austerlitz", destination: "Dourdan", lines: [line], source: .guidance)
+        let trip = TripRecord(id: "t1", start: start, end: start.addingTimeInterval(1800), origin: "Invalides", destination: "Pontoise", lines: [line], source: .guidance)
         let json = try XCTUnwrap(SyncCoding.json(trip))
         XCTAssertTrue(json.contains("\"start\":\"2026-11-18T"), json)
         XCTAssertTrue(json.contains(".123Z"), "à la milliseconde")
@@ -79,11 +79,11 @@ final class SyncCodingTests: XCTestCase {
     func testHabitsDecodeFromServer() throws {
         let json = """
         {"tripCount":4,"validationCount":2,
-         "routes":[{"origin":"Place d'Italie","destination":"Dourdan","count":3,"lastAt":"2026-11-25T07:08:00.000Z",
+         "routes":[{"origin":"Invalides","destination":"Pontoise","count":3,"lastAt":"2026-11-25T07:08:00.000Z",
                     "usualDeparture":"08:10","onWeekdays":true,"averageMinutes":38}],
-         "lines":[{"line":{"id":null,"code":"C","mode":"rer","modeName":"RER","colorHex":"F6C813","textColorHex":"000000","direction":"Dourdan"},"count":3},
+         "lines":[{"line":{"id":null,"code":"C","mode":"rer","modeName":"RER","colorHex":"F6C813","textColorHex":"000000","direction":"Pontoise"},"count":3},
                   {"line":{"code":"?"},"count":1}],
-         "stations":[{"name":"Place d'Italie","count":2}],
+         "stations":[{"name":"Invalides","count":2}],
          "months":[{"month":"2026-11","trips":4,"minutes":150}]}
         """
         let habits = try JSONDecoder().decode(Habits.self, from: Data(json.utf8))

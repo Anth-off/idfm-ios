@@ -69,111 +69,111 @@ final class TripHistoryTests: XCTestCase {
         XCTAssertNil(TripRecord.make(from: journey, endedAt: journey.departure.addingTimeInterval(-60)), "aucune ligne prise")
     }
 
-    /// Le trajet du 07/12 : bus 4451 de Rue de Châteaudun à la Gare de Dourdan, puis le car 9103, vers Montmartre.
-    private func dourdanJourney() -> Journey {
+    /// Un trajet en bus jusqu'à la gare routière, puis en car, vers une adresse.
+    private func busThenCoachJourney() -> Journey {
         let base = day(7, 14).addingTimeInterval(30 * 60)
         func stop(_ id: String, _ name: String, _ lat: Double, _ lon: Double, _ minutes: Double, planned: Double? = nil) -> StopTime {
             let at = base.addingTimeInterval(minutes * 60)
             return StopTime(id: id, name: name, coordinate: Coordinate(latitude: lat, longitude: lon), arrival: at, departure: at,
                             baseDeparture: planned.map { base.addingTimeInterval($0 * 60) }, baseArrival: planned.map { base.addingTimeInterval($0 * 60) })
         }
-        let bus4451 = LineInfo(id: "l4451", code: "4451", mode: .bus, modeName: "Bus", colorHex: "8CC9E8", textColorHex: "000000", direction: "Gare de Dourdan")
-        let bus9103 = LineInfo(id: "l9103", code: "9103", mode: .bus, modeName: "Bus", colorHex: "0064B0", textColorHex: "FFFFFF", direction: "Gare de Massy - Palaiseau")
-        let first = Leg(id: "4451", kind: .transit, departure: base, arrival: base.addingTimeInterval(9 * 60), from: nil, to: nil, line: bus4451, stops: [
-            stop("a", "Rue de Châteaudun", 48.5230, 2.0060, 0),
-            stop("b", "Hôpital", 48.5262, 2.0110, 4, planned: 3),
-            stop("c", "Place du Marché", 48.5281, 2.0140, 6, planned: 5),
-            stop("d", "Gare de Dourdan", 48.5296, 2.0168, 9, planned: 7),
+        let bus27 = LineInfo(id: "l27", code: "27", mode: .bus, modeName: "Bus", colorHex: "8CC9E8", textColorHex: "000000", direction: "Gare Routière")
+        let car12 = LineInfo(id: "l12", code: "12", mode: .bus, modeName: "Bus", colorHex: "0064B0", textColorHex: "FFFFFF", direction: "Gare de Valfleury - Bellerive")
+        let first = Leg(id: "27", kind: .transit, departure: base, arrival: base.addingTimeInterval(9 * 60), from: nil, to: nil, line: bus27, stops: [
+            stop("a", "Mairie", 48.5230, 2.9060, 0),
+            stop("b", "Les Tilleuls", 48.5262, 2.9110, 4, planned: 3),
+            stop("c", "Place du Marché", 48.5281, 2.9140, 6, planned: 5),
+            stop("d", "Gare Routière", 48.5296, 2.9168, 9, planned: 7),
         ])
         let walk = Leg(id: "w", kind: .walk, departure: base.addingTimeInterval(9 * 60), arrival: base.addingTimeInterval(12 * 60), from: nil, to: nil)
-        let second = Leg(id: "9103", kind: .transit, departure: base.addingTimeInterval(24 * 60), arrival: base.addingTimeInterval(64 * 60), from: nil,
-                         to: nil, line: bus9103, stops: [
-            stop("e", "Gare de Dourdan", 48.5296, 2.0168, 24),
-            stop("f", "Gare Autoroutière", 48.6190, 2.1350, 49),
-            stop("g", "Gare de Massy - Palaiseau", 48.7253, 2.2593, 64),
+        let second = Leg(id: "12", kind: .transit, departure: base.addingTimeInterval(24 * 60), arrival: base.addingTimeInterval(64 * 60), from: nil,
+                         to: nil, line: car12, stops: [
+            stop("e", "Gare Routière", 48.5296, 2.9168, 24),
+            stop("f", "Gare Autoroutière", 48.6190, 3.0350, 49),
+            stop("g", "Gare de Valfleury - Bellerive", 48.7253, 3.1593, 64),
         ])
-        let montmartre = Place(id: "adresse", name: "Montmartre", kind: .address, coordinate: Coordinate(latitude: 48.8867, longitude: 2.3431))
-        let last = Leg(id: "w2", kind: .walk, departure: base.addingTimeInterval(64 * 60), arrival: base.addingTimeInterval(110 * 60), from: nil, to: montmartre)
-        return Journey(id: "dourdan", departure: base, arrival: base.addingTimeInterval(110 * 60), transfers: 1, walkingDuration: 0, fareCents: nil,
+        let address = Place(id: "adresse", name: "Les Hauts", kind: .address, coordinate: Coordinate(latitude: 48.8867, longitude: 3.2431))
+        let last = Leg(id: "w2", kind: .walk, departure: base.addingTimeInterval(64 * 60), arrival: base.addingTimeInterval(110 * 60), from: nil, to: address)
+        return Journey(id: "bus-car", departure: base, arrival: base.addingTimeInterval(110 * 60), transfers: 1, walkingDuration: 0, fareCents: nil,
                        status: nil, legs: [first, walk, second, last])
     }
 
-    /// Guidage relancé en route après le 4451 : ce bout de trajet s'arrête à la Gare de Dourdan, pas à « Montmartre »
+    /// Guidage relancé en route après le 27 : ce bout de trajet s'arrête à la Gare Routière, pas à « Les Hauts »
     /// (la destination du trajet entier, où ce bus ne va pas).
     func testPartialTripEndsWhereWeGotOffNotAtTheDestination() throws {
-        let journey = dourdanJourney()
+        let journey = busThenCoachJourney()
         let gotOff = journey.legs[0].arrival
         let partial = try XCTUnwrap(TripRecord.make(from: journey, endedAt: gotOff.addingTimeInterval(5 * 60)))
-        XCTAssertEqual(partial.origin, "Rue de Châteaudun")
-        XCTAssertEqual(partial.destination, "Gare de Dourdan")
+        XCTAssertEqual(partial.origin, "Mairie")
+        XCTAssertEqual(partial.destination, "Gare Routière")
         XCTAssertEqual(partial.end, gotOff, "fini à la descente, pas quand le guidage a été relancé")
-        XCTAssertEqual(partial.lines.map(\.code), ["4451"])
+        XCTAssertEqual(partial.lines.map(\.code), ["27"])
         // Arrêté dans le bus : l'arrêt où il allait.
         let aboard = try XCTUnwrap(TripRecord.make(from: journey, endedAt: journey.legs[0].departure.addingTimeInterval(120)))
-        XCTAssertEqual(aboard.destination, "Gare de Dourdan")
+        XCTAssertEqual(aboard.destination, "Gare Routière")
         // Le trajet entier : sa destination.
         let whole = try XCTUnwrap(TripRecord.make(from: journey, endedAt: journey.arrival))
-        XCTAssertEqual(whole.destination, "Montmartre")
-        XCTAssertEqual(whole.lines.map(\.code), ["4451", "9103"])
-        XCTAssertEqual(whole.stops?.map(\.name), ["Gare Autoroutière", "Gare de Massy - Palaiseau"], "les arrêts de la dernière ligne")
+        XCTAssertEqual(whole.destination, "Les Hauts")
+        XCTAssertEqual(whole.lines.map(\.code), ["27", "12"])
+        XCTAssertEqual(whole.stops?.map(\.name), ["Gare Autoroutière", "Gare de Valfleury - Bellerive"], "les arrêts de la dernière ligne")
     }
 
     /// Le voyageur dit lui-même où il est descendu : parmi les arrêts de la ligne (heure, distance et bilan carbone
     /// suivent), ou écrit à la main.
     func testTravellerSaysWhereTheyGotOff() throws {
-        let journey = dourdanJourney()
+        let journey = busThenCoachJourney()
         let record = try XCTUnwrap(TripRecord.make(from: journey, endedAt: journey.legs[0].arrival.addingTimeInterval(60)))
         let stops = try XCTUnwrap(record.stops)
-        XCTAssertEqual(stops.map(\.name), ["Hôpital", "Place du Marché", "Gare de Dourdan"])
+        XCTAssertEqual(stops.map(\.name), ["Les Tilleuls", "Place du Marché", "Gare Routière"])
         XCTAssertEqual(stops.map(\.distance), stops.map(\.distance).sorted(), "de plus en plus loin")
         let full = try XCTUnwrap(record.distance)
 
         let early = record.alighting(atStop: 0)
-        XCTAssertEqual(early.destination, "Hôpital")
+        XCTAssertEqual(early.destination, "Les Tilleuls")
         XCTAssertEqual(early.alightedAt, 0)
         XCTAssertEqual(early.end, journey.legs[0].stops[1].arrival)
         XCTAssertEqual(try XCTUnwrap(early.distance), stops[0].distance, accuracy: 0.5)
         XCTAssertEqual(early.distanceByMode?["bus"] ?? 0, stops[0].distance, accuracy: 0.5)
-        XCTAssertEqual(early.arrivalDelay, 60, "1 min de retard à Hôpital")
+        XCTAssertEqual(early.arrivalDelay, 60, "1 min de retard à Les Tilleuls")
 
         // Retour à la descente prévue : tout revient.
         let back = early.alighting(atStop: 2)
-        XCTAssertEqual(back.destination, "Gare de Dourdan")
+        XCTAssertEqual(back.destination, "Gare Routière")
         XCTAssertNil(back.alightedAt)
         XCTAssertEqual(try XCTUnwrap(back.distance), full, accuracy: 0.5)
 
-        let elsewhere = record.alighting(named: "  Massy - Palaiseau ")
-        XCTAssertEqual(elsewhere.destination, "Massy - Palaiseau")
-        XCTAssertEqual(record.alighting(named: "   ").destination, "Gare de Dourdan", "rien d'écrit : rien ne change")
+        let elsewhere = record.alighting(named: "  Valfleury - Bellerive ")
+        XCTAssertEqual(elsewhere.destination, "Valfleury - Bellerive")
+        XCTAssertEqual(record.alighting(named: "   ").destination, "Gare Routière", "rien d'écrit : rien ne change")
         XCTAssertEqual(record.alighting(atStop: 9), record, "arrêt inconnu : rien ne change")
     }
 
     /// La gare où commence le trajet suivant, peu après, est sans doute celle où l'on est descendu.
     func testLikelyExitIsWhereTheNextTripStarts() throws {
-        let journey = dourdanJourney()
+        let journey = busThenCoachJourney()
         let bus = try XCTUnwrap(TripRecord.make(from: journey, endedAt: journey.legs[0].arrival))
-        let old = TripRecord(id: "ancien", start: bus.start, end: bus.end, origin: "Rue de Châteaudun", destination: "Montmartre",
+        let old = TripRecord(id: "ancien", start: bus.start, end: bus.end, origin: "Mairie", destination: "Les Hauts",
                              lines: bus.lines, source: .guidance)
-        let entry = Expenses.trips(from: [NavigoValidation(date: bus.end.addingTimeInterval(17 * 60), station: "Gare de Dourdan")], besides: [])
-        let next = Expenses.trips(from: [NavigoValidation(date: bus.end.addingTimeInterval(51 * 60), station: "Massy - Palaiseau")], besides: [])
+        let entry = Expenses.trips(from: [NavigoValidation(date: bus.end.addingTimeInterval(17 * 60), station: "Gare Routière")], besides: [])
+        let next = Expenses.trips(from: [NavigoValidation(date: bus.end.addingTimeInterval(51 * 60), station: "Valfleury - Bellerive")], besides: [])
         let all = [old] + entry + next
         let exit = try XCTUnwrap(old.likelyExit(among: all))
-        XCTAssertEqual(exit.name, "Gare de Dourdan")
+        XCTAssertEqual(exit.name, "Gare Routière")
         XCTAssertEqual(exit.at, bus.end.addingTimeInterval(17 * 60))
-        // La validation de Dourdan : sortie sans doute à Massy - Palaiseau, au portique suivant.
-        XCTAssertEqual(entry.first?.likelyExit(among: all)?.name, "Massy - Palaiseau")
+        // La validation de la gare routière : sortie sans doute à Valfleury - Bellerive, au portique suivant.
+        XCTAssertEqual(entry.first?.likelyExit(among: all)?.name, "Valfleury - Bellerive")
         // Rien de proche après le dernier ; rien non plus si le suivant repart d'où l'on vient.
         XCTAssertNil(next.first?.likelyExit(among: all))
-        XCTAssertNil(bus.likelyExit(among: [bus] + entry), "déjà arrivé à la Gare de Dourdan")
+        XCTAssertNil(bus.likelyExit(among: [bus] + entry), "déjà arrivé à la Gare Routière")
         XCTAssertNil(old.likelyExit(among: all, within: 10 * 60), "trop tard pour être lié")
     }
 
     /// Une validation ne dit que l'entrée : la sortie que donne le voyageur devient l'arrivée du trajet.
     func testValidationExitBecomesTheDestination() {
-        var validation = NavigoValidation(date: day(7, 14), station: "Gare de Dourdan")
+        var validation = NavigoValidation(date: day(7, 14), station: "Gare Routière")
         XCTAssertEqual(Expenses.trips(from: [validation], besides: []).first?.destination, "")
-        validation.exit = "Massy - Palaiseau"
-        XCTAssertEqual(Expenses.trips(from: [validation], besides: []).first?.destination, "Massy - Palaiseau")
+        validation.exit = "Valfleury - Bellerive"
+        XCTAssertEqual(Expenses.trips(from: [validation], besides: []).first?.destination, "Valfleury - Bellerive")
     }
 
     /// Une validation pendant un trajet guidé ne compte pas deux fois ; seule, elle devient un trajet.
@@ -196,10 +196,10 @@ final class TripHistoryTests: XCTestCase {
         LineInfo(id: "l\(code)", code: code, mode: mode, modeName: mode.rawValue, colorHex: "000000", textColorHex: "FFFFFF", direction: "")
     }
 
-    /// Le trajet du 07/12 : car 9103 de la Gare de Dourdan à Massy - Palaiseau, RER B jusqu'à la Gare du Nord, métro 2
-    /// de La Chapelle à Anvers, puis le funiculaire (pas pris : le voyageur s'est arrêté à Anvers) vers la rue du
-    /// Mont-Cenis. Départ du car à 14:55, funiculaire prévu à 16:19.
-    private func montmartreJourney() -> Journey {
+    /// Une sortie : car jusqu'au pôle d'échanges, RER B jusqu'à la gare centrale, métro 2, puis le funiculaire (pas
+    /// pris : le voyageur s'est arrêté à la station du métro) vers une adresse. Départ du car à 14:55, funiculaire
+    /// prévu à 16:19.
+    private func dayOutJourney() -> Journey {
         func stop(_ id: String, _ name: String, _ lat: Double, _ lon: Double, _ minutes: Double) -> StopTime {
             StopTime(id: id, name: name, coordinate: Coordinate(latitude: lat, longitude: lon), arrival: at(minutes), departure: at(minutes),
                      baseDeparture: at(minutes), baseArrival: at(minutes))
@@ -211,104 +211,104 @@ final class TripHistoryTests: XCTestCase {
         func walk(_ id: String, _ from: Double, _ to: Double, toward place: Place? = nil) -> Leg {
             Leg(id: id, kind: .walk, departure: at(from), arrival: at(to), from: nil, to: place)
         }
-        let address = Place(id: "adresse", name: "11 B Rue du Mont Cenis", kind: .address, coordinate: Coordinate(latitude: 48.8872, longitude: 2.3410))
+        let address = Place(id: "adresse", name: "3 Rue des Lilas", kind: .address, coordinate: Coordinate(latitude: 48.8872, longitude: 3.2410))
         let legs = [
-            ride("9103", makeLine("9103", .bus), [stop("a", "Gare de Dourdan", 48.5296, 2.0168, 55),
-                                                  stop("b", "Gare Autoroutière", 48.6190, 2.1350, 68),
-                                                  stop("c", "Gare de Massy - Palaiseau", 48.7253, 2.2593, 80)]),
+            ride("12", makeLine("12", .bus), [stop("a", "Gare Routière", 48.5296, 2.9168, 55),
+                                                  stop("b", "Gare Autoroutière", 48.6190, 3.0350, 68),
+                                                  stop("c", "Gare de Valfleury - Bellerive", 48.7253, 3.1593, 80)]),
             walk("w1", 80, 85),
-            ride("B", makeLine("B", .rer), [stop("d", "Massy - Palaiseau", 48.7258, 2.2620, 90), stop("e", "Antony", 48.7548, 2.3010, 96),
-                                            stop("f", "Gare du Nord", 48.8809, 2.3553, 122)]),
+            ride("B", makeLine("B", .rer), [stop("d", "Valfleury - Bellerive", 48.7258, 3.1620, 90), stop("e", "Les Prés", 48.7548, 3.2010, 96),
+                                            stop("f", "Gare du Centre", 48.8809, 3.2553, 122)]),
             walk("w2", 122, 128),
-            ride("2", makeLine("2", .metro), [stop("g", "La Chapelle", 48.8844, 2.3600, 132), stop("h", "Barbès - Rochechouart", 48.8837, 2.3497, 134),
-                                              stop("i", "Anvers", 48.8829, 2.3441, 136)]),
+            ride("2", makeLine("2", .metro), [stop("g", "La Fontaine", 48.8844, 3.2600, 132), stop("h", "Fontenelle - Rochebrune", 48.8837, 3.2497, 134),
+                                              stop("i", "Les Ormes", 48.8829, 3.2441, 136)]),
             walk("w3", 136, 139),
-            ride("FUN", makeLine("FUN", .cable), [stop("j", "Funiculaire Gare basse", 48.8835, 2.3431, 139),
-                                                  stop("k", "Funiculaire Gare haute", 48.8858, 2.3430, 141)]),
+            ride("FUN", makeLine("FUN", .cable), [stop("j", "Funiculaire Gare basse", 48.8835, 3.2431, 139),
+                                                  stop("k", "Funiculaire Gare haute", 48.8858, 3.2430, 141)]),
             walk("w4", 141, 147, toward: address),
         ]
-        return Journey(id: "montmartre", departure: at(55), arrival: at(147), transfers: 3, walkingDuration: 0, fareCents: nil, status: nil, legs: legs)
+        return Journey(id: "sortie", departure: at(55), arrival: at(147), transfers: 3, walkingDuration: 0, fareCents: nil, status: nil, legs: legs)
     }
 
     /// Le guidage arrêté à 16:25, après l'heure du funiculaire : seules les lignes validées au portique sont gardées, une
     /// par passage. Le funiculaire, sans validation, n'est plus inventé (même si le GPS a cru y voir le voyageur, qui
     /// montait l'escalier d'à côté).
     func testFunicularNeverTakenIsNotInvented() throws {
-        let journey = montmartreJourney()
-        let passes = RidePasses(entries: ["9103": at(51), "B": at(85), "2": at(130)])
-        let records = TripRecord.records(from: journey, endedAt: at(145), passes: passes, boarded: ["9103", "B", "FUN"])
-        XCTAssertEqual(records.map { $0.lines.map(\.code) }, [["9103"], ["B"], ["2"]])
-        XCTAssertEqual(records.map(\.origin), ["Gare de Dourdan", "Massy - Palaiseau", "La Chapelle"])
-        XCTAssertEqual(records.map(\.destination), ["Gare de Massy - Palaiseau", "Gare du Nord", "Anvers"])
+        let journey = dayOutJourney()
+        let passes = RidePasses(entries: ["12": at(51), "B": at(85), "2": at(130)])
+        let records = TripRecord.records(from: journey, endedAt: at(145), passes: passes, boarded: ["12", "B", "FUN"])
+        XCTAssertEqual(records.map { $0.lines.map(\.code) }, [["12"], ["B"], ["2"]])
+        XCTAssertEqual(records.map(\.origin), ["Gare Routière", "Valfleury - Bellerive", "La Fontaine"])
+        XCTAssertEqual(records.map(\.destination), ["Gare de Valfleury - Bellerive", "Gare du Centre", "Les Ormes"])
         XCTAssertEqual(records.map(\.start), [at(51), at(85), at(130)], "l'heure du passage au portique")
         XCTAssertEqual(records.map(\.end), [at(80), at(122), at(136)])
         XCTAssertEqual(records.map { $0.validations ?? [] }, [[at(51)], [at(85)], [at(130)]])
         XCTAssertEqual(Set(records.map(\.id)).count, 3)
-        XCTAssertTrue(records.allSatisfy { $0.journey == "montmartre" && $0.source == .guidance })
-        XCTAssertEqual(records.last?.stops?.map(\.name), ["Barbès - Rochechouart", "Anvers"], "les arrêts du métro 2, pas du funiculaire")
+        XCTAssertTrue(records.allSatisfy { $0.journey == "sortie" && $0.source == .guidance })
+        XCTAssertEqual(records.last?.stops?.map(\.name), ["Fontenelle - Rochebrune", "Les Ormes"], "les arrêts du métro 2, pas du funiculaire")
         XCTAssertFalse(records.contains { $0.lines.contains { $0.mode == .cable } })
     }
 
     /// Sans validation (automatisation pas installée) : seulement les lignes où la montée a été constatée.
     func testWithoutValidationsOnlyConfirmedBoardingsCount() throws {
-        let journey = montmartreJourney()
+        let journey = dayOutJourney()
         XCTAssertEqual(TripRecord.records(from: journey, endedAt: at(145), passes: RidePasses(), boarded: []), [], "rien de prouvé")
-        let bus = try XCTUnwrap(TripRecord.records(from: journey, endedAt: at(145), passes: RidePasses(), boarded: ["9103"]).first)
-        XCTAssertEqual(bus.lines.map(\.code), ["9103"])
-        XCTAssertEqual(bus.destination, "Gare de Massy - Palaiseau")
+        let bus = try XCTUnwrap(TripRecord.records(from: journey, endedAt: at(145), passes: RidePasses(), boarded: ["12"]).first)
+        XCTAssertEqual(bus.lines.map(\.code), ["12"])
+        XCTAssertEqual(bus.destination, "Gare de Valfleury - Bellerive")
         XCTAssertEqual(bus.validations, [], "aucun passage")
-        let upToAnvers = TripRecord.records(from: journey, endedAt: at(150), passes: RidePasses(), boarded: ["9103", "B", "2"])
-        XCTAssertEqual(upToAnvers.map { $0.lines.map(\.code) }, [["9103", "B", "2"]])
-        XCTAssertEqual(upToAnvers.first?.destination, "Anvers", "pas l'adresse : le funiculaire n'a pas été pris")
-        let whole = TripRecord.records(from: journey, endedAt: at(150), passes: RidePasses(), boarded: ["9103", "B", "2", "FUN"])
-        XCTAssertEqual(whole.first?.destination, "11 B Rue du Mont Cenis")
+        let upToTheStation = TripRecord.records(from: journey, endedAt: at(150), passes: RidePasses(), boarded: ["12", "B", "2"])
+        XCTAssertEqual(upToTheStation.map { $0.lines.map(\.code) }, [["12", "B", "2"]])
+        XCTAssertEqual(upToTheStation.first?.destination, "Les Ormes", "pas l'adresse : le funiculaire n'a pas été pris")
+        let whole = TripRecord.records(from: journey, endedAt: at(150), passes: RidePasses(), boarded: ["12", "B", "2", "FUN"])
+        XCTAssertEqual(whole.first?.destination, "3 Rue des Lilas")
     }
 
     /// Avec des validations : un bus sans validation n'a pas été pris ; un métro pris sans repasser de portique, juste
     /// après le RER validé, est une correspondance du même passage.
     func testRailCorrespondenceWithoutGateFollowsItsValidation() {
-        let journey = montmartreJourney()
-        let records = TripRecord.records(from: journey, endedAt: at(140), passes: RidePasses(entries: ["B": at(85)]), boarded: ["9103", "B", "2"])
+        let journey = dayOutJourney()
+        let records = TripRecord.records(from: journey, endedAt: at(140), passes: RidePasses(entries: ["B": at(85)]), boarded: ["12", "B", "2"])
         XCTAssertEqual(records.map { $0.lines.map(\.code) }, [["B", "2"]])
-        XCTAssertEqual(records.first?.origin, "Massy - Palaiseau")
-        XCTAssertEqual(records.first?.destination, "Anvers")
+        XCTAssertEqual(records.first?.origin, "Valfleury - Bellerive")
+        XCTAssertEqual(records.first?.destination, "Les Ormes")
     }
 
     /// Les validations enregistrées pendant le trajet, que le guidage n'a pas vues en direct, retrouvent leur section :
     /// à sa gare (position ou nom), peu avant son départ. Une validation ailleurs n'ouvre rien.
     func testStoredValidationsAreMatchedToTheirLegs() {
-        let journey = montmartreJourney()
-        let dourdan = NavigoValidation(date: at(51), coordinate: Coordinate(latitude: 48.5299, longitude: 2.0172), accuracy: 30)
-        let massy = NavigoValidation(date: at(85), station: "Massy-Palaiseau")
-        let chapelle = NavigoValidation(date: at(130), coordinate: Coordinate(latitude: 48.8846, longitude: 2.3597), accuracy: 50)
-        let elsewhere = NavigoValidation(date: at(139), coordinate: Coordinate(latitude: 48.8584, longitude: 2.3470), accuracy: 20)
-        let passes = RidePasses().completed(with: [elsewhere, chapelle, massy, dourdan], in: journey, until: at(145))
-        XCTAssertEqual(passes.entries, ["9103": at(51), "B": at(85), "2": at(130)])
-        XCTAssertTrue(StationName.same("Gare de Massy - Palaiseau", "Massy-Palaiseau"))
-        XCTAssertFalse(StationName.same("La Chapelle", "Gare du Nord"))
+        let journey = dayOutJourney()
+        let routiere = NavigoValidation(date: at(51), coordinate: Coordinate(latitude: 48.5299, longitude: 2.9172), accuracy: 30)
+        let pole = NavigoValidation(date: at(85), station: "Valfleury-Bellerive")
+        let fontaine = NavigoValidation(date: at(130), coordinate: Coordinate(latitude: 48.8846, longitude: 3.2597), accuracy: 50)
+        let elsewhere = NavigoValidation(date: at(139), coordinate: Coordinate(latitude: 48.8584, longitude: 3.2470), accuracy: 20)
+        let passes = RidePasses().completed(with: [elsewhere, fontaine, pole, routiere], in: journey, until: at(145))
+        XCTAssertEqual(passes.entries, ["12": at(51), "B": at(85), "2": at(130)])
+        XCTAssertTrue(StationName.same("Gare de Valfleury - Bellerive", "Valfleury-Bellerive"))
+        XCTAssertFalse(StationName.same("La Fontaine", "Gare du Centre"))
     }
 
-    /// L'ancien trajet guidé du 07/12 (enregistré avec le funiculaire) laisse la place à ses trois passages, chacun avec
+    /// Un ancien trajet guidé (enregistré avec le funiculaire) laisse la place à ses trois passages, chacun avec
     /// sa ligne ; un ancien trajet que ses passages justifient reste. Avec Liberté+, car, RER et métro font une seule
     /// course, au prix du RER.
     func testOldGuidedTripWithAnUnbackedLineMakesWayForItsPasses() throws {
-        let old = TripRecord(id: "ancien", start: at(55), end: at(145), origin: "Gare de Dourdan", destination: "11 B Rue du Mont Cenis",
-                             lines: [makeLine("9103", .bus), makeLine("B", .rer), makeLine("2", .metro), makeLine("FUN", .cable)], source: .guidance)
-        let bus = TripRecord(id: "bus", start: at(-30), end: at(-26), origin: "Rue de Châteaudun", destination: "Gare de Dourdan",
-                             lines: [makeLine("4451", .bus)], source: .guidance)
-        var dourdan = NavigoValidation(date: at(51), station: "Gare de Dourdan")
-        dourdan.exit = "Massy - Palaiseau"
-        var massy = NavigoValidation(date: at(85), station: "Massy - Palaiseau")
-        massy.exit = "Gare Du Nord"
-        var chapelle = NavigoValidation(date: at(130), station: "La Chapelle")
-        chapelle.exit = "Anvers"
+        let old = TripRecord(id: "ancien", start: at(55), end: at(145), origin: "Gare Routière", destination: "3 Rue des Lilas",
+                             lines: [makeLine("12", .bus), makeLine("B", .rer), makeLine("2", .metro), makeLine("FUN", .cable)], source: .guidance)
+        let bus = TripRecord(id: "bus", start: at(-30), end: at(-26), origin: "Mairie", destination: "Gare Routière",
+                             lines: [makeLine("27", .bus)], source: .guidance)
+        var routiere = NavigoValidation(date: at(51), station: "Gare Routière")
+        routiere.exit = "Valfleury - Bellerive"
+        var pole = NavigoValidation(date: at(85), station: "Valfleury - Bellerive")
+        pole.exit = "Gare Du Centre"
+        var fontaine = NavigoValidation(date: at(130), station: "La Fontaine")
+        fontaine.exit = "Les Ormes"
         let inBus = NavigoValidation(date: at(-31), merchant: "Bus")
-        let migrated = TripTimeline.migrate(trips: [old, bus], validations: [dourdan, massy, chapelle, inBus])
+        let migrated = TripTimeline.migrate(trips: [old, bus], validations: [routiere, pole, fontaine, inBus])
         XCTAssertEqual(migrated.trips.map(\.id), ["bus"])
         XCTAssertEqual(migrated.trips.first?.validations, [at(-31)])
         let rows = Expenses.trips(from: migrated.validations, besides: migrated.trips)
-        XCTAssertEqual(rows.map { $0.lines.map(\.code) }, [["9103"], ["B"], ["2"]])
-        XCTAssertEqual(rows.map(\.destination), ["Massy - Palaiseau", "Gare Du Nord", "Anvers"])
+        XCTAssertEqual(rows.map { $0.lines.map(\.code) }, [["12"], ["B"], ["2"]])
+        XCTAssertEqual(rows.map(\.destination), ["Valfleury - Bellerive", "Gare Du Centre", "Les Ormes"])
         XCTAssertTrue(rows.allSatisfy { $0.journey == "ancien" })
         // Plus rien à faire au deuxième passage.
         XCTAssertEqual(TripTimeline.migrate(trips: migrated.trips, validations: migrated.validations), migrated)
@@ -320,7 +320,7 @@ final class TripHistoryTests: XCTestCase {
         XCTAssertEqual(prices[rows[1].id]?.isConnection, true)
         XCTAssertEqual(prices[rows[2].id]?.isFree, true, "RER puis métro : correspondance")
         let month = Expenses.month(day(7), trips: all, pass: .libertePlus, reduced: false)
-        XCTAssertEqual(month.trips, 2, "le bus 4451, puis car + RER + métro")
+        XCTAssertEqual(month.trips, 2, "le bus 27, puis car + RER + métro")
         XCTAssertEqual(month.spent, 1.64 + 2.04, accuracy: 0.001)
         let tickets = Expenses.month(day(7), trips: rows, pass: .tickets, reduced: false)
         XCTAssertEqual(tickets.spent, 2.05 + 2.55, accuracy: 0.001, "avec des tickets : un bus-tram et un métro-train-RER")
@@ -338,17 +338,17 @@ final class TripHistoryTests: XCTestCase {
 
     /// Le guidage réenregistre un trajet en route : l'arrivée choisie par le voyageur reste.
     func testTravellersExitSurvivesRecordingAgain() throws {
-        let journey = montmartreJourney()
+        let journey = dayOutJourney()
         let passes = RidePasses(entries: ["2": at(130)])
         let first = try XCTUnwrap(TripRecord.records(from: journey, endedAt: at(133), passes: passes, boarded: []).first)
-        XCTAssertEqual(first.destination, "Anvers", "en route : l'arrêt prévu")
-        let chosen = first.choosingExit("Barbès - Rochechouart")
+        XCTAssertEqual(first.destination, "Les Ormes", "en route : l'arrêt prévu")
+        let chosen = first.choosingExit("Fontenelle - Rochebrune")
         XCTAssertEqual(chosen.alightedAt, 0)
         XCTAssertEqual(chosen.exitChosen, true)
         let again = try XCTUnwrap(TripRecord.records(from: journey, endedAt: at(150), passes: passes, boarded: []).first)
         XCTAssertEqual(again.id, first.id)
-        XCTAssertEqual(again.keepingExit(of: chosen).destination, "Barbès - Rochechouart")
-        XCTAssertEqual(again.keepingExit(of: first).destination, "Anvers", "rien de choisi : l'arrêt prévu")
+        XCTAssertEqual(again.keepingExit(of: chosen).destination, "Fontenelle - Rochebrune")
+        XCTAssertEqual(again.keepingExit(of: first).destination, "Les Ormes", "rien de choisi : l'arrêt prévu")
     }
 }
 
