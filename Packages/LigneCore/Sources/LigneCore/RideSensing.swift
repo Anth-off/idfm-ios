@@ -438,6 +438,27 @@ public enum Alighting {
             && PolylineMath.distance(from: position, to: track) >= 120
     }
 
+    /// Passe validé alors qu'on croit être dans ce bus ou ce tram : est-ce la sortie (descendu, entrée de la ligne
+    /// suivante) ? On ne valide jamais en descendant d'un bus : il faut que le GPS montre qu'on n'y est plus, à pied ou
+    /// arrêté près de l'arrêt de descente ou de la montée suivante. Sans GPS, tout près de l'arrivée seulement : le
+    /// dernier arrêt à venir, ou moins de 2 min.
+    ///
+    /// Bus de 3 arrêts : « les deux derniers arrêts » couvraient tout le trajet, et la validation en montant (à un autre
+    /// arrêt que prévu) passait pour la montée dans le bus suivant, à 2,5 km de son arrêt.
+    public static func validationLeavesRide(leg: Leg, next: Leg?, position: Coordinate?, accuracy: Double?, speed: Double?,
+                                            stopsRemaining: Int?, now: Date) -> Bool {
+        if let position, let accuracy, accuracy >= 0, accuracy <= 65 {
+            // À la vitesse d'un véhicule : on y est encore.
+            if (speed ?? 0) >= 3 { return false }
+            let mode = leg.line?.mode ?? .bus
+            if let stop = leg.alightingStop?.coordinate, position.distance(to: stop) <= mode.atStopTolerance + 200 { return true }
+            if let next, let boarding = next.boardingStop?.coordinate,
+               position.distance(to: boarding) <= (next.line?.mode ?? .bus).atStopTolerance + 150 { return true }
+            return false
+        }
+        return (stopsRemaining ?? 99) <= 1 || leg.arrival.timeIntervalSince(now) < 120
+    }
+
     /// En surface (métro aérien, RER en banlieue), le GPS voit la rame encore lancée
     /// avant l'arrêt de descente : elle n'y sera pas avant l'heure renvoyée (vitesse actuelle, puis freinage).
     /// `nil` si elle est à quai ou presque, trop lente, loin de la ligne, ou si le GPS est imprécis.

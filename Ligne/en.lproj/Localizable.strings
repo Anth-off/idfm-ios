@@ -825,3 +825,4 @@
 "Passe validé : vous êtes dans le %@." = "Pass validated: you're on the %@.";
 "Quai" = "Platform";
 "Passe validé : vous êtes sorti de la gare." = "Pass validated: you've left the station.";
+"Toujours dans le %@ : guidage jusqu'à %@." = "Still on the %@: guiding you to %@.";

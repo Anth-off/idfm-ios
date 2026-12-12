@@ -181,6 +181,12 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var journalStateAt = Date.distantPast
     @ObservationIgnored private var needsSync = false
     @ObservationIgnored private var alightedLegs: Set<String> = []
+    /// Sections dont on a rejoint la correspondance (GPS près de l'arrêt de descente ou de la montée suivante) : on ne
+    /// les rouvre plus.
+    @ObservationIgnored private var transferReached: Set<String> = []
+    /// Section crue finie où le GPS nous voit encore rouler : première observation (il en faut deux), reprises faites.
+    @ObservationIgnored private var resumeSeen: (legID: String, at: Date)?
+    @ObservationIgnored private var resumedCount: [String: Int] = [:]
     /// Sections dont la rame a déjà été retrouvée dans le temps réel (preuve que la correspondance marche).
     @ObservationIgnored private var realtimeTracked: Set<String> = []
     @ObservationIgnored private var missedSuggestedFor: String?
@@ -560,6 +566,7 @@ final class GuidanceSession: Identifiable {
         processStationFix()
         processDoors()
         holdArrivalOnGPS()
+        resumeRideOnGPS()
         holdArrivalOnSensors()
         shareRidePosition()
         if !isDemo { journal() }
@@ -906,6 +913,26 @@ final class GuidanceSession: Identifiable {
                 }
                 return
             }
+            // Bus, tram : loin de l'arrêt de descente d'après le GPS (ou en roulant), la validation s'est faite à bord.
+            // C'est la montée si on ne l'avait pas vue (monté à un autre arrêt que prévu, validé bus reparti), jamais
+            // la descente suivie de la montée dans le bus d'après.
+            if leg.line?.mode.sharesTheRoad == true {
+                let next = journey.legs[(index + 1)...].first(where: { $0.kind == .transit })
+                let fix = gpsFix
+                let leaves = Alighting.validationLeavesRide(leg: leg, next: next, position: fix?.coordinate, accuracy: fix?.accuracy,
+                                                            speed: location.hasGPSSpeed ? location.speed : nil,
+                                                            stopsRemaining: progress.stopsRemaining, now: now)
+                if !leaves {
+                    if !isAboard(leg), leg.line?.mode == .bus {
+                        boardOnValidation(legIndex: index, at: at)
+                    } else {
+                        TripJournal.shared.log("validation à bord, loin de l'arrêt de descente : pas une descente")
+                        if validatedAt[leg.id] == nil { validatedAt[leg.id] = at }
+                        recordTrip()
+                    }
+                    return
+                }
+            }
             // En fin de section : validation de sortie (RER hors de Paris) ou de correspondance.
             guard isNearEndOfRide else { return }
             alight(legIndex: index, at: at.addingTimeInterval(-30))
@@ -934,6 +961,13 @@ final class GuidanceSession: Identifiable {
                 TripHistory.shared.markExit(validationAt: at, station: leg.alightingStop?.name)
                 showBriefly(String(localized: "Passe validé : vous êtes descendu."))
             }
+            recordTrip()
+        } else if progress.phase != .arrived, let resumed = resumeRideOnGPS(validated: true) {
+            // Encore dans le bus d'avant (GPS : à sa vitesse, sur sa ligne) : la validation s'est faite à bord, pas à
+            // l'arrêt suivant.
+            let leg = journey.legs[resumed]
+            if validatedAt[leg.id] == nil { validatedAt[leg.id] = at }
+            TripJournal.shared.log("validation à bord de la section \(resumed) reprise")
             recordTrip()
         } else if progress.phase != .arrived, let leg = upcomingTransit {
             // Descendu du RER ou du train, en correspondance : la première validation est la sortie de la gare (hors de
@@ -1052,6 +1086,84 @@ final class GuidanceSession: Identifiable {
         }
         guard speed < 3, !motion.isWalking() else { return nil }
         return Alighting.stillBefore(leg: leg, position: fix.coordinate, accuracy: fix.accuracy, now: now)
+    }
+
+    /// La section d'avant (bus, tram, train) qu'on croyait finie, alors que le GPS montre qu'on y est encore : à la vitesse
+    /// d'un véhicule, sur sa ligne, dans son sens, nettement avant l'arrêt de descente, sans être passé par la
+    /// correspondance. Elle reprend jusqu'à cet arrêt. Validation dans le bus prise pour la montée dans le suivant, bus
+    /// très en retard fini par l'horaire : l'app envoyait à pied vers un arrêt à 2,5 km, en plein trajet dans le bus.
+    /// Renvoie la section reprise.
+    @discardableResult
+    private func resumeRideOnGPS(validated: Bool = false) -> Int? {
+        guard let found = previousRideStillAboard() else { return nil }
+        let index = found.index, eta = found.eta
+        let leg = journey.legs[index]
+        // Deux observations à 8 s d'écart au moins (une vitesse isolée peut tromper), sauf passe validé à bord.
+        if !validated {
+            guard let seen = resumeSeen, seen.legID == leg.id, Date().timeIntervalSince(seen.at) <= 30 else {
+                resumeSeen = (leg.id, Date())
+                return nil
+            }
+            guard Date().timeIntervalSince(seen.at) >= 8 else { return nil }
+        }
+        resumeSeen = nil
+        resumedCount[leg.id, default: 0] += 1
+        alightedLegs.remove(leg.id)
+        boardedLegs.insert(leg.id)
+        if let next = journey.legs[(index + 1)...].first(where: { $0.kind == .transit }) {
+            // La montée dans la ligne suivante venait de la même erreur : la correspondance n'a pas été rejointe.
+            boardedLegs.remove(next.id)
+            missedHandled.remove(next.id)
+            if let entry = validatedAt.removeValue(forKey: next.id), validatedAt[leg.id] == nil { validatedAt[leg.id] = entry }
+            if onBoardLegID == next.id { onBoardLegID = leg.id }
+        }
+        let speed = Int(((location.speed ?? 0) * 3.6).rounded())
+        TripJournal.shared.log("GPS : encore dans la section \(index) (\(speed) km/h sur sa ligne), reprise jusqu'à l'arrivée au plus tôt \(TripJournal.time(eta))")
+        journey = journey.arrived(legIndex: index, stopIndex: leg.stops.count - 1, at: eta)
+        update()
+        if let line = leg.line, let stop = leg.alightingStop {
+            showBriefly(String(localized: "Toujours dans le \(line.displayName) : guidage jusqu'à \(LigneFormat.shortName(stop.name))."))
+        }
+        needsSync = true
+        recordTrip()
+        return index
+    }
+
+    /// La dernière section en transport finie (par l'horaire, une descente ou une validation crue telles), si le GPS
+    /// montre qu'on y roule encore et qu'on n'est pas passé par sa correspondance, avec l'arrivée au plus tôt.
+    private func previousRideStillAboard() -> (index: Int, eta: Date)? {
+        guard !isDemo, location.hasGPSSpeed, let fix = gpsFix, progress.phase != .riding, progress.phase != .arrived,
+              let index = journey.legs.lastIndex(where: { $0.kind == .transit && $0.arrival <= now }) else { return nil }
+        let leg = journey.legs[index]
+        noteTransferReached(legIndex: index, fix: fix)
+        guard !transferReached.contains(leg.id), now.timeIntervalSince(leg.arrival) < 30 * 60,
+              (resumedCount[leg.id] ?? 0) < 3,
+              let eta = OnBoard.stillAboard(leg: leg, position: fix.coordinate, accuracy: fix.accuracy,
+                                            course: location.course, speed: location.speed, now: now) else { return nil }
+        // En train ou en métro, la correspondance se fait souvent sous terre, hors de vue du GPS : si la position
+        // convient aussi à la ligne suivante, c'est plutôt elle. Un bus, lui, ne se prend qu'à son arrêt, en surface.
+        if leg.line?.mode.sharesTheRoad != true,
+           let match = OnBoard.detect(in: journey, at: fix.coordinate, course: location.course, speed: location.speed, now: now,
+                                      fromLeg: index + 1, maxDistance: max(80, fix.accuracy + 30)), match.legIndex > index {
+            return nil
+        }
+        return (index, eta)
+    }
+
+    /// Passé par la correspondance de la section `legIndex` (près de son arrêt de descente, ou de la montée suivante) :
+    /// cette section ne se rouvre plus, même si l'on roule ensuite sur sa ligne (bus suivant sur la même route).
+    private func noteTransferReached(legIndex index: Int, fix: (coordinate: Coordinate, accuracy: Double)) {
+        let leg = journey.legs[index]
+        guard !transferReached.contains(leg.id), fix.accuracy <= 65 else { return }
+        let next = journey.legs[(index + 1)...].first(where: { $0.kind == .transit })
+        let points: [(Coordinate?, TransitMode)] = [
+            (leg.alightingStop?.coordinate, leg.line?.mode ?? .bus),
+            (next?.boardingStop?.coordinate, next?.line?.mode ?? .bus),
+        ]
+        let reached = points.contains { point, mode in
+            point.map { fix.coordinate.distance(to: $0) <= max(150, mode.atStopTolerance + 100) } ?? false
+        }
+        if reached { transferReached.insert(leg.id) }
     }
 
     /// La section en transport d'après a commencé : on y est monté, ou son heure de départ est passée.
@@ -1702,6 +1814,9 @@ final class GuidanceSession: Identifiable {
     private func detectOnBoard() async {
         guard Date().timeIntervalSince(onBoardCheckedAt) >= 10, let fix = gpsFix, fix.accuracy <= 65 else { return }
         onBoardCheckedAt = Date()
+        // Encore dans le bus d'avant, sa correspondance pas rejointe : pas déjà dans le suivant, même s'il emprunte la
+        // même route dans le même sens (boucles d'une gare routière). La section d'avant reprend (resumeRideOnGPS).
+        if let previous = previousRideStillAboard(), journey.legs[previous.index].line?.mode.sharesTheRoad == true { return }
         guard let match = OnBoard.detect(in: journey, at: fix.coordinate, course: location.course, speed: location.speed,
                                          now: now, fromLeg: progress.legIndex ?? 0,
                                          maxDistance: max(80, fix.accuracy + 30)) else { return }

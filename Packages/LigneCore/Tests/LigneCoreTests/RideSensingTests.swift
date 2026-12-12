@@ -1115,3 +1115,72 @@ final class BusLeftTests: XCTestCase {
                       "le suivant suivi en temps réel, le nôtre n'y est plus")
     }
 }
+
+/// Bus court (3 arrêts) suivi d'un autre bus : le passe validé dans le premier, loin de son arrêt de descente, n'est pas
+/// la montée dans le second ; et le GPS qui roule encore sur sa ligne le rouvre.
+final class StillAboardTests: XCTestCase {
+    private let base = Date(timeIntervalSince1970: 300_000)
+
+    /// Ligne vers l'est sur 2,4 km : Place du Marché → Mairie → Gare Routière, puis le bus 27 depuis la gare routière.
+    private func journey() -> Journey {
+        func stop(_ k: Int, _ name: String, _ lon: Double, _ minutes: Double) -> StopTime {
+            StopTime(id: "a\(k)", name: name, coordinate: Coordinate(latitude: 48.90, longitude: lon),
+                     arrival: base + minutes * 60, departure: base + minutes * 60)
+        }
+        let stops = [stop(0, "Place du Marché", 2.500, 0), stop(1, "Mairie", 2.516, 2), stop(2, "Gare Routière", 2.533, 5)]
+        let path = stride(from: 2.500, through: 2.533, by: 0.001).map { Coordinate(latitude: 48.90, longitude: $0) }
+        let first = LineInfo(id: nil, code: "14", mode: .bus, modeName: "Bus", colorHex: "E2001A", textColorHex: "FFFFFF", direction: "Gare Routière")
+        let bus = Leg(id: "bus14", kind: .transit, departure: base, arrival: base + 300, from: nil, to: nil, line: first, stops: stops, path: path)
+        let walk = Leg(id: "walk", kind: .transfer, departure: base + 300, arrival: base + 360, from: nil, to: nil)
+        let second = LineInfo(id: nil, code: "27", mode: .bus, modeName: "Bus", colorHex: "0064B0", textColorHex: "FFFFFF", direction: "Zone Nord")
+        let nextStops = [
+            StopTime(id: "b0", name: "Gare Routière", coordinate: Coordinate(latitude: 48.9004, longitude: 2.5334), arrival: base + 600, departure: base + 600),
+            StopTime(id: "b1", name: "Zone Nord", coordinate: Coordinate(latitude: 48.92, longitude: 2.54), arrival: base + 900, departure: base + 900),
+        ]
+        let next = Leg(id: "bus27", kind: .transit, departure: base + 600, arrival: base + 900, from: nil, to: nil, line: second, stops: nextStops)
+        return Journey(id: "j", departure: base, arrival: base + 900, transfers: 1, walkingDuration: 60, fareCents: nil, status: nil, legs: [bus, walk, next])
+    }
+
+    func testValidationOnBoardFarFromTheAlightingStopIsNotAnAlighting() throws {
+        let j = journey()
+        let bus = j.legs[0], next = j.legs[2]
+        // Dans le bus, 2 km avant la gare routière, à l'arrêt (feu rouge) ou en roulant : pas une descente.
+        let early = Coordinate(latitude: 48.90, longitude: 2.506)
+        XCTAssertFalse(Alighting.validationLeavesRide(leg: bus, next: next, position: early, accuracy: 8, speed: 0, stopsRemaining: 2, now: base + 60))
+        XCTAssertFalse(Alighting.validationLeavesRide(leg: bus, next: next, position: early, accuracy: 8, speed: 9, stopsRemaining: 2, now: base + 60))
+        // À pied à l'arrêt du bus suivant, ou à l'arrêt de descente : c'est bien la suite.
+        let atNext = Coordinate(latitude: 48.9005, longitude: 2.5333)
+        XCTAssertTrue(Alighting.validationLeavesRide(leg: bus, next: next, position: atNext, accuracy: 8, speed: 0.8, stopsRemaining: 1, now: base + 320))
+        // Sans GPS : seulement tout près de l'arrivée (le dernier arrêt à venir, ou moins de 2 min).
+        XCTAssertFalse(Alighting.validationLeavesRide(leg: bus, next: next, position: nil, accuracy: nil, speed: nil, stopsRemaining: 2, now: base + 30))
+        XCTAssertTrue(Alighting.validationLeavesRide(leg: bus, next: next, position: nil, accuracy: nil, speed: nil, stopsRemaining: 1, now: base + 200))
+    }
+
+    func testStillAboardOnTheLineBeforeTheAlightingStop() throws {
+        let bus = journey().legs[0]
+        let onTheWay = Coordinate(latitude: 48.9001, longitude: 2.510)
+        let eta = try XCTUnwrap(OnBoard.stillAboard(leg: bus, position: onTheWay, accuracy: 6, course: 90, speed: 12, now: base + 400))
+        // 1,7 km à 12 m/s : pas avant 2 min 20.
+        XCTAssertGreaterThan(eta.timeIntervalSince(base + 400), 130)
+        // À pied, sans cap, en sens inverse, loin de la ligne ou presque arrivé : rien à rouvrir.
+        XCTAssertNil(OnBoard.stillAboard(leg: bus, position: onTheWay, accuracy: 6, course: 90, speed: 1.4, now: base + 400))
+        XCTAssertNil(OnBoard.stillAboard(leg: bus, position: onTheWay, accuracy: 6, course: nil, speed: 12, now: base + 400))
+        XCTAssertNil(OnBoard.stillAboard(leg: bus, position: onTheWay, accuracy: 6, course: 270, speed: 12, now: base + 400))
+        XCTAssertNil(OnBoard.stillAboard(leg: bus, position: Coordinate(latitude: 48.905, longitude: 2.510), accuracy: 6, course: 90, speed: 12, now: base + 400))
+        XCTAssertNil(OnBoard.stillAboard(leg: bus, position: Coordinate(latitude: 48.90, longitude: 2.5322), accuracy: 6, course: 90, speed: 6, now: base + 400))
+    }
+
+    /// Rouvert à l'arrivée au plus tôt, le bus redevient la section en cours (et la correspondance reste après).
+    func testReopenedLegIsTheCurrentOneAgain() throws {
+        let j = journey()
+        let now = base + 400
+        XCTAssertNotEqual(TripTracker.progress(for: j, at: now, userLocation: nil, userAccuracy: nil).phase, .riding)
+        let onTheWay = Coordinate(latitude: 48.9001, longitude: 2.510)
+        let eta = try XCTUnwrap(OnBoard.stillAboard(leg: j.legs[0], position: onTheWay, accuracy: 6, course: 90, speed: 12, now: now))
+        let reopened = j.arrived(legIndex: 0, stopIndex: 2, at: eta)
+        let p = TripTracker.progress(for: reopened, at: now, userLocation: onTheWay, userAccuracy: 6)
+        XCTAssertEqual(p.phase, .riding)
+        XCTAssertEqual(p.legIndex, 0)
+        XCTAssertGreaterThanOrEqual(reopened.legs[1].departure, eta)
+    }
+}

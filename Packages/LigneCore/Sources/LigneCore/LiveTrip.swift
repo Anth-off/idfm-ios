@@ -743,6 +743,32 @@ extension OnBoard {
         }
     }
 
+    /// Encore dans le bus (ou la rame) d'une section qu'on croyait finie : à la vitesse d'un véhicule, sur sa ligne, dans
+    /// son sens, nettement avant l'arrêt de descente. Renvoie l'heure d'arrivée au plus tôt à cet arrêt, nil sinon (sans
+    /// cap ni vrai tracé, on ne conclut rien).
+    ///
+    /// Validation dans le bus prise pour la montée dans le bus suivant : l'app envoyait à pied vers un arrêt à 2,5 km,
+    /// en plein trajet dans le bus d'avant.
+    public static func stillAboard(leg: Leg, position: Coordinate, accuracy: Double, course: Double?, speed: Double?,
+                                   now: Date, minSpeed: Double = 5) -> Date? {
+        guard leg.kind == .transit, let speed, speed >= minSpeed, accuracy <= 65, let course, course >= 0,
+              let stop = leg.alightingStop?.coordinate else { return nil }
+        let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
+        guard track.count >= 2 else { return nil }
+        let cum = PolylineMath.cumulative(track)
+        guard let fit = PolylineMath.fit(position, onto: track, cumulative: cum), !fit.coarse,
+              fit.offset <= max(60, accuracy + 25) else { return nil }
+        // Près de l'arrêt de descente, c'est l'arrivée (ou un autre véhicule qui passe) : rien à rouvrir.
+        let margin = max(150, (leg.line?.mode ?? .bus).atStopTolerance + 100)
+        let remaining = PolylineMath.project(stop, onto: track, cumulative: cum) - fit.along
+        guard remaining > margin, position.distance(to: stop) > margin,
+              let behind = PolylineMath.point(on: track, cumulative: cum, at: fit.along - 40),
+              let ahead = PolylineMath.point(on: track, cumulative: cum, at: fit.along + 40),
+              angle(course, behind.bearing(to: ahead)) <= 50 else { return nil }
+        let a = max(0.5, (leg.line?.mode ?? .other).typicalAcceleration)
+        return now.addingTimeInterval(remaining / speed + speed / (2 * a))
+    }
+
     /// L'écart entre deux caps, de 0 à 180 degrés.
     static func angle(_ a: Double, _ b: Double) -> Double {
         abs((a - b + 540).truncatingRemainder(dividingBy: 360) - 180)
