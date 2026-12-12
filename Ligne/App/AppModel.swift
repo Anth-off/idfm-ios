@@ -67,6 +67,9 @@ final class AppModel {
     // Résultats
     private(set) var journeys: [Journey] = []
     private(set) var journeyLoad: LoadState = .idle
+    /// « Plus tard » en cours, et le départ de la dernière recherche (le même pour les solutions ajoutées).
+    private(set) var isLoadingMore = false
+    @ObservationIgnored private var lastSearchOrigin: Place?
     /// Pourquoi la dernière recherche a échoué (pas de réseau, aucun itinéraire, service en panne…), pour proposer
     /// la bonne solution ; nil si elle a abouti ou si l'échec vient d'un réglage (destination, position).
     private(set) var journeyError: TransitError?
@@ -343,13 +346,15 @@ final class AppModel {
             return
         }
         do {
+            // Recherche du voyageur : plus de solutions (d'autres lignes, d'autres arrêts), sans doublon.
             let request = JourneyRequest(from: from, to: destination, date: date, timeMode: timeMode, wheelchair: wheelchair,
-                                         avoidLines: avoidedLines.compactMap(\.id))
+                                         avoidLines: avoidedLines.compactMap(\.id), variety: true)
             // L'info trafic sert au plan B (« éviter cette ligne ») : relue si elle date.
             if Date().timeIntervalSince(trafficUpdated ?? .distantPast) > 600 { Task { await refreshTraffic() } }
             // Un lieu de Plans (commerce, centre commercial…) garde son nom jusqu'au guidage.
             let found = try await service.journeys(request).map { $0.naming(origin: from, destination: destination) }
             journeys = found
+            lastSearchOrigin = from
             selectedJourneyID = sortedJourneys.first?.id
             journeyLoad = .loaded
             remember(destination)
@@ -358,6 +363,28 @@ final class AppModel {
             journeyError = error as? TransitError ?? (error is URLError ? .network : nil)
             journeyLoad = .failed(error.localizedDescription)
         }
+    }
+
+    /// « Plus tard » (« Plus tôt » pour une arrivée) : la même recherche juste après le dernier départ proposé (avant la
+    /// première arrivée), ajoutée à la liste sans doublon.
+    func searchMore() async {
+        guard !isLoadingMore, journeyLoad == .loaded, let destination, let from = lastSearchOrigin ?? resolvedOrigin,
+              !journeys.isEmpty else { return }
+        let date: Date
+        if timeMode == .arrival {
+            guard let earliest = journeys.map(\.arrival).min() else { return }
+            date = earliest.addingTimeInterval(-60)
+        } else {
+            guard let latest = journeys.map(\.departure).max() else { return }
+            date = latest.addingTimeInterval(60)
+        }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        let request = JourneyRequest(from: from, to: destination, date: date, timeMode: timeMode, wheelchair: wheelchair,
+                                     avoidLines: avoidedLines.compactMap(\.id), variety: true)
+        guard let found = try? await service.journeys(request) else { return }
+        let named = found.map { $0.naming(origin: from, destination: destination) }
+        journeys = JourneyVariety.merge([journeys, named], limit: 48)
     }
 
     /// Le réseau revient : ce qui avait échoué faute de réseau repart tout seul.

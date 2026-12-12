@@ -275,6 +275,30 @@ final class PrimClientTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-Ligne-Token"), "jeton")
     }
 
+    /// Recherche du voyageur : 6 solutions, puis les mêmes sans la ligne principale de la meilleure (d'autres lignes),
+    /// fusionnées sans doublon. Les recalculs du guidage gardent une seule requête.
+    func testVarietyAsksForOtherLines() async throws {
+        let lock = NSLock()
+        var urls: [String] = []
+        StubURLProtocol.handler = { request in
+            lock.lock(); urls.append(request.url?.absoluteString.removingPercentEncoding ?? ""); lock.unlock()
+            return (200, try Fixture.data("journeys"))
+        }
+        let single = try await client().journeys(JourneyRequest(from: DemoService.oberkampf, to: DemoService.laDefense))
+        XCTAssertEqual(urls.count, 1)
+        XCTAssertTrue(urls[0].contains("count=4"))
+
+        urls = []
+        let many = try await client().journeys(JourneyRequest(from: DemoService.oberkampf, to: DemoService.laDefense, variety: true))
+        XCTAssertGreaterThanOrEqual(urls.count, 2)
+        XCTAssertEqual(urls.filter { $0.contains("count=6") }.count, 1)
+        let avoided = urls.filter { $0.contains("forbidden_uris[]=line:") }
+        XCTAssertEqual(avoided.count, urls.count - 1, "chaque recherche de plus écarte une ligne")
+        // Mêmes réponses (la fixture) : aucun doublon ajouté, identifiants uniques.
+        XCTAssertEqual(many.count, single.count)
+        XCTAssertEqual(Set(many.map(\.id)).count, many.count)
+    }
+
     func testDirectModeSendsPrimKey() async throws {
         var seen: URLRequest?
         StubURLProtocol.handler = { request in

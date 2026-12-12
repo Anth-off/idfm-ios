@@ -13,14 +13,19 @@ public struct JourneyRequest: Hashable, Sendable {
     public var wheelchair: Bool
     /// Plan B : lignes à éviter (identifiants Navitia « line:IDFM:C01384 »), interrompues ou perturbées.
     public var avoidLines: [String]
+    /// Recherche du voyageur : plus de solutions (d'autres lignes, d'autres arrêts), au prix de deux requêtes de plus.
+    /// Les recalculs du guidage s'en passent.
+    public var variety: Bool
 
-    public init(from: Place, to: Place, date: Date? = nil, timeMode: TimeMode = .departure, wheelchair: Bool = false, avoidLines: [String] = []) {
+    public init(from: Place, to: Place, date: Date? = nil, timeMode: TimeMode = .departure, wheelchair: Bool = false,
+                avoidLines: [String] = [], variety: Bool = false) {
         self.from = from
         self.to = to
         self.date = date
         self.timeMode = timeMode
         self.wheelchair = wheelchair
         self.avoidLines = avoidLines
+        self.variety = variety
     }
 }
 
@@ -108,17 +113,38 @@ public final class PrimClient: TransitService, @unchecked Sendable {
         return (response.places ?? []).map(NavitiaMapper.place)
     }
 
+    /// Les solutions de PRIM. Recherche du voyageur (`variety`) : 6 solutions, puis les mêmes sans la ligne principale de
+    /// la meilleure (deux recherches de plus, en parallèle), pour d'autres lignes et d'autres arrêts ; le tout sans doublon.
+    /// PRIM ne donnait que 4 solutions, souvent la même ligne à des heures différentes.
     public func journeys(_ request: JourneyRequest) async throws -> [Journey] {
+        let first = try await journeysOnce(request, count: request.variety ? 6 : 4)
+        guard request.variety else { return first }
+        let avoid = JourneyVariety.linesToAvoid(in: first, alreadyAvoided: request.avoidLines)
+        guard !avoid.isEmpty else { return first }
+        let more = await withTaskGroup(of: (Int, [Journey]).self) { group in
+            for (k, line) in avoid.enumerated() {
+                var alternative = request
+                alternative.avoidLines = request.avoidLines + [line]
+                group.addTask { (k, (try? await self.journeysOnce(alternative, count: 4)) ?? []) }
+            }
+            var found: [(Int, [Journey])] = []
+            for await result in group { found.append(result) }
+            return found.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+        return JourneyVariety.merge([first] + more)
+    }
+
+    private func journeysOnce(_ request: JourneyRequest, count: Int) async throws -> [Journey] {
         var items = [
             URLQueryItem(name: "from", value: request.from.navitiaValue),
             URLQueryItem(name: "to", value: request.to.navitiaValue),
-            URLQueryItem(name: "count", value: "4"),
+            URLQueryItem(name: "count", value: String(count)),
             URLQueryItem(name: "data_freshness", value: "realtime"),
             URLQueryItem(name: "datetime_represents", value: request.timeMode.rawValue),
         ]
         if let date = request.date { items.append(URLQueryItem(name: "datetime", value: NavitiaDate.format(date))) }
         if request.wheelchair { items.append(URLQueryItem(name: "wheelchair", value: "true")) }
-        for line in request.avoidLines.prefix(5) { items.append(URLQueryItem(name: "forbidden_uris[]", value: line)) }
+        for line in request.avoidLines.prefix(6) { items.append(URLQueryItem(name: "forbidden_uris[]", value: line)) }
         let response: NJourneysResponse = try await get("v2/navitia/journeys", items)
         if let error = response.error {
             if error.id == "no_solution" || error.id == "date_out_of_bounds" || error.id == "no_origin" || error.id == "no_destination" {

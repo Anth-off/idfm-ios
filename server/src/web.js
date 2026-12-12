@@ -191,10 +191,11 @@ export function createWeb({ relay = null, appToken = null, config = {}, now = ()
       }
       const represents = url.searchParams.get('mode') === 'arrival' ? 'arrival' : 'departure';
       checkBudget();
-      const { status, body } = await prim('/v2/navitia/journeys', {
-        from, to, count: 4, data_freshness: 'realtime', datetime_represents: represents, datetime,
+      const params = {
+        from, to, data_freshness: 'realtime', datetime_represents: represents, datetime,
         wheelchair: url.searchParams.get('wheelchair') === '1' ? 'true' : undefined,
-      });
+      };
+      const { status, body } = await prim('/v2/navitia/journeys', { ...params, count: 6 });
       const error = body?.error;
       if (error) {
         if (['no_solution', 'date_out_of_bounds', 'no_origin', 'no_destination', 'no_origin_nor_destination', 'unknown_object'].includes(error.id)) {
@@ -203,7 +204,17 @@ export function createWeb({ relay = null, appToken = null, config = {}, now = ()
         throw new HTTPError(502, 'upstream', error.message ?? 'PRIM a renvoyé une erreur.');
       }
       if (status !== 200) throw new HTTPError(502, 'upstream', 'PRIM a renvoyé une erreur.');
-      const journeys = N.journeys(body);
+      let journeys = N.journeys(body);
+      // Plus de solutions : la même recherche sans la ligne principale de la meilleure (d'autres lignes, d'autres
+      // arrêts), tant que le budget PRIM du site le permet.
+      const room = Math.max(0, budget - usage.upstream);
+      const avoid = N.linesToAvoid(journeys).slice(0, Math.min(2, room));
+      if (avoid.length) {
+        const more = await Promise.all(avoid.map((line) => prim('/v2/navitia/journeys', { ...params, count: 4, 'forbidden_uris[]': line })
+          .then((r) => (r.status === 200 && !r.body?.error ? N.journeys(r.body) : []))
+          .catch(() => [])));
+        journeys = N.mergeJourneys([journeys, ...more]);
+      }
       return { body: { journeys, error: journeys.length ? null : 'no_solution' } };
     },
 

@@ -410,6 +410,44 @@ export function journeys(response) {
   return (response?.journeys ?? []).map(journey).filter(Boolean).filter(worthShowing);
 }
 
+/**
+ * Plus de solutions qu'une recherche PRIM : les lignes à écarter tour à tour pour en voir d'autres (celle où l'on passe
+ * le plus de temps dans la solution arrivée le plus tôt, puis la première prise), deux au plus.
+ */
+export function linesToAvoid(list, alreadyAvoided = []) {
+  const withTransit = list.filter((j) => j.legs.some((l) => l.kind === 'transit'));
+  if (!withTransit.length) return [];
+  const best = withTransit.reduce((a, b) => (Date.parse(b.arrival) < Date.parse(a.arrival) ? b : a));
+  const transit = best.legs.filter((l) => l.kind === 'transit' && l.line?.id);
+  const longest = transit.reduce((a, b) => (!a || b.duration > a.duration ? b : a), null)?.line?.id;
+  const first = transit[0]?.line?.id;
+  return [...new Set([longest, first].filter(Boolean))].filter((id) => !alreadyAvoided.includes(id));
+}
+
+function routeKey(j) {
+  return j.legs.filter((l) => l.kind === 'transit')
+    .map((l) => `${l.line?.id ?? l.line?.code ?? ''}@${(l.stops[0]?.name ?? '').toLowerCase()}`).join('>');
+}
+
+function sameJourney(a, b) {
+  if (routeKey(a) !== routeKey(b) || Math.abs(Date.parse(a.arrival) - Date.parse(b.arrival)) >= 60_000) return false;
+  const ta = a.legs.filter((l) => l.kind === 'transit');
+  const tb = b.legs.filter((l) => l.kind === 'transit');
+  return ta.every((l, i) => Math.abs(Date.parse(l.departure) - Date.parse(tb[i].departure)) < 60_000);
+}
+
+/** Fusion sans doublon, dans l'ordre des recherches ; identifiants rendus uniques (PRIM numérote chaque réponse depuis 0). */
+export function mergeJourneys(groups, limit = 16) {
+  const kept = [];
+  groups.forEach((group, g) => {
+    for (const j of group) {
+      if (kept.length >= limit || kept.some((k) => sameJourney(k, j))) continue;
+      kept.push(kept.some((k) => k.id === j.id) ? { ...j, id: `${j.id}-${g}` } : j);
+    }
+  });
+  return kept;
+}
+
 // --- Passages, voies ------------------------------------------------------------------------------
 
 function passage(d, arrival) {

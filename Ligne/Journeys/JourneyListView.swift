@@ -246,7 +246,33 @@ struct JourneyListView: View {
                 .staggeredAppear(index, step: 0.07)
                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
             }
+            moreButton
         }
+    }
+
+    /// Plus de solutions : les départs suivants (les arrivées d'avant, en mode « Arriver à »), ajoutés à la liste.
+    private var moreButton: some View {
+        Button {
+            Task { await model.searchMore() }
+        } label: {
+            HStack(spacing: 8) {
+                if model.isLoadingMore {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: model.timeMode == .arrival ? "arrow.up.circle" : "arrow.down.circle")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                Text(model.timeMode == .arrival ? "Plus de trajets, plus tôt" : "Plus de trajets, plus tard")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isLoadingMore)
+        .padding(.top, 4)
+        .accessibilityHint("Ajoute d'autres itinéraires à la liste")
     }
 
     private var badge: String {

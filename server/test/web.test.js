@@ -196,12 +196,17 @@ test('API : recherche, itinéraires, passages et trafic nettoyés, sans clé ni 
   assert.equal(journeys.status, 200);
   assert.equal(journeys.json.journeys.length, 2);
   assert.equal(journeys.json.journeys[0].legs[4].line.name, 'RER A');
-  const sent = new URL(s.upstream.at(-1));
+  const searches = s.upstream.filter((u) => u.includes('/journeys?')).map((u) => new URL(u));
+  const sent = searches[0];
   assert.equal(sent.searchParams.get('from'), 'stop_area:IDFM:71803');
   assert.equal(sent.searchParams.get('to'), '2.238400;48.892400');
   assert.equal(sent.searchParams.get('datetime'), '20261128T085500');
   assert.equal(sent.searchParams.get('data_freshness'), 'realtime');
-  assert.equal(sent.searchParams.get('count'), '4');
+  assert.equal(sent.searchParams.get('count'), '6');
+  // Plus de solutions : la même recherche sans la ligne principale de la meilleure (mêmes réponses ici : sans doublon).
+  assert.ok(searches.length >= 2);
+  assert.ok(searches.slice(1).every((u) => u.searchParams.get('forbidden_uris[]')?.startsWith('line:')));
+  assert.equal(new Set(journeys.json.journeys.map((j) => j.id)).size, journeys.json.journeys.length);
 
   s.state.journeys = 'no-solution.json';
   const none = await s.get('/api/journeys?from=stop_area:IDFM:71803&to=48.8924,2.2384');
