@@ -64,6 +64,16 @@ public enum LigneFormat {
         guard let range = name.range(of: " (", options: .backwards), name.hasSuffix(")") else { return name }
         return String(name[..<range.lowerBound])
     }
+
+    /// Le repère de l'arrêt dans une gare routière, écrit sur son poteau : "Gare Routière (C4)" → "C4". Pas une
+    /// commune ("Mairie (Paris)") : une ou deux majuscules et un numéro, ou un numéro et une lettre. `shortName` le
+    /// retirait avec la commune : on lisait « Quai », sans savoir lequel des poteaux de la gare routière chercher.
+    public static func stopCode(_ name: String) -> String? {
+        guard let range = name.range(of: " (", options: .backwards), name.hasSuffix(")") else { return nil }
+        let code = name[range.upperBound..<name.index(before: name.endIndex)].trimmingCharacters(in: .whitespaces)
+        guard code.range(of: "^([A-Z]{1,2}[0-9]{0,2}|[0-9]{1,2}[A-Z]?)$", options: .regularExpression) != nil else { return nil }
+        return code
+    }
 }
 
 /// Peut-on attraper ce train vu le temps de marche restant ?

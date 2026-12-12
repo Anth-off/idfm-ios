@@ -18,6 +18,8 @@ struct GuidanceMapboxMap: UIViewRepresentable {
     let livePosition: LigneCore.Coordinate?
     let isEstimated: Bool
     let showsUserLocation: Bool
+    /// Le cap de l'iPhone (boussole, degrés depuis le nord) : le point de position montre où l'on regarde.
+    var heading: Double? = nil
     let quay: (coordinate: LigneCore.Coordinate, label: String, line: LineInfo?)?
     /// Le quai animé (dalle, rame qui entre, portes), quand on y attend la rame.
     var platform: GuidanceSession.PlatformScene? = nil
@@ -43,7 +45,7 @@ struct GuidanceMapboxMap: UIViewRepresentable {
 
     private var input: GuidanceMapboxCoordinator.Input {
         GuidanceMapboxCoordinator.Input(journey: journey, position: livePosition, isEstimated: isEstimated,
-                                        showsUser: showsUserLocation, quay: quay, platform: platform, clock: clock,
+                                        showsUser: showsUserLocation, heading: heading, quay: quay, platform: platform, clock: clock,
                                         vehicle: vehicle, path: vehiclePath, ride: ride, alighting: alighting,
                                         follow: follow, options: options, weather: weather, active: active)
     }
@@ -88,6 +90,7 @@ final class GuidanceMapboxCoordinator: NSObject {
         var position: LigneCore.Coordinate?
         var isEstimated: Bool
         var showsUser: Bool
+        var heading: Double?
         var quay: (coordinate: LigneCore.Coordinate, label: String, line: LineInfo?)?
         var platform: GuidanceSession.PlatformScene?
         var clock: TripClock
@@ -208,7 +211,6 @@ final class GuidanceMapboxCoordinator: NSObject {
     private var placed = false
 
     // Les repères posés sur la carte.
-    private var showsPuck = false
     private var quayMarker: HostedAnnotation?
     private var quayKey: String?
     private var destinationMarker: HostedAnnotation?
@@ -447,7 +449,6 @@ final class GuidanceMapboxCoordinator: NSObject {
             updateRoute(new.journey, map: map)
         }
         updateMarkers(new)
-        updatePuck(new)
         updateFollow(new, old: old)
         if needsTicking {
             startTicking()
@@ -660,7 +661,7 @@ final class GuidanceMapboxCoordinator: NSObject {
         if let quay = input.quay {
             let key = "\(quay.label)|\(quay.line?.colorHex ?? "")|\(quay.line.map { "\($0.mode)" } ?? "")"
             place(&quayMarker, key: &quayKey, newKey: key, on: mapView, at: quay.coordinate, anchor: .bottom) {
-                AnyView(QuayMarker(line: quay.line))
+                AnyView(QuayMarker(line: quay.line, label: quay.label))
             }
         } else {
             clear(&quayMarker, key: &quayKey)
@@ -686,10 +687,15 @@ final class GuidanceMapboxCoordinator: NSObject {
             clear(&alightMarker, key: &alightKey)
         }
 
-        // Le point de position estimée (sans GPS fiable), hors d'une rame : à bord, la rame est la position.
-        if input.vehicle == nil, !input.showsUser, let position = input.position {
-            place(&puckMarker, key: &puckKey, newKey: "\(input.isEstimated)", on: mapView, at: position, anchor: .center) {
-                AnyView(PositionPuck(estimated: input.isEstimated))
+        // Votre position, hors d'une rame (à bord, la rame est la position) : notre propre point, au-dessus des
+        // repères, avec la direction où l'on regarde. La pastille de Mapbox ne recevait aucune position pendant le
+        // guidage (le garde-fou de la localisation ne la permet que l'onglet Carte à l'écran) : en marchant vers
+        // l'arrêt ou en correspondance, on ne se voyait pas sur la carte.
+        if input.vehicle == nil, let position = input.position {
+            let cone = input.isEstimated ? nil : relativeHeading(input.heading)
+            place(&puckMarker, key: &puckKey, newKey: Self.puckKey(estimated: input.isEstimated, cone: cone), on: mapView,
+                  at: position, anchor: .center, priority: Self.puckPriority) {
+                AnyView(PositionPuck(estimated: input.isEstimated, heading: cone))
             }
         } else {
             clear(&puckMarker, key: &puckKey)
@@ -709,14 +715,41 @@ final class GuidanceMapboxCoordinator: NSObject {
     }
 
     private func place(_ marker: inout HostedAnnotation?, key: inout String?, newKey: String, on mapView: MapView,
-                       at coordinate: LigneCore.Coordinate, anchor: ViewAnnotationAnchor, content: () -> AnyView) {
+                       at coordinate: LigneCore.Coordinate, anchor: ViewAnnotationAnchor, priority: Int = 0,
+                       content: () -> AnyView) {
         if let existing = marker {
             existing.move(to: coordinate.cl)
             if key != newKey { existing.setContent(content()) }
         } else {
-            marker = HostedAnnotation(on: mapView, at: coordinate.cl, anchor: anchor, content: content())
+            marker = HostedAnnotation(on: mapView, at: coordinate.cl, anchor: anchor, priority: priority, content: content())
         }
         key = newKey
+    }
+
+    /// Le point de position passe devant le quai, l'arrivée et le quai animé.
+    private static let puckPriority = 10
+
+    private static func puckKey(estimated: Bool, cone: Double?) -> String {
+        "\(estimated)|\(cone.map { "\(Int($0))" } ?? "-")"
+    }
+
+    /// Le cap de l'iPhone par rapport au haut de l'écran (la carte peut être tournée), par pas de 5° : le point n'est
+    /// redessiné que quand la direction change vraiment.
+    private func relativeHeading(_ heading: Double?) -> Double? {
+        guard let heading, heading >= 0, let bearing = mapView?.mapboxMap.cameraState.bearing else { return nil }
+        let relative = (heading - bearing).truncatingRemainder(dividingBy: 360)
+        let positive = relative < 0 ? relative + 360 : relative
+        return Double(Int((positive / 5).rounded()) * 5 % 360)
+    }
+
+    /// La carte a tourné : la direction du point de position suit.
+    private func refreshPuckHeading() {
+        guard let input, input.vehicle == nil, !input.isEstimated, let marker = puckMarker else { return }
+        let cone = relativeHeading(input.heading)
+        let newKey = Self.puckKey(estimated: false, cone: cone)
+        guard newKey != puckKey else { return }
+        puckKey = newKey
+        marker.setContent(AnyView(PositionPuck(estimated: false, heading: cone)))
     }
 
     private func clear(_ marker: inout HostedAnnotation?, key: inout String?) {
@@ -735,20 +768,6 @@ final class GuidanceMapboxCoordinator: NSObject {
         let b = state.bearing * .pi / 180
         return CGPoint(x: (east * cos(b) - north * sin(b)) / metersPerPoint,
                        y: -(east * sin(b) + north * cos(b)) / metersPerPoint)
-    }
-
-    /// Votre position (point bleu de Mapbox), hors d'une rame et seulement avec un GPS fiable.
-    private func updatePuck(_ input: Input) {
-        let shows = input.showsUser && input.vehicle == nil && input.active
-        guard shows != showsPuck, let mapView else { return }
-        showsPuck = shows
-        if shows {
-            var puck = Puck2DConfiguration.makeDefault(showBearing: true)
-            puck.pulsing = .default
-            mapView.location.options = LocationOptions(puckType: .puck2D(puck), puckBearing: .heading, puckBearingEnabled: true)
-        } else {
-            mapView.location.options = LocationOptions(puckType: nil)
-        }
     }
 
     // MARK: La caméra
@@ -1025,6 +1044,7 @@ final class GuidanceMapboxCoordinator: NSObject {
 
     private func cameraChanged() {
         cameraTick.version &+= 1
+        refreshPuckHeading()
         if !following { onUserMove?() }
     }
 
@@ -1211,7 +1231,8 @@ private final class HostedAnnotation {
     private let host: UIHostingController<AnyView>
     private var coordinate: CLLocationCoordinate2D
 
-    init(on mapView: MapView, at coordinate: CLLocationCoordinate2D, anchor: ViewAnnotationAnchor, content: AnyView) {
+    init(on mapView: MapView, at coordinate: CLLocationCoordinate2D, anchor: ViewAnnotationAnchor, priority: Int = 0,
+         content: AnyView) {
         self.coordinate = coordinate
         host = UIHostingController(rootView: AnyView(EmptyView()))
         host.view.backgroundColor = .clear
@@ -1219,6 +1240,7 @@ private final class HostedAnnotation {
         annotation = ViewAnnotation(coordinate: coordinate, view: host.view)
         annotation.allowOverlap = true
         annotation.allowOverlapWithPuck = true
+        if priority != 0 { annotation.priority = priority }
         annotation.variableAnchors = [ViewAnnotationAnchorConfig(anchor: anchor)]
         setContent(content)
         mapView.viewAnnotations.add(annotation)

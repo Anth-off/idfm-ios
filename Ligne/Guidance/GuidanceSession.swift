@@ -297,8 +297,11 @@ final class GuidanceSession: Identifiable {
     var boardingQuay: (coordinate: Coordinate, label: String, line: LineInfo?)? {
         guard progress.phase != .riding, progress.phase != .arrived,
               let leg = upcomingTransit, let coordinate = leg.boardingStop?.coordinate else { return nil }
-        // Court : « Voie 2 », « Arrêt », « Quai ». La direction est déjà sous la ligne, dans la carte du haut.
-        let label = boarding?.platform.map { String(localized: "Voie \($0)") } ?? leg.line?.mode.stopNoun ?? String(localized: "Quai")
+        // Court : « Voie 2 », « Arrêt C4 » (le repère du poteau dans une gare routière), « Arrêt », « Quai ». La direction
+        // est déjà sous la ligne, dans la carte du haut.
+        let code = leg.boardingStop.flatMap { LigneFormat.stopCode($0.name) }
+        let label = boarding?.platform.map { String(localized: "Voie \($0)") }
+            ?? (leg.line?.mode ?? .other).stopLabel(code: code)
         return (coordinate, label, leg.line)
     }
 

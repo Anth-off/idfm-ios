@@ -136,6 +136,12 @@ public enum TransitMode: String, Codable, Sendable {
     /// Un bus s'attend à un « arrêt », le reste sur un « quai ».
     public var stopNoun: String { self == .bus ? tr("Arrêt") : tr("Quai") }
 
+    /// « Arrêt C4 » avec le repère de l'arrêt dans une gare routière, sinon « Arrêt » ou « Quai ».
+    public func stopLabel(code: String?) -> String {
+        guard let code, !code.isEmpty else { return stopNoun }
+        return "\(stopNoun) \(code)"
+    }
+
     /// « À quai », « À l'arrêt », « En station ».
     public var dockedLabel: String {
         switch self {

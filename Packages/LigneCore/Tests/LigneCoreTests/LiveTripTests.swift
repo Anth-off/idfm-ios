@@ -223,6 +223,27 @@ final class PlatformAndMissedTests: XCTestCase {
         XCTAssertEqual(BoardingInfo.make(leg: leg, realtime: [])?.title, "Arrêt direction Gare de Lyon")
     }
 
+    /// Une gare routière a plusieurs poteaux (C1, C2…) : le repère, dans le nom de l'arrêt, dit lequel chercher.
+    func testStopCodeOfABusStationPole() throws {
+        XCTAssertEqual(LigneFormat.stopCode("Gare Routière (C4)"), "C4")
+        XCTAssertEqual(LigneFormat.stopCode("Gare Routière (12B)"), "12B")
+        XCTAssertEqual(LigneFormat.stopCode("Gare Routière (A)"), "A")
+        XCTAssertNil(LigneFormat.stopCode("Mairie (Zone Nord)"), "une commune n'est pas un repère")
+        XCTAssertNil(LigneFormat.stopCode("Mairie"))
+        XCTAssertNil(LigneFormat.stopCode("Gare Routière (RER)"))
+        XCTAssertEqual(LigneFormat.shortName("Gare Routière (C4)"), "Gare Routière")
+
+        let bus = LineInfo(id: nil, code: "27", mode: .bus, modeName: "Bus", colorHex: "000000", textColorHex: "FFFFFF", direction: "Centre Commercial")
+        var leg = journey.legs[1]
+        leg.line = bus
+        leg.stops[0].name = "Gare Routière (C4)"
+        let info = try XCTUnwrap(BoardingInfo.make(leg: leg, realtime: []))
+        XCTAssertEqual(info.stopCode, "C4")
+        XCTAssertEqual(info.stopLabel, "Arrêt C4")
+        XCTAssertEqual(info.title, "Arrêt C4 direction Centre Commercial")
+        XCTAssertEqual(TransitMode.metro.stopLabel(code: nil), "Quai")
+    }
+
     func testOnBoardIgnoresALongTrainStillAlongThePlatform() throws {
         let rer = journey.legs[4]
         let cum = PolylineMath.cumulative(rer.path)

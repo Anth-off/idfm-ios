@@ -232,11 +232,26 @@ public struct BoardingInfo: Equatable, Sendable {
     public var mission: String?
     public var platform: String?
     public var mode: TransitMode = .other
+    /// Le repère de l'arrêt dans une gare routière (« C4 »), tiré de son nom.
+    public var stopCode: String?
 
-    /// « Voie 2 » quand elle est connue, sinon « Quai direction Pont de Sèvres » (« Arrêt » pour un bus).
-    public var title: String {
-        platform.map { "Voie \($0)" } ?? "\(mode.stopNoun) direction \(direction)"
+    public init(direction: String, mission: String? = nil, platform: String? = nil, mode: TransitMode = .other,
+                stopCode: String? = nil) {
+        self.direction = direction
+        self.mission = mission
+        self.platform = platform
+        self.mode = mode
+        self.stopCode = stopCode
     }
+
+    /// « Voie 2 » quand elle est connue, sinon « Quai direction Pont de Sèvres » (« Arrêt C4 » pour un bus à une gare
+    /// routière).
+    public var title: String {
+        platform.map { "Voie \($0)" } ?? "\(stopLabel) direction \(direction)"
+    }
+
+    /// Sans voie connue : « Arrêt C4 », « Arrêt », « Quai ».
+    public var stopLabel: String { mode.stopLabel(code: stopCode) }
 
     public var detail: String? {
         var parts: [String] = []
@@ -259,7 +274,8 @@ public struct BoardingInfo: Equatable, Sendable {
             platform = ours.platform
             mission = mission ?? ours.mission
         }
-        return BoardingInfo(direction: line.shortDirection, mission: mission, platform: platform, mode: line.mode)
+        return BoardingInfo(direction: line.shortDirection, mission: mission, platform: platform, mode: line.mode,
+                            stopCode: leg.boardingStop.flatMap { LigneFormat.stopCode($0.name) })
     }
 
     static func gap(_ departure: Departure, _ reference: Date) -> TimeInterval {

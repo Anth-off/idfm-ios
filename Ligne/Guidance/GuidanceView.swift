@@ -98,6 +98,9 @@ struct GuidanceView: View {
                         livePosition: session.livePosition,
                         isEstimated: session.liveIsEstimated,
                         showsUserLocation: session.gpsCoordinate != nil,
+                        // À pied : où l'on regarde (à bord, la rame suffit, et la carte ne se redessine pas à chaque
+                        // mouvement de la boussole).
+                        heading: p.phase == .riding ? nil : session.heading,
                         quay: session.boardingQuay,
                         platform: session.platformScene,
                         clock: session.clock,
@@ -938,19 +941,21 @@ struct ProgressBar: View {
     }
 }
 
-/// « Voie 2 · direction Saint-Germain-en-Laye · mission ZEMA »
+/// « Voie 2 · direction Saint-Germain-en-Laye · mission ZEMA », « Arrêt C4 · direction Mairie ».
 struct BoardingLabel: View {
     let info: BoardingInfo
     var compact = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(info.platform.map { String(localized: "Voie \($0)") } ?? "Quai")
+            // Pour un bus, « Arrêt » (et son repère dans une gare routière), plus « Quai ».
+            Text(info.platform.map { String(localized: "Voie \($0)") } ?? info.stopLabel)
                 .font(.system(size: 12, weight: .heavy))
                 .foregroundStyle(Theme.background)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(info.platform != nil ? Theme.live : Theme.text, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(info.platform != nil || info.stopCode != nil ? Theme.live : Theme.text,
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             Text(info.platform != nil ? (info.detail ?? "") : [String(localized: "direction \(info.direction)"), info.mission.map { String(localized: "mission \($0)") }].compactMap { $0 }.joined(separator: " · "))
                 .font(.system(size: compact ? 12 : 13))
                 .foregroundStyle(Theme.textSecondary)

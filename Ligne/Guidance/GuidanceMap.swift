@@ -250,8 +250,9 @@ struct GuidanceMap: View {
 
             if let quay {
                 Annotation(quay.label, coordinate: quay.coordinate.cl, anchor: .bottom) {
-                    QuayMarker(line: quay.line)
+                    QuayMarker(line: quay.line, label: quay.label)
                 }
+                .annotationTitles(.hidden)
             }
 
             if let destination = journey.destination?.coordinate {
@@ -381,9 +382,10 @@ private struct OrientedVehicleMarker: View {
     }
 }
 
-/// Repère du quai à rejoindre, aux couleurs de la ligne, qui rebondit doucement.
+/// Repère du quai à rejoindre, aux couleurs de la ligne, qui rebondit doucement : « Voie 2 », « Arrêt C4 ».
 struct QuayMarker: View {
     let line: LineInfo?
+    var label: String? = nil
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
@@ -392,7 +394,7 @@ struct QuayMarker: View {
             HStack(spacing: 4) {
                 Image(systemName: line?.mode == .bus ? "bus" : "tram")
                     .font(.system(size: 11, weight: .bold))
-                Text(line?.mode.stopNoun ?? "Quai")
+                Text(label ?? line?.mode.stopNoun ?? String(localized: "Quai"))
                     .font(.system(size: 12, weight: .heavy))
             }
             .foregroundStyle(Color(hex: line?.textColorHex ?? "0E1116"))
@@ -426,9 +428,11 @@ struct Triangle: Shape {
 }
 
 /// Point de position. Estimé (d'après les horaires, sous terre) : blanc avec un halo diffus,
-/// pour ne jamais le confondre avec le point bleu du GPS.
+/// pour ne jamais le confondre avec le point bleu du GPS. Avec le GPS, un cône montre où l'on regarde.
 struct PositionPuck: View {
     let estimated: Bool
+    /// Où regarde l'iPhone, en degrés par rapport au haut de l'écran (boussole moins rotation de la carte).
+    var heading: Double? = nil
     @State private var pulse = false
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
@@ -448,6 +452,13 @@ struct PositionPuck: View {
                     .overlay(Circle().stroke(Theme.text, lineWidth: 4))
                     .overlay(Circle().fill(Theme.text).frame(width: 6, height: 6))
             } else {
+                if let heading {
+                    HeadingCone()
+                        .fill(RadialGradient(colors: [Theme.position.opacity(0.7), Theme.position.opacity(0)],
+                                             center: .center, startRadius: 8, endRadius: 44))
+                        .frame(width: 88, height: 88)
+                        .rotationEffect(.degrees(heading))
+                }
                 ForEach(0..<2) { i in
                     Circle()
                         .fill(Theme.position.opacity(0.35))
@@ -468,5 +479,24 @@ struct PositionPuck: View {
         .shadow(color: .black.opacity(0.6), radius: 6, y: 2)
         .onAppear { pulse = true }
         .accessibilityLabel(estimated ? String(localized: "Position estimée d'après les horaires") : String(localized: "Votre position"))
+    }
+}
+
+/// Le faisceau du point de position, vers le haut (tourné ensuite vers où l'on regarde) : un secteur de 60°.
+struct HeadingCone: Shape {
+    var spread = 30.0
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let radius = min(rect.width, rect.height) / 2
+        var path = Path()
+        path.move(to: center)
+        // Des points le long de l'arc (sans `addArc`, dont le sens dépend du repère).
+        for step in 0...8 {
+            let angle = (-90 - spread + Double(step) * spread / 4) * .pi / 180
+            path.addLine(to: CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle)))
+        }
+        path.closeSubpath()
+        return path
     }
 }
