@@ -275,6 +275,9 @@ public struct TripTexts: Equatable, Sendable {
         let line = p.phase == .riding ? p.leg?.line : p.nextTransitLeg?.line
         let target = LigneFormat.shortName(p.targetName)
         var texts = TripTexts(phase: p.phase.rawValue, line: line, caption: "", headline: target, bigValue: "", bigUnit: "min", next: nil)
+        // En marche vers la première ligne, ou avant l'heure de partir : « Partez dans », puis « À pied jusqu'à
+        // l'arrêt », avec l'heure de passage de la ligne (comme la carte du haut, sans le GPS).
+        var approach: TransferGuide?
 
         switch p.phase {
         case .riding:
@@ -285,6 +288,7 @@ public struct TripTexts: Equatable, Sendable {
         case .walking:
             texts.caption = tr("Marchez jusqu'à")
             texts.bigValue = "\(max(1, LigneFormat.minutes(p.legEnd.timeIntervalSince(now))))"
+            approach = TransferGuide.make(progress: p, distanceToQuay: nil, atQuay: false, platform: nil, now: now)
         case .transfer:
             texts.caption = tr("Correspondance · %@", line?.displayName ?? "à pied")
             texts.bigValue = "\(max(1, LigneFormat.minutes(p.legEnd.timeIntervalSince(now))))"
@@ -296,13 +300,19 @@ public struct TripTexts: Equatable, Sendable {
             texts.caption = tr("Départ dans")
             texts.headline = target.isEmpty ? tr("Votre trajet") : target
             texts.bigValue = "\(LigneFormat.minutes(journey.departure.timeIntervalSince(now)))"
+            approach = TransferGuide.make(progress: p, distanceToQuay: nil, atQuay: false, platform: nil, now: now)
         case .arrived:
             texts.caption = tr("Arrivé")
             texts.headline = journey.destination.map { LigneFormat.shortName($0.name) } ?? "Destination"
             texts.bigUnit = ""
         }
 
-        if let nextLeg = p.nextLeg, p.phase != .arrived {
+        if let approach {
+            texts.caption = approach.caption
+            texts.headline = approach.headline
+            texts.bigValue = "\(approach.minutes)"
+            texts.next = approach.departure
+        } else if let nextLeg = p.nextLeg, p.phase != .arrived {
             if let nextLine = nextLeg.line {
                 let stop = nextLeg.boardingStop.map { " · \(LigneFormat.shortName($0.name))" } ?? ""
                 texts.next = tr("Ensuite %@%@", nextLine.displayName, stop)

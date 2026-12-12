@@ -31,6 +31,9 @@ public struct TripProgress: Equatable, Sendable {
     public var remaining: TimeInterval
     /// Vitesse estimée de la rame (m/s) : accélération, croisière et freinage entre deux arrêts.
     public var speed: Double? = nil
+    /// Une ligne a déjà été prise avant la section en cours : on marche vers une correspondance, pas vers la première
+    /// ligne du trajet.
+    public var afterTransit = false
 
     /// Changement visible pour l'utilisateur (sert à limiter les mises à jour de la Live Activity).
     public var milestone: String {
@@ -115,6 +118,7 @@ public enum TripTracker {
         let leg = legs[index]
         progress.legIndex = index
         progress.leg = leg
+        progress.afterTransit = legs[..<index].contains { $0.kind == .transit }
         progress.legStart = leg.departure
         progress.legEnd = leg.arrival
         progress.legFraction = fraction(now, from: leg.departure, to: leg.arrival)

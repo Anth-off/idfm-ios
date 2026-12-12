@@ -559,7 +559,8 @@ final class ConnectionChainTests: XCTestCase {
         let now = t0 + 2000
         let progress = TripTracker.progress(for: trip, at: now)
         XCTAssertEqual(progress.phase, .waiting)
-        XCTAssertNotNil(TransferGuide.make(progress: progress, distanceToQuay: 150, atQuay: false, platform: "2", now: now))
+        XCTAssertEqual(TransferGuide.make(progress: progress, distanceToQuay: 150, atQuay: false, platform: "2", now: now)?.headline,
+                       "RER B · voie 2", "après le bus : la ligne et sa voie, pas le nom de la gare")
         XCTAssertNil(TransferGuide.make(progress: progress, distanceToQuay: nil, atQuay: false, platform: "2", now: now),
                      "sans GPS, on croit l'horaire")
         let late = try XCTUnwrap(TransferGuide.make(progress: TripTracker.progress(for: trip, at: t0 + 2300), distanceToQuay: 400,

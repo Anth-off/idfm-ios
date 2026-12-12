@@ -134,7 +134,7 @@ public enum TransitMode: String, Codable, Sendable {
     }
 
     /// Un bus s'attend à un « arrêt », le reste sur un « quai ».
-    public var stopNoun: String { self == .bus ? tr("Arrêt") : "Quai" }
+    public var stopNoun: String { self == .bus ? tr("Arrêt") : tr("Quai") }
 
     /// « À quai », « À l'arrêt », « En station ».
     public var dockedLabel: String {

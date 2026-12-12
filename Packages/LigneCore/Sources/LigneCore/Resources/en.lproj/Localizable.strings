@@ -191,3 +191,11 @@
 "Départ %@ · %@ min d'avance" = "Departs %@ · %@ min to spare";
 "Départ %@ · pressez le pas" = "Departs %@ · hurry up";
 "Départ %@ · correspondance compromise" = "Departs %@ · connection at risk";
+"À pied jusqu'à la gare" = "Walk to the station";
+"À pied jusqu'à la station" = "Walk to the station";
+"Partez dans" = "Leave in";
+"%@ min à pied · %@ à %@" = "%@ min walk · %@ at %@";
+"%@ à %@ · %@ min d'avance" = "%@ at %@ · %@ min to spare";
+"%@ à %@ · pressez le pas" = "%@ at %@ · hurry up";
+"%@ à %@ · vous risquez de le manquer" = "%@ at %@ · you may miss it";
+"Quai" = "Platform";

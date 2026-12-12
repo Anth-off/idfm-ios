@@ -200,7 +200,10 @@ final class GuidanceMapboxCoordinator: NSObject {
     private var following = true
     private var followToken = 0
     private var gestures = Set<GestureType>()
+    /// Le dernier début ou la dernière fin de geste : un geste dont Mapbox n'annonce jamais la fin ne fige pas la carte.
+    private var lastGestureEvent: CFTimeInterval = 0
     private var cameraAnimations = 0
+    private var lastCameraAnimation: CFTimeInterval = 0
     /// Le premier cadrage est fait (les suivants glissent).
     private var placed = false
 
@@ -335,12 +338,13 @@ final class GuidanceMapboxCoordinator: NSObject {
         line.lineEmissiveStrength = .constant(1)
         line.lineOcclusionOpacity = .constant(0.5)
 
-        // La marche : des points.
+        // La marche : de gros points bleus, comme le point de position. Gris et fins, on ne les voyait pas à côté du
+        // tracé de la ligne, alors que c'est le chemin à suivre maintenant.
         var walk = LineLayer(id: LayerID.walk, source: Self.routeSource)
         walk.slot = .middle
         walk.filter = Exp(.eq) { Exp(.get) { "marche" }; 1 }
         walk.lineColor = .constant(StyleColor(Self.walkColor(dark: dark)))
-        walk.lineWidth = .expression(Exp(.interpolate) { Exp(.linear); Exp(.zoom); 12; 3; 16; 5; 18; 7 })
+        walk.lineWidth = .expression(Exp(.interpolate) { Exp(.linear); Exp(.zoom); 12; 4; 16; 7; 18; 10 })
         walk.lineCap = .constant(.round)
         walk.lineJoin = .constant(.round)
         walk.lineDasharray = .constant([0, 2])
@@ -752,6 +756,14 @@ final class GuidanceMapboxCoordinator: NSObject {
     /// Suivre ou non, la vue à appliquer, et la place laissée par les panneaux.
     private func updateFollow(_ new: Input, old: Input?) {
         let wasFollowing = following
+        // Un geste dont la fin n'est jamais venue (geste interrompu, élan coupé) laissait la carte figée pour le reste
+        // du trajet, sans bouton « Recentrer » : l'écran, lui, avait repris le suivi au bout de 8 s. Le 12/12, en
+        // marchant vers l'arrêt, la carte restait sur l'arrêt et la position était sous le panneau. « Recentrer », la
+        // reprise automatique ou 10 s sans geste annoncé l'effacent.
+        if !gestures.isEmpty, new.follow.isOn,
+           new.follow.token != followToken || CACurrentMediaTime() - lastGestureEvent > 10 {
+            gestures.removeAll()
+        }
         following = new.follow.isOn && gestures.isEmpty
         let recenter = following && (!wasFollowing || new.follow.token != followToken)
         followToken = new.follow.token
@@ -839,6 +851,8 @@ final class GuidanceMapboxCoordinator: NSObject {
     /// À plat : la position reste au milieu de la partie visible. On attend qu'elle s'éloigne un peu du centre (une
     /// carte sans cesse en mouvement ne charge pas ses fonds et fait chauffer l'iPhone).
     private func keepCentered(force: Bool) {
+        // Une animation dont la fin ne revient jamais ne bloque pas le recentrage (elles durent moins d'une seconde).
+        if cameraAnimations > 0, CACurrentMediaTime() - lastCameraAnimation > 3 { cameraAnimations = 0 }
         guard mode == nil, transition == nil, following, gestures.isEmpty, force || cameraAnimations == 0,
               let mapView, let target = input?.follow.target else { return }
         let padding = visiblePadding()
@@ -873,6 +887,7 @@ final class GuidanceMapboxCoordinator: NSObject {
             return
         }
         cameraAnimations += 1
+        lastCameraAnimation = CACurrentMediaTime()
         mapView.camera.ease(to: camera, duration: duration, curve: .easeInOut) { [weak self] _ in
             guard let self else { return }
             self.cameraAnimations = max(0, self.cameraAnimations - 1)
@@ -1103,7 +1118,7 @@ final class GuidanceMapboxCoordinator: NSObject {
     // MARK: Couleurs
 
     private static func walkColor(dark: Bool) -> UIColor {
-        dark ? UIColor(red: 0.69, green: 0.72, blue: 0.77, alpha: 1) : UIColor(red: 0.37, green: 0.40, blue: 0.46, alpha: 1)
+        dark ? UIColor(red: 0.45, green: 0.68, blue: 1.0, alpha: 1) : UIColor(red: 0.13, green: 0.42, blue: 0.95, alpha: 1)
     }
 
     private static func nameColor(dark: Bool) -> UIColor {
@@ -1153,6 +1168,7 @@ extension GuidanceMapboxCoordinator: GestureManagerDelegate {
     private func gestureBegan(_ type: GestureType) {
         guard type != .singleTap else { return }
         gestures.insert(type)
+        lastGestureEvent = CACurrentMediaTime()
         transition = nil
         if following {
             following = false
@@ -1162,6 +1178,7 @@ extension GuidanceMapboxCoordinator: GestureManagerDelegate {
     }
 
     private func gestureEnded(_ type: GestureType, animating: Bool) {
+        lastGestureEvent = CACurrentMediaTime()
         guard !animating else { return }
         gestures.remove(type)
         onUserMove?()

@@ -286,7 +286,9 @@ final class GuidanceSession: Identifiable {
     var boardingQuay: (coordinate: Coordinate, label: String, line: LineInfo?)? {
         guard progress.phase != .riding, progress.phase != .arrived,
               let leg = upcomingTransit, let coordinate = leg.boardingStop?.coordinate else { return nil }
-        return (coordinate, boarding?.title ?? leg.line?.mode.stopNoun ?? "Quai", leg.line)
+        // Court : « Voie 2 », « Arrêt », « Quai ». La direction est déjà sous la ligne, dans la carte du haut.
+        let label = boarding?.platform.map { String(localized: "Voie \($0)") } ?? leg.line?.mode.stopNoun ?? String(localized: "Quai")
+        return (coordinate, label, leg.line)
     }
 
     /// Le quai sur toute sa longueur, le long de la voie (un RER fait jusqu'à 225 m).

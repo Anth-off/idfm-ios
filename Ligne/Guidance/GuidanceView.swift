@@ -745,22 +745,28 @@ struct InstructionCard: View {
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: stopState.key)
     }
 
-    /// En correspondance, pas encore au quai : où aller, en combien de minutes à pied, avec quelle marge.
+    /// En marchant vers une ligne (ou avant l'heure de partir), pas encore au quai : où aller, en combien de minutes à
+    /// pied, quelle ligne à quelle heure, avec quelle marge.
     private var guide: TransferGuide? {
         TransferGuide.make(progress: progress, distanceToQuay: finder?.toEdge, atQuay: finder?.isThere ?? false,
                            platform: boarding?.platform, now: now)
     }
 
-    /// La phase affichée : arrivé au quai avant la fin prévue de la correspondance, on attend déjà le train.
+    /// La phase affichée : arrivé au quai avant la fin prévue de la marche (ou avant l'heure de partir), on attend déjà
+    /// la ligne. La carte dit alors dans combien de temps elle passe, pas l'heure où il fallait partir.
     private var displayPhase: TripProgress.Phase {
-        progress.phase == .transfer && finder?.isThere == true ? .waiting : progress.phase
+        guard finder?.isThere == true else { return progress.phase }
+        switch progress.phase {
+        case .transfer, .walking, .notStarted: return .waiting
+        default: return progress.phase
+        }
     }
 
     private var displayedLine: LineInfo? {
         if let guide { return guide.line }
         switch displayPhase {
         case .riding: return progress.leg?.line
-        case .waiting: return progress.nextTransitLeg?.line
+        case .waiting, .notStarted: return progress.nextTransitLeg?.line
         default: return nil
         }
     }
@@ -806,7 +812,7 @@ struct InstructionCard: View {
     }
 
     private var numberAndUnit: (Int, String) {
-        if let guide { return (guide.walkMinutes, "min") }
+        if let guide { return (guide.minutes, "min") }
         switch displayPhase {
         case .riding:
             let stops = progress.stopsRemaining ?? 0
@@ -827,7 +833,7 @@ struct InstructionCard: View {
                 if let finder {
                     QuayFinderRow(finder: finder)
                 }
-                Label(guide.departure, systemImage: guide.urgency == .relaxed ? "clock" : "exclamationmark.triangle.fill")
+                Label(guide.departure, systemImage: guide.isCountdown ? "figure.walk" : (guide.urgency == .relaxed ? "clock" : "exclamationmark.triangle.fill"))
                     .font(.system(size: 13, weight: guide.urgency == .relaxed ? .regular : .semibold))
                     .foregroundStyle(guide.urgency == .relaxed ? Theme.textSecondary : (guide.urgency == .hurry ? Theme.warning : Theme.blocked))
                     .lineLimit(1)
