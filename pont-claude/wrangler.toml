@@ -1,0 +1,18 @@
+name = "pont-claude"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+# Empreinte SHA-256 du lien d'installation à usage unique. Le lien lui-même n'est jamais
+# dans le dépôt. Une nouvelle empreinte permet une réinstallation, qui remplace les deux clés.
+[vars]
+HASH_INSTALLATION = "0e83de40856bd6405e5d3fad14d40f73b41d1a115adef244360432c4dd5a37eb"
+
+# Un seul objet durable (stockage SQLite, offert dans le forfait gratuit) garde tout.
+[[durable_objects.bindings]]
+name = "PONT"
+class_name = "Pont"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Pont"]

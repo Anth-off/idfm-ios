@@ -1,0 +1,10 @@
+{
+  "name": "pont-claude",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "dev": "npx wrangler@3 dev",
+    "deploy": "npx wrangler@3 deploy"
+  }
+}
