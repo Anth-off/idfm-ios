@@ -262,12 +262,13 @@ final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDele
         sayNext()
     }
 
-    /// « Écouter un exemple » (Réglages) : la voix choisie, quitte à attendre un peu la voix en ligne.
+    /// « Écouter un exemple » (Réglages) : la voix choisie, quitte à attendre un peu la voix en ligne ; en français
+    /// fun, une autre vanne à chaque fois.
     func sample(_ text: String) {
         guard isEnabled, !isOnCall else { return }
         cutShort()
         lastSpoken = nil
-        queue.append(Line(text: L10n.spokenVariant(text), patience: .seconds(10)))
+        queue.append(Line(text: L10n.spokenVariants(text).randomElement() ?? text, patience: .seconds(10)))
         isSpeaking = true
         sayNext()
     }
@@ -287,10 +288,10 @@ final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDele
             return
         }
         let line = queue.removeFirst()
-        let turn = turn
+        let ticket = turn
         current = Task { [weak self] in
-            await self?.speak(line, turn: turn)
-            guard let self, self.turn == turn else { return }
+            await self?.speak(line, turn: ticket)
+            guard let self, self.turn == ticket else { return }
             self.current = nil
             self.sayNext()
         }

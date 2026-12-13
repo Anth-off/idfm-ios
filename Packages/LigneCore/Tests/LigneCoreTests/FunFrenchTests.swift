@@ -96,6 +96,8 @@ final class FunFrenchTests: XCTestCase {
             heard.insert(L10n.spokenVariant("Me revoilà !‖C'est parti, je cause."))
         }
         XCTAssertEqual(heard, ["Me revoilà !", "C'est parti, je cause."])
+        XCTAssertEqual(L10n.spokenVariants("Me revoilà !‖C'est parti, je cause."), ["Me revoilà !", "C'est parti, je cause."])
+        XCTAssertEqual(L10n.spokenVariants("Annonces vocales activées."), ["Annonces vocales activées."])
     }
 
     /// Les SMS aux proches ne sont jamais en français fun : ils partent chez quelqu'un d'autre.

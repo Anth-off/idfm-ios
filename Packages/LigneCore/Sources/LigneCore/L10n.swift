@@ -84,6 +84,11 @@ public enum L10n {
         return variants[pick(variants.count, for: text)]
     }
 
+    /// Toutes les variantes d'une phrase de l'app (séparées par « ‖ ») ; une phrase sans variante : elle seule.
+    public static func spokenVariants(_ text: String) -> [String] {
+        text.components(separatedBy: FunFrench.separator)
+    }
+
     /// Le tirage au sort des variantes dites à voix haute : toujours le même pour une même phrase tant que la graine
     /// ne change pas, si bien que les annonces préparées en ligne au départ d'un trajet (voix naturelles, pour les
     /// avoir sous terre) sont bien celles qui seront dites. L'app en tire une nouvelle à chaque trajet.
