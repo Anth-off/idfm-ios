@@ -37,6 +37,15 @@ struct RideSimulator {
         }
     }
 
+    /// … avec le baromètre : une mesure de pression (`hPa`, selon le temps écoulé) par seconde.
+    mutating func feedWithPressure(_ detector: TrainMotionDetector, seconds: Int, vibration: Double,
+                                   hPa: (TimeInterval) -> Double, push: (TimeInterval) -> Double = { _ in 0 }) {
+        for k in 0..<seconds {
+            detector.add(pressure: hPa(Double(k)), at: time)
+            feed(detector, seconds: 1.0, vibration: vibration, push: { t in push(Double(k) + t) })
+        }
+    }
+
     /// Une rame qui roule : secousses, et des changements de vitesse (poussée qui oscille lentement ; en métro,
     /// plus de 0,1 m/s² neuf fois sur dix sur les enregistrements).
     mutating func run(_ detector: TrainMotionDetector, seconds: Double, vibration: Double = 0.6, swing: Double = 0.3) {
@@ -187,14 +196,78 @@ final class TrainMotionDetectorTests: XCTestCase {
         XCTAssertTrue(detector.drainEvents().isEmpty)
     }
 
-    /// RER : des vibrations deux fois celles du quai, 4 s durant, disent le départ (rame qui démarre en douceur).
+    /// RER : des vibrations deux fois celles du quai, 4 s durant, avec une légère poussée sous le seuil de départ, disent
+    /// le départ (rame qui démarre en douceur). Les vibrations seules, c'est l'iPhone pris en main, rame à quai.
     func testRERDepartureFromVibrationsWhenThePushIsGentle() {
         let detector = TrainMotionDetector(settings: .rer)
         var ride = RideSimulator(time: start)
         detector.assume(.stopped, since: start)
         ride.feed(detector, seconds: 20, vibration: 0.08)
-        ride.feed(detector, seconds: 5, vibration: 0.4)
-        XCTAssertEqual(detector.drainEvents().map(\.kind), [.moving])
+        ride.feed(detector, seconds: 5, vibration: 0.4) { _ in 0.12 }
+        let events = detector.drainEvents()
+        XCTAssertEqual(events.map(\.kind), [.moving])
+        XCTAssertEqual(events.first?.cause, .vibration)
+
+        let handheld = TrainMotionDetector(settings: .rer)
+        var still = RideSimulator(time: start)
+        handheld.assume(.stopped, since: start)
+        still.feed(handheld, seconds: 20, vibration: 0.08)
+        still.feed(handheld, seconds: 15, vibration: 0.4)
+        XCTAssertTrue(handheld.drainEvents().isEmpty, "vibrations sans poussée : l'iPhone en main")
+        XCTAssertEqual(handheld.phase, .stopped)
+    }
+
+    /// RER : arrêt tout en douceur, sans à-coup, la poussée d'après l'arrêt traînant au-dessus du seuil du long calme.
+    /// Peu après le freinage, la pression ne bouge plus et les vibrations sont basses : c'est l'arrêt, vu en quelques
+    /// secondes et daté de la fin du freinage.
+    func testRERGentleStopIsSeenFromTheStillBarometer() throws {
+        let detector = TrainMotionDetector(settings: .rer)
+        var ride = RideSimulator(time: start)
+        detector.assume(.moving, since: start)
+        ride.feedWithPressure(detector, seconds: 30, vibration: 0.5, hPa: { 1000 + 0.02 * $0 }) { t in 0.1 * sin(2 * .pi * t / 30) }
+        ride.feedWithPressure(detector, seconds: 12, vibration: 0.4, hPa: { 1000.6 + 0.01 * $0 }) { _ in -0.4 }
+        let stop = ride.time
+        ride.feedWithPressure(detector, seconds: 8, vibration: 0.12, hPa: { _ in 1000.72 }) { t in -0.1 * exp(-t / 30) }
+        XCTAssertTrue(detector.drainEvents().isEmpty, "pas avant 9 s : pression immobile 4 s, puis 5 s de calme")
+        ride.feedWithPressure(detector, seconds: 7, vibration: 0.12, hPa: { _ in 1000.72 }) { t in -0.1 * exp(-(t + 8) / 30) }
+        let events = detector.drainEvents()
+        XCTAssertEqual(events.map(\.kind), [.stopped])
+        let event = try XCTUnwrap(events.first)
+        XCTAssertEqual(event.cause, .pressure)
+        XCTAssertEqual(event.at.timeIntervalSince(stop), 0, accuracy: 3)
+
+        // Sans ce baromètre (métro : l'effet de piston fait bouger la pression), le même arrêt passe inaperçu.
+        var metroLike = TrainMotionDetector.Settings.rer
+        metroLike.flatPressureSpan = nil
+        let without = TrainMotionDetector(settings: metroLike)
+        var again = RideSimulator(time: start)
+        without.assume(.moving, since: start)
+        again.feedWithPressure(without, seconds: 30, vibration: 0.5, hPa: { 1000 + 0.02 * $0 }) { t in 0.1 * sin(2 * .pi * t / 30) }
+        again.feedWithPressure(without, seconds: 12, vibration: 0.4, hPa: { 1000.6 + 0.01 * $0 }) { _ in -0.4 }
+        again.feedWithPressure(without, seconds: 15, vibration: 0.12, hPa: { _ in 1000.72 }) { t in -0.1 * exp(-t / 30) }
+        XCTAssertTrue(without.drainEvents().isEmpty)
+    }
+
+    /// … mais pas d'arrêt en pleine voie : une rame qui freine puis roule au pas (vibrations de marche), dont la pression
+    /// bouge (tunnel, pente), ou qui file sans freinage récent sur une voie lisse, à pression immobile, roule.
+    func testRERStillBarometerAloneIsNotAStop() {
+        func ride(braking: Bool, rolling: Int = 0, vibration: Double, hPa: @escaping (TimeInterval) -> Double) -> [TrainMotionEvent] {
+            let detector = TrainMotionDetector(settings: .rer)
+            var ride = RideSimulator(time: start)
+            detector.assume(.moving, since: start)
+            ride.feedWithPressure(detector, seconds: 30, vibration: 0.5, hPa: { 1000 + 0.02 * $0 }) { t in 0.1 * sin(2 * .pi * t / 30) }
+            if braking {
+                ride.feedWithPressure(detector, seconds: 12, vibration: 0.4, hPa: { 1000.6 + 0.01 * $0 }) { _ in -0.4 }
+            }
+            // Puis `rolling` secondes de marche ordinaire (vibrations, pression qui bouge).
+            ride.feedWithPressure(detector, seconds: rolling, vibration: 0.5, hPa: { 1000.72 + 0.02 * $0 }) { t in 0.1 * sin(2 * .pi * t / 30) }
+            ride.feedWithPressure(detector, seconds: 60, vibration: vibration, hPa: hPa) { t in 0.1 * sin(2 * .pi * t / 20) }
+            return detector.drainEvents()
+        }
+        XCTAssertEqual(ride(braking: true, vibration: 0.6, hPa: { _ in 1000.72 }), [], "au pas après le freinage")
+        XCTAssertEqual(ride(braking: true, vibration: 0.15, hPa: { 1000.72 + 0.005 * $0 }), [], "pression qui bouge")
+        XCTAssertEqual(ride(braking: false, vibration: 0.15, hPa: { _ in 1000.6 }), [], "pas de freinage")
+        XCTAssertEqual(ride(braking: true, rolling: 40, vibration: 0.15, hPa: { _ in 1001.5 }), [], "freinage trop ancien")
     }
 
     func testFrozenFixIsTheSamePositionWithoutSpeedNorCourse() {

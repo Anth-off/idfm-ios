@@ -115,6 +115,38 @@ final class StationCountingTests: XCTestCase {
         XCTAssertEqual(handle(&confirmed, .moving, early), .departed(legIndex: 1, stopIndex: 1, at: early))
     }
 
+    /// RER : long arrêt au signal juste avant la gare (assez pour passer pour elle), puis la rame entre à quai. Repartie
+    /// quelques secondes et déjà arrêtée, elle n'avait pas quitté la gare : elle y reste à quai, son départ reste à
+    /// venir. Au métro (stations proches), un arrêt juste après le départ est dans le tunnel : la rame reste partie.
+    func testRERStopRightAfterAFeltDepartureIsStillThatStation() throws {
+        journey.legs[1].line?.mode = .rer
+        let stops = metro.stops
+        XCTAssertGreaterThanOrEqual(stops.count, 3)
+        let left = stops[0].departure
+        let run = stops[1].arrival.timeIntervalSince(left)
+        let signal = left.addingTimeInterval(run * 0.8)
+        let crawl = signal.addingTimeInterval(30)
+        let docked = crawl.addingTimeInterval(6)
+        XCTAssertGreaterThan(abs(docked.timeIntervalSince(stops[2].arrival)), 20, "pas l'heure de la gare suivante")
+
+        var observer = RideObserver()
+        _ = handle(&observer, .moving, left)
+        XCTAssertEqual(handle(&observer, .stopped, signal), .docked(legIndex: 1, stopIndex: 1, at: signal))
+        XCTAssertEqual(handle(&observer, .moving, crawl), .departed(legIndex: 1, stopIndex: 1, at: crawl))
+        XCTAssertEqual(handle(&observer, .stopped, docked), .docked(legIndex: 1, stopIndex: 1, at: docked))
+        XCTAssertEqual(observer.dockedStop(in: metro)?.id, stops[1].id)
+        let next = docked.addingTimeInterval(40)
+        XCTAssertEqual(handle(&observer, .moving, next), .departed(legIndex: 1, stopIndex: 1, at: next))
+
+        journey.legs[1].line?.mode = .metro
+        var tunnel = RideObserver()
+        _ = handle(&tunnel, .moving, left)
+        XCTAssertEqual(handle(&tunnel, .stopped, signal), .docked(legIndex: 1, stopIndex: 1, at: signal))
+        XCTAssertEqual(handle(&tunnel, .moving, crawl), .departed(legIndex: 1, stopIndex: 1, at: crawl))
+        XCTAssertNil(handle(&tunnel, .stopped, docked))
+        XCTAssertNil(tunnel.dockedStop(in: metro))
+    }
+
     /// Arrêt en pleine voie, station inconnue (mesures reprises en route) : le départ qui suit n'est pas celui d'une
     /// station. Pareil après un arrêt écarté par le GPS.
     func testDepartureAfterAStopBetweenStationsIsNotAStationDeparture() {

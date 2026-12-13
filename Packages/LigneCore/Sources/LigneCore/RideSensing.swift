@@ -141,6 +141,8 @@ public struct RideObserver: Equatable, Sendable {
         var departedAt: Date?
     }
     private var beforeStop: Before?
+    /// Station quittée d'après les seuls capteurs (départ senti après un arrêt à quai), jusqu'à l'arrêt suivant.
+    private var leftStation: Int?
     /// Un arrêt senti qui n'est pas une station (en pleine voie, ou écarté par le GPS), sans station connue : le départ
     /// qui suit n'est pas celui d'une station.
     private var stopBetweenStations = false
@@ -198,6 +200,7 @@ public struct RideObserver: Equatable, Sendable {
         holdCap = nil
         confirmed = docked != nil
         beforeStop = nil
+        leftStation = nil
         stopBetweenStations = false
         calmTime = 0
         stopSuspected = false
@@ -239,6 +242,7 @@ public struct RideObserver: Equatable, Sendable {
             pendingBoarding = nil
             confirmed = false
             beforeStop = nil
+            leftStation = nil
             stopBetweenStations = false
         }
         calmTime = 0
@@ -282,6 +286,7 @@ public struct RideObserver: Equatable, Sendable {
                 }
                 beforeStop = nil
                 departedAt = t
+                leftStation = s
                 return s < last ? .departed(legIndex: legIndex, stopIndex: s, at: t) : nil
             }
             guard station == nil, !betweenStations else { return nil }
@@ -304,6 +309,8 @@ public struct RideObserver: Equatable, Sendable {
             holdLimit = nil
             holdCap = nil
             guard riding else { return nil }
+            let left = leftStation
+            leftStation = nil
             let from: Int
             let leftAt: Date
             let known = station != nil && departedAt != nil
@@ -321,7 +328,20 @@ public struct RideObserver: Equatable, Sendable {
                 // Départ vu en retard (iPhone manipulé au moment où la rame partait) : si l'arrêt tombe à
                 // l'heure prévue de la station suivante, c'est elle (d'après un journal de trajet).
                 let j = from + 1
-                guard j <= last, abs(t.timeIntervalSince(leg.stops[j].arrival)) <= 20 else { return nil }
+                guard j <= last, abs(t.timeIntervalSince(leg.stops[j].arrival)) <= 20 else {
+                    // RER et trains : repartie de la gare il y a quelques secondes, d'après les seuls capteurs, et déjà
+                    // arrêtée, la rame n'en était pas partie. Arrêtée au signal juste avant la gare, assez longtemps pour
+                    // passer pour elle, elle vient d'entrer à quai (ou le « départ » était un geste). Elle est à cette
+                    // gare, son départ reste à venir ; avant, l'app la voyait repartie, à quai pendant une minute.
+                    // Pas au métro : stations proches, une rame arrêtée dans le tunnel juste après son départ, crue
+                    // encore à quai, fausserait le compte de la station suivante (temps de trajet trop court).
+                    guard left == from, leg.line?.mode == .rer || leg.line?.mode == .train else { return nil }
+                    beforeStop = nil
+                    stopBetweenStations = false
+                    dockedSince = t
+                    departedAt = nil
+                    return .docked(legIndex: legIndex, stopIndex: from, at: t)
+                }
                 beforeStop = before
                 confirmed = false
                 stopBetweenStations = false

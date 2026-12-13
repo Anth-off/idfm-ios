@@ -757,14 +757,16 @@ final class GuidanceSession: Identifiable {
         let leg = journey.legs[index]
         for event in events {
             let gap = event.gapStart.map { " (après coupure depuis \(TripJournal.time($0)))" } ?? ""
+            // Règle qui a conclu (baromètre, poussée…), pour relire le trajet ensuite.
+            let cause = event.cause.map { " [\($0.rawValue)]" } ?? ""
             if gpsContradicts(event, leg: leg) {
-                TripJournal.shared.log("capteurs \(event.kind.rawValue) depuis \(TripJournal.time(event.at))\(gap) ignoré : le GPS voyait la rame rouler")
+                TripJournal.shared.log("capteurs \(event.kind.rawValue) depuis \(TripJournal.time(event.at))\(gap)\(cause) ignoré : le GPS voyait la rame rouler")
                 // À bord : le départ qui suit (ou celui-ci) n'est pas celui d'une station. Sur le quai : rien.
                 guard riding else { continue }
                 observer.noteIgnoredStop(in: leg)
                 if event.kind == .stopped { continue }
             } else {
-                TripJournal.shared.log("capteurs \(event.kind.rawValue) depuis \(TripJournal.time(event.at))\(gap)")
+                TripJournal.shared.log("capteurs \(event.kind.rawValue) depuis \(TripJournal.time(event.at))\(gap)\(cause)")
             }
             if let observation = observer.handle(event, journey: journey, legIndex: index, riding: riding) {
                 observe(observation, boarding: !riding)

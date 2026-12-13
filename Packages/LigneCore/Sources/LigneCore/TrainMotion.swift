@@ -23,17 +23,24 @@ public enum TrainMotionPhase: String, Equatable, Sendable {
 
 public struct TrainMotionEvent: Equatable, Sendable {
     public enum Kind: String, Equatable, Sendable { case stopped, moving }
+    /// Ce qui a fait conclure, pour le journal du trajet et les rejeux.
+    public enum Cause: String, Equatable, Sendable {
+        case push = "poussée", sustainedPush = "poussée tenue", gps = "GPS", vibration = "vibrations"
+        case jolt = "à-coup", still = "calme", pressure = "baromètre", gpsStill = "GPS immobile"
+    }
     public var kind: Kind
     /// Début réel de l'arrêt ou du départ : la détection arrive quelques secondes après.
     public var at: Date
     /// Les mesures étaient interrompues depuis cette heure (marche, grands gestes) : la rame a pu partir ou
     /// s'arrêter entre-temps sans qu'on le voie ; `at` est alors la reprise des mesures.
     public var gapStart: Date?
+    public var cause: Cause?
 
-    public init(kind: Kind, at: Date, gapStart: Date? = nil) {
+    public init(kind: Kind, at: Date, gapStart: Date? = nil, cause: Cause? = nil) {
         self.kind = kind
         self.at = at
         self.gapStart = gapStart
+        self.cause = cause
     }
 }
 
@@ -119,8 +126,11 @@ public final class TrainMotionDetector {
         /// Sans à-coup vu (iPhone manipulé à ce moment-là) : un long calme de la poussée dit aussi l'arrêt.
         public var stillPush = 0.12
         public var stillDuration: TimeInterval = 25
-        /// RER : des vibrations doublées par rapport au quai, 4 s durant, disent aussi le départ.
+        /// RER : des vibrations doublées par rapport au quai, 4 s durant, sans geste, avec une poussée d'au moins
+        /// `vibrationPush`, disent aussi le départ (rame qui démarre en douceur). Sans poussée, c'est l'iPhone pris en
+        /// main : d'après les enregistrements, les départs vus aux seules vibrations l'étaient tous à tort, rame à quai.
         public var vibrationDeparture = false
+        public var vibrationPush = 0.1
         /// Vitesse GPS (m/s) au-delà de laquelle la rame roule.
         public var gpsMovingSpeed = 2.0
         /// Grands gestes : au-delà, c'est la main, pas la rame (mesures ignorées 2 s). Tenu en main normalement,
@@ -135,6 +145,18 @@ public final class TrainMotionDetector {
         /// d'après l'arrêt (jusqu'à 12 s en RER, d'après les enregistrements).
         public var assumedStopGuard: TimeInterval = 15
         public var sustainedPush: TimeInterval = 2
+        /// RER : arrêt sans à-coup ni long calme de la poussée (freinage très doux, poussée d'après l'arrêt qui traîne,
+        /// iPhone en main) : peu après un freinage, la pression ne bouge plus (moins de `flatPressureRange` hPa sur
+        /// `flatPressureSpan` s), les vibrations sont basses et la poussée retombée, `flatDuration` secondes durant.
+        /// nil : pas de règle (métro : l'effet de piston à l'entrée en station fait bouger la pression).
+        public var flatPressureSpan: TimeInterval?
+        public var flatPressureRange = 0.006
+        public var flatVibration = 0.45
+        public var flatPush = 0.15
+        public var flatDuration: TimeInterval = 5
+        /// … dans les `flatAfterBraking` secondes qui suivent une poussée d'au moins `brakingPush` (le freinage).
+        public var brakingPush = 0.3
+        public var flatAfterBraking: TimeInterval = 30
 
         public init() {}
 
@@ -153,6 +175,7 @@ public final class TrainMotionDetector {
             s.stillPush = 0.05
             s.stillDuration = 20
             s.vibrationDeparture = true
+            s.flatPressureSpan = 4
             return s
         }()
 
@@ -192,6 +215,8 @@ public final class TrainMotionDetector {
     private var candidate: (t: TimeInterval, index: Int)?
     private var lowest = Double.infinity
     private var calmSince: TimeInterval?
+    private var flatSince: TimeInterval?
+    private var strongPushAt = -Double.infinity
     private var stopVibrations: [Double] = []
     private var pressures: [(t: TimeInterval, hPa: Double)] = []
     private var gpsMovingAt = -Double.infinity
@@ -292,6 +317,7 @@ public final class TrainMotionDetector {
         phaseStart = time
         candidate = nil
         calmSince = nil
+        flatSince = nil
         lowest = .infinity
         stopVibrations.removeAll()
         gapStart = nil
@@ -339,6 +365,7 @@ public final class TrainMotionDetector {
         let recent = blocks.suffix(4)
         level = recent.map(\.vibration).reduce(0, +) / Double(recent.count)
         if active {
+            flatSince = nil
             if activeSince == nil { activeSince = t }
             // Plusieurs secondes sans mesure : la rame a pu partir ou s'arrêter. L'état d'avant n'est plus sûr.
             if let since = activeSince, t - since >= s.gapDuration, phase != .unknown {
@@ -365,6 +392,7 @@ public final class TrainMotionDetector {
         } else {
             strongSince = nil
         }
+        if let p = currentPush, p >= s.brakingPush { strongPushAt = t }
         let pressureRate = self.pressureRate()
         let gpsMoving = t - gpsMovingAt < 6
 
@@ -382,7 +410,7 @@ public final class TrainMotionDetector {
                         break
                     }
                 }
-                emit(.moving, at: max(onset, t - s.blockDuration * Double(s.pushBlocks) - 2))
+                emit(.moving, at: max(onset, t - s.blockDuration * Double(s.pushBlocks) - 2), cause: .push)
                 return
             }
             // « Je suis à » touché iPhone en main, la rame part avant qu'on l'ait reposé : pas de creux vu depuis le bouton.
@@ -390,19 +418,20 @@ public final class TrainMotionDetector {
             // Rame partie quelques secondes après le bouton, vue seulement au freinage suivant.
             if phase == .stopped, let assumed = assumedStopAt, lowest > s.calmPush, let strong = strongSince,
                t - assumed >= s.assumedStopGuard, t - strong >= s.sustainedPush {
-                emit(.moving, at: max(assumed, strong - s.blockDuration * Double(s.pushBlocks) / 2))
+                emit(.moving, at: max(assumed, strong - s.blockDuration * Double(s.pushBlocks) / 2), cause: .sustainedPush)
                 return
             }
             if gpsMoving {
-                emit(.moving, at: t - 2)
+                emit(.moving, at: t - 2, cause: .gps)
                 return
             }
             if s.vibrationDeparture, phase == .stopped, stopVibrations.count >= 12 {
                 let sorted = stopVibrations.sorted()
                 let quay = sorted[sorted.count / 2]
                 let last = blocks.suffix(8)
-                if last.count == 8, last.allSatisfy({ $0.vibration >= max(2 * quay, 0.12) }) {
-                    emit(.moving, at: t - 4)
+                if last.count == 8, !last.contains(where: \.active), last.allSatisfy({ $0.vibration >= max(2 * quay, 0.12) }),
+                   last.contains(where: { ($0.push ?? 0) >= s.vibrationPush }) {
+                    emit(.moving, at: t - 4, cause: .vibration)
                     return
                 }
             }
@@ -425,7 +454,7 @@ public final class TrainMotionDetector {
         if let c = candidate, t - c.t >= s.confirmation + s.blockDuration {
             candidate = nil
             if calm, hasStopSignature(from: c.index) {
-                emit(.stopped, at: c.t)
+                emit(.stopped, at: c.t, cause: .jolt)
                 return
             }
         }
@@ -434,16 +463,30 @@ public final class TrainMotionDetector {
             let since = calmSince ?? t
             calmSince = since
             if t - since >= s.stillDuration {
-                emit(.stopped, at: since)
+                emit(.stopped, at: since, cause: .still)
                 return
             }
         } else {
             calmSince = nil
         }
+        // Sans à-coup ni long calme de la poussée (freinage très doux, poussée d'après l'arrêt qui traîne) : peu après un
+        // freinage, la pression ne bouge plus, les vibrations sont basses et la poussée est retombée.
+        if let span = s.flatPressureSpan, calm, level <= s.flatVibration, let p = currentPush, p <= s.flatPush,
+           t - strongPushAt <= s.flatAfterBraking, let range = pressureRange(span: span, at: t), range <= s.flatPressureRange {
+            let since = flatSince ?? t
+            flatSince = since
+            if t - since >= s.flatDuration {
+                // La pression était déjà plate `span` secondes avant : la rame s'est arrêtée là, après le freinage.
+                emit(.stopped, at: max(strongPushAt, since - span), cause: .pressure)
+                return
+            }
+        } else {
+            flatSince = nil
+        }
         // Le GPS (positions fraîches) voit la rame immobile depuis 6 s, depuis le dernier départ.
         if let still = gpsStillSince, t - gpsLast <= 3, t - still >= 6, calm,
            phaseStart.map({ still > $0.timeIntervalSinceReferenceDate }) ?? true {
-            emit(.stopped, at: still)
+            emit(.stopped, at: still, cause: .gpsStill)
         }
     }
 
@@ -484,16 +527,30 @@ public final class TrainMotionDetector {
         return abs(last.hPa - pressures[i].hPa) / dt
     }
 
-    private func emit(_ kind: TrainMotionEvent.Kind, at time: TimeInterval) {
+    /// Écart entre la plus haute et la plus basse pression des `span` dernières secondes (hPa) ; nil avec moins de 3 mesures.
+    private func pressureRange(span: TimeInterval, at t: TimeInterval) -> Double? {
+        var high = -Double.infinity, low = Double.infinity, count = 0
+        for p in pressures.reversed() {
+            if p.t > t { continue }
+            if t - p.t > span { break }
+            high = max(high, p.hPa)
+            low = min(low, p.hPa)
+            count += 1
+        }
+        return count >= 3 ? high - low : nil
+    }
+
+    private func emit(_ kind: TrainMotionEvent.Kind, at time: TimeInterval, cause: TrainMotionEvent.Cause) {
         phase = kind == .stopped ? .stopped : .moving
         let at = Date(timeIntervalSinceReferenceDate: time)
         phaseStart = at
-        events.append(TrainMotionEvent(kind: kind, at: at, gapStart: gapStart.map { Date(timeIntervalSinceReferenceDate: $0) }))
+        events.append(TrainMotionEvent(kind: kind, at: at, gapStart: gapStart.map { Date(timeIntervalSinceReferenceDate: $0) }, cause: cause))
         gapStart = nil
         assumedStopAt = nil
         if kind == .stopped { stopVibrations.removeAll() }
         candidate = nil
         calmSince = nil
+        flatSince = nil
         lowest = .infinity
     }
 }
