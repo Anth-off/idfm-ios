@@ -81,11 +81,13 @@ final class MotionService {
         queue.addOperation { [weak self] in self?.detector.settings = wanted }
     }
 
-    /// Une position GPS assez précise : sa vitesse (m/s), et si elle est figée (la même qu'avant, sans vitesse ni
-    /// cap : elle ne dit pas que la rame est arrêtée).
-    func noteGPS(speed: Double, frozen: Bool, at time: Date) {
+    /// Une position GPS assez précise : sa vitesse (m/s) et la précision de celle-ci, et si elle est figée (la même
+    /// qu'avant, sans vitesse ni cap : elle ne dit pas que la rame est arrêtée).
+    func noteGPS(speed: Double, speedAccuracy: Double?, frozen: Bool, at time: Date) {
         guard isRunning else { return }
-        queue.addOperation { [weak self] in self?.detector.add(gpsSpeed: speed, frozen: frozen, at: time) }
+        queue.addOperation { [weak self] in
+            self?.detector.add(gpsSpeed: speed, frozen: frozen, at: time, speedAccuracy: speedAccuracy)
+        }
     }
 
     /// On sait par ailleurs ce que fait la rame (bouton « Je suis à » : à quai maintenant) : le détecteur repart de là,

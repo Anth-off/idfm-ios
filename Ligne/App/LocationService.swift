@@ -86,6 +86,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         return location.speed
     }
 
+    /// Précision de la vitesse en m/s (nil si inconnue) : dans une station couverte, une rame immobile « roule » à
+    /// 1 ou 2 m/s, à ± 2 m/s.
+    var speedAccuracy: Double? {
+        guard speed != nil, let location, location.speedAccuracy >= 0 else { return nil }
+        return location.speedAccuracy
+    }
+
     /// Direction du déplacement en degrés (0 = nord), nil si inconnue.
     var course: Double? {
         guard let location, location.course >= 0, location.speed >= 1 else { return nil }
@@ -121,11 +128,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         return (Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude), location.horizontalAccuracy)
     }
 
-    /// La dernière vitesse mesurée, pour les capteurs de mouvement : avec sa précision, son heure, et si la position
-    /// est figée (alors elle ne dit rien de la rame).
-    var speedFix: (speed: Double, accuracy: Double, at: Date, frozen: Bool)? {
+    /// La dernière vitesse mesurée, pour les capteurs de mouvement : avec la position, sa précision, celle de la vitesse
+    /// (nil si inconnue), son heure, et si la position est figée (alors elle ne dit rien de la rame).
+    var speedFix: (speed: Double, speedAccuracy: Double?, coordinate: Coordinate, accuracy: Double, at: Date, frozen: Bool)? {
         guard let location, location.speed >= 0, location.horizontalAccuracy >= 0 else { return nil }
-        return (location.speed, location.horizontalAccuracy, location.timestamp, isFrozen)
+        return (location.speed, location.speedAccuracy >= 0 ? location.speedAccuracy : nil,
+                Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude),
+                location.horizontalAccuracy, location.timestamp, isFrozen)
     }
 
     /// Position approximative mais récente (Wi-Fi ou antennes dans une gare, à ± 1 km au pire),

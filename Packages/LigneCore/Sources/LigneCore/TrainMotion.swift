@@ -130,6 +130,11 @@ public final class TrainMotionDetector {
         public var handlingTilt = 25.0
         /// Marche ou gestes plus longtemps que ça : on ne sait plus si la rame roule ou est à quai.
         public var gapDuration: TimeInterval = 6
+        /// À quai d'après le voyageur (« Je suis à »), sans creux de la poussée vu depuis (iPhone en main) : une poussée
+        /// tenue `sustainedPush` secondes est le départ, mais pas avant ce délai, le temps que s'éteigne la poussée
+        /// d'après l'arrêt (jusqu'à 12 s en RER, d'après les enregistrements).
+        public var assumedStopGuard: TimeInterval = 15
+        public var sustainedPush: TimeInterval = 2
 
         public init() {}
 
@@ -195,6 +200,10 @@ public final class TrainMotionDetector {
     private var userActiveUntil = -Double.infinity
     private var activeSince: TimeInterval?
     private var gapStart: TimeInterval?
+    /// « Je suis à » : à quai depuis cette heure, d'après le voyageur.
+    private var assumedStopAt: TimeInterval?
+    /// Début de la suite de blocs, sans geste, où la poussée dépasse le seuil de départ.
+    private var strongSince: TimeInterval?
     private var events: [TrainMotionEvent] = []
 
     // Bloc en cours (mesures à 50 Hz).
@@ -261,11 +270,13 @@ public final class TrainMotionDetector {
     }
 
     /// Une position GPS assez précise : sa vitesse (m/s). `frozen` : la même position qu'avant, sans vitesse ni cap
-    /// (iOS ressert la dernière sous terre) ; elle ne dit pas que la rame est arrêtée.
-    public func add(gpsSpeed speed: Double, frozen: Bool, at time: Date) {
+    /// (iOS ressert la dernière sous terre) ; elle ne dit pas que la rame est arrêtée. `speedAccuracy` : précision de la
+    /// vitesse (m/s) ; dans une gare couverte, iOS donne 1 à 2 m/s à ± 2 m/s à une rame à quai, ce n'est pas une marche.
+    public func add(gpsSpeed speed: Double, frozen: Bool, at time: Date, speedAccuracy: Double? = nil) {
         guard !frozen, speed >= 0 else { return }
         let t = time.timeIntervalSinceReferenceDate
-        if speed >= settings.gpsMovingSpeed { gpsMovingAt = t }
+        let noisy = speedAccuracy.map { $0 >= 0 && speed - $0 < 0.5 } ?? false
+        if speed >= settings.gpsMovingSpeed, !noisy { gpsMovingAt = t }
         if speed < 0.3 {
             if gpsStillSince == nil || t - gpsLast > 3 { gpsStillSince = t }
         } else {
@@ -274,7 +285,8 @@ public final class TrainMotionDetector {
         gpsLast = t
     }
 
-    /// On sait par ailleurs ce que fait la rame (tests, reprise).
+    /// On sait par ailleurs ce que fait la rame (bouton « Je suis à », tests, reprise). L'état est connu : une coupure
+    /// d'avant ne compte plus (départ vu juste après le bouton, mais marqué « après coupure » et ignoré).
     public func assume(_ phase: TrainMotionPhase, since time: Date) {
         self.phase = phase
         phaseStart = time
@@ -282,6 +294,9 @@ public final class TrainMotionDetector {
         calmSince = nil
         lowest = .infinity
         stopVibrations.removeAll()
+        gapStart = nil
+        strongSince = nil
+        assumedStopAt = phase == .stopped ? time.timeIntervalSinceReferenceDate : nil
     }
 
     /// Arrêts et départs détectés depuis le dernier appel.
@@ -345,6 +360,11 @@ public final class TrainMotionDetector {
         }
         blocks[blocks.count - 1].push = currentPush
         push = currentPush ?? 0
+        if let p = currentPush, p >= s.departurePush {
+            if strongSince == nil { strongSince = t }
+        } else {
+            strongSince = nil
+        }
         let pressureRate = self.pressureRate()
         let gpsMoving = t - gpsMovingAt < 6
 
@@ -363,6 +383,14 @@ public final class TrainMotionDetector {
                     }
                 }
                 emit(.moving, at: max(onset, t - s.blockDuration * Double(s.pushBlocks) - 2))
+                return
+            }
+            // « Je suis à » touché iPhone en main, la rame part avant qu'on l'ait reposé : pas de creux vu depuis le bouton.
+            // Une poussée tenue, une fois éteinte celle d'après l'arrêt, est le départ ; il date du début de la poussée.
+            // Rame partie quelques secondes après le bouton, vue seulement au freinage suivant.
+            if phase == .stopped, let assumed = assumedStopAt, lowest > s.calmPush, let strong = strongSince,
+               t - assumed >= s.assumedStopGuard, t - strong >= s.sustainedPush {
+                emit(.moving, at: max(assumed, strong - s.blockDuration * Double(s.pushBlocks) / 2))
                 return
             }
             if gpsMoving {
@@ -462,6 +490,7 @@ public final class TrainMotionDetector {
         phaseStart = at
         events.append(TrainMotionEvent(kind: kind, at: at, gapStart: gapStart.map { Date(timeIntervalSinceReferenceDate: $0) }))
         gapStart = nil
+        assumedStopAt = nil
         if kind == .stopped { stopVibrations.removeAll() }
         candidate = nil
         calmSince = nil

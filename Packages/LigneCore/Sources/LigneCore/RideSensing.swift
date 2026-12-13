@@ -131,6 +131,24 @@ public struct RideObserver: Equatable, Sendable {
     public private(set) var pendingBoarding: Date?
     private var holdStarted: Date?
     private var holdLimit: Date?
+    private var holdCap: Date?
+    /// L'arrêt à quai vient d'une autre source (bouton, Wi-Fi de la station) : pas seulement des capteurs.
+    private var confirmed = false
+    /// Où en était la rame avant l'arrêt en cours, vu par les seuls capteurs : s'il est trop court pour une station,
+    /// on y revient.
+    private struct Before: Equatable, Sendable {
+        var station: Int?
+        var departedAt: Date?
+    }
+    private var beforeStop: Before?
+    /// Un arrêt senti qui n'est pas une station (en pleine voie, ou écarté par le GPS), sans station connue : le départ
+    /// qui suit n'est pas celui d'une station.
+    private var stopBetweenStations = false
+    /// Poussées de la rame (accélération, freinage) pendant qu'elle roule : temps de calme depuis la dernière.
+    private var lastTick: Date?
+    private var calmTime: TimeInterval = 0
+    private var stopSuspected = false
+
 
     /// Un arrêt plus tôt que 65 % du temps prévu jusqu'à la station suivante est un arrêt en pleine voie.
     public static let inBetweenRatio = 0.65
@@ -142,6 +160,20 @@ public struct RideObserver: Equatable, Sendable {
     }
     /// Un départ du quai de montée est retenu après 20 s de marche continue.
     public static let boardingConfirmation: TimeInterval = 25
+
+    /// Arrêt le plus court d'une rame à une station : en dessous, vu par les seuls capteurs, c'est un arrêt en pleine voie
+    /// (au signal, avant l'entrée en gare). Les rames restent bien plus longtemps à quai d'après les enregistrements ; un
+    /// arrêt de quelques secondes au signal, juste avant la station, comptait pour elle : elle s'affichait avant d'y être.
+    /// Bus et tram s'arrêtent parfois moins longtemps (et aux feux) : pas de règle.
+    public static func minimumDwell(_ mode: TransitMode?) -> TimeInterval? {
+        switch mode {
+        case .metro?, .rer?, .train?, .other?: return 10
+        default: return nil
+        }
+    }
+
+    /// Calme (pas de poussée) au-delà duquel un arrêt a pu échapper aux capteurs.
+    public static let calmBeforeMissedStop: TimeInterval = 15
 
     /// Avance maximale d'un départ détecté au quai de montée sur l'heure prévue.
     public static func earlyBoarding(_ mode: TransitMode?) -> TimeInterval {
@@ -163,6 +195,19 @@ public struct RideObserver: Equatable, Sendable {
         pendingBoarding = nil
         holdStarted = nil
         holdLimit = nil
+        holdCap = nil
+        confirmed = docked != nil
+        beforeStop = nil
+        stopBetweenStations = false
+        calmTime = 0
+        stopSuspected = false
+    }
+
+    /// Un arrêt senti par les capteurs dans la section `leg` a été écarté (le GPS voyait la rame lancée, loin de toute
+    /// station) : le départ qui suit n'est pas celui d'une station.
+    public mutating func noteIgnoredStop(in leg: Leg) {
+        follow(leg)
+        if station == nil { stopBetweenStations = true }
     }
 
     /// À quai, d'après les capteurs, à cet arrêt de la section en cours.
@@ -192,7 +237,12 @@ public struct RideObserver: Equatable, Sendable {
             dockedSince = nil
             departedAt = nil
             pendingBoarding = nil
+            confirmed = false
+            beforeStop = nil
+            stopBetweenStations = false
         }
+        calmTime = 0
+        stopSuspected = false
 
         switch event.kind {
         case .moving:
@@ -200,6 +250,10 @@ public struct RideObserver: Equatable, Sendable {
             stoppedSince = nil
             holdStarted = nil
             holdLimit = nil
+            holdCap = nil
+            // Reparti d'un arrêt en pleine voie (ou écarté par le GPS) : pas d'une station. Vaut pour ce départ seulement.
+            let betweenStations = stopBetweenStations
+            stopBetweenStations = false
             guard riding else {
                 // Sur le quai : la rame part-elle avec nous ? À confirmer dans `tick`.
                 // Un RER, un train ou un bus ne part pas en avance (temps réel compris) ; au métro, on a pu
@@ -215,12 +269,22 @@ public struct RideObserver: Equatable, Sendable {
             }
             // Repartie pendant l'interruption : on ne sait pas quand. L'horaire reste tel quel.
             guard event.gapStart == nil else { return nil }
-            if let s = station, dockedSince != nil {
+            if let s = station, let since = dockedSince {
                 dockedSince = nil
+                // Arrêt trop court pour une station, vu par les seuls capteurs : arrêté au signal avant la gare. La rame
+                // n'y est pas encore : on revient à ce qu'on savait avant, et son arrivée attend.
+                if !confirmed, let back = beforeStop, let shortest = Self.minimumDwell(leg.line?.mode),
+                   t.timeIntervalSince(since) < shortest {
+                    station = back.station
+                    departedAt = back.departedAt
+                    beforeStop = nil
+                    return .notBefore(legIndex: legIndex, stopIndex: s, at: t.addingTimeInterval(10))
+                }
+                beforeStop = nil
                 departedAt = t
                 return s < last ? .departed(legIndex: legIndex, stopIndex: s, at: t) : nil
             }
-            guard station == nil else { return nil }
+            guard station == nil, !betweenStations else { return nil }
             // Premier départ observé : à quelle station étions-nous d'après les horaires ?
             let candidates = leg.stops.indices.filter { k in
                 k < last && t >= leg.stops[k].arrival.addingTimeInterval(-90)
@@ -238,9 +302,11 @@ public struct RideObserver: Equatable, Sendable {
             pendingBoarding = nil
             holdStarted = nil
             holdLimit = nil
+            holdCap = nil
             guard riding else { return nil }
             let from: Int
             let leftAt: Date
+            let known = station != nil && departedAt != nil
             if let s = station, let departed = departedAt {
                 from = s
                 leftAt = departed
@@ -250,11 +316,15 @@ public struct RideObserver: Equatable, Sendable {
             }
             guard from < last else { return nil }
             let elapsed = t.timeIntervalSince(leftAt)
+            let before = known ? Before(station: from, departedAt: leftAt) : Before()
             if elapsed < 20 {
                 // Départ vu en retard (iPhone manipulé au moment où la rame partait) : si l'arrêt tombe à
-                // l'heure prévue de la station suivante, c'est elle (Saint-Marcel, d'après un journal).
+                // l'heure prévue de la station suivante, c'est elle (d'après un journal de trajet).
                 let j = from + 1
                 guard j <= last, abs(t.timeIntervalSince(leg.stops[j].arrival)) <= 20 else { return nil }
+                beforeStop = before
+                confirmed = false
+                stopBetweenStations = false
                 station = j
                 dockedSince = t
                 departedAt = nil
@@ -269,7 +339,14 @@ public struct RideObserver: Equatable, Sendable {
                 let score = abs(log(ratio))
                 if best == nil || score < best!.score { best = (j, score) }
             }
-            guard let j = best?.index else { return nil }  // arrêt en pleine voie
+            guard let j = best?.index else {
+                // Arrêt en pleine voie.
+                if station == nil { stopBetweenStations = true }
+                return nil
+            }
+            beforeStop = before
+            confirmed = false
+            stopBetweenStations = false
             station = j
             dockedSince = t
             departedAt = nil
@@ -284,22 +361,38 @@ public struct RideObserver: Equatable, Sendable {
 
     /// Appelé régulièrement : confirme un départ du quai de montée, retient la rame à quai
     /// tant qu'elle ne repart pas, et en marche tant qu'elle n'est pas arrivée.
-    public mutating func tick(now: Date, journey: Journey, legIndex: Int, riding: Bool, phase: TrainMotionPhase) -> Update? {
+    /// `pushing` : les capteurs sentent la rame accélérer ou freiner (vrai), rien (faux), ou ne mesurent pas (nil).
+    public mutating func tick(now: Date, journey: Journey, legIndex: Int, riding: Bool, phase: TrainMotionPhase,
+                              pushing: Bool? = nil) -> Update? {
         guard journey.legs.indices.contains(legIndex) else { return nil }
         let leg = journey.legs[legIndex]
         guard leg.kind == .transit, leg.stops.count >= 2 else { return nil }
         follow(leg)
         let last = leg.stops.count - 1
+        let dt = lastTick.map { min(5, max(0, now.timeIntervalSince($0))) } ?? 0
+        lastTick = now
+        switch pushing {
+        case true?:
+            calmTime = 0
+        case false?:
+            calmTime += dt
+            if calmTime >= Self.calmBeforeMissedStop { stopSuspected = true }
+        case nil:
+            // iPhone en main, ou marche : un arrêt a pu échapper aux capteurs.
+            stopSuspected = true
+        }
 
-        if !riding {
-            guard let boarding = pendingBoarding, phase == .moving,
-                  now.timeIntervalSince(boarding) >= Self.boardingConfirmation else { return nil }
+        // Départ du quai de montée confirmé, même si l'horaire (la retenue au quai) fait déjà rouler la rame : c'est
+        // l'heure vue qui compte.
+        if let boarding = pendingBoarding, phase == .moving, station == nil,
+           now.timeIntervalSince(boarding) >= Self.boardingConfirmation {
             pendingBoarding = nil
             station = 0
             departedAt = boarding
             dockedSince = nil
             return .departed(legIndex: legIndex, stopIndex: 0, at: boarding)
         }
+        if !riding { return nil }
 
         // Toujours à quai alors que l'horaire la fait repartir (jusqu'à 5 min).
         // Par pas de 10 s, pour ne pas recaler le trajet à chaque mesure.
@@ -317,11 +410,113 @@ public struct RideObserver: Equatable, Sendable {
                 holdStarted = now
                 let run = max(30, next.arrival.timeIntervalSince(left))
                 holdLimit = now.addingTimeInterval(max(45, run * 0.6))
+                holdCap = now.addingTimeInterval(max(120, run * 1.5))
+            }
+            // La rame accélère ou freine encore, sans long calme depuis (où un arrêt aurait pu nous échapper) : elle roule,
+            // on l'attend plus longtemps. Rame ralentie entre deux gares (plus du double du temps prévu) : la gare passait
+            // pour atteinte bien avant que la rame y soit.
+            if pushing == true, !stopSuspected, let limit = holdLimit, let cap = holdCap {
+                holdLimit = min(cap, max(limit, now.addingTimeInterval(20)))
             }
             guard let limit = holdLimit, now < limit else { return nil }
             return .notBefore(legIndex: legIndex, stopIndex: s + 1, at: now.addingTimeInterval(10))
         }
         return nil
+    }
+}
+
+// MARK: - Arrêt senti alors que le GPS voyait la rame lancée
+
+public enum SensorStopCheck {
+    /// Le GPS voyait la rame lancée (`speed` m/s à `fixAt`, en `position` à ± `accuracy` m) peu avant un arrêt senti par
+    /// les capteurs (commencé à `stopAt`) : cet arrêt peut-il être une station ? Oui si une station de la section est à
+    /// portée dans le temps écoulé (vitesse vue, plus l'accélération typique, sans dépasser la vitesse la plus haute du
+    /// mode), et pas trop près pour freiner. Sinon c'est une rame qui file sans secousses (« à quai » en pleine vitesse,
+    /// loin de la gare), ou un arrêt en pleine voie.
+    ///
+    /// GPS lent (moins de 3 m/s : la rame freine, ou est déjà à quai) ou ancien (plus de 2 min) : il ne dit rien contre
+    /// l'arrêt. Avant, 30 s de refus à partir de la dernière vitesse vue : une rame entrée vite dans une gare couverte n'y
+    /// était jamais « à quai », ni une rame vue au pas tout près de la station.
+    public static func gpsAllowsStop(leg: Leg, position: Coordinate, accuracy: Double, speed: Double, fixAt: Date, stopAt: Date) -> Bool {
+        guard speed >= 3, leg.kind == .transit else { return true }
+        let elapsed = stopAt.timeIntervalSince(fixAt)
+        // Le GPS la voyait rouler quand l'arrêt aurait commencé.
+        guard elapsed >= -3 else { return false }
+        guard elapsed <= 120 else { return true }
+        let track = leg.path.count >= 2 ? leg.path : leg.stops.compactMap(\.coordinate)
+        guard track.count >= 2 else { return true }
+        let mode = leg.line?.mode ?? .other
+        let cum = PolylineMath.cumulative(track)
+        let here = PolylineMath.project(position, onto: track, cumulative: cum)
+        let t = max(0, elapsed)
+        let reach = min(speed * t + 0.5 * mode.typicalAcceleration * t * t, max(speed, highestSpeed(mode)) * t)
+        // Freinage d'urgence (1,5 m/s²) : plus près, la rame ne peut pas s'y arrêter.
+        let braking = speed * speed / 3
+        let margin = max(0, accuracy) + mode.platformLength / 2 + 30
+        return leg.stops.contains { stop in
+            guard let c = stop.coordinate else { return false }
+            let ahead = PolylineMath.project(c, onto: track, cumulative: cum) - here
+            return ahead >= braking - margin && ahead <= reach + margin
+        }
+    }
+
+    /// Vitesse la plus haute d'une rame (m/s), large : on ne refuse un arrêt que s'il est vraiment hors de portée.
+    static func highestSpeed(_ mode: TransitMode) -> Double {
+        switch mode {
+        case .rer, .train: return 40
+        case .metro, .other, .bus: return 25
+        case .tram: return 20
+        case .cable: return 10
+        }
+    }
+}
+
+// MARK: - Sur le quai : les capteurs ont-ils senti la rame partir ?
+
+/// Sur le quai sans GPS (sous terre) : les capteurs écoutaient-ils quand la rame devait partir, sans rien sentir partir ?
+/// Une rame qui part pousse (TrainMotionDetector) ; 15 s d'écoute d'affilée dès l'heure de départ sans départ senti, c'est
+/// qu'on est resté sur le quai. Une rame bondée laissée passer : l'app suivait celle partie sans nous, en avance sur la
+/// suivante, qu'on avait prise.
+public struct PlatformListening: Equatable, Sendable {
+    struct Span: Equatable, Sendable {
+        var from: Date
+        var to: Date
+    }
+
+    private(set) var spans: [Span] = []
+    /// Dernier départ senti (début de la poussée).
+    public private(set) var lastDeparture: Date?
+
+    /// Écoute nécessaire, d'affilée, à partir de l'heure de départ.
+    public static let needed: TimeInterval = 15
+
+    public init() {}
+
+    /// Les capteurs mesurent-ils (pas de geste, pas de marche) en ce moment ? Appelé environ chaque seconde.
+    public mutating func note(listening: Bool, at now: Date) {
+        spans.removeAll { now.timeIntervalSince($0.to) > 900 }
+        guard listening else { return }
+        if let last = spans.last, now.timeIntervalSince(last.to) <= 2.5, now >= last.to {
+            spans[spans.count - 1].to = now
+        } else {
+            spans.append(Span(from: now, to: now))
+        }
+    }
+
+    /// Un départ de rame senti par les capteurs, commencé à `time`.
+    public mutating func noteDeparture(at time: Date) {
+        lastDeparture = max(lastDeparture ?? time, time)
+    }
+
+    /// La rame devait partir à `departure` : les capteurs écoutaient à ce moment-là (5 s près) et encore 15 s après, sans
+    /// sentir de départ depuis (30 s avant l'heure, une rame en avance), et écoutent encore (ou depuis moins de 30 s).
+    public func stayedOnPlatform(departure: Date, now: Date) -> Bool {
+        if let felt = lastDeparture, felt >= departure.addingTimeInterval(-30) { return false }
+        guard let last = spans.last, now.timeIntervalSince(last.to) <= 30 else { return false }
+        return spans.contains { span in
+            span.from <= departure.addingTimeInterval(5)
+                && span.to.timeIntervalSince(max(span.from, departure)) >= Self.needed
+        }
     }
 }
 

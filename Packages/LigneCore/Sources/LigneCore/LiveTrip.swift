@@ -911,6 +911,21 @@ public enum Missed {
 
 // MARK: - À quai, départ, arrivée
 
+/// Vitesse GPS avec sa précision. Dans une station couverte, iOS donne à une rame immobile 0,7 à 1,8 m/s, à ± 1,5 à
+/// 2 m/s : prise telle quelle, la rame « repartait » sans cesse.
+public enum GPSSpeed {
+    /// La vitesse la plus basse compatible avec la mesure (m/s) : la vitesse moins sa précision, si elle est connue.
+    public static func lowest(_ speed: Double, accuracy: Double?) -> Double {
+        guard let accuracy, accuracy >= 0 else { return speed }
+        return max(0, speed - accuracy)
+    }
+
+    /// La rame roule sans doute possible : vite (3 m/s), ou nettement plus vite que l'erreur de mesure.
+    public static func isClearlyMoving(_ speed: Double, accuracy: Double?) -> Bool {
+        speed >= 3 || lowest(speed, accuracy: accuracy) >= 1
+    }
+}
+
 /// Ce que fait la rame en ce moment, pour animer l'arrêt à quai et le départ.
 public enum StopState: Equatable, Sendable {
     case moving
@@ -944,12 +959,15 @@ extension TripTracker {
     /// immobile près d'un arrêt → à quai (même en avance) ; en mouvement → pas à quai.
     /// L'horaire seul ne dit jamais « à quai », seulement « arrive à » : sous terre, le métro y était parfois 40 s plus
     /// tard (d'après des enregistrements). « À quai » vient de ce qu'on a vu : GPS, capteurs, bouton « Je suis à ».
-    public static func stopState(for progress: TripProgress, now: Date, position: Coordinate? = nil, speed: Double? = nil) -> StopState {
+    /// `speedAccuracy` : précision de la vitesse (m/s), si iOS la donne ; une vitesse dans le bruit compte pour un arrêt.
+    public static func stopState(for progress: TripProgress, now: Date, position: Coordinate? = nil, speed: Double? = nil,
+                                 speedAccuracy: Double? = nil) -> StopState {
         guard progress.phase == .riding, let leg = progress.leg, let mode = leg.line?.mode else { return .moving }
         let stops = leg.stops
 
         if let speed, let position {
-            if speed < 0.8, let nearest = stops.min(by: { distance(position, $0) < distance(position, $1) }),
+            if GPSSpeed.lowest(speed, accuracy: speedAccuracy) < 0.8,
+               let nearest = stops.min(by: { distance(position, $0) < distance(position, $1) }),
                distance(position, nearest) <= mode.atStopTolerance, nearest.id != stops.first?.id || now >= leg.departure {
                 return .docked(nearest)
             }
@@ -990,6 +1008,22 @@ extension TripTracker {
         return .moving
     }
 
+    /// Vue à quai à `stop` depuis `since` (GPS, capteurs, bouton), la rame y reste jusqu'à preuve du départ : une vitesse
+    /// GPS nette, une position sortie de l'arrêt, les capteurs qui la sentent repartir, ou 3 min. Sans GPS, seuls les
+    /// capteurs qui la sentent encore arrêtée la retiennent. L'écran alternait « à quai » et « repart » à chaque vitesse
+    /// bruitée d'une rame immobile dans une station couverte (jusqu'à 1,8 m/s à ± 2 m/s).
+    public static func staysDocked(at stop: StopTime, mode: TransitMode, since: Date, now: Date,
+                                   position: Coordinate?, accuracy: Double?, speed: Double?, speedAccuracy: Double?,
+                                   sensors: TrainMotionPhase, sensorsSince: Date?) -> Bool {
+        guard now.timeIntervalSince(since) < 180 else { return false }
+        if DockHold.departureFelt(since: since, sensors: sensors, sensorsSince: sensorsSince) { return false }
+        guard let speed else { return sensors == .stopped }
+        if GPSSpeed.isClearlyMoving(speed, accuracy: speedAccuracy) { return false }
+        if let position, let quay = stop.coordinate,
+           position.distance(to: quay) > max(mode.atStopTolerance, accuracy ?? 0) + 30 { return false }
+        return true
+    }
+
     /// Fin de l'arrêt à quai, avec au moins 15 s d'arrêt affiché (les horaires indiquent souvent 0 s).
     public static func dwellEnd(_ stop: StopTime) -> Date {
         max(stop.departure, stop.arrival.addingTimeInterval(15))
@@ -997,6 +1031,72 @@ extension TripTracker {
 
     private static func distance(_ position: Coordinate, _ stop: StopTime) -> Double {
         stop.coordinate.map { position.distance(to: $0) } ?? .infinity
+    }
+}
+
+/// « À quai » affiché, sans clignoter : vue à quai, la rame y reste jusqu'à preuve du départ (TripTracker.staysDocked) ;
+/// partie d'après les capteurs, une vitesse GPS dans le bruit ne l'y remet pas (une minute au plus). Dans une station
+/// couverte, l'écran alternait « à quai » et « repart » à chaque mesure, rame immobile, puis encore au départ.
+public struct DockHold: Equatable, Sendable {
+    struct Dock: Equatable, Sendable {
+        var legID: String
+        var stopID: String
+        var since: Date
+    }
+
+    /// L'arrêt où la rame est vue à quai, et depuis quand.
+    private var held: Dock?
+    /// Le dernier arrêt qu'elle a quitté d'après les capteurs, et quand on l'a su.
+    private var left: Dock?
+    private var leftAt: Date?
+
+    public init() {}
+
+    /// Les capteurs sentent la rame rouler depuis l'arrêt commencé à `since` (pas depuis avant : ils ont pu le manquer).
+    public static func departureFelt(since: Date, sensors: TrainMotionPhase, sensorsSince: Date?) -> Bool {
+        guard sensors == .moving, let moving = sensorsSince else { return false }
+        return moving >= since.addingTimeInterval(-2)
+    }
+
+    /// L'état à afficher, d'après celui que donnent l'horaire, le GPS et les capteurs (`state`).
+    public mutating func apply(_ state: StopState, leg: Leg, now: Date, position: Coordinate?, accuracy: Double?,
+                               speed: Double?, speedAccuracy: Double?, sensors: TrainMotionPhase, sensorsSince: Date?) -> StopState {
+        guard let mode = leg.line?.mode else {
+            self = DockHold()
+            return state
+        }
+        if case .docked(let stop) = state {
+            if let dock = left, let at = leftAt, dock.legID == leg.id, dock.stopID == stop.id, now.timeIntervalSince(at) < 60,
+               Self.departureFelt(since: dock.since, sensors: sensors, sensorsSince: sensorsSince) {
+                return .departing(stop)
+            }
+            if held?.legID != leg.id || held?.stopID != stop.id {
+                held = Dock(legID: leg.id, stopID: stop.id, since: now)
+                left = nil
+                leftAt = nil
+            }
+            if let dock = held, Self.departureFelt(since: dock.since, sensors: sensors, sensorsSince: sensorsSince) {
+                left = dock
+                leftAt = now
+                held = nil
+                return .departing(stop)
+            }
+            return state
+        }
+        guard let dock = held, dock.legID == leg.id, let stop = leg.stops.first(where: { $0.id == dock.stopID }) else {
+            held = nil
+            return state
+        }
+        if TripTracker.staysDocked(at: stop, mode: mode, since: dock.since, now: now, position: position, accuracy: accuracy,
+                                   speed: speed, speedAccuracy: speedAccuracy, sensors: sensors, sensorsSince: sensorsSince) {
+            return .docked(stop)
+        }
+        if Self.departureFelt(since: dock.since, sensors: sensors, sensorsSince: sensorsSince) {
+            left = dock
+            leftAt = now
+        }
+        held = nil
+        return state
     }
 }
 

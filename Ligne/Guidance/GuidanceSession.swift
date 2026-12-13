@@ -158,8 +158,17 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var observer = RideObserver()
     /// Stations repérées par le Wi-Fi et les antennes (positions iOS sous terre).
     @ObservationIgnored private var stationFixes = StationFixTracker()
-    /// Dernière mesure d'un vrai GPS à la vitesse d'une rame (≥ 3 m/s) : les capteurs ne la contredisent pas juste après.
-    @ObservationIgnored private var gpsMovingAt = Date.distantPast
+    /// Dernière vitesse d'un vrai GPS (précise, position non figée), avec la position et l'heure de la mesure : un arrêt
+    /// senti peu après, sans station à portée, est une rame qui file sans secousses.
+    @ObservationIgnored private var gpsSpeedFix: (coordinate: Coordinate, accuracy: Double, speed: Double, at: Date)?
+    /// Dernier arrêt senti par les capteurs, retenu ou écarté.
+    @ObservationIgnored private var sensorStopAt: Date?
+    /// Sur le quai sans GPS : les capteurs écoutaient-ils quand la rame devait partir, sans la sentir partir ?
+    @ObservationIgnored private var platform = PlatformListening()
+    /// Heure de départ de chaque section avant qu'on la retienne au quai.
+    @ObservationIgnored private var plannedDepartures: [String: Date] = [:]
+    /// « À quai » sans clignoter : vue à quai, la rame y reste jusqu'à preuve du départ.
+    @ObservationIgnored private var dockHold = DockHold()
     /// Heure de la dernière vitesse GPS passée au détecteur de mouvement.
     @ObservationIgnored private var motionFixAt: Date?
     /// Arrivée à l'arrêt de descente retenue tant que les capteurs sentent la rame rouler : section et début.
@@ -591,7 +600,8 @@ final class GuidanceSession: Identifiable {
         livePosition = p.position
         liveIsEstimated = p.positionIsEstimated
         liveSpeed = p.phase == .riding ? (p.positionIsEstimated ? p.speed : location.speed) : nil
-        var state = TripTracker.stopState(for: p, now: now, position: gps, speed: isDemo ? nil : location.speed)
+        var state = TripTracker.stopState(for: p, now: now, position: gps, speed: isDemo ? nil : location.speed,
+                                          speedAccuracy: isDemo ? nil : location.speedAccuracy)
         // « À quai » seulement sur un arrêt vu (l'horaire seul dit « arrive à ») : le GPS (ci-dessus), les capteurs qui
         // sentent la rame arrêtée à une station, ou le bouton « Je suis à » touché à l'instant.
         if p.phase == .riding, let leg = p.leg, let docked = observer.dockedStop(in: leg),
@@ -599,6 +609,7 @@ final class GuidanceSession: Identifiable {
             state = .docked(docked)
             liveSpeed = 0
         }
+        holdDocked(&state, progress: p)
         if let leg = p.leg, p.phase == .riding {
             switch state {
             case .docked(let stop):
@@ -627,6 +638,22 @@ final class GuidanceSession: Identifiable {
         let view = RideMapPolicy.view(for: p, stopState: stopState, position: p.position,
                                       positionIsEstimated: p.positionIsEstimated, now: now, current: rideView)
         if view != rideView { rideView = view }
+    }
+
+    /// Vue à quai, la rame y reste jusqu'à preuve du départ (vitesse GPS nette, position sortie de l'arrêt, capteurs qui la
+    /// sentent repartir) ; partie d'après les capteurs, une vitesse dans le bruit ne l'y remet pas. Dans une station
+    /// couverte, une vitesse bruitée faisait alterner « à quai » et « repart ».
+    private func holdDocked(_ state: inout StopState, progress p: TripProgress) {
+        guard !isDemo, p.phase == .riding, let leg = p.leg else {
+            dockHold = DockHold()
+            return
+        }
+        let gpsSpeed = location.hasGPSSpeed ? location.speed : nil
+        let held = dockHold.apply(state, leg: leg, now: now, position: gpsCoordinate, accuracy: location.accuracy,
+                                  speed: gpsSpeed, speedAccuracy: gpsSpeed == nil ? nil : location.speedAccuracy,
+                                  sensors: motion.isRunning ? motion.phase : .unknown, sensorsSince: motion.phaseSince)
+        if held != state, case .docked = held { liveSpeed = 0 }
+        state = held
     }
 
     /// La progression d'après l'horaire et le GPS, sans que le compte des arrêts d'une section ne remonte
@@ -708,20 +735,10 @@ final class GuidanceSession: Identifiable {
         guard !isDemo, motion.isRunning else { return }
         feedMotionDetector()
         let events = motion.drainEvents()
-        if location.hasGPSSpeed, (location.speed ?? 0) >= 3 { gpsMovingAt = Date() }
+        listenOnPlatform(events)
         // Un vrai GPS est là : c'est lui qui recale la rame. Les capteurs ne servent que sans lui
         // (sous terre), et repartent alors de zéro, sur un horaire que le GPS a gardé juste.
         if gpsCoordinate != nil, location.hasGPSSpeed {
-            if observer.legID != nil { observer = RideObserver() }
-            return
-        }
-        // Le GPS voyait la rame rouler il y a moins de 30 s (pont, tranchée, position manquée) : un « arrêt » senti
-        // maintenant est une rame qui file sans secousses, pas une station. En RER : « à quai »
-        // à 80 km/h, 2 km plus loin, et la rame restait affichée à la gare.
-        if Date().timeIntervalSince(gpsMovingAt) < 30 {
-            for event in events {
-                TripJournal.shared.log("capteurs \(event.kind.rawValue) depuis \(TripJournal.time(event.at)) ignoré : le GPS voyait la rame rouler")
-            }
             if observer.legID != nil { observer = RideObserver() }
             return
         }
@@ -737,16 +754,30 @@ final class GuidanceSession: Identifiable {
             followed = nil
         }
         guard let index = followed else { return }
+        let leg = journey.legs[index]
         for event in events {
-            TripJournal.shared.log("capteurs \(event.kind.rawValue) depuis \(TripJournal.time(event.at))\(event.gapStart.map { " (après coupure depuis \(TripJournal.time($0)))" } ?? "")")
+            let gap = event.gapStart.map { " (après coupure depuis \(TripJournal.time($0)))" } ?? ""
+            if gpsContradicts(event, leg: leg) {
+                TripJournal.shared.log("capteurs \(event.kind.rawValue) depuis \(TripJournal.time(event.at))\(gap) ignoré : le GPS voyait la rame rouler")
+                // À bord : le départ qui suit (ou celui-ci) n'est pas celui d'une station. Sur le quai : rien.
+                guard riding else { continue }
+                observer.noteIgnoredStop(in: leg)
+                if event.kind == .stopped { continue }
+            } else {
+                TripJournal.shared.log("capteurs \(event.kind.rawValue) depuis \(TripJournal.time(event.at))\(gap)")
+            }
             if let observation = observer.handle(event, journey: journey, legIndex: index, riding: riding) {
                 observe(observation, boarding: !riding)
             }
         }
         let ridingNow = progress.phase == .riding
         // Pendant qu'on marche ou qu'on manipule l'iPhone, l'état de la rame n'est plus mesuré : on ne la retient pas.
-        let measured: TrainMotionPhase = motion.isUserActive || motion.isWalking() ? .unknown : motion.phase
-        if let observation = observer.tick(now: now, journey: journey, legIndex: index, riding: ridingNow, phase: measured) {
+        let measuring = !motion.isUserActive && !motion.isWalking()
+        let measured: TrainMotionPhase = measuring ? motion.phase : .unknown
+        // La rame accélère ou freine encore (poussée au seuil de départ) : elle roule, son arrivée peut attendre.
+        let pushing: Bool? = measuring ? motion.push >= motion.threshold : nil
+        if let observation = observer.tick(now: now, journey: journey, legIndex: index, riding: ridingNow, phase: measured,
+                                           pushing: pushing) {
             observe(observation, boarding: !ridingNow)
         }
 
@@ -768,7 +799,38 @@ final class GuidanceSession: Identifiable {
         motion.use(mode: leg?.line?.mode)
         guard let fix = location.speedFix, fix.at != motionFixAt, fix.accuracy <= 65 else { return }
         motionFixAt = fix.at
-        motion.noteGPS(speed: fix.speed, frozen: fix.frozen, at: fix.at)
+        motion.noteGPS(speed: fix.speed, speedAccuracy: fix.speedAccuracy, frozen: fix.frozen, at: fix.at)
+        if !fix.frozen { gpsSpeedFix = (fix.coordinate, fix.accuracy, fix.speed, fix.at) }
+    }
+
+    /// Le GPS voyait la rame lancée peu avant (pont, tranchée, gare couverte) : un arrêt senti sans station à portée est
+    /// une rame qui file sans secousses (« à quai » en pleine vitesse, loin de la gare) ; un départ senti dans les 30 s,
+    /// sans arrêt senti depuis la mesure, n'en est pas un (elle roulait déjà). Avant : 30 s de refus comptées à partir du
+    /// moment où l'app lisait une vitesse déjà vieille ; l'arrêt à la station suivante passait inaperçu.
+    private func gpsContradicts(_ event: TrainMotionEvent, leg: Leg) -> Bool {
+        defer { if event.kind == .stopped { sensorStopAt = event.at } }
+        guard let fix = gpsSpeedFix, fix.speed >= 3 else { return false }
+        switch event.kind {
+        case .stopped:
+            return !SensorStopCheck.gpsAllowsStop(leg: leg, position: fix.coordinate, accuracy: fix.accuracy, speed: fix.speed,
+                                                  fixAt: fix.at, stopAt: event.at)
+        case .moving:
+            let docked = observer.legID == leg.id && observer.dockedSince != nil
+            return !docked && event.at < fix.at.addingTimeInterval(30) && (sensorStopAt ?? .distantPast) <= fix.at
+        }
+    }
+
+    /// Sur le quai sans GPS : les capteurs écoutent (ni geste, ni marche), et sentent ou non une rame partir.
+    private func listenOnPlatform(_ events: [TrainMotionEvent]) {
+        for event in events where event.kind == .moving { platform.noteDeparture(at: event.at) }
+        platform.note(listening: !motion.isUserActive && !motion.isWalking(), at: Date())
+    }
+
+    /// Un vrai GPS voit la rame immobile : vitesse sous 0,8 m/s, à sa précision près (dans une station couverte, une rame
+    /// à quai « roule » à 1 ou 2 m/s, à ± 2 m/s).
+    private var gpsSeesTrainStill: Bool {
+        guard location.hasGPSSpeed, let speed = location.speed else { return false }
+        return GPSSpeed.lowest(speed, accuracy: location.speedAccuracy) < 0.8
     }
 
     /// Le bouton « Je suis à » vient d'être touché pour cette section (moins d'une minute).
@@ -786,7 +848,7 @@ final class GuidanceSession: Identifiable {
         let last = leg.stops.count - 1
         guard leg.kind == .transit, last >= 1, now >= leg.arrival.addingTimeInterval(-2),
               motion.isRunning, motion.phase == .moving, !motion.isWalking(),
-              !(location.hasGPSSpeed && (location.speed ?? 0) < 0.8) else { return }
+              !gpsSeesTrainStill else { return }
         if arrivalHold?.legID != leg.id {
             arrivalHold = (leg.id, now)
             TripJournal.shared.log("capteurs : la rame roule encore, arrivée retenue")
@@ -1440,6 +1502,9 @@ final class GuidanceSession: Identifiable {
               onBoardLegID != leg.id, !(observer.legID == leg.id && observer.departedAt != nil) else { return }
         // Déjà au deuxième arrêt d'après l'horaire : trop tard pour en douter.
         guard now < leg.stops[1].arrival else { return }
+        // L'heure où la rame devait partir, avant qu'on la retienne (chaque retenue repousse le départ).
+        let planned = plannedDepartures[leg.id] ?? leg.departure
+        plannedDepartures[leg.id] = planned
 
         // Trois réponses : à bord (on lâche la retenue), pas à bord (on retient), on ne sait pas
         // (on ne retient pas, mais on ne remet pas non plus le compteur à zéro).
@@ -1470,6 +1535,11 @@ final class GuidanceSession: Identifiable {
             if speed >= 2.5 { notAboard = false } else if nearQuay { notAboard = true }
         } else if sensorsReliable {
             notAboard = motion.phase == .stopped || motion.isWalking()
+        } else if motion.isRunning, motion.phase == .unknown, platform.stayedOnPlatform(departure: planned, now: Date()) {
+            // Sous terre, après la marche jusqu'au quai, les capteurs ne savent pas si une rame roule ; mais ils écoutaient
+            // quand elle devait partir, sans la sentir partir : on est resté sur le quai. Une rame bondée laissée passer :
+            // l'app suivait celle partie sans nous, et la nôtre, partie quelques minutes plus tard, passait inaperçue.
+            notAboard = true
         }
         guard let notAboard else { return }
         guard notAboard else {
@@ -1599,8 +1669,7 @@ final class GuidanceSession: Identifiable {
     /// GPS immobile à une station : la rame y est. On recale l'horaire si elle est en avance
     /// (« 1 arrêt » alors qu'il en reste plusieurs) ou si elle est encore à quai en retard.
     private func alignOnGPSDocking() {
-        guard progress.phase == .riding, let index = progress.legIndex, let here = gpsCoordinate,
-              location.hasGPSSpeed, let speed = location.speed, speed < 0.8 else { return }
+        guard progress.phase == .riding, let index = progress.legIndex, let here = gpsCoordinate, gpsSeesTrainStill else { return }
         let leg = journey.legs[index]
         guard let mode = leg.line?.mode,
               let k = leg.stops.indices.min(by: { gap(here, leg.stops[$0]) < gap(here, leg.stops[$1]) }),
