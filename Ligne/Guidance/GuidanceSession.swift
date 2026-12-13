@@ -52,7 +52,9 @@ final class GuidanceSession: Identifiable {
     let isDemo: Bool
     let clock: TripClock
 
-    private(set) var journey: Journey
+    private(set) var journey: Journey {
+        didSet { prepareVoice() }
+    }
     /// Heure d'arrivée prévue au départ du guidage, pour mesurer le retard.
     private(set) var plannedArrival: Date
     private(set) var progress: TripProgress
@@ -212,6 +214,8 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var missedHandled: Set<String> = []
     /// Annonces déjà faites (une seule fois chacune) et dernières valeurs annoncées.
     @ObservationIgnored private var spokenKeys: Set<String> = []
+    /// Les annonces déjà préparées en ligne pour ce trajet (voix naturelle).
+    @ObservationIgnored private var preparedPhrases: [String] = []
     @ObservationIgnored private var spokenArrival: Date?
     @ObservationIgnored private var spokenNotice: String?
     @ObservationIgnored private var isStepping = false
@@ -424,6 +428,8 @@ final class GuidanceSession: Identifiable {
         lastMilestone = progress.milestone
         save()
         spokenArrival = journey.arrival
+        if !resumed { voice?.newTrip() }
+        prepareVoice()
         if progress.phase != .arrived && !resumed { voice?.say(VoiceScript.start(journey: journey, now: now)) }
         updateMotion()
         motionLoop = Task { [weak self] in
@@ -459,6 +465,7 @@ final class GuidanceSession: Identifiable {
     /// abandonné (trains ratés) ; une section validée ne compte que si la montée a aussi été constatée.
     func stop(record: Bool = true, strict: Bool = false) {
         isStopped = true
+        voice?.tripEnded()
         TripJournal.shared.log("fin du guidage")
         #if OUTILS || DEBUG
         RideRecorder.shared.guidanceEnded()
@@ -673,6 +680,17 @@ final class GuidanceSession: Identifiable {
     }
 
     // MARK: Annonces vocales
+
+    /// Les annonces prévisibles du trajet (rame qui arrive, derniers arrêts, descente, arrivée), préparées en ligne
+    /// pour la voix naturelle dès le départ, puis à chaque changement de lignes ou d'arrêts (recalcul) : elles
+    /// marchent ainsi sous terre.
+    private func prepareVoice() {
+        guard let voice, !isStopped, progress.phase != .arrived else { return }
+        let phrases = VoiceScript.predictable(for: journey)
+        guard phrases != preparedPhrases else { return }
+        preparedPhrases = phrases
+        voice.prepare(phrases)
+    }
 
     private func say(_ text: String?, key: String, interrupt: Bool = false) {
         guard let text, !text.isEmpty, let voice, voice.isEnabled, !spokenKeys.contains(key) else { return }

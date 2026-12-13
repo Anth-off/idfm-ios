@@ -357,6 +357,35 @@ final class VoiceScriptTests: XCTestCase {
         XCTAssertTrue(VoiceScript.arrivalChanged(journey, by: 300).hasPrefix("Retard de 5 minutes."))
         XCTAssertEqual(VoiceScript.spoken("RER B perturbé · travaux"), "RER B perturbé , travaux")
     }
+
+    /// Les phrases préparées en ligne au départ (voix naturelles) : celles qui seront dites, sans heure qui bouge.
+    func testPredictablePhrases() throws {
+        let journey = try XCTUnwrap(DemoService.decodeJourneys(Fixture.data("journeys")).first)
+        let metro = journey.legs[1]
+        let last = try XCTUnwrap(metro.alightingStop)
+        let n = metro.stops.count
+        let phrases = VoiceScript.predictable(for: journey)
+        XCTAssertEqual(phrases.first, "Le métro 9 arrive. Montez.", "la première section d'abord")
+        XCTAssertTrue(phrases.contains("Vous êtes dans le métro 9. Descendez à Havre-Caumartin, dans \(n - 1) arrêts."))
+        XCTAssertTrue(phrases.contains(VoiceScript.docked(at: metro.stops[n - 2], remaining: 1, isAlighting: false) ?? "-"))
+        XCTAssertTrue(phrases.contains(VoiceScript.docked(at: metro.stops[n - 4], remaining: 3, isAlighting: false) ?? "-"))
+        XCTAssertTrue(phrases.contains("Prochain arrêt : Havre-Caumartin. Préparez-vous à descendre."))
+        XCTAssertTrue(phrases.contains("Havre-Caumartin. Descendez ici."))
+        XCTAssertTrue(phrases.contains("Le RER A arrive. Montez."))
+        XCTAssertEqual(phrases.last, VoiceScript.arrived(journey))
+        XCTAssertEqual(Set(phrases).count, phrases.count, "chaque phrase une seule fois")
+        XCTAssertFalse(phrases.contains { $0.contains(" h ") || $0.contains("minute") }, "rien qui dépende de l'heure")
+
+        // En français fun, la variante préparée est celle qui sera dite pendant le trajet.
+        let seed = L10n.spokenSeed
+        defer { L10n.use(language: "fr"); L10n.spokenSeed = seed }
+        L10n.use(language: L10n.funIdentifier)
+        L10n.spokenSeed = 42
+        let fun = VoiceScript.predictable(for: journey)
+        XCTAssertTrue(fun.contains(VoiceScript.nextIsAlighting(last)))
+        XCTAssertTrue(fun.contains(VoiceScript.docked(at: last, remaining: 0, isAlighting: true) ?? "-"))
+        XCTAssertTrue(fun.contains(VoiceScript.arrived(journey)))
+    }
 }
 
 final class JourneyRecapTests: XCTestCase {

@@ -162,6 +162,10 @@ final class AppModel {
             Task { await self?.openPlanB(plan) }
         }
         ScreenshotMode.prepare(self)
+        // Voix naturelles en ligne (annonces du guidage), servies par le serveur de l'app.
+        if !ScreenshotMode.isActive, let host = config.accountHost, let url = URL(string: "https://\(host)"), config.proxyToken != nil {
+            voice.configure(natural: NaturalVoiceClient(baseURL: url, token: config.proxyToken))
+        }
         // Le trajet en cours ne reprend que quand on ouvre l'app (voir `resumeActiveTripIfNeeded`), jamais
         // quand iOS la lance en arrière-plan (automatisation Navigo, position) : fermée, elle reste fermée.
         NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in

@@ -12,6 +12,7 @@ import { isRelayPath, sendWebResponse, toWebRequest } from './relay.js';
 import { supportPage } from './support.js';
 import { PART_MAX_BYTES, Recordings, partNumber, readBytes, recordingId } from './recordings.js';
 import { MODES as VEHICLE_MODES } from './vehicles-service.js';
+import { VOICES, VoiceError, voiceRequest } from './voix.js';
 import { SECTIONS_MAX, SECTION_MAX_STOPS, encodeTrack, parisSlot } from './vehicles.js';
 import { createWeb } from './web.js';
 
@@ -30,7 +31,7 @@ function publicUser(user) {
 /** Requêtes fréquentes, comptées à l'heure plutôt qu'écrites une à une dans le journal. */
 // Les statistiques d'utilisation ne laissent aucune trace dans le journal (ni adresse, ni heure de requête).
 const journalise = (chemin) => (chemin.startsWith('/pont/') ? cheminSansCle(chemin) : chemin);
-const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding', '/v1/reliability', '/v1/stats', '/v1/weather', '/v1/tracks']);
+const QUIET_PATHS = new Set(['/health', '/v1/vehicles', '/v1/probes', '/v1/observed', '/v1/crowding', '/v1/reliability', '/v1/stats', '/v1/weather', '/v1/tracks', '/v1/voice']);
 
 /**
  * L'affluence signalée à bord : la ligne, l'arrêt de descente (« Q:22084 » ou « SP:45739 ») et l'heure d'arrivée qui
@@ -103,7 +104,7 @@ export function cleanProbe(body, nowMs) {
  * @param {import('./db.js').Store} deps.store
  * @param {import('./apple.js').AppleAuth} deps.apple
  */
-export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, traffic = null, weather = null, follows = null, recordings = null, pont = null, config = {}, now = () => Date.now(), log = () => {} }) {
+export function createApp({ store, apple, engine = null, relay = null, web = null, vehicles = null, traffic = null, weather = null, follows = null, recordings = null, pont = null, voices = null, config = {}, now = () => Date.now(), log = () => {} }) {
   // Le site web (app web et son API) : servi à la même adresse que l'API des comptes et le relais.
   const site = web ?? createWeb({ relay, appToken: config.appToken ?? null, config, now, log });
   const sessionDays = config.sessionDays ?? 180;
@@ -136,6 +137,9 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
   // Enregistrements de trajets (version de test) : une tranche toutes les 5 minutes pendant le trajet, et celles en
   // attente envoyées d'un coup en retrouvant le réseau.
   const recordingLimiter = new RateLimiter({ max: config.recordingRateLimit ?? 120, windowMs: 60_000, now });
+  // Voix naturelles : une vingtaine d'annonces préparées d'un coup au départ d'un trajet, puis une par minute environ ;
+  // une adresse partagée (CGNAT) en porte beaucoup.
+  const voiceLimiter = new RateLimiter({ max: config.voiceRateLimit ?? 240, windowMs: 60_000, now });
   const recordingStore = recordings ?? (config.recordingsDir ? new Recordings({ dir: config.recordingsDir, now }) : null);
 
   function clientAddress(req) {
@@ -568,6 +572,33 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       const id = recordingId(url.searchParams.get('id'));
       if (!id) throw new HTTPError(400, 'invalid_recording', 'Enregistrement illisible');
       return { status: 200, body: { deleted: recordingStore ? recordingStore.remove(user.id, id) : false } };
+    },
+
+    // Voix naturelles des annonces (OpenAI, voir voix.js) : sont-elles disponibles, et lesquelles ? L'app les propose
+    // seulement si oui.
+    'GET /v1/voice': (req) => {
+      requireAppToken(req);
+      return { status: 200, body: { enabled: Boolean(voices?.configured) && !voices.exhausted, voices: Object.keys(VOICES) } };
+    },
+
+    // Le fichier audio (MP3) d'une annonce : { text, lang, style, voice }. 503 sans clé OpenAI, plafond du jour atteint
+    // ou OpenAI injoignable : l'app dit alors l'annonce avec la voix de l'iPhone.
+    'POST /v1/voice': async (req) => {
+      requireAppToken(req);
+      if (!voices?.configured) throw new HTTPError(503, 'voice_unavailable', 'Voix naturelles non configurées sur ce serveur.');
+      if (!voiceLimiter.allow(clientAddress(req))) throw new HTTPError(429, 'rate_limited', 'Trop d\'annonces demandées');
+      const request = voiceRequest(await readJSON(req));
+      if (!request) throw new HTTPError(400, 'invalid_voice', 'Annonce illisible');
+      try {
+        const { audio } = await voices.speak(request);
+        return {
+          status: 200,
+          file: { status: 200, headers: { 'content-type': 'audio/mpeg', 'content-length': String(audio.length), 'cache-control': 'private, max-age=31536000, immutable' }, body: audio },
+        };
+      } catch (error) {
+        if (error instanceof VoiceError) throw new HTTPError(503, 'voice_unavailable', 'Voix naturelle indisponible pour le moment.', { 'retry-after': '300' });
+        throw error;
+      }
     },
 
     // Le temps qu'il fait à Paris (pluie, neige, brume), pour la carte en relief de l'app. Gardé 10 minutes.

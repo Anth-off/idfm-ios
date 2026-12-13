@@ -65,8 +65,7 @@ public enum VoiceScript {
         switch p.phase {
         case .riding:
             guard let leg = p.leg, let line = leg.line, let alight = leg.alightingStop else { return nil }
-            let remaining = p.stopsRemaining ?? 0
-            return trSpoken("Vous êtes dans %@. Descendez à %@, dans %@.", Self.line(line), place(alight.name), stops(remaining))
+            return riding(line, alighting: alight, remaining: p.stopsRemaining ?? 0)
         case .walking:
             guard let leg = p.leg else { return nil }
             if let next = p.nextTransitLeg, let stop = next.boardingStop {
@@ -85,6 +84,11 @@ public enum VoiceScript {
         case .arrived:
             return arrived(journey)
         }
+    }
+
+    /// À bord : la ligne, où descendre et dans combien d'arrêts.
+    static func riding(_ line: LineInfo, alighting: StopTime, remaining: Int) -> String {
+        trSpoken("Vous êtes dans %@. Descendez à %@, dans %@.", Self.line(line), place(alighting.name), stops(remaining))
     }
 
     /// La rame s'arrête à une station.
@@ -125,6 +129,27 @@ public enum VoiceScript {
     public static func arrived(_ journey: Journey) -> String {
         guard let destination = journey.destination else { return trSpoken("Vous êtes arrivé. Bonne journée !") }
         return trSpoken("Vous êtes arrivé à %@. Bonne journée !", place(destination.name))
+    }
+
+    /// Les phrases que le guidage de ce trajet dira presque à coup sûr, sans heure ni minute qui bouge : la rame à
+    /// prendre qui arrive, à bord, les trois derniers arrêts, la descente, l'arrivée. Les voix naturelles les
+    /// préparent en ligne au départ, pour les avoir même sous terre ; la première section d'abord.
+    public static func predictable(for journey: Journey) -> [String] {
+        var phrases: [String] = []
+        for leg in journey.transitLegs {
+            if let arriving = trainArriving(leg) { phrases.append(arriving) }
+            let n = leg.stops.count
+            guard n >= 2, let line = leg.line, let alighting = leg.alightingStop else { continue }
+            phrases.append(riding(line, alighting: alighting, remaining: n - 1))
+            for k in max(0, n - 4)...(n - 2) {
+                if let text = docked(at: leg.stops[k], remaining: n - 1 - k, isAlighting: false) { phrases.append(text) }
+            }
+            phrases.append(nextIsAlighting(alighting))
+            if let text = docked(at: alighting, remaining: 0, isAlighting: true) { phrases.append(text) }
+        }
+        phrases.append(arrived(journey))
+        var seen = Set<String>()
+        return phrases.filter { seen.insert($0).inserted }
     }
 
     /// Un message (info trafic, recalcul) dit sans ce qui ne se prononce pas bien.

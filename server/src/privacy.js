@@ -39,6 +39,9 @@ export function privacyPage({ contactEmail, developer = 'N0thyTV', appName = 'Mo
 <h2>Météo sur la carte</h2>
 <p>La pluie, la neige ou la brume de la carte, c'est le temps qu'il fait à Paris, demandé à Open-Meteo par notre serveur pour tous les utilisateurs : l'app n'envoie pas sa position pour cela.</p>
 
+<h2>Annonces vocales (voix naturelles)</h2>
+<p>Pendant un trajet guidé, les annonces vocales peuvent être dites par une voix naturelle générée en ligne. L'app envoie alors à notre serveur le texte de chaque annonce (noms d'arrêts et de lignes, horaires, consigne), sa langue et la voix choisie, sans votre compte, sans votre position ni identifiant de l'iPhone ; les annonces du trajet sont préparées au départ. Notre serveur fait dire ce texte par OpenAI (États-Unis), qui ne s'en sert pas pour entraîner ses modèles et le garde au plus 30 jours pour lutter contre les abus, puis garde le fichier audio pour le réutiliser (une même phrase sert à tous). L'iPhone garde aussi ces fichiers, pour redire une annonce sans réseau. En choisissant une voix de l'iPhone (Réglages › Guidage vocal › Voix), rien n'est envoyé : les annonces sont dites par l'iPhone. <a href="https://openai.com/policies/privacy-policy">Politique de confidentialité d'OpenAI</a>.</p>
+
 <h2>Suivre un véhicule sur l'écran verrouillé</h2>
 <p>Quand vous suivez un véhicule depuis sa fiche, l'app envoie à notre serveur le numéro de ce véhicule et le jeton qu'Apple fournit pour mettre à jour l'écran verrouillé. Le serveur s'en sert pour envoyer, par les notifications d'Apple, le prochain arrêt, l'heure et le retard, puis l'oublie au terminus, quand vous arrêtez le suivi, ou au bout de 3 heures. Ce jeton n'est relié ni à votre compte ni à votre position, et il n'est jamais écrit sur disque.</p>
 

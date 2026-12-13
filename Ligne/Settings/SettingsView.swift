@@ -142,29 +142,35 @@ struct SettingsView: View {
             Section {
                 Toggle("Annonces vocales", isOn: Binding(get: { model.voice.isEnabled }, set: { model.voice.isEnabled = $0 }))
                 Picker("Voix", selection: Binding(
-                    get: { model.voice.voices.contains { $0.identifier == model.voice.chosenVoiceID } ? model.voice.chosenVoiceID : "" },
+                    get: { model.voice.selection },
                     set: { model.voice.chosenVoiceID = $0 }
                 )) {
-                    Text(model.voice.voices.first.map { String(localized: "Automatique · \(VoiceGuide.describe($0))") } ?? String(localized: "Automatique"))
-                        .tag("")
+                    Text(model.voice.automaticLabel).tag("")
+                    ForEach(model.voice.onlineVoices, id: \.self) { voice in
+                        Text(VoiceGuide.describe(voice)).tag(VoiceGuide.onlinePrefix + voice.rawValue)
+                    }
                     ForEach(model.voice.voices, id: \.identifier) { voice in
                         Text(VoiceGuide.describe(voice, withRegion: true)).tag(voice.identifier)
                     }
                 }
                 .disabled(!model.voice.isEnabled)
-                if !model.voice.hasNaturalVoice {
+                if !model.voice.hasNaturalVoice && model.voice.onlineVoices.isEmpty {
                     Text("Aucune voix réaliste (premium) en \(L10n.locale.localizedString(forLanguageCode: L10n.language) ?? L10n.language) sur cet iPhone pour l'instant : elle sera choisie toute seule dès qu'elle sera téléchargée.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.muted)
                 }
                 Button("Écouter un exemple") {
-                    model.voice.say(String(localized: "Prochain arrêt : Châtelet - Les Halles. Préparez-vous à descendre."), interrupt: true)
+                    model.voice.sample(String(localized: "Prochain arrêt : Châtelet - Les Halles. Préparez-vous à descendre."))
                 }
                 .disabled(!model.voice.isEnabled)
             } header: {
                 Text("Guidage vocal")
             } footer: {
-                Text("Les consignes sont dites à voix haute : la ligne à prendre, le quai, la rame qui arrive, les arrêts avant la descente, les retards. La musique baisse le temps de l'annonce. Rien n'est dit pendant un appel. Pour une voix plus naturelle, téléchargez une voix française « premium » dans Réglages › Accessibilité › Contenu énoncé › Voix.")
+                if model.voice.onlineVoices.isEmpty {
+                    Text("Les consignes sont dites à voix haute : la ligne à prendre, le quai, la rame qui arrive, les arrêts avant la descente, les retards. La musique baisse le temps de l'annonce. Rien n'est dit pendant un appel. Pour une voix plus naturelle, téléchargez une voix française « premium » dans Réglages › Accessibilité › Contenu énoncé › Voix.")
+                } else {
+                    Text("Les consignes sont dites à voix haute : la ligne à prendre, le quai, la rame qui arrive, les arrêts avant la descente, les retards. La musique baisse le temps de l'annonce. Rien n'est dit pendant un appel. Voix naturelle : les annonces du trajet sont préparées en ligne au départ, pour marcher aussi sous terre ; seul leur texte part, sans votre position ni votre compte. Sans réseau, la voix de l'iPhone prend le relais.")
+                }
             }
             .onAppear { model.voice.refresh() }
 

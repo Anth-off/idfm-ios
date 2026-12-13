@@ -16,6 +16,7 @@ import { InfoTrafic } from './trafic.js';
 import { PlanB } from './planb.js';
 import { HASH_INSTALLATION, Pont, stockagePont } from './pont.js';
 import { startVehicleService } from './vehicles-service.js';
+import { Voices } from './voix.js';
 import { Weather } from './weather.js';
 import { STATS_RETENTION } from './usage.js';
 
@@ -88,6 +89,12 @@ const vehicles = env('PRIM_API_KEY') && env('VEHICLES') !== 'off'
 // La météo de Paris pour la carte en relief (Open-Meteo, gardée 10 minutes).
 const weather = new Weather({ log });
 
+// Voix naturelles des annonces du guidage (OpenAI), gardées à côté de la base ; un plafond de caractères par jour.
+const voices = env('OPENAI_API_KEY')
+  ? new Voices({ apiKey: env('OPENAI_API_KEY'), dir: join(dirname(databasePath), 'voix'), dailyChars: Number(env('VOICE_DAILY_CHARS', '50000')) || 50_000, log })
+  : null;
+voices?.prepare().catch((error) => log(`voix : dossier indisponible (${error.message})`));
+
 // Véhicules suivis sur l'écran verrouillé (Live Activity) : prochain arrêt et retard poussés à chaque changement.
 const follows = vehicles ? new Follows({ vehicles, push, log }) : null;
 follows?.start();
@@ -120,6 +127,7 @@ const handle = createApp({
   traffic,
   weather,
   follows,
+  voices,
   config: {
     sessionDays: Number(env('SESSION_DAYS', '180')),
     trustProxy: env('TRUST_PROXY') === '1',
@@ -149,6 +157,7 @@ server.listen(port, () => {
   log(push.configured ? 'Notifications Apple : actives.' : 'Notifications Apple non configurées : l\'app relève les alertes elle-même.');
   log(relay ? 'Relais PRIM : actif (cache commun, partage de trajet).' : 'Relais PRIM inactif (pas de PRIM_API_KEY).');
   log(existsSync(new URL('../public/index.html', import.meta.url)) ? 'Site web : servi à la même adresse.' : 'Site web : pas encore construit (dossier public/ vide).');
+  log(voices ? `Voix naturelles (OpenAI) : actives, au plus ${voices.dailyChars} caractères par jour.` : 'Pas de clé OpenAI (OPENAI_API_KEY) : les annonces gardent la voix de l\'iPhone.');
 });
 
 let lastDecay = new Date().toISOString().slice(0, 10);
@@ -163,6 +172,12 @@ const cleanup = setInterval(() => {
     map.served = 0;
     map.probes = 0;
     map.crowding = 0;
+  }
+  if (voices) {
+    const stats = voices.drainStats();
+    if (stats.generated || stats.cached || stats.failed) {
+      log(`Voix : ${stats.generated} annonce(s) générée(s), ${stats.cached} servie(s) depuis le disque${stats.failed ? `, ${stats.failed} en échec` : ''} dans l'heure ; ${stats.chars} caractères sur ${stats.dailyChars} aujourd'hui`);
+    }
   }
   if (follows) {
     const stats = follows.drainStats();

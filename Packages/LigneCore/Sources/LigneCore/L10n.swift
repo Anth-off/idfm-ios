@@ -6,7 +6,7 @@ func tr(_ key: String, _ values: Any...) -> String {
     L10n.text(key, values.map { "\($0)" }, spoken: false)
 }
 
-/// Une phrase dite à voix haute : en français fun, une de ses variantes au hasard (l'écran, lui, garde la première).
+/// Une phrase dite à voix haute : en français fun, une de ses variantes tirée au sort (l'écran, lui, garde la première).
 func trSpoken(_ key: String, _ values: Any...) -> String {
     L10n.text(key, values.map { "\($0)" }, spoken: true)
 }
@@ -23,6 +23,7 @@ func trShared(_ key: String, _ values: Any...) -> String {
 public enum L10n {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var selected: (language: String, bundle: Bundle?, fun: Bool) = ("fr", nil, false)
+    nonisolated(unsafe) private static var seed = UInt64.random(in: .min ... .max)
 
     /// La langue « Français fun » de l'app : son dossier de traductions (Ligne/fr-AQ.lproj), que seul le réglage
     /// Langue de l'app choisit. Vérifié par une sonde en CI : iOS ne la prend que demandée ; un iPhone en français
@@ -75,19 +76,50 @@ public enum L10n {
         return id == funIdentifier.lowercased() || id == "fun"
     }
 
-    /// Une phrase de l'app dite à voix haute : une de ses variantes fun (séparées par « ‖ »), au hasard ; une phrase
-    /// sans variante, telle quelle.
+    /// Une phrase de l'app dite à voix haute : une de ses variantes fun (séparées par « ‖ »), tirée au sort ; une
+    /// phrase sans variante, telle quelle.
     public static func spokenVariant(_ text: String) -> String {
         guard text.contains(FunFrench.separator) else { return text }
-        return text.components(separatedBy: FunFrench.separator).randomElement() ?? text
+        let variants = text.components(separatedBy: FunFrench.separator)
+        return variants[pick(variants.count, for: text)]
     }
 
-    /// Le texte d'une clé dans la langue choisie, valeurs insérées. `spoken` : une variante fun au hasard ;
+    /// Le tirage au sort des variantes dites à voix haute : toujours le même pour une même phrase tant que la graine
+    /// ne change pas, si bien que les annonces préparées en ligne au départ d'un trajet (voix naturelles, pour les
+    /// avoir sous terre) sont bien celles qui seront dites. L'app en tire une nouvelle à chaque trajet.
+    public static var spokenSeed: UInt64 {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return seed
+        }
+        set {
+            lock.lock()
+            seed = newValue
+            lock.unlock()
+        }
+    }
+
+    /// L'indice de la variante (parmi `count`) de cette phrase, d'après la graine.
+    static func pick(_ count: Int, for text: String) -> Int {
+        guard count > 1 else { return 0 }
+        // FNV-1a, puis un brassage final : une graine voisine donne un tout autre tirage.
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325 ^ spokenSeed
+        for byte in text.utf8 { hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3 }
+        hash ^= hash >> 33
+        hash = hash &* 0xff51_afd7_ed55_8ccd
+        hash ^= hash >> 33
+        hash = hash &* 0xc4ce_b9fe_1a85_ec53
+        hash ^= hash >> 33
+        return Int(hash % UInt64(count))
+    }
+
+    /// Le texte d'une clé dans la langue choisie, valeurs insérées. `spoken` : une variante fun tirée au sort ;
     /// `fun` faux : jamais le français fun (message pour quelqu'un d'autre).
     static func text(_ key: String, _ values: [String], spoken: Bool, fun allowsFun: Bool = true) -> String {
         if allowsFun, isFun, let fun = FunFrench.texts[key] {
             let variants = fun.components(separatedBy: FunFrench.separator)
-            let chosen = spoken ? variants.randomElement() ?? fun : variants[0]
+            let chosen = spoken ? variants[pick(variants.count, for: ([key] + values).joined(separator: "\u{1F}"))] : variants[0]
             return fill(chosen, values)
         }
         let format = bundle?.localizedString(forKey: key, value: key, table: nil) ?? key

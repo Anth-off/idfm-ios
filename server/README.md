@@ -45,6 +45,10 @@ C'est GitHub qui se connecte au serveur et installe tout (Docker, configuration,
   secret `APPLE_SIGNIN_KEY_P8` (le contenu du fichier), variables `APPLE_SIGNIN_KEY_ID` (les 10 caractères du nom du
   fichier) et `LIGNE_TEAM_ID` (votre Team ID, en haut à droite du site développeur). Relancez **Serveur**.
 - La capacité « Sign in with Apple » de l'identifiant de l'app est activée automatiquement par le workflow TestFlight.
+- **Voix naturelles des annonces** (facultatif) : une clé API OpenAI ([platform.openai.com](https://platform.openai.com/api-keys)
+  › *API keys* › *Create new secret key*), avec un plafond de dépenses mensuel dans *Settings › Limits*. Dans GitHub :
+  secret `OPENAI_API_KEY` ; variable `VOICE_DAILY_CHARS` pour changer le plafond du serveur (50000 caractères envoyés
+  à OpenAI par jour, si vide). Relancez **Serveur**. Sans clé, les annonces gardent la voix de l'iPhone.
 
 La configuration du serveur (`/opt/mon-reseau-idf/.env`) est réécrite à chaque déploiement d'après ces réglages GitHub.
 

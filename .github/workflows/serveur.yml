@@ -65,6 +65,11 @@ jobs:
       # PONT_ROUTINE_TOKEN). Sans jeton, pas de lancement automatique ; le reste du pont marche.
       PONT_ROUTINE_ID: ${{ vars.PONT_ROUTINE_ID || 'trig_01HBiq42er47z6RMGQNWNESF' }}
       PONT_ROUTINE_TOKEN: ${{ secrets.PONT_ROUTINE_TOKEN }}
+      # Voix naturelles des annonces du guidage (OpenAI, modèle gpt-4o-mini-tts) : clé API OpenAI (platform.openai.com ›
+      # API keys). Sans clé, les annonces gardent la voix de l'iPhone.
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      # Caractères envoyés à OpenAI par jour, au plus (50000 si vide : une heure d'annonces environ, 1 à 2 $ par jour).
+      VOICE_DAILY_CHARS: ${{ vars.VOICE_DAILY_CHARS }}
       # Lancements par heure et par jour (6 et 30 si vides).
       PONT_LANCEMENTS_HEURE: ${{ vars.PONT_LANCEMENTS_HEURE }}
       PONT_LANCEMENTS_JOUR: ${{ vars.PONT_LANCEMENTS_JOUR }}
@@ -185,6 +190,10 @@ jobs:
             fi
             if [ -n "$PONT_LANCEMENTS_HEURE" ]; then echo "PONT_LANCEMENTS_HEURE=$PONT_LANCEMENTS_HEURE"; fi
             if [ -n "$PONT_LANCEMENTS_JOUR" ]; then echo "PONT_LANCEMENTS_JOUR=$PONT_LANCEMENTS_JOUR"; fi
+            # Voix naturelles : la clé OpenAI (sans espaces collés par erreur) et le plafond du jour.
+            openai_cle=$(printf '%s' "$OPENAI_API_KEY" | tr -d '[:space:]')
+            if [ -n "$openai_cle" ]; then echo "OPENAI_API_KEY=$openai_cle"; fi
+            if [ -n "$VOICE_DAILY_CHARS" ]; then echo "VOICE_DAILY_CHARS=$VOICE_DAILY_CHARS"; fi
           } | $SSH "cat > $DIR/.env && chmod 600 $DIR/.env"
           if [ -n "$APPLE_KEY_P8" ] && [ -n "$APPLE_KEY_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then
             printf '%s\n' "$APPLE_KEY_P8" | tr -d '\r' | $SSH "cat > $DIR/secrets/AuthKey.p8 && chown 1000:1000 $DIR/secrets/AuthKey.p8 && chmod 600 $DIR/secrets/AuthKey.p8"
@@ -212,6 +221,11 @@ jobs:
             echo "::notice::Pas de jeton du déclencheur API de la tâche « Pont » (secret PONT_ROUTINE_TOKEN) : le pont ne lance pas de session de Claude tout seul."
           else
             echo "Pont : lancement automatique d'une session de Claude configuré."
+          fi
+          if [ -z "$(printf '%s' "$OPENAI_API_KEY" | tr -d '[:space:]')" ]; then
+            echo "::notice::Pas de clé OpenAI (secret OPENAI_API_KEY) : les annonces vocales gardent la voix de l'iPhone."
+          else
+            echo "Voix naturelles des annonces (OpenAI) : clé installée, au plus ${VOICE_DAILY_CHARS:-50000} caractères par jour."
           fi
 
       - name: Démarrer

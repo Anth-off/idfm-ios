@@ -47,26 +47,54 @@ final class FunFrenchTests: XCTestCase {
         XCTAssertEqual(tr("Bondé"), "Bondé")
     }
 
-    /// À l'écran, toujours la première variante ; à voix haute, une au hasard, valeurs bien placées.
+    /// À l'écran, toujours la première variante ; à voix haute, une tirée au sort (une autre d'un trajet à l'autre),
+    /// valeurs bien placées.
     func testSpokenTextsVary() throws {
-        defer { L10n.use(language: "fr") }
+        let seed = L10n.spokenSeed
+        defer { L10n.use(language: "fr"); L10n.spokenSeed = seed }
         L10n.use(language: L10n.funIdentifier)
         let key = "Prochain arrêt : %@. Préparez-vous à descendre."
         let variants = try XCTUnwrap(FunFrench.texts[key]).components(separatedBy: FunFrench.separator)
         XCTAssertGreaterThan(variants.count, 1)
         XCTAssertEqual(tr(key, "Place du Marché"), L10n.fill(variants[0], ["Place du Marché"]))
         var heard = Set<String>()
-        for _ in 0..<60 { heard.insert(trSpoken(key, "Place du Marché")) }
+        for trip in 0..<60 {
+            L10n.spokenSeed = UInt64(trip)
+            heard.insert(trSpoken(key, "Place du Marché"))
+        }
         XCTAssertGreaterThan(heard.count, 1)
         XCTAssertTrue(heard.allSatisfy { $0.contains("Place du Marché") })
         XCTAssertTrue(heard.isSubset(of: Set(variants.map { L10n.fill($0, ["Place du Marché"]) })))
     }
 
-    /// Les phrases de l'app dites à voix haute : une variante au hasard, entière.
+    /// Pendant un trajet (même graine), une phrase est toujours dite pareil : celle préparée en ligne au départ
+    /// (voix naturelles) est bien celle qui sera dite. Une autre phrase peut tomber sur une autre variante.
+    func testSpokenVariantIsStableDuringATrip() {
+        let seed = L10n.spokenSeed
+        defer { L10n.use(language: "fr"); L10n.spokenSeed = seed }
+        L10n.use(language: L10n.funIdentifier)
+        let key = "%@. Encore %@."
+        var choices = Set<String>()
+        for trip in 0..<20 {
+            L10n.spokenSeed = UInt64(trip) &* 7919
+            let first = trSpoken(key, "Nation", "2 arrêts")
+            for _ in 0..<5 { XCTAssertEqual(trSpoken(key, "Nation", "2 arrêts"), first) }
+            XCTAssertEqual(L10n.spokenVariant("Me revoilà !‖C'est parti, je cause."), L10n.spokenVariant("Me revoilà !‖C'est parti, je cause."))
+            choices.insert(trSpoken(key, "Nation", "2 arrêts") + "|" + trSpoken(key, "Bastille", "3 arrêts"))
+        }
+        XCTAssertGreaterThan(choices.count, 1)
+    }
+
+    /// Les phrases de l'app dites à voix haute : une variante tirée au sort, entière.
     func testSpokenVariantOfAppText() {
+        let seed = L10n.spokenSeed
+        defer { L10n.spokenSeed = seed }
         XCTAssertEqual(L10n.spokenVariant("Annonces vocales activées."), "Annonces vocales activées.")
         var heard = Set<String>()
-        for _ in 0..<60 { heard.insert(L10n.spokenVariant("Me revoilà !‖C'est parti, je cause.")) }
+        for trip in 0..<60 {
+            L10n.spokenSeed = UInt64(trip)
+            heard.insert(L10n.spokenVariant("Me revoilà !‖C'est parti, je cause."))
+        }
         XCTAssertEqual(heard, ["Me revoilà !", "C'est parti, je cause."])
     }
 
