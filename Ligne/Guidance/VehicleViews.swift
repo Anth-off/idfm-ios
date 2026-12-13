@@ -72,7 +72,7 @@ struct VehicleMarker: View {
         switch state {
         case .moving: return String(localized: "en route")
         case .arriving(let s): return String(localized: "arrive à \(LigneFormat.shortName(s.name))")
-        case .docked(let s): return String(localized: "\(line.mode.dockedLabel.lowercased()) à \(LigneFormat.shortName(s.name))")
+        case .docked(let s): return String(localized: "\(line.mode.dockedLabelInSentence) à \(LigneFormat.shortName(s.name))")
         case .departing(let s): return String(localized: "repart de \(LigneFormat.shortName(s.name))")
         }
     }
@@ -134,7 +134,7 @@ struct StationStatusRow: View {
             case .docked(let stop):
                 DoorsGlyph(open: doorsOpen, color: color)
                     .onAppear { withAnimation(.spring(response: 0.5, dampingFraction: 0.7).delay(0.2)) { doorsOpen = true } }
-                (Text("\(line?.mode.dockedLabel ?? "À quai") · ").foregroundStyle(Theme.muted) + Text(LigneFormat.shortName(stop.name)).bold())
+                (Text("\((line?.mode ?? .other).dockedLabel) · ").foregroundStyle(Theme.muted) + Text(LigneFormat.shortName(stop.name)).bold())
                     .font(.system(size: 13))
                     .lineLimit(1)
                 Spacer(minLength: 4)

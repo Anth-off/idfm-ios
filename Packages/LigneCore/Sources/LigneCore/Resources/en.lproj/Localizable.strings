@@ -132,7 +132,8 @@
 "Votre trajet" = "Your trip";
 "Vous avez %@ d'avance. Arrivée prévue à %@." = "You're %@ ahead. Expected arrival at %@.";
 "Vous êtes arrivé" = "You've arrived";
-"Vous êtes arrivé%@. Bonne journée !" = "You've arrived%@. Have a good day!";
+"Vous êtes arrivé à %@. Bonne journée !" = "You've arrived at %@. Have a good day!";
+"Vous êtes arrivé. Bonne journée !" = "You've arrived. Have a good day!";
 "Vous êtes dans %@. Descendez à %@, dans %@." = "You're on %@. Get off at %@, in %@.";
 "Vous êtes à l'arrêt" = "You're at the stop";
 "Vous êtes à la gare" = "You're at the station";
@@ -146,6 +147,7 @@
 "le RER %@" = "the RER %@";
 "le bus %@" = "the %@ bus";
 "le métro %@" = "metro line %@";
+"le tram %@" = "the tram %@";
 "ma destination" = "my destination";
 "mission %@" = "service %@";
 "moins d'une minute" = "less than a minute";

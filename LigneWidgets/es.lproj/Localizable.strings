@@ -1,0 +1,16 @@
+/* Widgets et Live Activity, en espagnol. */
+"%@%@" = "%@%@";
+"Arrivée " = "Llegada ";
+"Arrivée %@" = "Llegada %@";
+"✓" = "✓";
+"vers %@" = "hacia %@";
+"Depuis %@" = "Desde %@";
+"Terminus" = "Última parada";
+"Prochain arrêt · vers %@" = "Próxima parada · hacia %@";
+"Pas de nouvelles du véhicule depuis quelques minutes" = "Sin noticias del vehículo desde hace unos minutos";
+"Puis %@" = "Luego %@";
+"À quai" = "En el andén";
+"+%lld min" = "+%lld min";
+"%lld min d'avance" = "%lld min de adelanto";
+"À l'heure" = "Puntual";
+"départ %@" = "salida %@";

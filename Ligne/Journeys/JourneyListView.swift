@@ -111,7 +111,9 @@ struct JourneyListView: View {
             HStack(alignment: .top, spacing: 12) {
                 LineBadge(line: status.line, size: 28)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("\(status.line.displayName) \(status.level == .blocked ? "interrompu" : "perturbé")")
+                    Text(status.level == .blocked
+                         ? String(localized: "\(status.line.displayName) interrompu")
+                         : String(localized: "\(status.line.displayName) perturbé"))
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Theme.text)
                     if let message = status.messages.first {
@@ -219,7 +221,9 @@ struct JourneyListView: View {
 
     private var subtitle: String {
         guard let date = model.date else { return String(localized: "Départ maintenant · \(LigneFormat.time(Date()))") }
-        return String(localized: "\(model.timeMode == .departure ? "Départ" : "Arrivée") à \(LigneFormat.time(date))")
+        return model.timeMode == .departure
+            ? String(localized: "Départ à \(LigneFormat.time(date))")
+            : String(localized: "Arrivée à \(LigneFormat.time(date))")
     }
 
     @ViewBuilder

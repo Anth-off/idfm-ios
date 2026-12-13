@@ -3,12 +3,13 @@ import Foundation
 /// Phrases des annonces vocales du guidage, écrites pour être dites (« 13 h 11 », « le RER B »),
 /// courtes comme celles d'un GPS : une consigne, puis l'info utile.
 public enum VoiceScript {
-    /// « 13 h 11 », « 9 h 05 ».
+    /// « 13 h 11 », « 9 h 05 » ; dans les autres langues « 13:11 », que leurs voix lisent comme une heure.
     public static func time(_ date: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = NavitiaDate.timeZone
         let c = calendar.dateComponents([.hour, .minute], from: date)
         let h = c.hour ?? 0, m = c.minute ?? 0
+        guard L10n.language == "fr" else { return String(format: "%d:%02d", h, m) }
         return m == 0 ? "\(h) heures" : String(format: "%d h %02d", h, m)
     }
 
@@ -29,7 +30,7 @@ public enum VoiceScript {
         switch line.mode {
         case .metro: return tr("le métro %@", line.code)
         case .rer: return tr("le RER %@", line.code)
-        case .tram: return tr("le %@", line.displayName.replacingOccurrences(of: "Tram", with: "tram"))
+        case .tram: return tr("le tram %@", line.code.uppercased().hasPrefix("T") ? line.code : "T" + line.code)
         case .bus: return line.modeName.localizedCaseInsensitiveContains("noctilien") ? tr("le Noctilien %@", line.code) : tr("le bus %@", line.code)
         default: return tr("le %@", line.displayName)
         }
@@ -78,7 +79,7 @@ public enum VoiceScript {
         case .waiting:
             guard let next = p.nextTransitLeg, let line = next.line else { return nil }
             let wait = next.departure.timeIntervalSince(now)
-            return tr("Prochain départ : %@ direction %@, dans %@%@.", Self.line(line), place(line.shortDirection), minutes(wait), info?.platform.map { ", voie \($0)" } ?? "")
+            return tr("Prochain départ : %@ direction %@, dans %@%@.", Self.line(line), place(line.shortDirection), minutes(wait), info?.platform.map { tr(", voie %@", $0) } ?? "")
         case .notStarted:
             return nil
         case .arrived:
@@ -122,7 +123,8 @@ public enum VoiceScript {
     }
 
     public static func arrived(_ journey: Journey) -> String {
-        tr("Vous êtes arrivé%@. Bonne journée !", journey.destination.map { " à \(place($0.name))" } ?? "")
+        guard let destination = journey.destination else { return tr("Vous êtes arrivé. Bonne journée !") }
+        return tr("Vous êtes arrivé à %@. Bonne journée !", place(destination.name))
     }
 
     /// Un message (info trafic, recalcul) dit sans ce qui ne se prononce pas bien.

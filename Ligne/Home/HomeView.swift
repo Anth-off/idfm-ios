@@ -429,7 +429,7 @@ struct TimeOptionsSheet: View {
 
             DatePicker("Heure", selection: $date, in: Date().addingTimeInterval(-3600)..., displayedComponents: [.date, .hourAndMinute])
                 .datePickerStyle(.compact)
-                .environment(\.locale, Locale(identifier: "fr_FR"))
+                .environment(\.locale, L10n.locale)
                 .foregroundStyle(Theme.text)
 
             HStack(spacing: 10) {

@@ -45,7 +45,7 @@ enum MonthlyStatement {
                 y = margin
                 draw(String(localized: "Relevé de transports · \(title(month))"), x: margin, y: y, width: page.width - 2 * margin, attributes(20, .bold))
                 y += 30
-                var subtitle = String(localized: "Titre : \(pass.title)\(reduced ? " (tarif réduit)" : "")")
+                var subtitle = String(localized: "Titre : \(pass.title)\(reduced ? String(localized: " (tarif réduit)") : "")")
                 if let holder, !holder.isEmpty { subtitle = "\(holder) · " + subtitle }
                 draw(subtitle, x: margin, y: y, width: page.width - 2 * margin, attributes(11, .regular, .darkGray))
                 y += 16

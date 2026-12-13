@@ -584,7 +584,7 @@ struct GuidanceView: View {
         if session.motion.isUserActive {
             state = String(localized: "iPhone manipulé, capteurs en pause")
         } else if case .docked(let stop) = session.stopState {
-            state = String(localized: "\((mode ?? .other).dockedLabel.lowercased()) à \(LigneFormat.shortName(stop.name))")
+            state = String(localized: "\((mode ?? .other).dockedLabelInSentence) à \(LigneFormat.shortName(stop.name))")
         } else if session.motion.phase == .stopped {
             state = String(localized: "à l'arrêt")
         } else if let speed = session.liveSpeed, speed >= 2 {

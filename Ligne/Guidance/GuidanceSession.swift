@@ -1634,7 +1634,9 @@ final class GuidanceSession: Identifiable {
             update()
             needsSync = true
             if let line = leg.line {
-                showBriefly(String(localized: "Vous êtes dans le \(line.displayName) : le trajet suit votre \(line.mode == .bus ? "bus" : "rame")."))
+                showBriefly(line.mode == .bus
+                            ? String(localized: "Vous êtes dans le \(line.displayName) : le trajet suit votre bus.")
+                            : String(localized: "Vous êtes dans le \(line.displayName) : le trajet suit votre rame."))
             }
         case .wrongWay:
             if mayWarn { await suspectWrongWay(leg) }
@@ -2286,7 +2288,7 @@ final class GuidanceSession: Identifiable {
         let next = nextTransitLine(after: leg)
         tipPrompt = TipPrompt(line: line, stop: stop, direction: line.direction,
                               purpose: BoardingTip.purpose(next: next),
-                              label: next.map { String(localized: "la correspondance \($0.displayName)") } ?? "la sortie")
+                              label: next.map { String(localized: "la correspondance \($0.displayName)") } ?? String(localized: "la sortie"))
     }
 
     func answerTip(_ position: BoardingPosition) {

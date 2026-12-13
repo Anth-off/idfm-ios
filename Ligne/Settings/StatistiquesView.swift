@@ -204,7 +204,9 @@ struct StatistiquesView: View {
         return "\(Int((value * 100).rounded())) % (sur \(cohort))"
     }
 
-    private static let languages = ["fr": "En français", "en": "En anglais"]
+    private static let languages = [
+        "fr": "En français", "en": "En anglais", "es": "En espagnol", "de": "En allemand", "it": "En italien",
+    ]
 
     /// Les noms courts envoyés par l'app (Statistiques.screen / action), en clair.
     private static let names: [String: String] = [

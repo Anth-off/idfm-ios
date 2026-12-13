@@ -240,7 +240,7 @@ struct ProfileView: View {
             } header: {
                 Text("Ces derniers mois")
             } footer: {
-                Text("\(habits.tripCount) trajet\(habits.tripCount > 1 ? "s" : "") enregistré\(habits.tripCount > 1 ? "s" : "")\(habits.stations.first.map { " · vous validez le plus souvent à \(LigneFormat.shortName($0.name))" } ?? "").")
+                Text("\(habits.tripCount) trajet\(habits.tripCount > 1 ? "s" : "") enregistré\(habits.tripCount > 1 ? "s" : "")\(habits.stations.first.map { String(localized: " · vous validez le plus souvent à \(LigneFormat.shortName($0.name))") } ?? "").")
             }
             .listRowBackground(Theme.surface)
         } else {
@@ -256,8 +256,10 @@ struct ProfileView: View {
     private func routeDetail(_ route: Habits.Route) -> String {
         var parts = [String(localized: "\(route.count) trajets")]
         if let time = route.usualDeparture {
-            let hour = time.replacingOccurrences(of: ":", with: " h ")
-            parts.append(String(localized: "souvent vers \(hour) \(route.onWeekdays ? "en semaine" : "le week-end")"))
+            let hour = L10n.language == "fr" ? time.replacingOccurrences(of: ":", with: " h ") : time
+            parts.append(route.onWeekdays
+                ? String(localized: "souvent vers \(hour) en semaine")
+                : String(localized: "souvent vers \(hour) le week-end"))
         }
         if let minutes = route.averageMinutes { parts.append(String(localized: "\(minutes) min")) }
         return parts.joined(separator: " · ")

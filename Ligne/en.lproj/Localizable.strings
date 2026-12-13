@@ -1,6 +1,7 @@
 /* Mon Réseau IDF : textes de l'app en anglais. Clé : le texte français (langue de référence). */
 " %@" = " %@";
 " (plafond journalier appliqué)" = " (daily cap applied)";
+" (tarif réduit)" = " (reduced fare)";
 " Touchez pour lancer le guidage." = " Tap to start guidance.";
 " dont %lld électrique%@" = " including %lld electric";
 " · %@" = " · %@";
@@ -9,6 +10,7 @@
 " · %lld min d'avance" = " · %lld min early";
 " · %lld min de plus que prévu" = " · %lld min longer than planned";
 " · mission %@" = " · service %@";
+" · vous validez le plus souvent à %@" = " · you most often tap in at %@";
 " à %@" = " at %@";
 "%.1f kg" = "%.1f kg";
 "%@ %@" = "%@ %@";
@@ -17,11 +19,10 @@
 "%@ : %@ pour le mois · %lld trajets (%@ par trajet)" = "%@: %@ for the month · %lld trips (%@ per trip)";
 "%@ : %lld trajets" = "%@: %lld trips";
 "%@ : trafic interrompu" = "%@: service suspended";
-"%@ de %@ sur l'heure annoncée au départ (%@)" = "%@ of %@ compared with the time announced at departure (%@)";
 "%@ en retard : correspondance avec le %@%@ compromise" = "%@ running late: connection with the %@%@ at risk";
 "%@ est une application indépendante : elle n'est ni éditée ni approuvée par Île-de-France Mobilités, la RATP ou la SNCF.\n\nHors trajet guidé, l'app lit votre position une seule fois à l'ouverture. Pendant un trajet guidé, la flèche bleue d'iOS en haut de l'écran montre que le suivi continue écran verrouillé : elle disparaît à l'arrivée, quand vous arrêtez le trajet, ou si vous le retirez de l'écran verrouillé." = "%@ is an independent app: it is neither published nor endorsed by Île-de-France Mobilités, RATP or SNCF.\n\nOutside a guided trip, the app reads your location only once, when you open it. During a guided trip, the blue iOS arrow at the top of the screen shows that tracking continues with the screen locked: it disappears when you arrive, when you stop the trip, or if you remove it from the Lock Screen.";
-"%@ le chemin à pied" = "%@ the walking route";
-"%@ les %lld arrêts intermédiaires" = "%@ the %lld intermediate stops";
+"%@ interrompu" = "%@: service suspended";
+"%@ perturbé" = "%@ disrupted";
 "%@ perturbé%@" = "%@ disrupted";
 "%@ pour la %@" = "%@ for %@";
 "%@ · " = "%@ · ";
@@ -72,6 +73,7 @@
 ", position réelle" = ", real position";
 ", prochain arrêt %@" = ", next stop %@";
 ", puis " = ", then ";
+", tarif réduit (moitié prix)" = ", reduced fare (half price)";
 ", vers %@" = ", towards %@";
 "1 trajet" = "1 trip";
 "11–14 h" = "11 am–2 pm";
@@ -119,6 +121,7 @@
 "Arrivée prévue à" = "Expected arrival at";
 "Arrivée · %@" = "Arrival · %@";
 "Arrivée à " = "Arrival at ";
+"Arrivée à %@" = "Arrival at %@";
 "Arrêter le guidage" = "Stop guidance";
 "Arrêter le guidage ?" = "Stop guidance?";
 "Arrêter le partage" = "Stop sharing";
@@ -130,6 +133,7 @@
 "Aucun trajet" = "No trips";
 "Aucun trajet enregistré pour l'instant." = "No trips saved yet.";
 "Aucun véhicule en circulation ici pour l'instant" = "No vehicles running here right now";
+"Aujourd'hui" = "Today";
 "Autorisation" = "Permission";
 "Autoriser la localisation" = "Allow location";
 "Autoriser « Toujours »" = "Allow “Always”";
@@ -139,6 +143,7 @@
 "Autre app" = "Other app";
 "Autre itinéraire : arrivée à %@%@" = "Another route: arrival at %@%@";
 "Autres résultats" = "Other results";
+"Avance de %@ sur l'heure annoncée au départ (%@)" = "%@ early compared with the time announced at departure (%@)";
 "Avant l'annonce officielle. Touchez « Moi aussi » si vous le constatez, « C'est reparti » sinon." = "Before the official announcement. Tap “Me too” if you see it, “Back to normal” otherwise.";
 "Avec un autre titre" = "With another pass";
 "Avec vos trajets de %@, %@ vous aurait coûté %@ de moins." = "With your trips in %@, %@ would have cost you %@ less.";
@@ -233,6 +238,7 @@
 "Départ détecté : vous êtes dans le %@, le trajet suit votre rame." = "Departure detected: you're on the %@, the trip follows your train.";
 "Départ maintenant · %@" = "Leaving now · %@";
 "Départ trop proche pour un rappel." = "Departure too soon for a reminder.";
+"Départ à %@" = "Departure at %@";
 "Départ à %@ : le suivi de votre position démarrera 20 minutes avant." = "Departure at %@: location tracking will start 20 minutes before.";
 "Déplacez la carte pour placer le repère, ou touchez un lieu." = "Move the map to place the pin, or tap a place.";
 "Détail" = "Details";
@@ -276,6 +282,7 @@
 "Guidage vocal" = "Voice guidance";
 "Guidé jusqu'au quai" = "Guided to the platform";
 "Heure" = "Time";
+"Hier" = "Yesterday";
 "Horaires prévus" = "Scheduled times";
 "Hôpital" = "Hospital";
 "Hôpitaux" = "Hospitals";
@@ -345,7 +352,9 @@
 "Marchez jusqu'à %@ · %@" = "Walk to %@ · %@";
 "Masquer l'alerte" = "Hide the alert";
 "Masquer l'information" = "Hide the information";
+"Masquer le chemin à pied" = "Hide the walking route";
 "Masquer le signalement" = "Hide the report";
+"Masquer les %lld arrêts intermédiaires" = "Hide the %lld intermediate stops";
 "Mauvais sens : nouvel itinéraire depuis votre position" = "Wrong direction: new route from your position";
 "Mauvais sens ?" = "Wrong direction?";
 "Me prévenir quand partir" = "Remind me when to leave";
@@ -472,6 +481,7 @@
 "Rendez-vous du Calendrier" = "Calendar appointments";
 "Renommer" = "Rename";
 "Renommer le favori" = "Rename favourite";
+"Retard de %@ sur l'heure annoncée au départ (%@)" = "%@ late compared with the time announced at departure (%@)";
 "Résultats approchants" = "Close matches";
 "Retard de %lld min" = "%lld min late";
 "Retard estimé" = "Estimated delay";
@@ -530,6 +540,8 @@
 "Terminé" = "Done";
 "Théâtre" = "Theatre";
 "Titre : %@%@" = "Pass: %@%@";
+"Voir le chemin à pied" = "Show the walking route";
+"Voir les %lld arrêts intermédiaires" = "Show the %lld intermediate stops";
 "Votre contact reçoit un lien vers une page web qui montre où vous en êtes, en direct, sur n'importe quel téléphone. Le lien expire tout seul après le trajet." = "Your contact gets a link to a web page showing where you are, live, on any phone. The link expires on its own after the trip.";
 "Votre prénom" = "Your first name";
 "Total du mois : %@ · %lld trajet%@" = "Month total: %@ · %lld trip%@";
@@ -594,7 +606,8 @@
 "Vous risquez de rater le %@ de %@" = "You might miss the %@ at %@";
 "Vous semblez aller dans le mauvais sens, ou dans une autre ligne : le %@ à prendre va vers %@. Descendez au prochain arrêt." = "You seem to be going the wrong way, or on another line: the %@ to take goes towards %@. Get off at the next stop.";
 "Vous êtes arrivé" = "You've arrived";
-"Vous êtes dans le %@ : le trajet suit votre %@." = "You're on the %@: the trip follows your %@.";
+"Vous êtes dans le %@ : le trajet suit votre bus." = "You're on the %@: the trip follows your bus.";
+"Vous êtes dans le %@ : le trajet suit votre rame." = "You're on the %@: the trip follows your train.";
 "Vous êtes dans le %@ : le trajet suit votre train." = "You're on the %@: the trip follows your train.";
 "Vous êtes déconnecté. Vos lieux et vos trajets restent sur cet iPhone." = "You're signed out. Your places and trips stay on this iPhone.";
 "Vélib' à %lld m · %@" = "Vélib' %lld m away · %@";
@@ -630,6 +643,7 @@
 "jours en transport" = "days on transit";
 "km en transport" = "km on transit";
 "la correspondance %@" = "the %@ connection";
+"la sortie" = "the exit";
 "le moins cher" = "cheapest";
 "ligne perturbée" = "disrupted line";
 "mission %@" = "service %@";
@@ -645,7 +659,8 @@
 "réduits (Économie d'énergie)" = "reduced (Low Power Mode)";
 "salle de sport" = "gym";
 "sortie" = "exit";
-"souvent vers %@ %@" = "often around %@ %@";
+"souvent vers %@ en semaine" = "often around %@ on weekdays";
+"souvent vers %@ le week-end" = "often around %@ at weekends";
 "supermarché" = "supermarket";
 "trafic normal" = "good service";
 "vers %@" = "towards %@";

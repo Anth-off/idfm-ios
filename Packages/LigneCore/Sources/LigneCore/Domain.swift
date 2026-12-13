@@ -151,6 +151,13 @@ public enum TransitMode: String, Codable, Sendable {
         }
     }
 
+    /// Le même en milieu de phrase (« à quai à Châtelet ») : seule l'initiale passe en minuscule, pour garder la
+    /// majuscule des noms allemands (« am Bahnsteig »).
+    public var dockedLabelInSentence: String {
+        let label = dockedLabel
+        return label.prefix(1).lowercased() + label.dropFirst()
+    }
+
     /// Symbole SF du véhicule.
     public var symbolName: String {
         switch self {

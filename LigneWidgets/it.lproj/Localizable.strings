@@ -1,0 +1,16 @@
+/* Widgets et Live Activity, en italien. */
+"%@%@" = "%@%@";
+"Arrivée " = "Arrivo ";
+"Arrivée %@" = "Arrivo %@";
+"✓" = "✓";
+"vers %@" = "verso %@";
+"Depuis %@" = "Da %@";
+"Terminus" = "Capolinea";
+"Prochain arrêt · vers %@" = "Prossima fermata · verso %@";
+"Pas de nouvelles du véhicule depuis quelques minutes" = "Nessuna notizia dal veicolo da qualche minuto";
+"Puis %@" = "Poi %@";
+"À quai" = "In banchina";
+"+%lld min" = "+%lld min";
+"%lld min d'avance" = "%lld min di anticipo";
+"À l'heure" = "In orario";
+"départ %@" = "partenza %@";

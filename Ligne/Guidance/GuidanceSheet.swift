@@ -329,7 +329,7 @@ struct GuidanceSheet: View {
             line.mode.sharesTheRoad
                 ? String(localized: "\(minutes) à pied jusqu'à l'arrêt du \(line.displayName)")
                 : String(localized: "\(minutes) à pied jusqu'au quai du \(line.displayName)")
-        } ?? "\(line.displayName) à \(LigneFormat.shortName(target.boardingStop?.name ?? ""))"
+        } ?? String(localized: "\(line.displayName) à \(LigneFormat.shortName(target.boardingStop?.name ?? ""))")
         return AnyView(
             HStack(spacing: 12) {
                 Image(systemName: "figure.walk")

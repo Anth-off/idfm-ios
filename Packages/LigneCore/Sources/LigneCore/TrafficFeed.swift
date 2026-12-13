@@ -318,7 +318,7 @@ public enum TrafficFeedText {
         defer { lock.unlock() }
         let formatter = dayFormatters[language] ?? {
             let f = DateFormatter()
-            f.locale = Locale(identifier: language == "fr" ? "fr_FR" : "en_GB")
+            f.locale = L10n.locale
             f.timeZone = NavitiaDate.timeZone
             f.setLocalizedDateFormatFromTemplate("EEEdMMM")
             dayFormatters[language] = f

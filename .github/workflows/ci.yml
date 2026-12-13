@@ -86,7 +86,7 @@ jobs:
       - name: Tests du serveur des comptes
         run: npm test
         working-directory: server
-      - name: Tests des scripts (App Store Connect, clé SSH, captures, contrôle de localisation, enregistrements, pont)
+      - name: Tests des scripts (App Store Connect, clé SSH, captures, contrôle de localisation, enregistrements, pont, traductions)
         run: |
           python3 scripts/test_asc.py
           python3 scripts/test_ssh_key.py
@@ -94,6 +94,11 @@ jobs:
           python3 scripts/test_audit_localisation.py
           python3 scripts/test_enregistrements.py
           python3 scripts/test_pont.py
+          python3 scripts/test_traductions.py
+      # Anglais, espagnol, allemand, italien : erreur si une traduction insère une mauvaise valeur, avertissement
+      # pour un texte pas encore traduit (il s'affiche en français).
+      - name: Traductions de l'app
+        run: python3 scripts/traductions.py
 
   site:
     name: Site web (types, tests, construction)

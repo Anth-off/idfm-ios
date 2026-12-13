@@ -1,0 +1,16 @@
+/* Widgets et Live Activity, en allemand. */
+"%@%@" = "%@%@";
+"Arrivée " = "Ankunft ";
+"Arrivée %@" = "Ankunft %@";
+"✓" = "✓";
+"vers %@" = "Richtung %@";
+"Depuis %@" = "Ab %@";
+"Terminus" = "Endstation";
+"Prochain arrêt · vers %@" = "Nächster Halt · Richtung %@";
+"Pas de nouvelles du véhicule depuis quelques minutes" = "Seit einigen Minuten keine Daten vom Fahrzeug";
+"Puis %@" = "Dann %@";
+"À quai" = "Am Bahnsteig";
+"+%lld min" = "+%lld Min.";
+"%lld min d'avance" = "%lld Min. früher";
+"À l'heure" = "Pünktlich";
+"départ %@" = "Abfahrt %@";

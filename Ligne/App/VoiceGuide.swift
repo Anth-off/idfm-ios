@@ -1,6 +1,7 @@
 import AVFoundation
 import CallKit
 import Foundation
+import LigneCore
 import Observation
 
 /// Annonces vocales du guidage, comme un GPS : la consigne dite à voix haute aux moments clés.
@@ -32,11 +33,9 @@ final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate {
         synthesizer.delegate = self
     }
 
-    /// La voix utilisée : la meilleure voix française disponible sur l'iPhone.
-    /// La langue des annonces : celle de l'app (anglais si l'iPhone est en anglais, français sinon).
-    static var language: String {
-        Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true ? "en-GB" : "fr-FR"
-    }
+    /// La voix utilisée : la meilleure voix disponible sur l'iPhone dans la langue des annonces.
+    /// La langue des annonces : celle de l'app (français, anglais, espagnol, allemand ou italien).
+    static var language: String { L10n.regionalIdentifier }
 
     var voice: AVSpeechSynthesisVoice? {
         let language = Self.language

@@ -240,7 +240,7 @@ struct StatsView: View {
             let buckets = Self.hourBuckets(stats.byHour)
             bars(buckets.map(\.1), labels: buckets.map(\.0), highlight: buckets.map(\.1).firstIndex(of: buckets.map(\.1).max() ?? 0))
             if let favorite = stats.favoriteWeekday {
-                Text("Votre jour : le \(["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"][favorite]).")
+                Text("Votre jour : le \(Self.weekdayName(favorite)).")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
             }
@@ -311,9 +311,18 @@ struct StatsView: View {
 
     private static func day(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.locale = L10n.locale
         formatter.timeZone = Expenses.calendar.timeZone
-        formatter.dateFormat = "EEEE d MMMM"
+        formatter.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
         return formatter.string(from: date)
+    }
+
+    /// « lundi », « Monday », « lunes »… dans la langue de l'app (0 : lundi).
+    private static func weekdayName(_ index: Int) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = L10n.locale
+        let symbols = formatter.standaloneWeekdaySymbols ?? []
+        let sundayFirst = (index + 1) % 7
+        return symbols.indices.contains(sundayFirst) ? symbols[sundayFirst] : ""
     }
 }

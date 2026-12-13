@@ -1,0 +1,7 @@
+/* Autorisations iOS, en italien (les textes français sont dans project.yml). */
+"NSMotionUsageDescription" = "Sottoterra, senza GPS, Mon Réseau IDF conta i tuoi passi per sapere quando scendi dal treno.";
+"NSCalendarsFullAccessUsageDescription" = "Mon Réseau IDF legge l'ora e il luogo dei tuoi prossimi appuntamenti per dirti quando partire. Non viene inviato nulla.";
+"NSCalendarsUsageDescription" = "Mon Réseau IDF legge l'ora e il luogo dei tuoi prossimi appuntamenti per dirti quando partire. Non viene inviato nulla.";
+"NSLocationWhenInUseUsageDescription" = "Mon Réseau IDF usa la tua posizione per partire da dove sei e guidarti durante il viaggio. A bordo, la posizione del veicolo, senza identificativo, migliora la mappa in diretta (disattivabile nelle Impostazioni).";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Mon Réseau IDF continua a seguire il tuo viaggio a schermo bloccato per aggiornare la schermata di blocco.";
+"Guidage" = "Mon Réseau IDF ha bisogno della tua posizione esatta per guidarti fino alla banchina giusta.";

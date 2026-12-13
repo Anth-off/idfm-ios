@@ -106,7 +106,7 @@ struct HistoryView: View {
             Section {
                 EmptyView()
             } footer: {
-                Text("Tarifs Île-de-France Mobilités 2026, toutes zones\(reduced ? ", tarif réduit (moitié prix)" : ""). Liberté+ : plafonné chaque jour au prix du Navigo Jour (12,30 €). Ce sont des estimations : votre relevé officiel est dans l'app Île-de-France Mobilités.")
+                Text("Tarifs Île-de-France Mobilités 2026, toutes zones\(reduced ? String(localized: ", tarif réduit (moitié prix)") : ""). Liberté+ : plafonné chaque jour au prix du Navigo Jour (12,30 €). Ce sont des estimations : votre relevé officiel est dans l'app Île-de-France Mobilités.")
             }
         }
         .listStyle(.insetGrouped)
@@ -347,7 +347,7 @@ struct HistoryView: View {
 
     private var monthTitle: String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.locale = L10n.locale
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "LLLL yyyy"
         return formatter.string(from: month).capitalized
@@ -355,20 +355,21 @@ struct HistoryView: View {
 
     private var monthName: String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.locale = L10n.locale
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "LLLL"
         return formatter.string(from: month)
     }
 
     private func dayTitle(_ day: Date) -> String {
-        if calendar.isDateInToday(day) { return "Aujourd'hui" }
-        if calendar.isDateInYesterday(day) { return "Hier" }
+        if calendar.isDateInToday(day) { return String(localized: "Aujourd'hui") }
+        if calendar.isDateInYesterday(day) { return String(localized: "Hier") }
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.locale = L10n.locale
         formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "EEEE d MMMM"
-        return formatter.string(from: day).capitalized
+        formatter.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
+        let title = formatter.string(from: day)
+        return title.prefix(1).uppercased() + title.dropFirst()
     }
 
     private func shiftMonth(_ delta: Int) {

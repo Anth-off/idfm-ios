@@ -99,7 +99,10 @@ struct JourneyDetailView: View {
 
             if let plannedArrival, let shift = LigneFormat.delay(journey.arrival.timeIntervalSince(plannedArrival)) {
                 let late = journey.arrival > plannedArrival
-                Label("\(late ? "Retard" : "Avance") de \(shift.dropFirst()) sur l'heure annoncée au départ (\(LigneFormat.time(plannedArrival)))",
+                let gap = String(shift.dropFirst()), planned = LigneFormat.time(plannedArrival)
+                Label(late
+                      ? String(localized: "Retard de \(gap) sur l'heure annoncée au départ (\(planned))")
+                      : String(localized: "Avance de \(gap) sur l'heure annoncée au départ (\(planned))"),
                       systemImage: late ? "clock.badge.exclamationmark" : "hare")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(late ? Theme.warning : Theme.live)
@@ -245,10 +248,12 @@ private struct StepRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let leg, step.kind == .ride, !leg.intermediateStops.isEmpty {
-                    disclosure(String(localized: "\(isExpanded ? "Masquer" : "Voir") les \(leg.intermediateStops.count) arrêts intermédiaires"))
+                    disclosure(isExpanded
+                               ? String(localized: "Masquer les \(leg.intermediateStops.count) arrêts intermédiaires")
+                               : String(localized: "Voir les \(leg.intermediateStops.count) arrêts intermédiaires"))
                     if isExpanded { stopList(leg) }
                 } else if let leg, step.kind != .ride, !leg.instructions.isEmpty {
-                    disclosure(String(localized: "\(isExpanded ? "Masquer" : "Voir") le chemin à pied"))
+                    disclosure(isExpanded ? String(localized: "Masquer le chemin à pied") : String(localized: "Voir le chemin à pied"))
                     if isExpanded { instructions(leg) }
                 }
             }
