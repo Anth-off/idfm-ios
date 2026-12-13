@@ -374,12 +374,12 @@ public struct RideObserver: Equatable, Sendable {
         switch pushing {
         case true?:
             calmTime = 0
-        case false?:
+        case false?, nil:
+            // Calme, ou rien de mesuré (iPhone en main, marche) : 15 s sans poussée, un arrêt a pu échapper aux capteurs.
+            // Un geste bref ne suffit pas : il coupait l'attente, et une rame qui se traînait entre deux gares passait
+            // pour arrivée bien avant d'y être.
             calmTime += dt
             if calmTime >= Self.calmBeforeMissedStop { stopSuspected = true }
-        case nil:
-            // iPhone en main, ou marche : un arrêt a pu échapper aux capteurs.
-            stopSuspected = true
         }
 
         // Départ du quai de montée confirmé, même si l'horaire (la retenue au quai) fait déjà rouler la rame : c'est
@@ -412,9 +412,9 @@ public struct RideObserver: Equatable, Sendable {
                 holdLimit = now.addingTimeInterval(max(45, run * 0.6))
                 holdCap = now.addingTimeInterval(max(120, run * 1.5))
             }
-            // La rame accélère ou freine encore, sans long calme depuis (où un arrêt aurait pu nous échapper) : elle roule,
-            // on l'attend plus longtemps. Rame ralentie entre deux gares (plus du double du temps prévu) : la gare passait
-            // pour atteinte bien avant que la rame y soit.
+            // La rame accélère ou freine encore, sans 15 s sans poussée mesurée depuis (calme ou iPhone en main : un arrêt
+            // aurait pu nous échapper) : elle roule, on l'attend plus longtemps. Rame ralentie entre deux gares (plus du
+            // double du temps prévu) : la gare passait pour atteinte bien avant que la rame y soit.
             if pushing == true, !stopSuspected, let limit = holdLimit, let cap = holdCap {
                 holdLimit = min(cap, max(limit, now.addingTimeInterval(20)))
             }

@@ -142,8 +142,8 @@ final class StationCountingTests: XCTestCase {
     }
 
     /// La rame roule plus lentement que prévu entre deux stations, en accélérant et freinant : son arrivée attend, au
-    /// plus 1,5 fois le temps prévu. Sans poussée 15 s durant, ou iPhone en main, un arrêt a pu échapper aux capteurs :
-    /// la retenue s'arrête à la limite habituelle.
+    /// plus 1,5 fois le temps prévu. Sans poussée mesurée 15 s durant (calme, ou iPhone en main), un arrêt a pu échapper
+    /// aux capteurs : la retenue s'arrête à la limite habituelle. Un geste bref ne l'arrête pas.
     func testArrivalWaitsWhileTheTrainKeepsPushing() throws {
         let stops = metro.stops
         let arrival = stops[1].arrival
@@ -170,8 +170,15 @@ final class StationCountingTests: XCTestCase {
         let calm = try XCTUnwrap(lastHeld { _ in false })
         XCTAssertEqual(calm, limit, accuracy: 1.5)
 
-        let handled = try XCTUnwrap(lastHeld { t in t > 20 && t < 23 ? nil : Int(t + 100) % 10 < 3 })
+        let glance = try XCTUnwrap(lastHeld { t in t > 20 && t < 23 ? nil : Int(t + 100) % 10 < 3 })
+        XCTAssertGreaterThan(glance, limit + 20)
+
+        let handled = try XCTUnwrap(lastHeld { t in t > 20 && t < 40 ? nil : Int(t + 100) % 10 < 3 })
         XCTAssertEqual(handled, limit, accuracy: 1.5)
+
+        // Rien de mesuré du tout (appel sans poussée) : jamais d'attente au-delà de la limite.
+        let unmeasured = try XCTUnwrap(lastHeld { _ in nil })
+        XCTAssertEqual(unmeasured, limit, accuracy: 1.5)
     }
 
     /// Le départ du quai de montée, confirmé alors que l'horaire fait déjà rouler la rame (fin de la retenue au quai) :
