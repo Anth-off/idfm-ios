@@ -921,3 +921,10 @@
 "Plus de trajets, plus tôt" = "Mehr Fahrten, früher";
 "Plus de trajets, plus tard" = "Mehr Fahrten, später";
 "Ajoute d'autres itinéraires à la liste" = "Fügt der Liste weitere Routen hinzu";
+"Langue" = "Sprache";
+"Langue de l'app" = "App-Sprache";
+"Comme l'iPhone" = "Wie das iPhone";
+"Pour changer de langue, fermez l'app (balayez-la vers le haut dans le sélecteur d'apps), puis rouvrez-la." = "Um die Sprache zu wechseln, schließe die App (im App-Umschalter nach oben wischen) und öffne sie erneut.";
+"Français fun : tutoiement, vannes et annonces vocales qui chambrent, parfois un brin insolentes. Les SMS envoyés à vos proches et l'aide en cas de danger restent en français normal." = "Français fun ist Französisch zum Spaß: Duzen, Witze und freche Sprachansagen, die dich aufziehen, manchmal etwas unverschämt. SMS an deine Kontakte und die Hilfe bei Gefahr bleiben in normalem Französisch.";
+"Automatique · %@" = "Automatisch · %@";
+"Aucune voix réaliste (premium) en %@ sur cet iPhone pour l'instant : elle sera choisie toute seule dès qu'elle sera téléchargée." = "Auf diesem iPhone gibt es noch keine realistische (Premium-)Stimme auf %@: sie wird automatisch gewählt, sobald sie geladen ist.";

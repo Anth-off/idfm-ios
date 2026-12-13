@@ -14,7 +14,8 @@ struct LigneApp: App {
         #endif
         // La carte en relief (Mapbox) ne suit la position que l'onglet Carte à l'écran, jamais en arrière-plan.
         GardeLocalisation.install()
-        // Les textes de LigneCore dans la langue de l'app (français ou anglais), avant tout le reste.
+        // Les textes de LigneCore dans la langue de l'app (français, français fun, anglais, espagnol, allemand ou
+        // italien), avant tout le reste.
         L10n.use(language: Bundle.main.preferredLocalizations.first ?? "fr")
         TripJournal.discardIfUnused()
         Statistiques.configure(AppConfig.load())
@@ -26,7 +27,21 @@ struct LigneApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .modifier(FunFrenchLocale())
                 .preferredColorScheme(.dark)
+        }
+    }
+}
+
+/// Français fun : les textes de SwiftUI (Text, Button, Label…) choisissent leur traduction d'après la langue de
+/// l'environnement (vérifié par une sonde en CI). On leur donne fr-AQ, celle que String(localized:) prend déjà au
+/// lancement, pour que tout l'écran parle fun. Dans les autres langues, rien ne change.
+private struct FunFrenchLocale: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if L10n.isFun {
+            content.environment(\.locale, Locale(identifier: L10n.funIdentifier))
+        } else {
+            content
         }
     }
 }

@@ -62,6 +62,14 @@ final class FunFrenchTests: XCTestCase {
         XCTAssertTrue(heard.isSubset(of: Set(variants.map { L10n.fill($0, ["Place du Marché"]) })))
     }
 
+    /// Les phrases de l'app dites à voix haute : une variante au hasard, entière.
+    func testSpokenVariantOfAppText() {
+        XCTAssertEqual(L10n.spokenVariant("Annonces vocales activées."), "Annonces vocales activées.")
+        var heard = Set<String>()
+        for _ in 0..<60 { heard.insert(L10n.spokenVariant("Me revoilà !‖C'est parti, je cause.")) }
+        XCTAssertEqual(heard, ["Me revoilà !", "C'est parti, je cause."])
+    }
+
     /// Les SMS aux proches ne sont jamais en français fun : ils partent chez quelqu'un d'autre.
     func testMessagesToOthersAreNeverFun() throws {
         defer { L10n.use(language: "fr") }

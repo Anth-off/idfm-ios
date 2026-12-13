@@ -20,6 +20,8 @@ struct SettingsView: View {
     @AppStorage(AlertSettings.weekendKey) private var weekendWorks = true
     @AppStorage(AlertSettings.strikesKey) private var strikes = true
     @AppStorage(Haptic.enabledKey) private var haptics = true
+    @State private var appLanguage = AppLanguage.chosen
+    @State private var languageRestart = AppLanguage.needsRestart
 
     var body: some View {
         @Bindable var model = model
@@ -115,8 +117,46 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Langue de l'app", selection: $appLanguage) {
+                    Text("Comme l'iPhone").tag("")
+                    ForEach(AppLanguage.choices) { choice in
+                        Text(verbatim: choice.name).tag(choice.id)
+                    }
+                }
+                if languageRestart {
+                    Label("Pour changer de langue, fermez l'app (balayez-la vers le haut dans le sélecteur d'apps), puis rouvrez-la.",
+                          systemImage: "arrow.clockwise")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.warning)
+                }
+            } header: {
+                Text("Langue")
+            } footer: {
+                Text("Français fun : tutoiement, vannes et annonces vocales qui chambrent, parfois un brin insolentes. Les SMS envoyés à vos proches et l'aide en cas de danger restent en français normal.")
+            }
+            .onChange(of: appLanguage) { _, language in
+                AppLanguage.chosen = language
+                languageRestart = AppLanguage.needsRestart
+            }
+
+            Section {
                 Toggle("Annonces vocales", isOn: Binding(get: { model.voice.isEnabled }, set: { model.voice.isEnabled = $0 }))
-                LabeledContent("Voix", value: model.voice.voiceDescription)
+                Picker("Voix", selection: Binding(
+                    get: { model.voice.voices.contains { $0.identifier == model.voice.chosenVoiceID } ? model.voice.chosenVoiceID : "" },
+                    set: { model.voice.chosenVoiceID = $0 }
+                )) {
+                    Text(model.voice.voices.first.map { String(localized: "Automatique · \(VoiceGuide.describe($0))") } ?? String(localized: "Automatique"))
+                        .tag("")
+                    ForEach(model.voice.voices, id: \.identifier) { voice in
+                        Text(VoiceGuide.describe(voice, withRegion: true)).tag(voice.identifier)
+                    }
+                }
+                .disabled(!model.voice.isEnabled)
+                if !model.voice.hasNaturalVoice {
+                    Text("Aucune voix réaliste (premium) en \(L10n.locale.localizedString(forLanguageCode: L10n.language) ?? L10n.language) sur cet iPhone pour l'instant : elle sera choisie toute seule dès qu'elle sera téléchargée.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.muted)
+                }
                 Button("Écouter un exemple") {
                     model.voice.say(String(localized: "Prochain arrêt : Châtelet - Les Halles. Préparez-vous à descendre."), interrupt: true)
                 }
@@ -126,6 +166,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Les consignes sont dites à voix haute : la ligne à prendre, le quai, la rame qui arrive, les arrêts avant la descente, les retards. La musique baisse le temps de l'annonce. Rien n'est dit pendant un appel. Pour une voix plus naturelle, téléchargez une voix française « premium » dans Réglages › Accessibilité › Contenu énoncé › Voix.")
             }
+            .onAppear { model.voice.refresh() }
 
             Section {
                 LabeledContent("Autorisation", value: locationStatus)

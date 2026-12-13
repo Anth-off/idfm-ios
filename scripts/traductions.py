@@ -14,6 +14,10 @@ Pour chaque fichier :
 Pour traduire un nouveau texte : ajouter la même clé, avec sa traduction, dans Ligne/es.lproj, Ligne/de.lproj et
 Ligne/it.lproj (ou LigneWidgets/…, ou Packages/LigneCore/Sources/LigneCore/Resources/…), à côté de l'anglais.
 
+Le français fun (Ligne/fr-AQ.lproj, choisi dans Réglages › Langue) est partiel exprès : un texte absent s'y affiche en
+français normal. Mêmes contrôles des valeurs insérées, pour chacune de ses variantes (séparées par « ‖ ») ; une clé
+qui n'existe plus en anglais n'est qu'un avertissement.
+
 Usage : traductions.py [<racine du dépôt>]
 Code de sortie : 0 sans erreur (les avertissements n'échouent pas) ; 1 sinon.
 """
@@ -29,6 +33,10 @@ FAMILLES = {
     "widgets": "LigneWidgets/{}.lproj/Localizable.strings",
     "LigneCore": "Packages/LigneCore/Sources/LigneCore/Resources/{}.lproj/Localizable.strings",
 }
+
+# Le français fun : une langue à part, partielle exprès. « ‖ » sépare des variantes (phrases dites à voix haute).
+FUN = "Ligne/fr-AQ.lproj/Localizable.strings"
+VARIANTES = "‖"
 
 TOKEN = re.compile(r'\s+|/\*.*?\*/|//[^\n]*|"((?:[^"\\]|\\.)*)"|=|;', re.S)
 SPEC = re.compile(r"%(?:(\d+)\$)?([-+ #0]*\d*(?:\.\d+)?)(hh|h|ll|l|q|z|t|j)?([@dDiuUxXoOfeEgGcCsSpaA%])")
@@ -156,7 +164,34 @@ def verifier(racine):
             if en_trop:
                 liste = " ; ".join(repr(k) for k in en_trop[:10]) + (" ; …" if len(en_trop) > 10 else "")
                 avertissements.append((fichier, f"{len(en_trop)} clé(s) absente(s) de l'anglais : {liste}"))
+    verifier_fun(racine, erreurs, avertissements)
     return erreurs, avertissements
+
+
+def verifier_fun(racine, erreurs, avertissements):
+    """Le français fun : syntaxe, clés en double, valeurs insérées de chaque variante ; clés inconnues de l'anglais."""
+    path = racine / FUN
+    if not path.exists():
+        return
+    try:
+        entries = parse(path)
+        reference = {k for k, _ in parse(racine / FAMILLES["app"].format("en"))}
+    except (OSError, ValueError) as error:
+        erreurs.append((FUN, str(error)))
+        return
+    keys = [k for k, _ in entries]
+    for key in sorted(set(k for k in keys if keys.count(k) > 1)):
+        erreurs.append((FUN, f"clé en double : {key!r}"))
+    for key, value in entries:
+        for variante in value.split(VARIANTES):
+            if not variante.strip():
+                erreurs.append((FUN, f"{key!r} : variante vide"))
+            for problem in check_values(key, variante):
+                erreurs.append((FUN, f"{key!r} : {problem}"))
+    en_trop = [k for k in keys if k not in reference]
+    if en_trop:
+        liste = " ; ".join(repr(k) for k in en_trop[:10]) + (" ; …" if len(en_trop) > 10 else "")
+        avertissements.append((FUN, f"{len(en_trop)} clé(s) absente(s) de l'anglais : {liste}"))
 
 
 def main(argv):

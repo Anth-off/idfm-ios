@@ -97,5 +97,31 @@ class VerifierTests(unittest.TestCase):
             self.assertTrue((ROOT / f"Ligne/{langue}.lproj/Localizable.strings").exists())
 
 
+class FunTests(unittest.TestCase):
+    """Le français fun : partiel sans avertissement, valeurs contrôlées dans chaque variante."""
+
+    def test_partial_fun_french_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            tree(d, {
+                "Ligne/en.lproj/Localizable.strings": '"Montez à %@" = "Board at %@";\n"Dans %lld min" = "In %lld min";\n',
+                traductions.FUN: '"Montez à %@" = "Grimpe à %@‖Monte à %@, champion";\n',
+            })
+            erreurs, avertissements = traductions.verifier(d)
+            self.assertEqual(erreurs, [])
+            self.assertFalse([m for f, m in avertissements if f == traductions.FUN])
+
+    def test_bad_variant_is_an_error_and_unknown_key_a_warning(self):
+        with tempfile.TemporaryDirectory() as d:
+            tree(d, {traductions.FUN: '"Montez à %@" = "Grimpe à %@‖Monte à %lld‖";\n"Ancien %@" = "Vieux %@";\n'})
+            erreurs, avertissements = traductions.verifier(d)
+            self.assertIn((traductions.FUN, "'Montez à %@' : valeur n° 1 : %lld au lieu de %@"), erreurs)
+            self.assertIn((traductions.FUN, "'Montez à %@' : variante vide"), erreurs)
+            self.assertTrue(any(f == traductions.FUN and "absente(s) de l'anglais" in m for f, m in avertissements))
+
+    def test_the_real_fun_french_file_is_clean(self):
+        erreurs, _ = traductions.verifier(ROOT)
+        self.assertFalse([e for e in erreurs if e[0] == traductions.FUN])
+
+
 if __name__ == "__main__":
     unittest.main()

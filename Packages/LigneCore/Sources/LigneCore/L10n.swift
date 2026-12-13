@@ -25,7 +25,9 @@ public enum L10n {
     nonisolated(unsafe) private static var selected: (language: String, bundle: Bundle?, fun: Bool) = ("fr", nil, false)
 
     /// La langue « Français fun » de l'app : son dossier de traductions (Ligne/fr-AQ.lproj), que seul le réglage
-    /// Langue de l'app choisit (aucun iPhone n'est réglé en français d'Antarctique).
+    /// Langue de l'app choisit. Vérifié par une sonde en CI : iOS ne la prend que demandée ; un iPhone en français
+    /// (France, Belgique, Canada, Suisse, Luxembourg) garde le français normal. Réglages iOS l'appelle « français
+    /// (Antarctique) ».
     public static let funIdentifier = "fr-AQ"
 
     /// Français fun : tutoiement, vannes, annonces vocales qui chambrent.
@@ -71,6 +73,13 @@ public enum L10n {
     public static func isFunIdentifier(_ identifier: String) -> Bool {
         let id = identifier.replacingOccurrences(of: "_", with: "-").lowercased()
         return id == funIdentifier.lowercased() || id == "fun"
+    }
+
+    /// Une phrase de l'app dite à voix haute : une de ses variantes fun (séparées par « ‖ »), au hasard ; une phrase
+    /// sans variante, telle quelle.
+    public static func spokenVariant(_ text: String) -> String {
+        guard text.contains(FunFrench.separator) else { return text }
+        return text.components(separatedBy: FunFrench.separator).randomElement() ?? text
     }
 
     /// Le texte d'une clé dans la langue choisie, valeurs insérées. `spoken` : une variante fun au hasard ;
