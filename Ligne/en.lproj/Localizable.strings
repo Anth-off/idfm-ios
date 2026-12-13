@@ -172,6 +172,8 @@
 "Bus" = "Bus";
 "C'est bientôt l'heure de partir" = "It's almost time to leave";
 "C'est noté : le trajet suit votre %@." = "Got it: the trip follows your %@.";
+"C'est noté : vous attendez le %@ à %@." = "Got it: you're waiting for the %@ at %@.";
+"C'est noté : vous attendez à %@." = "Got it: you're waiting at %@.";
 "C'est noté : vous êtes à %@." = "Got it: you're at %@.";
 "C'est reparti" = "Back to normal";
 "Café" = "Café";
@@ -317,6 +319,7 @@
 "Itinéraire recalculé depuis votre position" = "Route recalculated from your position";
 "Itinéraire à jour : arrivée à %@." = "Route updated: arrival at %@.";
 "Itinéraires sans escaliers" = "Step-free routes";
+"Je ne suis pas dans le %@" = "I'm not on the %@";
 "Je rentre ce soir : me prévenir" = "Heading home tonight: remind me";
 "Je rentre ce soir · rappels activés" = "Heading home tonight · reminders on";
 "Je suis dans le %@" = "I'm on the %@";
@@ -352,6 +355,7 @@
 "Le temps réel d'Île-de-France Mobilités" = "Live data from Île-de-France Mobilités";
 "Le trajet continue ; une barre en bas de l'écran permet d'y revenir" = "The trip continues; a bar at the bottom of the screen takes you back to it";
 "Le trajet vers %@ est terminé depuis longtemps : le guidage et la localisation sont coupés." = "The trip to %@ ended a long time ago: guidance and location are turned off.";
+"Le trajet vous attend à l'arrêt de montée" = "The trip waits for you at the boarding stop";
 "Le vôtre · %lld min de marge" = "Yours · %lld min to spare";
 "Le vôtre · pressez le pas" = "Yours · hurry up";
 "Les alertes sur vos trajets habituels demandent un compte (Profil › Se connecter avec Apple). Le Calendrier, lui, marche sans compte." = "Alerts on your usual trips require an account (Profile › Sign in with Apple). The Calendar works without one.";

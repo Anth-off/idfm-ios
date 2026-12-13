@@ -703,7 +703,11 @@ extension OnBoard {
         case elsewhere
     }
 
-    public static func roadState(leg: Leg, position: Coordinate, speed: Double?, course: Double?, walking: Bool) -> RoadState? {
+    /// `rodeRecently` : le GPS nous a vus rouler à la vitesse d'un véhicule il y a peu (arrêté au feu depuis). Sans ça,
+    /// immobile ou au pas près de la ligne, on attend peut-être le bus ailleurs qu'au point de l'arrêt donné par PRIM
+    /// (l'autre côté du carrefour, un autre arrêt de la ligne) : rien ne dit qu'on est à bord.
+    public static func roadState(leg: Leg, position: Coordinate, speed: Double?, course: Double?, walking: Bool,
+                                 rodeRecently: Bool = false) -> RoadState? {
         guard leg.kind == .transit, leg.stops.count >= 2, let start = leg.stops[0].coordinate,
               let next = leg.stops.dropFirst().compactMap(\.coordinate).first else { return nil }
         let mode = leg.line?.mode ?? .bus
@@ -711,6 +715,7 @@ extension OnBoard {
         if fromStart <= mode.atStopTolerance + 60 { return .atStop }
         // À pied, on ne conclut rien (on peut longer la ligne pour rejoindre l'arrêt).
         guard !walking else { return nil }
+        let moving = (speed ?? 0) >= 4
         let span = start.distance(to: next)
         let toNext = position.distance(to: next)
         let later = leg.stops.indices.dropFirst().compactMap { k -> (index: Int, distance: Double)? in
@@ -719,9 +724,11 @@ extension OnBoard {
         let nearest = later.min { $0.distance < $1.distance }
         let onTheWay = toNext + fromStart <= span * 1.35 + 150
         if let nearest, nearest.distance <= 400 || onTheWay {
+            // Debout à un arrêt à 150 m de celui de PRIM, près de la ligne : l'app disait « Vous êtes dans le bus » et le
+            // faisait partir sans nous. À bord seulement en roulant, ou arrêté au feu après avoir roulé.
+            guard moving || rodeRecently else { return nil }
             return .aboard(nearStop: nearest.distance <= mode.atStopTolerance + 40 ? nearest.index : nil)
         }
-        let moving = (speed ?? 0) >= 4
         // Plus loin sur la ligne, entre deux arrêts éloignés, à la vitesse d'un véhicule : on y avance.
         if moving, betweenLaterStops(of: leg, position: position) { return .aboard(nearStop: nil) }
         // Marges larges : la route peut tourner avant de rejoindre l'arrêt suivant.

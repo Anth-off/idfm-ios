@@ -172,6 +172,8 @@
 "Bus" = "Bus";
 "C'est bientôt l'heure de partir" = "Bald musst du los";
 "C'est noté : le trajet suit votre %@." = "Notiert: Die Fahrt folgt %@.";
+"C'est noté : vous attendez le %@ à %@." = "Notiert: Du wartest auf %@ an %@.";
+"C'est noté : vous attendez à %@." = "Notiert: Du wartest an %@.";
 "C'est noté : vous êtes à %@." = "Notiert: Du bist in %@.";
 "C'est reparti" = "Läuft wieder";
 "Café" = "Café";
@@ -317,6 +319,7 @@
 "Itinéraire recalculé depuis votre position" = "Route ab deinem Standort neu berechnet";
 "Itinéraire à jour : arrivée à %@." = "Route aktualisiert: Ankunft um %@.";
 "Itinéraires sans escaliers" = "Routen ohne Treppen";
+"Je ne suis pas dans le %@" = "Ich bin nicht an Bord von %@";
 "Je rentre ce soir : me prévenir" = "Ich fahre heute Abend heim: erinnere mich";
 "Je rentre ce soir · rappels activés" = "Heute Abend heim · Erinnerungen an";
 "Je suis dans le %@" = "Ich bin an Bord von %@";
@@ -352,6 +355,7 @@
 "Le temps réel d'Île-de-France Mobilités" = "Echtzeitdaten von Île-de-France Mobilités";
 "Le trajet continue ; une barre en bas de l'écran permet d'y revenir" = "Die Fahrt geht weiter; über eine Leiste unten auf dem Bildschirm kommst du zurück";
 "Le trajet vers %@ est terminé depuis longtemps : le guidage et la localisation sont coupés." = "Die Fahrt nach %@ ist längst beendet: Navigation und Ortung sind ausgeschaltet.";
+"Le trajet vous attend à l'arrêt de montée" = "Die Fahrt wartet an der Einstiegshaltestelle auf dich";
 "Le vôtre · %lld min de marge" = "Deiner · %lld Min. Puffer";
 "Le vôtre · pressez le pas" = "Deiner · beeil dich";
 "Les alertes sur vos trajets habituels demandent un compte (Profil › Se connecter avec Apple). Le Calendrier, lui, marche sans compte." = "Meldungen zu deinen üblichen Fahrten erfordern ein Konto (Profil › Mit Apple anmelden). Der Kalender funktioniert auch ohne.";

@@ -236,6 +236,10 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var boardingHeldAt: [String: Date] = [:]
     /// Les positions de la dernière minute, pour savoir si l'on attend sans bouger quand iOS ne donne pas de vitesse.
     @ObservationIgnored private var recentFixes: [Stillness.Fix] = []
+    /// Dernière fois qu'un vrai GPS nous a vus rouler à la vitesse d'un véhicule (heure du trajet).
+    @ObservationIgnored private var vehicleSpeedAt: Date?
+    /// Section où le voyageur a dit lui-même être à bord (« Je suis dans… ») : « Je ne suis pas dans… » n'y est plus proposé.
+    @ObservationIgnored private var userBoardedLegID: String?
     /// Le dernier arrêt où le GPS a vu passer la rame : le compte des arrêts restants n'y revient plus.
     @ObservationIgnored private var passedStop: PassedStop?
     /// Les arrêts où l'on a vu la rame à quai (section|arrêt) : on ne dit « départ de » que de ceux-là.
@@ -1250,6 +1254,17 @@ final class GuidanceSession: Identifiable {
         recentFixes.append(Stillness.Fix(coordinate: fix.coordinate, accuracy: fix.accuracy, at: fix.at))
         let horizon = Date().addingTimeInterval(-60)
         recentFixes.removeAll { $0.at < horizon }
+        if location.hasGPSSpeed, let speed = location.speed, speed >= 4, fix.accuracy <= 65 { vehicleSpeedAt = now }
+    }
+
+    /// Bus, tram : un GPS précis nous voit immobile, et ne nous a pas vus rouler depuis `start`. Où que l'on soit :
+    /// l'arrêt donné par PRIM est parfois à 200 m de celui où l'on attend vraiment le bus. On n'est pas dedans.
+    private func standingWithoutRide(since start: Date) -> Bool {
+        guard !isDemo, !location.isFrozen, let fix = location.lastFix, fix.accuracy <= 40,
+              Date().timeIntervalSince(fix.at) < 15 else { return false }
+        if let rode = vehicleSpeedAt, rode >= start { return false }
+        if location.hasGPSSpeed, let speed = location.speed { return speed < 1 }
+        return Stillness.isStill(recentFixes, now: Date())
     }
 
     /// Immobile près de l'arrêt de montée d'après les positions seules (sans vitesse GPS, à l'abri).
@@ -1374,6 +1389,7 @@ final class GuidanceSession: Identifiable {
         TripJournal.shared.log("bouton « Je suis dans » section \(index)")
         // Toujours noter la montée, même si l'horaire n'a pas à bouger (départ à l'heure) :
         // sinon la retenue au quai pourrait reprendre la main.
+        userBoardedLegID = leg.id
         onBoardLegID = leg.id
         boardedLegs.insert(leg.id)
         boardingHeldSince[leg.id] = nil
@@ -1412,6 +1428,13 @@ final class GuidanceSession: Identifiable {
         guard progress.phase == .riding, let index = progress.legIndex else { return }
         let leg = journey.legs[index]
         guard leg.stops.indices.contains(k) else { return }
+        // L'arrêt de montée : on y est encore (on attend le bus, ou la rame n'en est pas partie). Le toucher ne dit pas
+        // qu'on est à bord : sur le trottoir, chaque « Je suis à » le disait, et le bus repartait sans nous.
+        if k == 0 {
+            TripJournal.shared.log("bouton « Je suis à » 0 \(leg.stops[0].name) : encore à l'arrêt de montée")
+            waitAtBoardingStop(legIndex: index)
+            return
+        }
         onBoardLegID = leg.id
         boardedLegs.insert(leg.id)
         boardingHeldSince[leg.id] = nil
@@ -1442,6 +1465,55 @@ final class GuidanceSession: Identifiable {
         showBriefly(String(localized: "C'est noté : vous êtes à \(LigneFormat.shortName(stop.name))."))
         needsSync = true
         realtimeFetchedAt = .distantPast
+    }
+
+    /// « Je ne suis pas dans le bus » : l'horaire (ou une détection) nous croyait à bord, on attend encore à l'arrêt.
+    func confirmNotBoarded() {
+        guard progress.phase == .riding, let index = progress.legIndex else { return }
+        TripJournal.shared.log("bouton « Je ne suis pas dans » section \(index)")
+        waitAtBoardingStop(legIndex: index)
+    }
+
+    /// Encore à l'arrêt de montée : la section repart de là, montée à redétecter (GPS, capteurs, validation). Le départ
+    /// est retenu comme quand le GPS nous voit attendre ; la rame, si on y est déjà, partira avec nous (capteurs).
+    private func waitAtBoardingStop(legIndex index: Int) {
+        guard journey.legs.indices.contains(index) else { return }
+        let leg = journey.legs[index]
+        guard leg.kind == .transit, let first = leg.stops.first else { return }
+        if onBoardLegID == leg.id { onBoardLegID = nil }
+        if userBoardedLegID == leg.id { userBoardedLegID = nil }
+        boardedLegs.remove(leg.id)
+        if passedStop?.legID == leg.id { passedStop = nil }
+        if anchor?.legID == leg.id { anchor = nil }
+        manualStationUndo = nil
+        undergroundFix = nil
+        // Ce qu'on a vu rouler avant (le trajet jusqu'ici) ne dit plus qu'on est dans ce bus-là.
+        vehicleSpeedAt = nil
+        stationFixes = StationFixTracker()
+        observer = RideObserver()
+        observer.sync(legID: leg.id, stopIndex: 0, departedAt: nil, dockedAt: now)
+        departureBeforeHold[leg.id] = departureBeforeHold[leg.id] ?? leg.departure
+        boardingHeldSince[leg.id] = Date()
+        boardingHeldAt[leg.id] = Date()
+        TripJournal.shared.log("retenue à l'arrêt de montée (voyageur) : départ au plus tôt \(TripJournal.time(now.addingTimeInterval(60)))")
+        journey = journey.departed(legIndex: index, stopIndex: 0, at: now.addingTimeInterval(60))
+        update()
+        needsSync = true
+        realtimeFetchedAt = .distantPast
+        let stop = LigneFormat.shortName(first.name)
+        if let line = leg.line {
+            showBriefly(String(localized: "C'est noté : vous attendez le \(line.displayName) à \(stop)."))
+        } else {
+            showBriefly(String(localized: "C'est noté : vous attendez à \(stop)."))
+        }
+    }
+
+    /// « Je ne suis pas dans… » : en bus ou en tram, au début de la section, sauf si l'on a dit soi-même être à bord.
+    var canDenyBoarding: Bool {
+        guard !isDemo, progress.phase == .riding, let leg = progress.leg, leg.kind == .transit,
+              leg.line?.mode.sharesTheRoad ?? false, userBoardedLegID != leg.id else { return false }
+        let planned = departureBeforeHold[leg.id] ?? leg.departure
+        return now.timeIntervalSince(planned) < 15 * 60 && (progress.stopsRemaining ?? 0) >= 2
     }
 
     /// Le menu « Je suis à… » : à bord, sans GPS (sous terre), sur une ligne à plusieurs arrêts.
@@ -1502,17 +1574,21 @@ final class GuidanceSession: Identifiable {
         let leg = journey.legs[index]
         guard leg.stops.count >= 2, let first = leg.stops.first, !boardedLegs.contains(leg.id),
               onBoardLegID != leg.id, !(observer.legID == leg.id && observer.departedAt != nil) else { return }
-        // Déjà au deuxième arrêt d'après l'horaire : trop tard pour en douter.
-        guard now < leg.stops[1].arrival else { return }
         // L'heure où la rame devait partir, avant qu'on la retienne (chaque retenue repousse le départ).
         let planned = departureBeforeHold[leg.id] ?? leg.departure
+        let mode = leg.line?.mode ?? .other
+        // Bus, tram : immobile d'après un GPS précis, sans avoir roulé depuis une minute avant le départ prévu.
+        let standing = mode.sharesTheRoad && standingWithoutRide(since: planned.addingTimeInterval(-60))
+        // Déjà au deuxième arrêt d'après l'horaire : trop tard pour en douter. Mais en bus, les deux premiers arrêts ont
+        // souvent la même minute, et la retenue ne commençait jamais : une minute au moins après le départ prévu, et
+        // tant qu'on est immobile sans avoir roulé.
+        guard now < max(leg.stops[1].arrival, planned.addingTimeInterval(60)) || standing else { return }
         departureBeforeHold[leg.id] = planned
 
         // Trois réponses : à bord (on lâche la retenue), pas à bord (on retient), on ne sait pas
         // (on ne retient pas, mais on ne remet pas non plus le compteur à zéro).
         var notAboard: Bool?
         let sensorsReliable = sensorsActive && !motion.isUserActive
-        let mode = leg.line?.mode ?? .other
         // Sans vitesse GPS (à l'abri d'un arrêt de bus), des positions précises qui ne bougent pas près de l'arrêt.
         let stillAtStop = !location.hasGPSSpeed && isStillNear(first, mode: mode)
         let gpsSpeed = location.hasGPSSpeed ? location.speed : nil
@@ -1527,6 +1603,10 @@ final class GuidanceSession: Identifiable {
         } else if stillAtStop {
             // Immobile à l'arrêt : les capteurs (iPhone en main) peuvent dire « en marche » à tort. En bus : pas de
             // retenue, « Départ de… » puis « Arrive à… » affichés sur le trottoir, puis « bus raté ».
+            notAboard = true
+        } else if standing {
+            // Debout à un arrêt à 200 m de celui de PRIM, loin du tracé : rien ne retenait le bus, l'app le faisait
+            // partir à l'heure et comptait les arrêts restants sur le trottoir.
             notAboard = true
         } else if sensorsReliable, motion.phase == .moving, !motion.isWalking() {
             // Les capteurs sentent une rame qui roule : on ne retient rien, quoi que dise une position figée.
@@ -1557,7 +1637,7 @@ final class GuidanceSession: Identifiable {
         // Jamais plus de 6 min (métro, navettes) ou 2 min (RER, train) : ensuite, l'horaire reprend la main (et
         // « train raté » si on est vraiment resté sur le quai). Bus, tram : un retard de 5 à 10 min sans temps réel est
         // courant ; tant qu'on attend à l'arrêt (GPS), on attend le bus jusqu'à 15 min.
-        let atStop = stillAtStop || nearBoardingStop
+        let atStop = stillAtStop || nearBoardingStop || standing
         let cap: TimeInterval = frequent ? 360 : (mode.sharesTheRoad && atStop ? 900 : 120)
         guard Date().timeIntervalSince(since) < cap else { return }
         // On attend la prochaine rame annoncée sur ce quai (même ligne, même sens), y compris celle qui
@@ -1615,8 +1695,12 @@ final class GuidanceSession: Identifiable {
             }
             return
         }
+        // Roulé à la vitesse d'un véhicule depuis l'heure de monter : arrêté au feu, on reste « à bord ». Debout à un
+        // arrêt près de la ligne sans avoir roulé : on attend le bus, on n'est pas dedans.
+        let planned = departureBeforeHold[leg.id] ?? leg.departure
+        let rodeRecently = vehicleSpeedAt.map { $0 >= planned.addingTimeInterval(-60) && now.timeIntervalSince($0) < 240 } ?? false
         guard let state = OnBoard.roadState(leg: leg, position: here, speed: location.speed, course: location.course,
-                                            walking: motion.isWalking()) else { return }
+                                            walking: motion.isWalking(), rodeRecently: rodeRecently) else { return }
         if case .wrongWay = state {} else { clearWrongWay(leg) }
         switch state {
         case .aboard(let near):
@@ -2425,6 +2509,15 @@ final class GuidanceSession: Identifiable {
            observer.legID != leg.id || observer.departedAt == nil,
            motion.phase == .stopped, let since = motion.phaseSince, since < leg.departure.addingTimeInterval(-10),
            elapsed >= 90, elapsed <= 600 {
+            missed = true
+            certain = false
+        }
+        // Bus, tram : la retenue épuisée, toujours immobile d'après un GPS précis, sans avoir roulé depuis le départ
+        // prévu, où que soit l'arrêt où l'on attend : on propose une autre solution (le temps réel dit d'abord si le
+        // bus est seulement en retard).
+        if !missed, leg.line?.mode.sharesTheRoad ?? false, missedSuggestedFor != leg.id, !isAboard(leg),
+           elapsed >= 90, elapsed <= 1800,
+           standingWithoutRide(since: (departureBeforeHold[leg.id] ?? leg.departure).addingTimeInterval(-60)) {
             missed = true
             certain = false
         }

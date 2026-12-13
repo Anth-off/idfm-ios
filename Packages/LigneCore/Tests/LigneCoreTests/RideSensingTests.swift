@@ -429,9 +429,17 @@ final class RoadStateTests: XCTestCase {
         let leg = Leg(id: "bus", kind: .transit, departure: base + 20, arrival: base + 470, from: nil, to: nil, line: line, stops: stops)
 
         XCTAssertEqual(OnBoard.roadState(leg: leg, position: stops[0].coordinate!, speed: 0, course: nil, walking: false), .atStop)
-        // Au feu rouge, 1,2 km plus loin sur la ligne, près de l'arrêt 2.
+        // Au feu rouge, 1,2 km plus loin sur la ligne, près de l'arrêt 2, après avoir roulé.
         let ahead = Coordinate(latitude: 48.9581, longitude: 2.5079)
-        XCTAssertEqual(OnBoard.roadState(leg: leg, position: ahead, speed: 0, course: nil, walking: false), .aboard(nearStop: 2))
+        XCTAssertEqual(OnBoard.roadState(leg: leg, position: ahead, speed: 0, course: nil, walking: false, rodeRecently: true), .aboard(nearStop: 2))
+        XCTAssertEqual(OnBoard.roadState(leg: leg, position: ahead, speed: 9, course: 45, walking: false), .aboard(nearStop: 2), "en roulant")
+        // Au même endroit, debout sans avoir roulé : on attend le bus à un autre arrêt de la ligne, on n'est pas dedans.
+        XCTAssertNil(OnBoard.roadState(leg: leg, position: ahead, speed: 0, course: nil, walking: false))
+        XCTAssertNil(OnBoard.roadState(leg: leg, position: ahead, speed: nil, course: nil, walking: false))
+        // À 150 m du point de l'arrêt de montée (l'autre côté du carrefour), immobile : pas à bord non plus.
+        let acrossJunction = Coordinate(latitude: 48.9512, longitude: 2.5012)
+        XCTAssertGreaterThan(acrossJunction.distance(to: stops[0].coordinate!), TransitMode.bus.atStopTolerance + 60)
+        XCTAssertNil(OnBoard.roadState(leg: leg, position: acrossJunction, speed: 0.3, course: nil, walking: false))
         // Dans l'autre sens : vers le sud-ouest, de plus en plus loin.
         let behind = Coordinate(latitude: 48.935, longitude: 2.485)
         XCTAssertEqual(OnBoard.roadState(leg: leg, position: behind, speed: 9, course: 225, walking: false), .wrongWay)

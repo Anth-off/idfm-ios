@@ -90,6 +90,9 @@ struct GuidanceSheet: View {
             } else if p.phase != .riding && session.canConfirmBoarding {
                 // Replié, on garde le bouton utile quand on attend la prochaine ligne.
                 confirmationRow(p)
+            } else if p.phase == .riding && session.canDenyBoarding {
+                // Cru à bord au début du trajet : « Je ne suis pas dans le bus » reste à portée de doigt, replié aussi.
+                confirmationRow(p)
             } else if p.phase == .riding && session.canCorrectStation {
                 // Sous terre, replié aussi : recaler la rame doit rester à portée de doigt.
                 stationMenu
@@ -292,8 +295,22 @@ struct GuidanceSheet: View {
     @ViewBuilder
     private func confirmationRow(_ p: TripProgress) -> some View {
         let boardingLine = session.canConfirmBoarding ? session.upcomingTransit?.line : nil
-        if session.canConfirmAlighting || boardingLine != nil {
+        let deniedLine = session.canDenyBoarding ? p.leg?.line : nil
+        if session.canConfirmAlighting || boardingLine != nil || deniedLine != nil {
             HStack(spacing: 8) {
+                if let line = deniedLine {
+                    Button {
+                        session.confirmNotBoarded()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "figure.stand")
+                            Text("Je ne suis pas dans le \(line.displayName)")
+                                .lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(ChipButtonStyle())
+                    .accessibilityHint("Le trajet vous attend à l'arrêt de montée")
+                }
                 if session.canConfirmAlighting {
                     Button {
                         session.confirmAlighted()
