@@ -613,12 +613,12 @@ extension TripShareSnapshot {
 /// Texte court à envoyer par SMS.
 public enum ShareText {
     public static func message(journey: Journey, url: URL?, sender: String?) -> String {
-        let destination = journey.destination.map { LigneFormat.shortName($0.name) } ?? tr("ma destination")
+        let destination = journey.destination.map { LigneFormat.shortName($0.name) } ?? trShared("ma destination")
         let lines = journey.lines.map(\.displayName)
-        var text = tr("Je suis en route vers %@", destination)
+        var text = trShared("Je suis en route vers %@", destination)
         if !lines.isEmpty { text += " (\(lines.joined(separator: " puis ")))" }
-        text += tr(". Arrivée prévue à %@.", LigneFormat.time(journey.arrival))
-        if let url { text += tr(" Suis mon trajet en direct : %@", url.absoluteString) }
+        text += trShared(". Arrivée prévue à %@.", LigneFormat.time(journey.arrival))
+        if let url { text += trShared(" Suis mon trajet en direct : %@", url.absoluteString) }
         if let sender, !sender.trimmingCharacters(in: .whitespaces).isEmpty { text += " — \(sender)" }
         return text
     }
@@ -859,17 +859,17 @@ public enum FollowPolicy {
         case .started:
             return ShareText.message(journey: journey, url: url, sender: sender)
         case .later(let previous):
-            text = tr("Petit retard : j'arriverai à %@ vers %@ (au lieu de %@).", destination, arrival, LigneFormat.time(previous))
+            text = trShared("Petit retard : j'arriverai à %@ vers %@ (au lieu de %@).", destination, arrival, LigneFormat.time(previous))
         case .earlier(let previous):
-            text = tr("Bonne nouvelle : j'arriverai à %@ vers %@ (au lieu de %@).", destination, arrival, LigneFormat.time(previous))
+            text = trShared("Bonne nouvelle : j'arriverai à %@ vers %@ (au lieu de %@).", destination, arrival, LigneFormat.time(previous))
         case .rerouted:
-            text = tr("J'ai changé d'itinéraire : arrivée à %@ vers %@.", destination, arrival)
+            text = trShared("J'ai changé d'itinéraire : arrivée à %@ vers %@.", destination, arrival)
         case .arrived:
-            text = tr("Je suis arrivé à %@.", destination)
+            text = trShared("Je suis arrivé à %@.", destination)
             if let sender, !sender.trimmingCharacters(in: .whitespaces).isEmpty { text += " — \(sender)" }
             return text
         }
-        if let url { text += tr(" Suivi en direct : %@", url.absoluteString) }
+        if let url { text += trShared(" Suivi en direct : %@", url.absoluteString) }
         return text
     }
 

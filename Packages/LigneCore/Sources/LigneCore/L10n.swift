@@ -3,8 +3,17 @@ import Foundation
 /// Les textes de LigneCore dans la langue de l'app. La clé est le texte français (langue de référence), avec %@ à
 /// la place de chaque valeur insérée ; la traduction peut les réordonner (%1$@, %2$@). Sans traduction : le français.
 func tr(_ key: String, _ values: Any...) -> String {
-    let format = L10n.bundle?.localizedString(forKey: key, value: key, table: nil) ?? key
-    return L10n.fill(format, values.map { "\($0)" })
+    L10n.text(key, values.map { "\($0)" }, spoken: false)
+}
+
+/// Une phrase dite à voix haute : en français fun, une de ses variantes au hasard (l'écran, lui, garde la première).
+func trSpoken(_ key: String, _ values: Any...) -> String {
+    L10n.text(key, values.map { "\($0)" }, spoken: true)
+}
+
+/// Un message envoyé à quelqu'un d'autre (SMS aux proches) : dans la langue de l'app, mais jamais en français fun.
+func trShared(_ key: String, _ values: Any...) -> String {
+    L10n.text(key, values.map { "\($0)" }, spoken: false, fun: false)
 }
 
 /// La langue des textes de LigneCore. C'est l'app qui la donne, au lancement (`L10n.use(language:)` avec sa propre
@@ -13,7 +22,18 @@ func tr(_ key: String, _ values: Any...) -> String {
 /// anglais). Tant que rien n'est dit : le français.
 public enum L10n {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var selected: (language: String, bundle: Bundle?) = ("fr", nil)
+    nonisolated(unsafe) private static var selected: (language: String, bundle: Bundle?, fun: Bool) = ("fr", nil, false)
+
+    /// La langue « Français fun » de l'app : son dossier de traductions (Ligne/fr-AQ.lproj), que seul le réglage
+    /// Langue de l'app choisit (aucun iPhone n'est réglé en français d'Antarctique).
+    public static let funIdentifier = "fr-AQ"
+
+    /// Français fun : tutoiement, vannes, annonces vocales qui chambrent.
+    public static var isFun: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return selected.fun
+    }
 
     /// « fr », « en », « es », « de » ou « it ».
     public static var language: String {
@@ -39,11 +59,30 @@ public enum L10n {
     /// « en », « en-GB », « es_ES »… : la langue traduite (anglais, espagnol, allemand, italien) ; toute langue
     /// sans traduction : le français.
     public static func use(language: String) {
+        let fun = isFunIdentifier(language)
         let code = String(language.prefix { $0 != "-" && $0 != "_" }).lowercased()
-        let bundle = code == "fr" ? nil : lproj(code)
+        let bundle = code == "fr" || fun ? nil : lproj(code)
         lock.lock()
-        selected = (bundle == nil ? "fr" : code, bundle)
+        selected = (bundle == nil ? "fr" : code, bundle, fun)
         lock.unlock()
+    }
+
+    /// « fr-AQ », « fr_AQ » (ou « fun ») : le français fun.
+    public static func isFunIdentifier(_ identifier: String) -> Bool {
+        let id = identifier.replacingOccurrences(of: "_", with: "-").lowercased()
+        return id == funIdentifier.lowercased() || id == "fun"
+    }
+
+    /// Le texte d'une clé dans la langue choisie, valeurs insérées. `spoken` : une variante fun au hasard ;
+    /// `fun` faux : jamais le français fun (message pour quelqu'un d'autre).
+    static func text(_ key: String, _ values: [String], spoken: Bool, fun allowsFun: Bool = true) -> String {
+        if allowsFun, isFun, let fun = FunFrench.texts[key] {
+            let variants = fun.components(separatedBy: FunFrench.separator)
+            let chosen = spoken ? variants.randomElement() ?? fun : variants[0]
+            return fill(chosen, values)
+        }
+        let format = bundle?.localizedString(forKey: key, value: key, table: nil) ?? key
+        return fill(format, values)
     }
 
     /// Les traductions de la langue choisie (nil : le français, les clés elles-mêmes).
