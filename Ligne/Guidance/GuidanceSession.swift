@@ -165,8 +165,8 @@ final class GuidanceSession: Identifiable {
     @ObservationIgnored private var sensorStopAt: Date?
     /// Sur le quai sans GPS : les capteurs écoutaient-ils quand la rame devait partir, sans la sentir partir ?
     @ObservationIgnored private var platform = PlatformListening()
-    /// Heure de départ de chaque section avant qu'on la retienne au quai.
-    @ObservationIgnored private var plannedDepartures: [String: Date] = [:]
+    /// Heure de départ de chaque section quand l'horaire l'a dite partie, avant qu'on la retienne au quai.
+    @ObservationIgnored private var departureBeforeHold: [String: Date] = [:]
     /// « À quai » sans clignoter : vue à quai, la rame y reste jusqu'à preuve du départ.
     @ObservationIgnored private var dockHold = DockHold()
     /// Heure de la dernière vitesse GPS passée au détecteur de mouvement.
@@ -1503,8 +1503,8 @@ final class GuidanceSession: Identifiable {
         // Déjà au deuxième arrêt d'après l'horaire : trop tard pour en douter.
         guard now < leg.stops[1].arrival else { return }
         // L'heure où la rame devait partir, avant qu'on la retienne (chaque retenue repousse le départ).
-        let planned = plannedDepartures[leg.id] ?? leg.departure
-        plannedDepartures[leg.id] = planned
+        let planned = departureBeforeHold[leg.id] ?? leg.departure
+        departureBeforeHold[leg.id] = planned
 
         // Trois réponses : à bord (on lâche la retenue), pas à bord (on retient), on ne sait pas
         // (on ne retient pas, mais on ne remet pas non plus le compteur à zéro).
