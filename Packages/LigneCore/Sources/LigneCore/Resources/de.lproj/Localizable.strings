@@ -61,10 +61,13 @@
 "D'habitude à l'heure à cette heure-ci" = "Zu dieser Zeit normalerweise pünktlich";
 "D'habitude à l'heure à cette heure-ci (%@ %% de retards de 5 min ou plus)" = "Zu dieser Zeit normalerweise pünktlich (%@ %% Verspätungen von 5 Min. oder mehr)";
 "Date illisible : %@" = "Unlesbares Datum: %@";
+"Debout" = "Nur Stehplätze";
 "Depuis le début" = "Seit Beginn";
 "Dernier départ pour rentrer dans %@ min" = "Letzte Abfahrt nach Hause in %@ Min.";
 "Descendez à" = "Aussteigen in";
 "Descendez à %@ · %@" = "Aussteigen in %@ · %@";
+"Destination" = "Ziel";
+"Direct" = "Direkt";
 "Départ" = "Abfahrt";
 "Départ dans" = "Abfahrt in";
 "Départ dans %@, à %@" = "Abfahrt in %@, um %@";
@@ -76,6 +79,7 @@
 "Ensuite %@%@" = "Danach %@%@";
 "Entrez par l'%@" = "Nimm den %@";
 "Envoyer votre heure d'arrivée (%@)" = "Deine Ankunftszeit senden (%@)";
+"Interrompu" = "Unterbrochen";
 "J'ai changé d'itinéraire : arrivée à %@ vers %@." = "Ich habe die Route geändert: Ankunft in %@ gegen %@.";
 "Je suis arrivé à %@." = "Ich bin in %@ angekommen.";
 "Je suis en route vers %@" = "Ich bin unterwegs nach %@";
@@ -88,6 +92,7 @@
 "Le relais refuse la connexion. Vérifiez le jeton de l'app." = "Das Relay lehnt die Verbindung ab. Prüfe das App-Token.";
 "Le service a répondu %@. Réessayez plus tard." = "Der Dienst hat %@ geantwortet. Versuche es später erneut.";
 "Le service est très demandé en ce moment. Réessayez dans quelques minutes." = "Der Dienst ist gerade stark ausgelastet. Versuche es in ein paar Minuten erneut.";
+"Ma position" = "Mein Standort";
 "Marchez jusqu'à" = "Geh bis";
 "Marchez jusqu'à %@" = "Geh bis %@";
 "Marchez jusqu'à %@, %@." = "Geh bis %@, %@.";
@@ -110,6 +115,7 @@
 "Places assises" = "Sitzplätze frei";
 "Plus qu'un Paris–Lyon par la route (465 km)." = "Mehr als Paris–Lyon auf der Straße (465 km).";
 "Position non envoyée" = "Position nicht gesendet";
+"Retard" = "Verspätung";
 "Tracés indisponibles" = "Streckenverläufe nicht verfügbar";
 "Prenez %@ direction %@" = "Nimm %@ Richtung %@";
 "Prenez la %@" = "Nimm den %@";
@@ -129,6 +135,7 @@
 "Tram %@" = "Tram %@";
 "Tram T%@" = "Tram T%@";
 "Un voyageur signale" = "Ein Fahrgast meldet";
+"Voie %@" = "Gleis %@";
 "Votre trajet" = "Deine Fahrt";
 "Vous avez %@ d'avance. Arrivée prévue à %@." = "Du bist %@ früher dran. Geplante Ankunft um %@.";
 "Vous êtes arrivé" = "Du bist angekommen";
@@ -142,6 +149,7 @@
 "arrêt" = "Halt";
 "arrêts" = "Halte";
 "correspondance %@" = "Umstieg %@";
+"direction %@" = "Richtung %@";
 "le %@" = "%@";
 "le Noctilien %@" = "Noctilien %@";
 "le RER %@" = "RER %@";
@@ -164,6 +172,7 @@
 "À l'arrêt" = "An der Haltestelle";
 "À pied, %@" = "Zu Fuß, %@";
 "À quai" = "Am Bahnsteig";
+"à pied" = "zu Fuß";
 "à quai" = "jetzt";
 "à l'approche" = "fährt ein";
 "−%@ min" = "−%@ Min.";

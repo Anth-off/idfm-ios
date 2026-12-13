@@ -38,12 +38,12 @@ struct PlaceSearchView: View {
     private static let categories: [(title: String, icon: String, query: String)] = [
         (String(localized: "Centres commerciaux"), "bag", String(localized: "centre commercial")),
         (String(localized: "Supermarchés"), "cart", String(localized: "supermarché")),
-        ("Pharmacies", "cross.case", "pharmacie"),
-        ("Restaurants", "fork.knife", "restaurant"),
+        (String(localized: "Pharmacies"), "cross.case", String(localized: "pharmacie")),
+        (String(localized: "Restaurants"), "fork.knife", String(localized: "restaurant")),
         (String(localized: "Cafés"), "cup.and.saucer", String(localized: "café")),
-        ("Boulangeries", "basket", "boulangerie"),
+        (String(localized: "Boulangeries"), "basket", String(localized: "boulangerie")),
         (String(localized: "Hôpitaux"), "cross", String(localized: "hôpital")),
-        ("Parcs", "tree", "parc"),
+        (String(localized: "Parcs"), "tree", String(localized: "parc")),
         (String(localized: "Musées"), "building.columns", String(localized: "musée")),
         (String(localized: "Cinémas"), "film", String(localized: "cinéma")),
         (String(localized: "Hôtels"), "bed.double", String(localized: "hôtel")),
@@ -96,7 +96,7 @@ struct PlaceSearchView: View {
     private var title: String {
         switch field {
         case .origin: return String(localized: "Départ")
-        case .destination: return "Destination"
+        case .destination: return String(localized: "Destination")
         case .home: return String(localized: "Adresse de la maison")
         case .work: return String(localized: "Adresse du travail")
         case .favorite: return String(localized: "Nouveau lieu favori")
@@ -158,8 +158,8 @@ struct PlaceSearchView: View {
         if let origin = model.origin, origin.kind != .currentLocation {
             list.append(AreaEntry(name: LigneFormat.shortName(origin.name), place: origin))
         }
-        if let home = model.home { list.append(AreaEntry(name: "Maison", place: home)) }
-        if let work = model.work { list.append(AreaEntry(name: "Travail", place: work)) }
+        if let home = model.home { list.append(AreaEntry(name: String(localized: "Maison"), place: home)) }
+        if let work = model.work { list.append(AreaEntry(name: String(localized: "Travail"), place: work)) }
         var seen = Set<String>()
         return list.filter { $0.place.coordinate != nil && seen.insert($0.id).inserted }
     }
@@ -170,7 +170,7 @@ struct PlaceSearchView: View {
                 Text("Autour de")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.muted)
-                areaChip("Moi", icon: "location", selected: area == nil) { area = nil }
+                areaChip(String(localized: "Moi"), icon: "location", selected: area == nil) { area = nil }
                 ForEach(suggestedAreas) { entry in
                     areaChip(entry.name, icon: PlaceIcon.name(for: entry.place), selected: area?.id == entry.place.id) {
                         area = entry.place
@@ -249,12 +249,12 @@ struct PlaceSearchView: View {
                 .listRowBackground(Theme.background)
                 .listRowSeparator(.hidden)
             } header: {
-                Text(area.map { String(localized: "À proximité de \(LigneFormat.shortName($0.name))") } ?? "À proximité")
+                Text(area.map { String(localized: "À proximité de \(LigneFormat.shortName($0.name))") } ?? String(localized: "À proximité"))
             }
         }
         let favorites = [
-            model.home.map { FavoriteEntry(name: "Maison", icon: "house", place: $0) },
-            model.work.map { FavoriteEntry(name: "Travail", icon: "briefcase", place: $0) },
+            model.home.map { FavoriteEntry(name: String(localized: "Maison"), icon: "house", place: $0) },
+            model.work.map { FavoriteEntry(name: String(localized: "Travail"), icon: "briefcase", place: $0) },
         ].compactMap { $0 } + model.favorites.map { FavoriteEntry(name: $0.name, icon: "star", place: $0.place) }
         if !favorites.isEmpty && (field == .origin || field == .destination) {
             Section("Favoris") {

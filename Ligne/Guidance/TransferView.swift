@@ -152,7 +152,7 @@ struct TransferView: View {
             }
 
             if session.departures.isEmpty {
-                Text(session.departuresError ?? "Recherche des prochains passages…")
+                Text(session.departuresError ?? String(localized: "Recherche des prochains passages…"))
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.muted)
                     .padding(.vertical, 12)

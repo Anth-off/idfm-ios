@@ -3,8 +3,11 @@
 // - rappel de départ (s'il le demande) ;
 // - travaux du week-end sur ses lignes, le jeudi soir ;
 // - grève prévue le lendemain sur ses lignes, la veille au soir.
+// Dans la langue de son app (réglage synchronisé « language ») : voir langues.js.
 import { activeGroups, describe, lineKey, lineLabel } from './community.js';
 import { computeHabits } from './habits.js';
+import { capitalized, language, shortLine, texts } from './langues.js';
+import { summarize } from './planb.js';
 import { isActive, overlaps, parisTime } from './prim.js';
 
 const parts = new Intl.DateTimeFormat('fr-FR', {
@@ -31,28 +34,17 @@ function parisMidnight(now, offset) {
   return { time: parisTime(text), date: text.slice(0, 4) + '-' + text.slice(4, 6) + '-' + text.slice(6, 8) };
 }
 
-function clock(minutes) {
-  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
-}
-
-function capitalized(text) {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function shortLine(line) {
-  const mode = String(line?.mode ?? '').toLowerCase();
-  const prefix = { metro: 'Métro', rer: 'RER', tram: 'Tram', train: 'Ligne', bus: 'Bus', cable: 'Câble' }[mode] ?? 'Ligne';
-  return `${prefix} ${line?.code ?? ''}`.trim();
-}
-
 const WORST = { blocked: 2, disrupted: 1, normal: 0 };
 
 /**
  * Les alertes à envoyer maintenant à un voyageur (les doublons sont filtrés par leur clé).
- * @param {object} input now, habits (computeHabits), statuses (Map clé de ligne → état), groups (signalements), settings
+ * @param {object} input now, habits (computeHabits), statuses (Map clé de ligne → état), groups (signalements), settings,
+ *   lang (langue de l'app : fr, en, es, de, it)
  */
-export function computeAlerts({ now, habits, statuses, groups = [], settings = {} }) {
+export function computeAlerts({ now, habits, statuses, groups = [], settings = {}, lang = 'fr' }) {
   const options = { alerts: true, departureReminder: false, weekendWorks: true, strikes: true, ...settings };
+  const t = texts(lang);
+  const name = (line) => shortLine(line, lang);
   const here = parisNow(now);
   const alerts = [];
   const routes = (habits.routes ?? []).filter((route) => route.lines?.length);
@@ -66,7 +58,7 @@ export function computeAlerts({ now, habits, statuses, groups = [], settings = {
       if (route.onWeekdays === isWeekend) continue;
       const until = usual - here.minutes;
       const routeKey = `${route.origin}→${route.destination}`;
-      const trip = `ton trajet de ${clock(usual)} vers ${route.destination}`;
+      const trip = t.trip(t.clock(usual), route.destination);
 
       const problems = [];
       for (const line of route.lines) {
@@ -79,12 +71,12 @@ export function computeAlerts({ now, habits, statuses, groups = [], settings = {
 
       if (options.alerts && until <= 60 && until >= -5) {
         for (const { line, disruption } of problems) {
-          const base = `${disruption.title ?? 'Trafic perturbé'} — ${capitalized(trip)}`;
+          const base = `${disruption.title ?? t.disrupted} — ${capitalized(trip)}`;
           alerts.push({
             key: `perturbation:${here.date}:${routeKey}:${disruption.id}`,
             kind: 'disruption',
-            title: `${shortLine(line)} ${disruption.level === 'blocked' ? 'interrompu' : 'perturbé'}`,
-            body: `${base} : pensez à partir plus tôt ou à passer par un autre chemin.`,
+            title: t.lineTitle(name(line), disruption.level === 'blocked'),
+            body: t.advice(base),
             // Plan B : l'itinéraire qui évite cette ligne, calculé avant d'envoyer l'alerte (AlertEngine).
             ...(line.id ? {
               planB: {
@@ -104,20 +96,20 @@ export function computeAlerts({ now, habits, statuses, groups = [], settings = {
           alerts.push({
             key: `signalement:${here.date}:${routeKey}:${group.key}:${Math.floor(Date.parse(group.firstAt) / 1_800_000)}`,
             kind: 'report',
-            title: `${shortLine(group.line)} : signalé par les voyageurs`,
-            body: `${describe(group)}${group.stops.length ? ` (${group.stops.join(', ')})` : ''}, il y a ${minutesAgo} min. ${capitalized(trip)}.`,
+            title: t.reportTitle(name(group.line)),
+            body: `${describe(group, lang)}${group.stops.length ? ` (${group.stops.join(', ')})` : ''}, ${t.ago(minutesAgo)}. ${capitalized(trip)}.`,
           });
         }
       }
 
       if (options.departureReminder && until >= 9 && until <= 16) {
         const state = problems.length
-          ? problems.map(({ line, disruption }) => `${shortLine(line)} : ${disruption.title ?? 'perturbé'}`).join(' · ')
-          : `${route.lines.map(shortLine).join(', ')} : trafic normal`;
+          ? problems.map(({ line, disruption }) => t.lineState(name(line), disruption.title ?? t.disruptedShort)).join(' · ')
+          : t.lineState(route.lines.map(name).join(', '), t.normal);
         alerts.push({
           key: `depart:${here.date}:${routeKey}`,
           kind: 'departure',
-          title: `Départ vers ${route.destination} dans ${until} min`,
+          title: t.departure(route.destination, until),
           body: state,
         });
       }
@@ -134,11 +126,11 @@ export function computeAlerts({ now, habits, statuses, groups = [], settings = {
     for (const [key, line] of myLines) {
       const status = statuses.get(key);
       const hit = (status?.disruptions ?? []).find((d) => d.level !== 'normal' && overlaps(d, from, to) && test(d));
-      if (hit) found.push(`${shortLine(line)} : ${hit.title ?? 'perturbé'}`);
+      if (hit) found.push(t.lineState(name(line), hit.title ?? t.disruptedShort));
     }
     return found;
   };
-  const summary = (lines) => lines.slice(0, 3).join(' · ') + (lines.length > 3 ? ` · et ${lines.length - 3} autres` : '');
+  const summary = (lines) => lines.slice(0, 3).join(' · ') + (lines.length > 3 ? t.more(lines.length - 3) : '');
 
   // Le jeudi soir : les travaux du week-end.
   if (options.weekendWorks && here.weekday === 4 && here.minutes >= 18 * 60 && here.minutes < 21 * 60) {
@@ -146,7 +138,7 @@ export function computeAlerts({ now, habits, statuses, groups = [], settings = {
     const monday = parisMidnight(here, 4);
     const works = affecting(saturday.time, monday.time, (d) => d.level === 'blocked' || /travaux/i.test(`${d.title} ${d.text}`));
     if (works.length) {
-      alerts.push({ key: `travaux:${saturday.date}`, kind: 'works', title: 'Travaux ce week-end sur vos lignes', body: summary(works) });
+      alerts.push({ key: `travaux:${saturday.date}`, kind: 'works', title: t.works, body: summary(works) });
     }
   }
 
@@ -155,7 +147,7 @@ export function computeAlerts({ now, habits, statuses, groups = [], settings = {
     const tomorrow = parisMidnight(here, 1);
     const strikes = affecting(tomorrow.time + 5 * 3_600_000, tomorrow.time + 12 * 3_600_000, (d) => /gr[eè]ve|mouvement social/i.test(`${d.title} ${d.text}`));
     if (strikes.length) {
-      alerts.push({ key: `greve:${tomorrow.date}`, kind: 'strike', title: 'Grève demain sur vos lignes', body: summary(strikes) });
+      alerts.push({ key: `greve:${tomorrow.date}`, kind: 'strike', title: t.strikes, body: summary(strikes) });
     }
   }
   return alerts;
@@ -231,6 +223,7 @@ export class AlertEngine {
       const profiles = users.map((id) => ({
         id,
         habits: this.habitsOf(id, time),
+        lang: language(this.store.setting(id, 'language', 'fr')),
         settings: {
           alerts: this.store.setting(id, 'alerts', true),
           departureReminder: this.store.setting(id, 'departureReminder', false),
@@ -254,13 +247,14 @@ export class AlertEngine {
       const groups = activeGroups(this.store.reportsSince(since), this.store.votesSince(since), { now: time });
       const sent = [];
       for (const profile of profiles) {
-        for (const alert of computeAlerts({ now: time, habits: profile.habits, statuses, groups, settings: profile.settings })) {
+        for (const alert of computeAlerts({ now: time, habits: profile.habits, statuses, groups, settings: profile.settings, lang: profile.lang })) {
           // Plan B : seulement pour une alerte nouvelle (le Calculateur n'est pas sollicité toutes les 3 minutes).
           if (alert.planB && this.planB?.configured && !this.store.alertExists(profile.id, alert.key)) {
             const plan = await this.planB.compute(alert.planB);
             if (plan) {
-              alert.body = `${alert.planB.base}. Plan B : ${plan.summary}.`;
-              alert.planB.summary = plan.summary;
+              const summary = plan.facts ? summarize(plan.facts, profile.lang) : plan.summary;
+              alert.body = texts(profile.lang).planB(alert.planB.base, summary);
+              alert.planB.summary = summary;
             }
           }
           if (alert.planB) delete alert.planB.base;

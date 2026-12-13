@@ -4,7 +4,7 @@
 // Stockage : Workers KV (liaison SHARES). Chaque trajet expire tout seul
 // 24 h après sa dernière mise à jour (6 h une fois arrivé ou arrêté).
 
-import { renderPage, renderMissingPage } from "./page.js";
+import { browserLanguage, pageLanguage, renderPage, renderMissingPage } from "./page.js";
 
 const TTL_ACTIVE = 24 * 3600;
 const TTL_DONE = 6 * 3600;
@@ -139,6 +139,8 @@ export function sanitize(input) {
     position: position && position.lat !== null && position.lon !== null ? position : null,
     notice: str(input.notice, 160),
     demo: input.demo === true,
+    // La langue de l'app de celui qui partage : celle de la page.
+    language: pageLanguage(input.language),
     legs: legs(input.legs),
   };
   if (!snapshot.destination) return null;
@@ -173,7 +175,7 @@ export async function handleShare(request, url, env) {
 
   if (!env.SHARES) {
     return path.startsWith("/s/")
-      ? html(503, renderMissingPage("Le partage de trajet n'est pas encore activé sur ce relais."))
+      ? html(503, renderMissingPage("disabled", browserLanguage(request.headers.get("accept-language"))))
       : json(503, { error: "share_disabled", message: "Le partage n'est pas activé sur ce relais (liaison KV SHARES absente)." });
   }
 
@@ -183,7 +185,7 @@ export async function handleShare(request, url, env) {
     if (request.method !== "GET" && request.method !== "HEAD") return json(405, { error: "method_not_allowed" });
     const id = pageMatch[1];
     const record = ID_PATTERN.test(id) ? await load(env, id) : null;
-    if (!record) return html(404, renderMissingPage("Ce trajet n'est plus partagé, ou le lien est incomplet."));
+    if (!record) return html(404, renderMissingPage("gone", browserLanguage(request.headers.get("accept-language"))));
     return html(200, renderPage({ id, snapshot: record.snapshot, updatedAt: record.updatedAt }));
   }
 

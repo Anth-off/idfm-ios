@@ -50,10 +50,10 @@ struct SafetySheet: View {
                     .eyebrowStyle()
                     .padding(.top, 6)
                 HStack(spacing: 8) {
-                    emergency("112", "Urgences")
-                    emergency("17", "Police")
-                    emergency("15", "SAMU")
-                    emergency("18", "Pompiers")
+                    emergency("112", String(localized: "Urgences"))
+                    emergency("17", String(localized: "Police"))
+                    emergency("15", String(localized: "SAMU"))
+                    emergency("18", String(localized: "Pompiers"))
                 }
 
                 Text("Le 3117 et le 31177 ne remplacent pas les numéros d'urgence : ils permettent aux agents des transports d'intervenir plus vite.")

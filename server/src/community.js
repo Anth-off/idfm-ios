@@ -1,11 +1,13 @@
 // Signalements des voyageurs : un retard, un train supprimé, un trafic interrompu, signalés avant
 // qu'Île-de-France Mobilités ne les annonce. Regroupés par ligne, sens et nature ; confirmés ou
 // contestés par les autres voyageurs ; oubliés au bout d'un moment.
+import { frenchLineLabel, texts } from './langues.js';
 
+/** Les natures de signalement et leur durée de vie (les phrases sont dans langues.js). */
 export const KINDS = {
-  delay: { label: 'un retard', lifetime: 30 * 60_000 },
-  cancelled: { label: 'un train supprimé', lifetime: 45 * 60_000 },
-  interrupted: { label: 'un trafic interrompu', lifetime: 60 * 60_000 },
+  delay: { lifetime: 30 * 60_000 },
+  cancelled: { lifetime: 45 * 60_000 },
+  interrupted: { lifetime: 60 * 60_000 },
 };
 
 export const POSITIONS = ['tete', 'milieu', 'queue', 'partout'];
@@ -117,16 +119,9 @@ export function activeGroups(reports, votes, { now, viewerId = null, lineKeys = 
 }
 
 /** « 3 voyageurs signalent un retard (~10 min) sur le RER C vers Pontoise ». */
-export function describe(group) {
-  const who = group.count >= 2 ? `${group.count} voyageurs signalent` : 'Un voyageur signale';
-  const what = group.kind === 'delay' && group.minutes ? `un retard (~${group.minutes} min)` : KINDS[group.kind].label;
-  const line = lineLabel(group.line);
-  const toward = group.direction ? ` vers ${group.direction}` : '';
-  return `${who} ${what} sur ${line}${toward}`;
+export function describe(group, lang = 'fr') {
+  return texts(lang).report({ count: group.count, kind: group.kind, minutes: group.minutes, line: group.line, direction: group.direction });
 }
 
-export function lineLabel(line) {
-  const mode = String(line?.mode ?? '').toLowerCase();
-  const names = { metro: 'la ligne', rer: 'le RER', tram: 'le tram', train: 'la ligne', bus: 'le bus', cable: 'le câble' };
-  return `${names[mode] ?? 'la ligne'} ${line?.code ?? ''}`.trim();
-}
+/** « le RER C », « la ligne 4 ». */
+export const lineLabel = frenchLineLabel;

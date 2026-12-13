@@ -29,7 +29,8 @@ enum MonthlyStatement {
             (text as NSString).draw(in: CGRect(x: x, y: y, width: width, height: 18), withAttributes: attrs)
         }
         let columns: [(title: String, x: CGFloat, width: CGFloat)] = [
-            ("Date", margin, 62), ("Heure", margin + 64, 40), ("Trajet", margin + 108, 250), ("Lignes", margin + 362, 90), ("Prix", margin + 456, 52),
+            (String(localized: "Date"), margin, 62), (String(localized: "Heure"), margin + 64, 40), (String(localized: "Trajet"), margin + 108, 250),
+            (String(localized: "Lignes"), margin + 362, 90), (String(localized: "Prix"), margin + 456, 52),
         ]
 
         do {
@@ -49,7 +50,7 @@ enum MonthlyStatement {
                 if let holder, !holder.isEmpty { subtitle = "\(holder) · " + subtitle }
                 draw(subtitle, x: margin, y: y, width: page.width - 2 * margin, attributes(11, .regular, .darkGray))
                 y += 16
-                draw("Édité le \(Date().formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "fr_FR")))) par \(AppInfo.name)",
+                draw(String(localized: "Édité le \(Date().formatted(.dateTime.day().month(.wide).year().locale(L10n.locale))) par \(AppInfo.name)"),
                      x: margin, y: y, width: page.width - 2 * margin, attributes(9, .regular, .gray))
                 y += 30
                 tableHeader()
@@ -68,7 +69,7 @@ enum MonthlyStatement {
                     let route = trip.destination.isEmpty ? String(localized: "Entrée à \(LigneFormat.shortName(trip.origin))")
                         : "\(LigneFormat.shortName(trip.origin)) → \(LigneFormat.shortName(trip.destination))"
                     let lines = trip.lines.map(\.displayName).joined(separator: ", ")
-                    let values = [trip.start.formatted(.dateTime.day().month(.twoDigits).locale(Locale(identifier: "fr_FR"))),
+                    let values = [trip.start.formatted(.dateTime.day().month(.twoDigits).locale(L10n.locale)),
                                   LigneFormat.time(trip.start), route, lines.isEmpty ? "—" : lines, price]
                     for (column, value) in zip(columns, values) { draw(value, x: column.x, y: y, width: column.width, attributes(9)) }
                     y += 15
@@ -103,7 +104,7 @@ enum MonthlyStatement {
 
     static func title(_ month: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.locale = L10n.locale
         formatter.timeZone = Expenses.calendar.timeZone
         formatter.dateFormat = "LLLL yyyy"
         return formatter.string(from: month).capitalized

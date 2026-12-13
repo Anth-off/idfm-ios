@@ -62,6 +62,38 @@ final class L10nTests: XCTestCase {
         XCTAssertEqual(tr("Montez à %@ · %@", "Châtelet", "8:12"), "Montez à Châtelet · 8:12")
     }
 
+    /// Les textes qui restaient en français dans les autres langues : quai et voie (Siri, guidage), « Ma position »,
+    /// « Direct », affluence, signalements, prix.
+    func testRemainingTextsFollowTheAppLanguage() {
+        defer { L10n.use(language: "fr") }
+        let boarding = BoardingInfo(direction: "Pontoise", platform: "2", mode: .rer)
+        XCTAssertEqual(boarding.title, "Voie 2")
+        XCTAssertEqual(boarding.detail, "direction Pontoise")
+        XCTAssertEqual(LigneFormat.transfers(0, hasTransit: true), "Direct")
+        XCTAssertEqual(LigneFormat.fare(cents: 255), "2,55 €")
+
+        L10n.use(language: "de")
+        XCTAssertEqual(boarding.title, "Gleis 2")
+        XCTAssertEqual(boarding.detail, "Richtung Pontoise")
+        XCTAssertEqual(Place.currentLocation(Coordinate(latitude: 48.85, longitude: 2.35)).name, "Mein Standort")
+        XCTAssertEqual(LigneFormat.transfers(0, hasTransit: true), "Direkt")
+        XCTAssertEqual(CrowdLevel.standing.title, "Nur Stehplätze")
+        XCTAssertEqual(LigneFormat.fare(cents: 255), "2,55 €")
+
+        L10n.use(language: "en")
+        XCTAssertEqual(boarding.title, "Track 2")
+        XCTAssertEqual(Place.currentLocation(Coordinate(latitude: 48.85, longitude: 2.35)).name, "My location")
+        XCTAssertEqual(LigneFormat.fare(cents: 255), "€2.55")
+
+        L10n.use(language: "es")
+        XCTAssertEqual(boarding.title, "Vía 2")
+        XCTAssertEqual(LigneFormat.transfers(0, hasTransit: true), "Directo")
+
+        L10n.use(language: "it")
+        XCTAssertEqual(boarding.title, "Binario 2")
+        XCTAssertEqual(CrowdLevel.standing.title, "In piedi")
+    }
+
     /// Tout texte de LigneCore passé par tr() doit avoir sa traduction dans chaque langue (sinon il resterait en
     /// français).
     func testEveryTextIsTranslated() throws {

@@ -13,8 +13,8 @@ enum LiveMapFilter: String, CaseIterable, Identifiable {
         switch self {
         case .metro: return String(localized: "Métro")
         case .rer: return String(localized: "RER · Train")
-        case .tram: return "Tram"
-        case .bus: return "Bus"
+        case .tram: return String(localized: "Tram")
+        case .bus: return String(localized: "Bus")
         }
     }
 
@@ -310,7 +310,7 @@ final class LiveMapStore {
         } catch {
             // Une demande remplacée par une plus récente n'est pas une panne.
             guard request == sequence, !Task.isCancelled else { return }
-            status = .failed((error as? LocalizedError)?.errorDescription ?? "La carte en temps réel est indisponible pour le moment.")
+            status = .failed((error as? LocalizedError)?.errorDescription ?? String(localized: "La carte en temps réel est indisponible pour le moment."))
         }
     }
 

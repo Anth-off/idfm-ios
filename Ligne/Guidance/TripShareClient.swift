@@ -60,8 +60,9 @@ struct TripShareClient: Sendable {
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == status else {
-            let message = (try? JSONDecoder().decode(ErrorResponse.self, from: data))?.message
-            throw TransitError.server(message ?? "Le partage a échoué (\(code)).")
+            // Le relais s'explique en français : dans une autre langue, le message de l'app.
+            let message = L10n.language == "fr" ? (try? JSONDecoder().decode(ErrorResponse.self, from: data))?.message : nil
+            throw TransitError.server(message ?? String(localized: "Le partage a échoué (\(code))."))
         }
         return data
     }

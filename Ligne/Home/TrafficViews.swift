@@ -185,7 +185,7 @@ struct TrafficView: View {
         section(String(localized: "Métro"), mode: .metro)
         section("RER", mode: .rer)
         section("Transilien", mode: .train)
-        section("Tramway", mode: .tram)
+        section(String(localized: "Tramway"), mode: .tram)
         let buses = Array((model.trafficFeed?.current(in: [.bus, .cable, .other], now: Date()) ?? []).prefix(40))
         if !buses.isEmpty {
             Section {

@@ -61,10 +61,13 @@
 "D'habitude à l'heure à cette heure-ci" = "Usually on time at this hour";
 "D'habitude à l'heure à cette heure-ci (%@ %% de retards de 5 min ou plus)" = "Usually on time at this hour (%@%% of runs 5 min or more late)";
 "Date illisible : %@" = "Unreadable date: %@";
+"Debout" = "Standing room";
 "Depuis le début" = "All time";
 "Dernier départ pour rentrer dans %@ min" = "Last departure home in %@ min";
 "Descendez à" = "Get off at";
 "Descendez à %@ · %@" = "Get off at %@ · %@";
+"Destination" = "Destination";
+"Direct" = "Direct";
 "Départ" = "Departure";
 "Départ dans" = "Departs in";
 "Départ dans %@, à %@" = "Departs in %@, at %@";
@@ -76,6 +79,7 @@
 "Ensuite %@%@" = "Then %@%@";
 "Entrez par l'%@" = "Enter via %@";
 "Envoyer votre heure d'arrivée (%@)" = "Send your arrival time (%@)";
+"Interrompu" = "Suspended";
 "J'ai changé d'itinéraire : arrivée à %@ vers %@." = "I changed my route: arriving at %@ around %@.";
 "Je suis arrivé à %@." = "I've arrived at %@.";
 "Je suis en route vers %@" = "I'm on my way to %@";
@@ -88,6 +92,7 @@
 "Le relais refuse la connexion. Vérifiez le jeton de l'app." = "The relay refused the connection. Check the app token.";
 "Le service a répondu %@. Réessayez plus tard." = "The service replied %@. Try again later.";
 "Le service est très demandé en ce moment. Réessayez dans quelques minutes." = "The service is very busy right now. Try again in a few minutes.";
+"Ma position" = "My location";
 "Marchez jusqu'à" = "Walk to";
 "Marchez jusqu'à %@" = "Walk to %@";
 "Marchez jusqu'à %@, %@." = "Walk to %@, %@.";
@@ -110,6 +115,7 @@
 "Places assises" = "Seats free";
 "Plus qu'un Paris–Lyon par la route (465 km)." = "More than Paris–Lyon by road (465 km).";
 "Position non envoyée" = "Position not sent";
+"Retard" = "Delay";
 "Tracés indisponibles" = "Tracks unavailable";
 "Prenez %@ direction %@" = "Take %@ towards %@";
 "Prenez la %@" = "Take %@";
@@ -129,6 +135,7 @@
 "Tram %@" = "Tram %@";
 "Tram T%@" = "Tram T%@";
 "Un voyageur signale" = "A rider reports";
+"Voie %@" = "Track %@";
 "Votre trajet" = "Your trip";
 "Vous avez %@ d'avance. Arrivée prévue à %@." = "You're %@ ahead. Expected arrival at %@.";
 "Vous êtes arrivé" = "You've arrived";
@@ -142,6 +149,7 @@
 "arrêt" = "stop";
 "arrêts" = "stops";
 "correspondance %@" = "change %@";
+"direction %@" = "towards %@";
 "le %@" = "the %@";
 "le Noctilien %@" = "the Noctilien %@";
 "le RER %@" = "the RER %@";
@@ -164,6 +172,7 @@
 "À l'arrêt" = "At the stop";
 "À pied, %@" = "On foot, %@";
 "À quai" = "At the platform";
+"à pied" = "on foot";
 "à quai" = "now";
 "à l'approche" = "arriving";
 "−%@ min" = "−%@ min";

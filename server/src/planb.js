@@ -1,6 +1,7 @@
 // Plan B : quand une ligne d'un trajet habituel est interrompue ou perturbée, l'alerte arrive avec un itinéraire
 // qui l'évite, calculé avant de prévenir (Calculateur de PRIM, `forbidden_uris[]`). Peu de requêtes : seulement pour
 // une alerte nouvelle, les gares gardées une journée, l'itinéraire dix minutes.
+import { lineName, texts } from './langues.js';
 import { journey as mapJourney, worthShowing } from './navitia.js';
 
 const timeFormat = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
@@ -19,13 +20,26 @@ export function navitiaDate(ms) {
   return `${parts.year}${parts.month}${parts.day}T${parts.hour}${parts.minute}${parts.second}`;
 }
 
-/** « RER C puis métro 10, arrivée 9:02 (+8 min) ». */
-export function describe(plan, usualDuration = null) {
-  const lines = plan.legs.filter((leg) => leg.kind === 'transit' && leg.line).map((leg) => leg.line.name);
-  const route = lines.length ? lines.join(' puis ') : 'à pied';
-  const minutes = Math.round(plan.duration / 60);
-  const extra = usualDuration ? Math.round((plan.duration - usualDuration) / 60) : null;
-  return `${route}, arrivée ${clockText(Date.parse(plan.arrival))} (${minutes} min${extra && extra > 0 ? `, +${extra}` : ''})`;
+/** Ce que dit un plan B : ses lignes, son heure d'arrivée (ms), sa durée et les minutes de plus que d'habitude. */
+export function facts(plan, usualDuration = null) {
+  return {
+    lines: plan.legs.filter((leg) => leg.kind === 'transit' && leg.line).map((leg) => leg.line.name),
+    arrival: Date.parse(plan.arrival),
+    minutes: Math.round(plan.duration / 60),
+    extra: usualDuration ? Math.round((plan.duration - usualDuration) / 60) : null,
+  };
+}
+
+/** « RER C puis Métro 10, arrivée 9:02 (35 min, +8) », dans la langue du voyageur. */
+export function summarize({ lines, arrival, minutes, extra }, lang = 'fr') {
+  const t = texts(lang);
+  const route = lines.length ? lines.map((name) => lineName(name, lang)).join(t.then) : t.walk;
+  return `${route}, ${t.arrival(clockText(arrival))} (${minutes} ${t.min}${extra && extra > 0 ? `, +${extra}` : ''})`;
+}
+
+/** « RER C puis Métro 10, arrivée 9:02 (35 min, +8) ». */
+export function describe(plan, usualDuration = null, lang = 'fr') {
+  return summarize(facts(plan, usualDuration), lang);
 }
 
 export class PlanB {
@@ -59,7 +73,8 @@ export class PlanB {
   /**
    * L'itinéraire de remplacement, de `origin` à `destination` (noms de gares), au départ de `at` (ms), sans les
    * lignes `avoid` (identifiants « line:IDFM:… »). null s'il n'y en a pas.
-   * @returns {Promise<{ summary: string, departure: string, arrival: string, lines: string[] }|null>}
+   * `facts` : de quoi écrire le résumé dans une autre langue (summarize).
+   * @returns {Promise<{ summary: string, facts: object, departure: string, arrival: string, lines: string[] }|null>}
    */
   async compute({ origin, destination, avoid = [], at = this.now(), usualDuration = null }) {
     if (!this.configured || !origin || !destination || !avoid.length) return null;
@@ -82,6 +97,7 @@ export class PlanB {
         if (best) {
           plan = {
             summary: describe(best, usualDuration),
+            facts: facts(best, usualDuration),
             departure: best.departure,
             arrival: best.arrival,
             lines: best.legs.filter((leg) => leg.kind === 'transit' && leg.line).map((leg) => leg.line.name),

@@ -117,3 +117,27 @@ test("la route des arrivées est autorisée, les routes PRIM restent protégées
   assert.equal(denied.status, 401);
   assert.equal(calls.length, 1);
 });
+
+test("page dans la langue de l'app qui partage ; page introuvable dans celle du navigateur", async () => {
+  const env = { APP_TOKEN: "app", SHARES: memoryKV() };
+  const res = await handle(request("POST", "/share", { body: { ...snapshot, destination: "La Défense", language: "de" }, headers: { "x-ligne-token": "app" } }), env, null, {});
+  const { id } = await res.json();
+  const html = await (await handle(request("GET", `/s/${id}`), env, null, {})).text();
+  assert.ok(html.includes('<html lang="de">'));
+  assert.ok(html.includes("<title>Unterwegs nach La Défense</title>"));
+  assert.ok(html.includes("Voraussichtliche Ankunft"));
+  assert.ok(!html.includes("En route vers"), "plus de français dans la page");
+  assert.ok(html.includes('"walkTo":"Zu Fuß nach {0}"'), "les textes de la page en direct suivent");
+
+  assert.equal(sanitize({ ...snapshot, language: "it-IT" }).language, "it");
+  assert.equal(sanitize({ ...snapshot, language: "pt" }).language, "fr", "langue non traduite : le français");
+  assert.equal(sanitize(snapshot).language, "fr", "app plus ancienne : le français");
+
+  const missing = await handle(request("GET", "/s/inconnu", { headers: { "accept-language": "it-IT,it;q=0.9,en;q=0.8" } }), env, null, {});
+  assert.equal(missing.status, 404);
+  const text = await missing.text();
+  assert.ok(text.includes("Viaggio non disponibile"));
+  assert.ok(text.includes('<html lang="it">'));
+  const french = await (await handle(request("GET", "/s/inconnu", { headers: { "accept-language": "pt-BR,pt;q=0.9" } }), env, null, {})).text();
+  assert.ok(french.includes("Trajet indisponible"));
+});

@@ -26,9 +26,9 @@ public struct CommunityReport: Codable, Equatable, Identifiable, Sendable {
 
         public var title: String {
             switch self {
-            case .delay: return "Retard"
+            case .delay: return tr("Retard")
             case .cancelled: return tr("Supprimé")
-            case .interrupted: return "Interrompu"
+            case .interrupted: return tr("Interrompu")
             }
         }
 

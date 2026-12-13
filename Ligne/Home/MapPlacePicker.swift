@@ -101,15 +101,15 @@ struct MapPlacePicker: View {
         if let feature = selection {
             let c = feature.coordinate
             let category = feature.pointOfInterestCategory
-            let name = feature.title ?? category.flatMap(PlaceCategory.label) ?? "Lieu"
+            let name = feature.title ?? category.flatMap(PlaceCategory.label) ?? String(localized: "Lieu")
             return Place(id: "\(Place.mapsPrefix)\(String(format: "%.5f,%.5f", c.latitude, c.longitude))|\(name)",
-                         name: name, label: category.flatMap(PlaceCategory.label) ?? "Lieu",
+                         name: name, label: category.flatMap(PlaceCategory.label) ?? String(localized: "Lieu"),
                          kind: .poi, coordinate: Coordinate(latitude: c.latitude, longitude: c.longitude),
                          category: category?.rawValue)
         }
-        let name = centerAddress?.name ?? "Point sur la carte"
+        let name = centerAddress?.name ?? String(localized: "Point sur la carte")
         return Place(id: "\(Place.mapsPrefix)\(String(format: "%.5f,%.5f", center.latitude, center.longitude))|\(name)",
-                     name: name, label: centerAddress?.city ?? "Repère sur la carte",
+                     name: name, label: centerAddress?.city ?? String(localized: "Repère sur la carte"),
                      kind: .address, coordinate: center)
     }
 
@@ -125,7 +125,7 @@ struct MapPlacePicker: View {
             return
         }
         let street = [placemark.subThoroughfare, placemark.thoroughfare].compactMap { $0 }.joined(separator: " ")
-        let name = street.isEmpty ? (placemark.name ?? placemark.locality ?? "Point sur la carte") : street
+        let name = street.isEmpty ? (placemark.name ?? placemark.locality ?? String(localized: "Point sur la carte")) : street
         centerAddress = (name, placemark.locality)
     }
 }

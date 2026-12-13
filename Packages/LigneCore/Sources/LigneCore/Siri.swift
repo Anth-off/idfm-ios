@@ -247,7 +247,7 @@ public struct BoardingInfo: Equatable, Sendable {
     /// « Voie 2 » quand elle est connue, sinon « Quai direction Pont de Sèvres » (« Arrêt C4 » pour un bus à une gare
     /// routière).
     public var title: String {
-        platform.map { "Voie \($0)" } ?? "\(stopLabel) direction \(direction)"
+        platform.map { tr("Voie %@", $0) } ?? tr("%@ direction %@", stopLabel, direction)
     }
 
     /// Sans voie connue : « Arrêt C4 », « Arrêt », « Quai ».
@@ -255,8 +255,8 @@ public struct BoardingInfo: Equatable, Sendable {
 
     public var detail: String? {
         var parts: [String] = []
-        if platform != nil { parts.append("direction \(direction)") }
-        if let mission { parts.append("mission \(mission)") }
+        if platform != nil { parts.append(tr("direction %@", direction)) }
+        if let mission { parts.append(tr("mission %@", mission)) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

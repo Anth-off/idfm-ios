@@ -54,7 +54,7 @@ public enum CrowdLevel: Int, Codable, Sendable, CaseIterable, Identifiable {
     public var title: String {
         switch self {
         case .seats: return tr("Places assises")
-        case .standing: return "Debout"
+        case .standing: return tr("Debout")
         case .full: return tr("Bondé")
         }
     }

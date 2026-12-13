@@ -306,7 +306,7 @@ public struct TripTexts: Equatable, Sendable {
             texts.bigValue = "\(max(1, LigneFormat.minutes(p.legEnd.timeIntervalSince(now))))"
             approach = TransferGuide.make(progress: p, distanceToQuay: nil, atQuay: false, platform: nil, now: now)
         case .transfer:
-            texts.caption = tr("Correspondance · %@", line?.displayName ?? "à pied")
+            texts.caption = tr("Correspondance · %@", line?.displayName ?? tr("à pied"))
             texts.bigValue = "\(max(1, LigneFormat.minutes(p.legEnd.timeIntervalSince(now))))"
         case .waiting:
             texts.caption = tr("Prochain départ · %@", line?.displayName ?? "")
@@ -319,7 +319,7 @@ public struct TripTexts: Equatable, Sendable {
             approach = TransferGuide.make(progress: p, distanceToQuay: nil, atQuay: false, platform: nil, now: now)
         case .arrived:
             texts.caption = tr("Arrivé")
-            texts.headline = journey.destination.map { LigneFormat.shortName($0.name) } ?? "Destination"
+            texts.headline = journey.destination.map { LigneFormat.shortName($0.name) } ?? tr("Destination")
             texts.bigUnit = ""
         }
 
@@ -439,6 +439,9 @@ public struct TripShareSnapshot: Codable, Equatable, Sendable {
     public var demo: Bool
     /// Le tracé n'est envoyé qu'à la création et quand l'itinéraire change.
     public var legs: [LegInfo]?
+    /// La langue de l'app (« fr », « en »…) : la page suivie par les proches s'affiche dans la même langue que les
+    /// textes ci-dessus.
+    public var language: String?
 
     public static func make(
         journey: Journey,
@@ -456,7 +459,7 @@ public struct TripShareSnapshot: Codable, Equatable, Sendable {
             status: status,
             sender: sender?.trimmingCharacters(in: .whitespaces).isEmpty == false ? sender : nil,
             origin: journey.origin.map { LigneFormat.shortName($0.name) },
-            destination: journey.destination.map { LigneFormat.shortName($0.name) } ?? "Destination",
+            destination: journey.destination.map { LigneFormat.shortName($0.name) } ?? tr("Destination"),
             departure: journey.departure,
             arrival: journey.arrival,
             arrivalText: LigneFormat.time(journey.arrival),
@@ -472,7 +475,8 @@ public struct TripShareSnapshot: Codable, Equatable, Sendable {
             position: progress.position.map { Position(lat: rounded($0.latitude), lon: rounded($0.longitude), estimated: progress.positionIsEstimated) },
             notice: notice,
             demo: demo,
-            legs: includeLegs ? journey.meaningfulLegs.map(legInfo) : nil
+            legs: includeLegs ? journey.meaningfulLegs.map(legInfo) : nil,
+            language: L10n.language
         )
     }
 

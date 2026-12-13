@@ -61,10 +61,13 @@
 "D'habitude à l'heure à cette heure-ci" = "Normalmente puntual a esta hora";
 "D'habitude à l'heure à cette heure-ci (%@ %% de retards de 5 min ou plus)" = "Normalmente puntual a esta hora (%@ %% de retrasos de 5 min o más)";
 "Date illisible : %@" = "Fecha ilegible: %@";
+"Debout" = "De pie";
 "Depuis le début" = "Desde el principio";
 "Dernier départ pour rentrer dans %@ min" = "Última salida para volver en %@ min";
 "Descendez à" = "Bájate en";
 "Descendez à %@ · %@" = "Bájate en %@ · %@";
+"Destination" = "Destino";
+"Direct" = "Directo";
 "Départ" = "Salida";
 "Départ dans" = "Sale en";
 "Départ dans %@, à %@" = "Sale en %@, a las %@";
@@ -76,6 +79,7 @@
 "Ensuite %@%@" = "Después %@%@";
 "Entrez par l'%@" = "Entra por el %@";
 "Envoyer votre heure d'arrivée (%@)" = "Enviar tu hora de llegada (%@)";
+"Interrompu" = "Interrumpido";
 "J'ai changé d'itinéraire : arrivée à %@ vers %@." = "He cambiado de ruta: llegada a %@ hacia las %@.";
 "Je suis arrivé à %@." = "He llegado a %@.";
 "Je suis en route vers %@" = "Voy de camino a %@";
@@ -88,6 +92,7 @@
 "Le relais refuse la connexion. Vérifiez le jeton de l'app." = "El relé rechaza la conexión. Comprueba el token de la app.";
 "Le service a répondu %@. Réessayez plus tard." = "El servicio ha respondido %@. Inténtalo más tarde.";
 "Le service est très demandé en ce moment. Réessayez dans quelques minutes." = "El servicio está muy solicitado en este momento. Inténtalo dentro de unos minutos.";
+"Ma position" = "Mi ubicación";
 "Marchez jusqu'à" = "Camina hasta";
 "Marchez jusqu'à %@" = "Camina hasta %@";
 "Marchez jusqu'à %@, %@." = "Camina hasta %@, %@.";
@@ -110,6 +115,7 @@
 "Places assises" = "Asientos libres";
 "Plus qu'un Paris–Lyon par la route (465 km)." = "Más que un París–Lyon por carretera (465 km).";
 "Position non envoyée" = "Posición no enviada";
+"Retard" = "Retraso";
 "Tracés indisponibles" = "Trazados no disponibles";
 "Prenez %@ direction %@" = "Toma %@ dirección %@";
 "Prenez la %@" = "Toma la %@";
@@ -129,6 +135,7 @@
 "Tram %@" = "Tram %@";
 "Tram T%@" = "Tram T%@";
 "Un voyageur signale" = "Un viajero avisa";
+"Voie %@" = "Vía %@";
 "Votre trajet" = "Tu trayecto";
 "Vous avez %@ d'avance. Arrivée prévue à %@." = "Vas %@ adelantado. Llegada prevista a las %@.";
 "Vous êtes arrivé" = "Has llegado";
@@ -142,6 +149,7 @@
 "arrêt" = "parada";
 "arrêts" = "paradas";
 "correspondance %@" = "transbordo %@";
+"direction %@" = "dirección %@";
 "le %@" = "el %@";
 "le Noctilien %@" = "el Noctilien %@";
 "le RER %@" = "el RER %@";
@@ -164,6 +172,7 @@
 "À l'arrêt" = "En la parada";
 "À pied, %@" = "A pie, %@";
 "À quai" = "En el andén";
+"à pied" = "a pie";
 "à quai" = "ahora";
 "à l'approche" = "llegando";
 "−%@ min" = "−%@ min";

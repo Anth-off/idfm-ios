@@ -1,4 +1,94 @@
 // Page web publique d'un trajet partagé : lisible sur n'importe quel téléphone.
+// Dans la langue de l'app de celui qui partage (champ « language » du trajet) : ce qui vient de l'app (étape en cours,
+// prochain arrêt, avertissement) est déjà dans cette langue. Page introuvable : la langue du navigateur.
+
+// {0} : la valeur insérée.
+const TEXTS = {
+  fr: {
+    arrivedAt: "Arrivé à {0}", onTheWay: "En route vers {0}", destination: "destination",
+    expected: "Arrivée prévue à {0}. Suivez le trajet en direct.", follow: "Suivez le trajet en direct.",
+    eyebrow: "Mon Réseau IDF · trajet partagé", live: "En direct", arrival: "Arrivée", expectedArrival: "Arrivée prévue",
+    rightNow: "En ce moment", map: "Carte du trajet", steps: "Étapes",
+    footer: "Position estimée d'après les horaires en temps réel quand le GPS ne capte pas. Données : Île-de-France Mobilités.",
+    unavailable: "Trajet indisponible", gone: "Ce trajet n'est plus partagé, ou le lien est incomplet.",
+    disabled: "Le partage de trajet n'est pas encore activé sur ce relais.",
+    justNow: "à l'instant", minAgo: "il y a {0} min", hoursAgo: "il y a {0} h", arrived: "Arrivé", ended: "Partage terminé",
+    noNews: "Pas de nouvelles {0}", from: "depuis {0}", shared: "Trajet partagé", demo: " · démo", finished: "Terminé",
+    imminent: "Imminent", inMinutes: "dans {0} min", late: "+{0} min de retard", onTime: "À l'heure", walk: "À pied",
+    walkTo: "À pied jusqu'à {0}", notShared: "Ce trajet n'est plus partagé.", updated: "Mis à jour {0}",
+  },
+  en: {
+    arrivedAt: "Arrived at {0}", onTheWay: "On the way to {0}", destination: "destination",
+    expected: "Expected arrival at {0}. Follow the trip live.", follow: "Follow the trip live.",
+    eyebrow: "Mon Réseau IDF · shared trip", live: "Live", arrival: "Arrival", expectedArrival: "Expected arrival",
+    rightNow: "Right now", map: "Trip map", steps: "Steps",
+    footer: "Position estimated from real-time timetables when GPS has no signal. Data: Île-de-France Mobilités.",
+    unavailable: "Trip unavailable", gone: "This trip is no longer shared, or the link is incomplete.",
+    disabled: "Trip sharing is not enabled on this relay yet.",
+    justNow: "just now", minAgo: "{0} min ago", hoursAgo: "{0} h ago", arrived: "Arrived", ended: "Sharing ended",
+    noNews: "Last update {0}", from: "from {0}", shared: "Shared trip", demo: " · demo", finished: "Finished",
+    imminent: "Any moment", inMinutes: "in {0} min", late: "+{0} min late", onTime: "On time", walk: "On foot",
+    walkTo: "Walk to {0}", notShared: "This trip is no longer shared.", updated: "Updated {0}",
+  },
+  es: {
+    arrivedAt: "Ha llegado a {0}", onTheWay: "De camino a {0}", destination: "destino",
+    expected: "Llegada prevista a las {0}. Sigue el trayecto en directo.", follow: "Sigue el trayecto en directo.",
+    eyebrow: "Mon Réseau IDF · trayecto compartido", live: "En directo", arrival: "Llegada", expectedArrival: "Llegada prevista",
+    rightNow: "Ahora mismo", map: "Mapa del trayecto", steps: "Etapas",
+    footer: "Posición estimada a partir de los horarios en tiempo real cuando el GPS no tiene señal. Datos: Île-de-France Mobilités.",
+    unavailable: "Trayecto no disponible", gone: "Este trayecto ya no se comparte o el enlace está incompleto.",
+    disabled: "Compartir trayectos aún no está activado en este relé.",
+    justNow: "justo ahora", minAgo: "hace {0} min", hoursAgo: "hace {0} h", arrived: "Ha llegado", ended: "Ya no se comparte",
+    noNews: "Última noticia {0}", from: "desde {0}", shared: "Trayecto compartido", demo: " · demo", finished: "Terminado",
+    imminent: "Inminente", inMinutes: "en {0} min", late: "+{0} min de retraso", onTime: "Puntual", walk: "A pie",
+    walkTo: "A pie hasta {0}", notShared: "Este trayecto ya no se comparte.", updated: "Actualizado {0}",
+  },
+  de: {
+    arrivedAt: "Angekommen in {0}", onTheWay: "Unterwegs nach {0}", destination: "Ziel",
+    expected: "Voraussichtliche Ankunft um {0}. Verfolge die Fahrt live.", follow: "Verfolge die Fahrt live.",
+    eyebrow: "Mon Réseau IDF · geteilte Fahrt", live: "Live", arrival: "Ankunft", expectedArrival: "Voraussichtliche Ankunft",
+    rightNow: "Gerade", map: "Karte der Fahrt", steps: "Etappen",
+    footer: "Position anhand der Echtzeit-Fahrpläne geschätzt, wenn das GPS keinen Empfang hat. Daten: Île-de-France Mobilités.",
+    unavailable: "Fahrt nicht verfügbar", gone: "Diese Fahrt wird nicht mehr geteilt oder der Link ist unvollständig.",
+    disabled: "Das Teilen von Fahrten ist auf diesem Relay noch nicht aktiviert.",
+    justNow: "gerade eben", minAgo: "vor {0} Min.", hoursAgo: "vor {0} Std.", arrived: "Angekommen", ended: "Teilen beendet",
+    noNews: "Letzte Meldung {0}", from: "ab {0}", shared: "Geteilte Fahrt", demo: " · Demo", finished: "Beendet",
+    imminent: "Gleich", inMinutes: "in {0} Min.", late: "+{0} Min. Verspätung", onTime: "Pünktlich", walk: "Zu Fuß",
+    walkTo: "Zu Fuß nach {0}", notShared: "Diese Fahrt wird nicht mehr geteilt.", updated: "Aktualisiert {0}",
+  },
+  it: {
+    arrivedAt: "Arrivato a {0}", onTheWay: "In viaggio verso {0}", destination: "destinazione",
+    expected: "Arrivo previsto alle {0}. Segui il viaggio in diretta.", follow: "Segui il viaggio in diretta.",
+    eyebrow: "Mon Réseau IDF · viaggio condiviso", live: "In diretta", arrival: "Arrivo", expectedArrival: "Arrivo previsto",
+    rightNow: "In questo momento", map: "Mappa del viaggio", steps: "Tappe",
+    footer: "Posizione stimata in base agli orari in tempo reale quando il GPS non ha segnale. Dati: Île-de-France Mobilités.",
+    unavailable: "Viaggio non disponibile", gone: "Questo viaggio non è più condiviso o il link è incompleto.",
+    disabled: "La condivisione dei viaggi non è ancora attiva su questo relay.",
+    justNow: "proprio ora", minAgo: "{0} min fa", hoursAgo: "{0} h fa", arrived: "Arrivato", ended: "Condivisione terminata",
+    noNews: "Ultimo aggiornamento {0}", from: "da {0}", shared: "Viaggio condiviso", demo: " · demo", finished: "Terminato",
+    imminent: "Imminente", inMinutes: "tra {0} min", late: "+{0} min di ritardo", onTime: "In orario", walk: "A piedi",
+    walkTo: "A piedi fino a {0}", notShared: "Questo viaggio non è più condiviso.", updated: "Aggiornato {0}",
+  },
+};
+
+export const LANGUAGES = Object.keys(TEXTS);
+
+/** « de », « de-DE », « en_GB »… ; le français pour une langue que la page ne parle pas. */
+export function pageLanguage(value) {
+  const code = String(value ?? "").trim().toLowerCase().slice(0, 2);
+  return Object.hasOwn(TEXTS, code) ? code : "fr";
+}
+
+/** La première langue du navigateur (en-tête Accept-Language) que la page parle ; le français sinon. */
+export function browserLanguage(header) {
+  for (const part of String(header ?? "").split(",")) {
+    const code = part.trim().toLowerCase().slice(0, 2);
+    if (Object.hasOwn(TEXTS, code)) return code;
+  }
+  return "fr";
+}
+
+const fill = (text, value) => text.replace("{0}", value);
 
 function escapeHTML(value) {
   return String(value ?? "")
@@ -72,7 +162,8 @@ footer{color:var(--faint);font-size:12px;display:flex;flex-direction:column;gap:
 const SCRIPT = `
 (function(){
   var data = JSON.parse(document.getElementById("initial").textContent);
-  var id = data.id, snap = data.snapshot, updatedAt = data.updatedAt;
+  var id = data.id, snap = data.snapshot, updatedAt = data.updatedAt, T = data.t;
+  var f = function(text, value){ return text.replace("{0}", value); };
   var $ = function(s){ return document.querySelector(s); };
   var map, routeLayer, puck, fitted = false;
 
@@ -91,27 +182,27 @@ const SCRIPT = `
   }
   function ago(iso){
     var s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-    if (s < 60) return "à l'instant";
+    if (s < 60) return T.justNow;
     var m = Math.round(s / 60);
-    return m < 60 ? "il y a " + m + " min" : "il y a " + Math.round(m / 60) + " h";
+    return m < 60 ? f(T.minAgo, m) : f(T.hoursAgo, Math.round(m / 60));
   }
 
   function render(){
     var stale = updatedAt && (Date.now() - Date.parse(updatedAt) > 4 * 60000);
     var pill = $("#pill");
-    if (snap.status === "arrived") { pill.className = "pill"; pill.innerHTML = "Arrivé"; }
-    else if (snap.status === "stopped") { pill.className = "pill off"; pill.textContent = "Partage terminé"; }
-    else if (stale) { pill.className = "pill warn"; pill.textContent = "Pas de nouvelles " + ago(updatedAt); }
-    else { pill.className = "pill"; pill.innerHTML = '<span class="dot"></span>En direct'; }
+    if (snap.status === "arrived") { pill.className = "pill"; pill.textContent = T.arrived; }
+    else if (snap.status === "stopped") { pill.className = "pill off"; pill.textContent = T.ended; }
+    else if (stale) { pill.className = "pill warn"; pill.textContent = f(T.noNews, ago(updatedAt)); }
+    else { pill.className = "pill"; pill.innerHTML = '<span class="dot"></span>'; pill.appendChild(document.createTextNode(T.live)); }
 
-    $("#title").textContent = snap.status === "arrived" ? "Arrivé à " + snap.destination : "En route vers " + snap.destination;
-    $("#who").textContent = (snap.sender ? snap.sender + " · " : "") + (snap.origin ? "depuis " + snap.origin : "Trajet partagé") + (snap.demo ? " · démo" : "");
+    $("#title").textContent = f(snap.status === "arrived" ? T.arrivedAt : T.onTheWay, snap.destination);
+    $("#who").textContent = (snap.sender ? snap.sender + " · " : "") + (snap.origin ? f(T.from, snap.origin) : T.shared) + (snap.demo ? T.demo : "");
     $("#time").textContent = snap.arrivalText || hhmm(snap.arrival);
     var left = snap.arrival ? minutesUntil(snap.arrival) : null;
-    $("#left").textContent = snap.status === "arrived" ? "Terminé" : (left === null ? "" : left <= 0 ? "Imminent" : "dans " + left + " min");
+    $("#left").textContent = snap.status === "arrived" ? T.finished : (left === null ? "" : left <= 0 ? T.imminent : f(T.inMinutes, left));
     var delay = $("#delay");
-    if (snap.delayMinutes && snap.delayMinutes >= 2) { delay.className = "delay"; delay.textContent = "+" + Math.round(snap.delayMinutes) + " min de retard"; }
-    else if (snap.status === "active") { delay.className = "ontime"; delay.textContent = "À l'heure"; }
+    if (snap.delayMinutes && snap.delayMinutes >= 2) { delay.className = "delay"; delay.textContent = f(T.late, Math.round(snap.delayMinutes)); }
+    else if (snap.status === "active") { delay.className = "ontime"; delay.textContent = T.onTime; }
     else { delay.textContent = ""; }
 
     var showNow = snap.status === "active" && (snap.headline || snap.caption);
@@ -133,7 +224,7 @@ const SCRIPT = `
 
     renderLegs();
     renderMap();
-    $("#updated").textContent = "Mis à jour " + ago(updatedAt);
+    $("#updated").textContent = f(T.updated, ago(updatedAt));
   }
 
   function renderLegs(){
@@ -144,9 +235,9 @@ const SCRIPT = `
       if (leg.arrival && Date.parse(leg.arrival) < Date.now() && snap.status === "active") li.className = "done";
       var icon = document.createElement("span");
       var b = badge(leg.line);
-      if (b) icon.appendChild(b); else { icon.className = "w"; icon.textContent = "🚶"; icon.setAttribute("aria-label", "À pied"); }
+      if (b) icon.appendChild(b); else { icon.className = "w"; icon.textContent = "🚶"; icon.setAttribute("aria-label", T.walk); }
       var text = document.createElement("span");
-      text.textContent = leg.line ? (leg.from || "") + " → " + (leg.to || "") : "À pied jusqu'à " + (leg.to || "destination");
+      text.textContent = leg.line ? (leg.from || "") + " → " + (leg.to || "") : f(T.walkTo, leg.to || T.destination);
       var t = document.createElement("span"); t.className = "t"; t.textContent = hhmm(leg.departure);
       li.appendChild(icon); li.appendChild(text); li.appendChild(t);
       list.appendChild(li);
@@ -185,7 +276,7 @@ const SCRIPT = `
 
   function poll(){
     fetch("/share/" + id + ".json", {cache: "no-store"}).then(function(r){
-      if (r.status === 404) { snap.status = "stopped"; snap.notice = "Ce trajet n'est plus partagé."; return null; }
+      if (r.status === 404) { snap.status = "stopped"; snap.notice = T.notShared; return null; }
       return r.ok ? r.json() : null;
     }).then(function(body){
       if (body) { snap = body.snapshot; updatedAt = body.updatedAt; }
@@ -200,11 +291,13 @@ const SCRIPT = `
 `;
 
 export function renderPage({ id, snapshot, updatedAt }) {
-  const destination = snapshot.destination ?? "destination";
-  const title = snapshot.status === "arrived" ? `Arrivé à ${destination}` : `En route vers ${destination}`;
-  const description = snapshot.arrivalText ? `Arrivée prévue à ${snapshot.arrivalText}. Suivez le trajet en direct.` : "Suivez le trajet en direct.";
+  const lang = pageLanguage(snapshot.language);
+  const t = TEXTS[lang];
+  const destination = snapshot.destination ?? t.destination;
+  const title = fill(snapshot.status === "arrived" ? t.arrivedAt : t.onTheWay, destination);
+  const description = snapshot.arrivalText ? fill(t.expected, snapshot.arrivalText) : t.follow;
   return `<!doctype html>
-<html lang="fr">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -219,13 +312,13 @@ export function renderPage({ id, snapshot, updatedAt }) {
 </head>
 <body>
 <main class="wrap">
-  <div class="top"><span class="eyebrow">Mon Réseau IDF · trajet partagé</span><span id="pill" class="pill"><span class="dot"></span>En direct</span></div>
+  <div class="top"><span class="eyebrow">${escapeHTML(t.eyebrow)}</span><span id="pill" class="pill"><span class="dot"></span>${escapeHTML(t.live)}</span></div>
   <div><h1 id="title">${escapeHTML(title)}</h1><div id="who" class="eta sub" style="display:block;margin-top:6px"></div></div>
-  <section class="eta" aria-label="Arrivée">
-    <div><div id="time" class="time">${escapeHTML(snapshot.arrivalText ?? "")}</div><div class="sub">Arrivée prévue</div></div>
+  <section class="eta" aria-label="${escapeHTML(t.arrival)}">
+    <div><div id="time" class="time">${escapeHTML(snapshot.arrivalText ?? "")}</div><div class="sub">${escapeHTML(t.expectedArrival)}</div></div>
     <div class="right"><div id="left" class="left-min"></div><div id="delay"></div></div>
   </section>
-  <section id="nowcard" class="card" aria-label="En ce moment">
+  <section id="nowcard" class="card" aria-label="${escapeHTML(t.rightNow)}">
     <div class="now">
       <div class="big"><b id="bigv"></b><span id="bigu"></span></div>
       <div class="what"><span id="cap" class="cap"></span><span id="head" class="head"></span><span id="linebadge"></span></div>
@@ -234,31 +327,35 @@ export function renderPage({ id, snapshot, updatedAt }) {
     <div id="next" class="next"></div>
   </section>
   <div id="notice" class="banner warn" hidden></div>
-  <div id="map" role="img" aria-label="Carte du trajet"></div>
-  <section id="legscard" class="card" aria-label="Étapes"><ul id="legs" class="legs"></ul></section>
-  <footer><span id="updated"></span><span>Position estimée d'après les horaires en temps réel quand le GPS ne capte pas. Données : Île-de-France Mobilités.</span></footer>
+  <div id="map" role="img" aria-label="${escapeHTML(t.map)}"></div>
+  <section id="legscard" class="card" aria-label="${escapeHTML(t.steps)}"><ul id="legs" class="legs"></ul></section>
+  <footer><span id="updated"></span><span>${escapeHTML(t.footer)}</span></footer>
 </main>
-<script id="initial" type="application/json">${inlineJSON({ id, snapshot, updatedAt })}</script>
+<script id="initial" type="application/json">${inlineJSON({ id, snapshot, updatedAt, t })}</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>${SCRIPT}</script>
 </body>
 </html>`;
 }
 
-export function renderMissingPage(message) {
+/** `reason` : « gone » (plus partagé, lien incomplet) ou « disabled » (partage pas activé sur ce relais). */
+export function renderMissingPage(reason, language = "fr") {
+  const lang = pageLanguage(language);
+  const t = TEXTS[lang];
+  const message = t[reason === "disabled" ? "disabled" : "gone"];
   return `<!doctype html>
-<html lang="fr">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Trajet indisponible</title>
+<title>${escapeHTML(t.unavailable)}</title>
 <style>${STYLE}</style>
 </head>
 <body>
 <main class="wrap">
-  <span class="eyebrow">Mon Réseau IDF · trajet partagé</span>
-  <h1>Trajet indisponible</h1>
+  <span class="eyebrow">${escapeHTML(t.eyebrow)}</span>
+  <h1>${escapeHTML(t.unavailable)}</h1>
   <p style="color:var(--soft)">${escapeHTML(message)}</p>
 </main>
 </body>

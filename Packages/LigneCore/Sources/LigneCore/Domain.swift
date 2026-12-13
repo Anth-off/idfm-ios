@@ -70,7 +70,7 @@ public struct Place: Hashable, Codable, Identifiable, Sendable {
     }
 
     public static func currentLocation(_ coordinate: Coordinate) -> Place {
-        Place(id: coordinate.navitiaValue, name: "Ma position", kind: .currentLocation, coordinate: coordinate)
+        Place(id: coordinate.navitiaValue, name: tr("Ma position"), kind: .currentLocation, coordinate: coordinate)
     }
 }
 

@@ -89,7 +89,7 @@ struct JourneyListView: View {
             }
             .accessibilityLabel("Retour")
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(LigneFormat.shortName(model.resolvedOrigin?.name ?? "Départ")) → \(LigneFormat.shortName(model.destination?.name ?? ""))")
+                Text("\(LigneFormat.shortName(model.resolvedOrigin?.name ?? String(localized: "Départ"))) → \(LigneFormat.shortName(model.destination?.name ?? ""))")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)

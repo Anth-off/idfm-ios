@@ -47,7 +47,7 @@ final class CalendarAssistant {
         let events = store.events(matching: predicate).filter { !$0.isAllDay }.sorted { $0.startDate < $1.startDate }
         for event in events.prefix(5) {
             if let place = await place(of: event) {
-                meeting = Meeting(id: event.eventIdentifier ?? UUID().uuidString, title: event.title ?? "Rendez-vous",
+                meeting = Meeting(id: event.eventIdentifier ?? UUID().uuidString, title: event.title ?? String(localized: "Rendez-vous"),
                                   start: event.startDate, place: place)
                 return
             }
@@ -57,7 +57,7 @@ final class CalendarAssistant {
 
     private func place(of event: EKEvent) async -> Place? {
         let label = event.structuredLocation?.title ?? event.location ?? ""
-        let name = label.isEmpty ? (event.title ?? "Rendez-vous") : label
+        let name = label.isEmpty ? (event.title ?? String(localized: "Rendez-vous")) : label
         if let geo = event.structuredLocation?.geoLocation {
             return Self.place(name: name, coordinate: geo.coordinate)
         }

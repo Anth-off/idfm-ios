@@ -97,7 +97,7 @@ struct LockScreenTripView: View {
             }
             LegProgress(state: state)
             HStack {
-                Text(state.next ?? "Vers \(destination)")
+                Text(state.next ?? String(localized: "Vers \(destination)"))
                     .lineLimit(1)
                 Spacer()
                 (Text("Arrivée ") + Text(state.arrivalText).bold().foregroundStyle(Color(hex: "F2F4F7")))

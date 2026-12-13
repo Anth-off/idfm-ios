@@ -87,7 +87,7 @@ struct StatsView: View {
             sectionTitle(String(localized: "Votre collection de lignes"))
             collection(String(localized: "Métro"), stats.metro, mode: .metro)
             collection("RER", stats.rer, mode: .rer)
-            if stats.tram.count > 0 { collection("Tramway", stats.tram, mode: .tram) }
+            if stats.tram.count > 0 { collection(String(localized: "Tramway"), stats.tram, mode: .tram) }
         }
         .card(padding: 16, radius: 22)
     }
@@ -185,7 +185,8 @@ struct StatsView: View {
     }
 
     private func route(_ trip: TripRecord) -> String {
-        trip.destination.isEmpty ? LigneFormat.shortName(trip.origin)
+        trip.destination.isEmpty
+            ? (trip.origin == "Validation Navigo" ? String(localized: "Validation Navigo") : LigneFormat.shortName(trip.origin))
             : "\(LigneFormat.shortName(trip.origin)) → \(LigneFormat.shortName(trip.destination))"
     }
 

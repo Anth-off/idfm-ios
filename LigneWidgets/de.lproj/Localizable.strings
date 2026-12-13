@@ -2,6 +2,7 @@
 "%@%@" = "%@%@";
 "Arrivée " = "Ankunft ";
 "Arrivée %@" = "Ankunft %@";
+"Vers %@" = "Nach %@";
 "✓" = "✓";
 "vers %@" = "Richtung %@";
 "Depuis %@" = "Ab %@";

@@ -113,15 +113,15 @@ struct JourneyDetailView: View {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {
                 GridRow {
                     fact(String(localized: "Durée"), LigneFormat.duration(journey.duration))
-                    fact("Changements", journey.transitLegs.count <= 1 ? "Direct" : "\(journey.transitLegs.count - 1)")
+                    fact(String(localized: "Changements"), journey.transitLegs.count <= 1 ? String(localized: "Direct") : "\(journey.transitLegs.count - 1)")
                 }
                 GridRow {
                     fact(String(localized: "À pied"), "\(LigneFormat.duration(walkingTime)) · \(LigneFormat.distance(journey.walkingDistance))")
-                    fact("Attente", journey.waitingDuration >= 60 ? LigneFormat.duration(journey.waitingDuration) : "Aucune")
+                    fact(String(localized: "Attente"), journey.waitingDuration >= 60 ? LigneFormat.duration(journey.waitingDuration) : String(localized: "Aucune"))
                 }
                 GridRow {
                     fact(String(localized: "En transport"), "\(LigneFormat.duration(transitTime)) · \(LigneFormat.distance(journey.transitDistance))")
-                    fact(journey.fareCents == nil ? "Horaires" : "Tarif",
+                    fact(journey.fareCents == nil ? String(localized: "Horaires") : String(localized: "Tarif"),
                          journey.fareCents.map(LigneFormat.fare(cents:)) ?? (journey.legs.contains(where: \.isRealtime) ? String(localized: "Temps réel") : String(localized: "Prévus")))
                 }
             }

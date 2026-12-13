@@ -14,9 +14,9 @@ final class Effects {
 
         var title: String {
             switch self {
-            case .automatic: return "Automatique"
+            case .automatic: return String(localized: "Automatique")
             case .reduced: return String(localized: "Réduits")
-            case .full: return "Complets"
+            case .full: return String(localized: "Complets")
             }
         }
     }

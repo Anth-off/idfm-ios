@@ -318,12 +318,12 @@ struct SettingsView: View {
 
     private var locationStatus: String {
         switch model.location.authorization {
-        case .authorizedAlways: return "Toujours"
+        case .authorizedAlways: return String(localized: "Toujours")
         case .authorizedWhenInUse: return String(localized: "Pendant l'utilisation")
         case .denied: return String(localized: "Refusée")
-        case .restricted: return "Restreinte"
+        case .restricted: return String(localized: "Restreinte")
         case .notDetermined: return String(localized: "Pas encore demandée")
-        @unknown default: return "Inconnue"
+        @unknown default: return String(localized: "Inconnue")
         }
     }
 }

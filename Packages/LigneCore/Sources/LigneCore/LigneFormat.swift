@@ -37,10 +37,11 @@ public enum LigneFormat {
         return tr("%@ min", max(1, minutes(seconds)))
     }
 
-    /// "2,55 €"
+    /// "2,55 €" (« €2.55 » en anglais).
     public static func fare(cents: Int) -> String {
         let euros = cents / 100
         let rest = cents % 100
+        if L10n.language == "en" { return String(format: "€%d.%02d", euros, rest) }
         return String(format: "%d,%02d €", euros, rest)
     }
 
@@ -53,7 +54,7 @@ public enum LigneFormat {
     public static func transfers(_ count: Int, hasTransit: Bool) -> String {
         if !hasTransit { return tr("Tout à pied") }
         switch count {
-        case 0: return "Direct"
+        case 0: return tr("Direct")
         case 1: return tr("1 correspondance")
         default: return tr("%@ correspondances", count)
         }

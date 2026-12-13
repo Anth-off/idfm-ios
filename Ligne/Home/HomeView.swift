@@ -169,7 +169,7 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 fieldButton(label: String(localized: "Départ"), value: model.originLabel, isOrigin: true) { picking = .origin }
                 Rectangle().fill(Theme.divider).frame(height: 1).padding(.leading, 40).padding(.trailing, 64)
-                fieldButton(label: String(localized: "Arrivée"), value: model.destination?.label ?? "Choisir une destination", isOrigin: false, isPlaceholder: model.destination == nil) {
+                fieldButton(label: String(localized: "Arrivée"), value: model.destination?.label ?? String(localized: "Choisir une destination"), isOrigin: false, isPlaceholder: model.destination == nil) {
                     picking = .destination
                 }
             }

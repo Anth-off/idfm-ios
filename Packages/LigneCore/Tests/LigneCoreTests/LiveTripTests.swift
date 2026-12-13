@@ -95,6 +95,7 @@ final class LiveTripTests: XCTestCase {
         encoder.dateEncodingStrategy = .iso8601
         let json = String(decoding: try encoder.encode(snapshot), as: UTF8.self)
         XCTAssertTrue(json.contains("\"status\":\"active\""))
+        XCTAssertTrue(json.contains("\"language\":\"fr\""), "la page des proches s'affiche dans la langue de l'app")
         XCTAssertTrue(json.contains("Z\""), "dates ISO 8601")
 
         let light = TripShareSnapshot.make(journey: journey, progress: progress, now: now, status: .arrived, delay: 0,

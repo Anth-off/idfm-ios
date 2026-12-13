@@ -481,8 +481,9 @@ final class AccountService {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 && authenticated { throw AccountError.unauthorized }
         guard (200..<300).contains(status) else {
-            let detail = try? JSONDecoder().decode(ErrorResponse.self, from: data)
-            throw AccountError.server(detail?.error.message ?? "Le serveur a répondu \(status).")
+            // Le serveur s'explique en français : dans une autre langue, le message de l'app.
+            let detail = L10n.language == "fr" ? (try? JSONDecoder().decode(ErrorResponse.self, from: data))?.error.message : nil
+            throw AccountError.server(detail ?? String(localized: "Le serveur a répondu \(status)."))
         }
         return data
     }
@@ -537,8 +538,13 @@ enum SettingsSync {
         "strikes": AlertSettings.strikesKey,
     ]
 
+    /// La langue de l'app, pour que le serveur écrive les alertes et leurs notifications dans cette langue. Envoyée,
+    /// jamais reçue : chaque iPhone garde la sienne.
+    static let languageID = "language"
+
     static func current() -> [String: String] {
         var result: [String: String] = [:]
+        result[languageID] = SyncCoding.json(L10n.language)
         for (id, key) in keys {
             guard let value = UserDefaults.standard.object(forKey: key) else { continue }
             if let text = value as? String {

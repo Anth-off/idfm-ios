@@ -413,7 +413,7 @@ final class GuidanceSession: Identifiable {
         update()
         upgradeRailTracks()
         activity.start(
-            destination: journey.destination.map { LigneFormat.shortName($0.name) } ?? "Destination",
+            destination: journey.destination.map { LigneFormat.shortName($0.name) } ?? String(localized: "Destination"),
             state: activityState,
             staleDate: clock.real(progress.legEnd.addingTimeInterval(120))
         )
@@ -533,7 +533,7 @@ final class GuidanceSession: Identifiable {
         let verdict = GuidanceLifetime.verdict(now: now, expectedArrival: expectedArrival,
                                                isRiding: progress.phase == .riding, missedInARow: missedInARow)
         guard verdict != .keep else { return false }
-        let destination = journey.destination.map { LigneFormat.shortName($0.name) } ?? "votre destination"
+        let destination = journey.destination.map { LigneFormat.shortName($0.name) } ?? String(localized: "votre destination")
         TripJournal.shared.log(verdict == .notFollowed
             ? "guidage arrêté de lui-même : trains ratés à répétition"
             : "guidage arrêté de lui-même : arrivée dépassée depuis longtemps")
@@ -1666,7 +1666,7 @@ final class GuidanceSession: Identifiable {
         guard wrongWayWarned.contains(leg.id) else { return }
         wrongWayWarned.remove(leg.id)
         if let text = wrongWayNotice, notice == text { notice = nil }
-        if suggestion?.reason.hasPrefix("Mauvais sens") == true { suggestion = nil }
+        if suggestion?.reason == String(localized: "Mauvais sens : nouvel itinéraire depuis votre position") { suggestion = nil }
         wrongWayNotice = nil
     }
 
@@ -2310,7 +2310,7 @@ final class GuidanceSession: Identifiable {
         // Qui est en retard : la ligne d'avant, quand il y en a une.
         let late = journey.legs[..<broken].last { $0.kind == .transit }?.line
         let reason = late.map { String(localized: "\($0.displayName) en retard : correspondance avec le \(line.displayName)\(stop) compromise") }
-            ?? "Correspondance avec le \(line.displayName)\(stop) compromise"
+            ?? String(localized: "Correspondance avec le \(line.displayName)\(stop) compromise")
         await replan(reason: reason, automatic: true)
     }
 
