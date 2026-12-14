@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le logo de l'app, comme sur iPhone (AppMark) : une ligne jaune sur le plan, la gare de départ et la position. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1536" android:viewportHeight="1536">
+    <path android:pathData="M351.0,0.0 L741.0,1536.0 M978.5,0.0 L783.5,1536.0 M0.0,543.5 L1536.0,858.5 M0.0,1108.5 L1536.0,853.5" android:strokeColor="#FF1C202A" android:strokeWidth="22.5" />
+    <path android:pathData="M466.0,586.0 L586.0,726.0 L791.0,841.0 L976.0,946.0 L1116.0,1056.0" android:strokeColor="#FFD4D400" android:strokeWidth="66.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M466.0,586.0 m-61.4,0 a61.4,61.4 0 1,0 122.8,0 a61.4,61.4 0 1,0 -122.8,0" android:fillColor="#FFF2F4F7" />
+    <path android:pathData="M466.0,586.0 m-29.7,0 a29.7,29.7 0 1,0 59.4,0 a29.7,29.7 0 1,0 -59.4,0" android:fillColor="#FF0E1116" />
+    <path android:pathData="M791.0,841.0 m-69.6,0 a69.6,69.6 0 1,0 139.2,0 a69.6,69.6 0 1,0 -139.2,0" android:fillColor="#FFF2F4F7" />
+    <path android:pathData="M791.0,841.0 m-46.1,0 a46.1,46.1 0 1,0 92.2,0 a46.1,46.1 0 1,0 -92.2,0" android:fillColor="#FF2F6BFF" />
+</vector>

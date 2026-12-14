@@ -1,0 +1,463 @@
+package com.anthoff.ligne.guidance
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.anthoff.ligne.AppModel
+import com.anthoff.ligne.core.BoardingInfo
+import com.anthoff.ligne.core.Continuation
+import com.anthoff.ligne.core.Date
+import com.anthoff.ligne.core.Departure
+import com.anthoff.ligne.core.GuidanceLifetime
+import com.anthoff.ligne.core.Journey
+import com.anthoff.ligne.core.JourneyRequest
+import com.anthoff.ligne.core.Leg
+import com.anthoff.ligne.core.LigneFormat
+import com.anthoff.ligne.core.Missed
+import com.anthoff.ligne.core.Place
+import com.anthoff.ligne.core.Platforms
+import com.anthoff.ligne.core.Realtime
+import com.anthoff.ligne.core.TimeInterval
+import com.anthoff.ligne.core.TransitError
+import com.anthoff.ligne.core.TransitMode
+import com.anthoff.ligne.core.TripAlerts
+import com.anthoff.ligne.core.TripProgress
+import com.anthoff.ligne.core.TripProgress.Phase
+import com.anthoff.ligne.core.TripRecord
+import com.anthoff.ligne.core.TripTexts
+import com.anthoff.ligne.core.TripTracker
+import com.anthoff.ligne.core.VoiceScript
+import com.anthoff.ligne.core.alightedManually
+import com.anthoff.ligne.core.boardedManually
+import com.anthoff.ligne.core.boardingRetimed
+import com.anthoff.ligne.core.delayed
+import com.anthoff.ligne.core.naming
+import com.anthoff.ligne.core.readyTime
+import com.anthoff.ligne.core.realtimeShiftStart
+import com.anthoff.ligne.location.Fix
+import com.anthoff.ligne.ui.t
+import com.anthoff.ligne.ui.ts
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/**
+ * Un trajet guidé, seconde par seconde : où l'on en est (horaires, GPS, temps réel), ce qu'il faut annoncer, les alertes
+ * avant la descente, la notification du trajet et l'enregistrement dans « Mes trajets ». Le même déroulé que sur l'iPhone,
+ * sans ses capteurs (baromètre, accéléromètre) : les boutons « Je suis dans le… » et « Je suis descendu » les remplacent.
+ */
+class GuidanceSession(initial: Journey, private val model: AppModel) {
+    private val context: Context = model.app
+
+    var journey by mutableStateOf(initial)
+        private set
+    var now by mutableStateOf(Date.now())
+        private set
+    var progress by mutableStateOf(TripTracker.progress(initial, Date.now()))
+        private set
+    var texts by mutableStateOf(TripTexts.make(progress, initial, Date.now()))
+        private set
+
+    /** Prochains passages au quai de la prochaine ligne (avant d'y monter). */
+    var departures by mutableStateOf<List<Departure>>(emptyList())
+        private set
+    var boarding by mutableStateOf<BoardingInfo?>(null)
+        private set
+
+    /** Un message à montrer en haut du guidage (recalcul, rame ratée…). */
+    var notice by mutableStateOf<String?>(null)
+    var isReplanning by mutableStateOf(false)
+        private set
+
+    /** L'arrivée prévue au départ du guidage (pour dire l'avance ou le retard). */
+    val plannedArrival: Date = initial.arrival
+    val isDemo: Boolean get() = model.isDemo
+    val hasArrived: Boolean get() = progress.phase == Phase.arrived
+
+    /** Le guidage s'est arrêté de lui-même (trajet fini depuis longtemps, ou pas suivi). */
+    var onEnded: (() -> Unit)? = null
+
+    private var job: Job? = null
+    private var stepKey: String? = null
+    private val said = mutableSetOf<String>()
+    private val alerted = mutableSetOf<String>()
+    private val boardedLegs = mutableSetOf<String>()
+    private val missedLegs = mutableSetOf<String>()
+    private val realtimeTracked = mutableSetOf<String>()
+    private val plannedDepartures = mutableMapOf<String, Date>()
+    private var announcedArrival: Date = initial.arrival
+    private var realtimeFetchedAt = Date.distantPast
+    private var departuresFetchedAt = Date.distantPast
+    private var departuresKey: String? = null
+    private var milestone: String? = null
+    private var arrivedAt: Date? = null
+    private var recorded = false
+    private var missedInARow = 0
+    private var fetching = false
+    private var stopped = false
+
+    /** La gare où l'on se trouve d'après le trajet (pour repartir de là sans GPS). */
+    val estimatedPlace: Place?
+        get() {
+            val p = progress
+            return when (p.phase) {
+                Phase.arrived -> journey.destination
+                Phase.riding -> {
+                    val leg = p.leg ?: return null
+                    val passed = leg.stops.lastOrNull { it.arrival <= now } ?: leg.boardingStop ?: return null
+                    Continuation.replanStart(passed)
+                }
+                Phase.waiting, Phase.transfer -> p.nextTransitLeg?.boardingStop?.let { Continuation.replanStart(it) }
+                else -> null
+            }
+        }
+
+    /** La prochaine ligne à prendre (pas celle où l'on est). */
+    val upcomingTransit: Leg?
+        get() {
+            val p = progress
+            if (p.phase == Phase.riding || p.phase == Phase.arrived) return null
+            return p.nextTransitLeg
+        }
+
+    private val freshFix: Fix?
+        get() = model.location.fix?.takeIf { Date.now().timeIntervalSince(it.at) < 30 }
+
+    fun start() {
+        val time = Date.now()
+        say(VoiceScript.start(journey, time), force = true)
+        model.location.start(precise = true)
+        GuidanceService.start(context)
+        job = model.scope.launch {
+            while (isActive) {
+                tick()
+                delay(1000)
+            }
+        }
+    }
+
+    /** Arrêt voulu (bouton, notification, app balayée) : plus de GPS, de notification, d'annonce. */
+    fun stop() {
+        if (stopped) return
+        stopped = true
+        job?.cancel()
+        // Monté (bouton) mais pas arrivé : le trajet fait jusqu'ici compte quand même.
+        if (!recorded && boardedLegs.isNotEmpty()) record(Date.now())
+        model.voice.stop()
+        model.location.stop()
+        GuidanceService.stop(context)
+    }
+
+    private fun end() {
+        stop()
+        onEnded?.invoke()
+    }
+
+    // Boutons
+
+    /** « Je suis dans le RER B » : cette rame est la nôtre, partie maintenant (ou à son heure si elle est proche). */
+    fun boarded() {
+        val p = progress
+        val index = (if (p.phase == Phase.riding) p.legIndex else p.nextTransitLeg?.let { leg -> journey.legs.indexOfFirst { it.id == leg.id } })
+            ?: return
+        if (index < 0) return
+        val leg = journey.legs[index]
+        boardedLegs += leg.id
+        missedInARow = 0
+        apply(journey.boardedManually(index, Date.now()))
+        leg.line?.let { notice = t("Vous êtes dans le %@ : le trajet suit votre rame.", it.displayName) }
+        tick()
+    }
+
+    /** « Je suis descendu » : la section se termine maintenant. */
+    fun alighted() {
+        val index = progress.legIndex ?: return
+        if (progress.phase != Phase.riding) return
+        boardedLegs += journey.legs[index].id
+        apply(journey.alightedManually(index, Date.now()))
+        tick()
+    }
+
+    /** Nouvel itinéraire : depuis l'arrêt donné, sinon depuis la position (ou la gare estimée). */
+    fun replan(fromStop: Place? = null, announce: Boolean = true) {
+        if (isReplanning) return
+        val to = journey.destination ?: return
+        isReplanning = true
+        model.scope.launch {
+            try {
+                val here = model.location.coordinate?.let { Place.currentLocation(it) }
+                val from = fromStop ?: here ?: estimatedPlace ?: journey.origin ?: return@launch
+                val request = JourneyRequest(from = from, to = to, wheelchair = model.wheelchair)
+                val found = model.service.journeys(request).map { it.naming(from, to) }
+                val time = Date.now()
+                val best = found.filter { it.departure >= time - 60 }.minByOrNull { it.arrival.seconds } ?: found.firstOrNull()
+                if (best == null) {
+                    notice = t("Recalcul impossible : %@", AppModel.message(TransitError.NoSolution))
+                    return@launch
+                }
+                journey = best
+                stepKey = null
+                said.clear()
+                realtimeFetchedAt = Date.distantPast
+                departuresKey = null
+                boarding = null
+                departures = emptyList()
+                announcedArrival = best.arrival
+                notice = if (fromStop == null && here != null) t("Itinéraire recalculé depuis votre position") else t("Itinéraire recalculé")
+                if (announce) say(VoiceScript.start(best, time), force = true)
+                tick()
+            } catch (error: Exception) {
+                notice = t("Recalcul impossible : %@", AppModel.message(error))
+            } finally {
+                isReplanning = false
+            }
+        }
+    }
+
+    // La seconde
+
+    private fun tick() {
+        if (stopped) return
+        val time = Date.now()
+        now = time
+        val fix = freshFix
+        val p = TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy)
+        progress = p
+        texts = TripTexts.make(p, journey, time)
+        announce(p, time)
+        alertBeforeAlighting(p, time)
+        if (p.phase == Phase.arrived) {
+            arrived(time)
+        } else {
+            checkMissed(p, time, fix)
+            refreshIfNeeded()
+            when (GuidanceLifetime.verdict(time, journey.arrival, p.phase == Phase.riding, missedInARow)) {
+                GuidanceLifetime.Verdict.keep -> Unit
+                GuidanceLifetime.Verdict.notFollowed -> {
+                    notice = t("Vous ne semblez pas suivre le trajet vers %@ : le guidage et la localisation sont coupés.", destinationName)
+                    end()
+                    return
+                }
+                GuidanceLifetime.Verdict.expired -> {
+                    notice = t("Le trajet vers %@ est terminé depuis longtemps : le guidage et la localisation sont coupés.", destinationName)
+                    end()
+                    return
+                }
+            }
+        }
+        val key = p.milestone + "|" + texts.bigValue + "|" + texts.headline
+        if (key != milestone) {
+            milestone = key
+            GuidanceNotifications.update(context, this)
+        }
+    }
+
+    private val destinationName: String
+        get() = journey.destination?.let { LigneFormat.shortName(it.name) } ?: t("Destination")
+
+    private fun announce(p: TripProgress, time: Date) {
+        val key = "${p.phase.name}-${p.legIndex ?: -1}"
+        val previous = stepKey
+        stepKey = key
+        // Le message de départ a déjà dit la première étape.
+        if (previous == null && p.phase != Phase.arrived) return
+        if (key != previous) {
+            VoiceScript.step(p, journey, boarding, time)?.let { say(it) }
+            return
+        }
+        if (p.phase == Phase.riding) {
+            val leg = p.leg ?: return
+            val next = p.nextStop ?: return
+            if (p.stopsRemaining == 1 && said.add("descente-${leg.id}")) say(VoiceScript.nextIsAlighting(next))
+        }
+        if ((p.phase == Phase.waiting || p.phase == Phase.transfer) && p.nextTransitLeg != null) {
+            val leg = p.nextTransitLeg ?: return
+            val wait = leg.departure.timeIntervalSince(time)
+            if (wait in 0.0..60.0 && said.add("arrive-${leg.id}")) VoiceScript.trainArriving(leg)?.let { say(it) }
+        }
+    }
+
+    /** « Prochain arrêt : … » : la notification qui vibre quand la rame quitte l'avant-dernier arrêt. */
+    private fun alertBeforeAlighting(p: TripProgress, time: Date) {
+        if (p.phase != Phase.riding) return
+        for (alert in TripAlerts.alighting(journey)) {
+            if (alert.date <= time && alert.date > time - 120.0 && alerted.add(alert.id)) {
+                GuidanceNotifications.alert(context, alert.id, alert.title, alert.body)
+            }
+        }
+    }
+
+    /** Resté sur le quai après le départ : la rame est partie sans nous, on cherche la suivante depuis cet arrêt. */
+    private fun checkMissed(p: TripProgress, time: Date, fix: Fix?) {
+        if (p.phase != Phase.riding || isReplanning) return
+        val index = p.legIndex ?: return
+        val leg = journey.legs.getOrNull(index) ?: return
+        if (leg.id in boardedLegs || leg.id in missedLegs || fix == null || fix.accuracy > 50) return
+        if (!Missed.departure(leg, time, fix.coordinate, fix.speed)) return
+        missedLegs += leg.id
+        missedInARow += 1
+        val name = leg.line?.displayName ?: ""
+        notice = t("Vous avez peut-être raté le %@", name)
+        say(ts("Vous avez peut-être raté le %@", name))
+        replan(leg.boardingStop?.let { Continuation.replanStart(it) }, announce = true)
+    }
+
+    private fun arrived(time: Date) {
+        val at = arrivedAt
+        if (at == null) {
+            arrivedAt = time
+            record(time)
+            model.location.stop()
+            return
+        }
+        // Dix minutes après l'arrivée, le guidage se ferme tout seul.
+        if (time.timeIntervalSince(at) > 600) end()
+    }
+
+    private fun record(time: Date) {
+        if (recorded || isDemo) return
+        recorded = true
+        TripRecord.make(journey, time)?.let { model.history.add(it) }
+    }
+
+    private fun say(text: String, force: Boolean = false) {
+        model.voice.say(VoiceScript.spoken(text), force = force)
+    }
+
+    /** Un horaire recalé (temps réel, bouton) : l'arrivée annoncée si elle bouge de 3 minutes ou plus. */
+    private fun apply(updated: Journey) {
+        journey = updated
+        val change = updated.arrival.timeIntervalSince(announcedArrival)
+        if (abs(change) >= 180 && progress.phase != Phase.arrived) {
+            announcedArrival = updated.arrival
+            say(VoiceScript.arrivalChanged(updated, change))
+        }
+    }
+
+    // Temps réel
+
+    private fun refreshIfNeeded() {
+        if (fetching || isReplanning) return
+        fetching = true
+        model.scope.launch {
+            try {
+                refreshRideRealtime()
+                refreshDepartures()
+            } catch (_: Exception) {
+            } finally {
+                fetching = false
+            }
+        }
+    }
+
+    /** Dans la rame : l'heure d'arrivée à l'arrêt de descente, d'après les prochains passages (comme sur l'iPhone). */
+    private suspend fun refreshRideRealtime() {
+        val p = progress
+        if (p.phase != Phase.riding) return
+        val index = p.legIndex ?: return
+        val remaining = p.stopsRemaining ?: 9
+        val interval = if (remaining <= 1) 20.0 else if (remaining <= 3) 30.0 else 60.0
+        if (Date.now().timeIntervalSince(realtimeFetchedAt) < interval) return
+        val leg = journey.legs.getOrNull(index) ?: return
+        val line = leg.line ?: return
+        val alight = leg.alightingStop ?: return
+        if (line.id == null) return
+        val frequent = line.mode.isFrequent
+        if (!(frequent || alight.baseArrival != null || leg.vehicleJourneyID != null)) return
+        realtimeFetchedAt = Date.now()
+        val arrivals = runCatching { model.service.passages(alight.id, line, arrivals = true, count = 8) }.getOrNull() ?: return
+        if (progress.phase != Phase.riding || progress.legIndex != index || journey.legs.getOrNull(index)?.id != leg.id) return
+        val current = journey.legs[index]
+        val last = current.stops.size - 1
+        val time = Date.now()
+        val correction: TimeInterval? = if (frequent) {
+            // Métro, tram : la rame annoncée la plus proche de notre estimation, sans sauter d'une rame à l'autre.
+            val estimate = current.stops[last].arrival
+            Realtime.nearestPassage(estimate, current.line, arrivals)?.time?.timeIntervalSince(estimate)
+        } else {
+            if (Realtime.passage(current, last, passages = arrivals) != null) {
+                realtimeTracked += current.id
+            } else if (current.id in realtimeTracked && Realtime.hasPassed(current, last, arrivals, time)) {
+                // Notre rame n'est plus annoncée : ce n'est pas une preuve qu'on est arrivé.
+                return
+            }
+            Realtime.delta(current, last, passages = arrivals, realtimeOnly = true)
+        }
+        val delta = correction ?: return
+        if (abs(delta) < 30) return
+        // Le temps réel ne clôt jamais la section : une avance qui ferait arriver dans moins de 30 s vient d'une autre rame.
+        if (delta < 0 && current.stops[last].arrival + delta < time + 30.0) return
+        val fix = freshFix
+        if (fix != null && !Realtime.isPlausibleOnTheRoad(current.stops[last].arrival + delta, current, fix.coordinate, fix.accuracy, time)) return
+        val nextStop = current.stops.indexOfFirst { it.arrival > time }.let { if (it < 0) last else it }
+        val from = current.realtimeShiftStart(nextStop, delta, time)
+        if (from > last) return
+        apply(journey.delayed(delta, index, from))
+    }
+
+    /** Avant de monter : prochains passages et voie au quai de la prochaine ligne, toutes les 30 s ; le départ recalé. */
+    private suspend fun refreshDepartures() {
+        val leg = upcomingTransit
+        val stop = leg?.boardingStop
+        if (leg == null || stop == null) {
+            if (departures.isNotEmpty()) departures = emptyList()
+            boarding = null
+            departuresKey = null
+            return
+        }
+        if (boarding == null) boarding = BoardingInfo.make(leg, departures)
+        val key = "${stop.id}|${leg.line?.id ?: ""}"
+        if (key == departuresKey && Date.now().timeIntervalSince(departuresFetchedAt) < 30) return
+        departuresKey = key
+        departuresFetchedAt = Date.now()
+        val line = leg.line
+        var found = runCatching {
+            if (line != null) model.service.passages(stop.id, line, arrivals = false, count = 4)
+            else model.service.departures(stop.id, null, 4)
+        }.getOrNull() ?: return
+        if (line?.mode == TransitMode.rer || line?.mode == TransitMode.train) {
+            runCatching { model.service.platformHints(stop.id) }.getOrNull()?.let { found = Platforms.enrich(found, it) }
+        }
+        val time = Date.now()
+        departures = found.filter { it.time >= time - 60.0 }
+        boarding = BoardingInfo.make(leg, found)
+        val index = journey.legs.indexOfFirst { it.id == leg.id }
+        if (index < 0) return
+        val delta = departureCorrection(index, found) ?: return
+        if (abs(delta) < 30) return
+        val departs = journey.legs[index].departure + delta
+        if (departs >= time - 30.0 || leg.id in boardedLegs) apply(journey.boardingRetimed(index, departs))
+    }
+
+    /**
+     * De combien décaler le départ de la section `index` d'après les prochains passages. RER, train, bus : l'heure réelle
+     * de la rame de l'itinéraire. Métro, tram : la première rame qui part une fois qu'on est sur le quai.
+     */
+    private fun departureCorrection(index: Int, passages: List<Departure>): TimeInterval? {
+        val leg = journey.legs[index]
+        if (!(leg.line?.mode?.isFrequent ?: true)) {
+            return Realtime.delta(leg, 0, arrival = false, passages = passages, realtimeOnly = true)
+        }
+        val planned = plannedDepartures.getOrPut(leg.id) { leg.departure }
+        Realtime.catchableTrain(planned, readyToBoard(index), leg.line, passages)?.let { return it.time.timeIntervalSince(leg.departure) }
+        return Realtime.delta(leg, 0, arrival = false, passages = passages, realtimeOnly = true)
+    }
+
+    /** L'heure à partir de laquelle on peut monter : fin de la section d'avant, ou plus tard si le GPS montre qu'on marche encore. */
+    private fun readyToBoard(index: Int): Date {
+        val time = Date.now()
+        var ready = journey.readyTime(index, time)
+        val leg = journey.legs[index]
+        val fix = freshFix
+        val quay = leg.boardingStop?.coordinate
+        val mode = leg.line?.mode
+        val walking = progress.phase == Phase.walking || progress.phase == Phase.transfer || progress.phase == Phase.notStarted
+        if (walking && fix != null && fix.accuracy <= 50 && quay != null && mode != null) {
+            ready = maxOf(ready, time + Missed.walkingTime(fix.coordinate, quay, mode.atStopTolerance))
+        }
+        return ready
+    }
+}

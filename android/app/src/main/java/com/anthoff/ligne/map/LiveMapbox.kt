@@ -1,0 +1,286 @@
+package com.anthoff.ligne.map
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import com.anthoff.ligne.core.Coordinate
+import com.anthoff.ligne.core.Date
+import com.anthoff.ligne.core.LiveMapPolicy
+import com.anthoff.ligne.core.LiveTrack
+import com.anthoff.ligne.core.MapAmbiance
+import com.mapbox.android.gestures.MoveGestureDetector
+import com.mapbox.bindgen.Value
+import com.mapbox.geojson.Feature
+import com.mapbox.geojson.FeatureCollection
+import com.mapbox.geojson.Point
+import com.mapbox.maps.CameraOptions
+import com.mapbox.maps.MapInitOptions
+import com.mapbox.maps.MapView
+import com.mapbox.maps.MapboxMap
+import com.mapbox.maps.RenderedQueryGeometry
+import com.mapbox.maps.RenderedQueryOptions
+import com.mapbox.maps.ScreenBox
+import com.mapbox.maps.ScreenCoordinate
+import com.mapbox.maps.Style
+import com.mapbox.maps.extension.style.expressions.generated.Expression
+import com.mapbox.maps.extension.style.layers.addLayer
+import com.mapbox.maps.extension.style.layers.generated.circleLayer
+import com.mapbox.maps.extension.style.layers.generated.symbolLayer
+import com.mapbox.maps.extension.style.sources.addSource
+import com.mapbox.maps.extension.style.sources.generated.GeoJsonSource
+import com.mapbox.maps.extension.style.sources.generated.geoJsonSource
+import com.mapbox.maps.extension.style.sources.getSourceAs
+import com.mapbox.maps.plugin.animation.MapAnimationOptions
+import com.mapbox.maps.plugin.animation.easeTo
+import com.mapbox.maps.plugin.compass.compass
+import com.mapbox.maps.plugin.gestures.OnMapClickListener
+import com.mapbox.maps.plugin.gestures.OnMoveListener
+import com.mapbox.maps.plugin.gestures.gestures
+import com.mapbox.maps.plugin.locationcomponent.createDefault2DPuck
+import com.mapbox.maps.plugin.locationcomponent.location
+import com.mapbox.maps.plugin.scalebar.scalebar
+import com.mapbox.maps.toCameraOptions
+import kotlinx.coroutines.delay
+import kotlin.math.max
+
+/** Ordres donnés à la carte par l'écran (boutons « Suivre ma position », « Centrer sur ce véhicule »). */
+class LiveMapCamera {
+    internal var map: MapboxMap? = null
+    internal var shown: (String) -> Coordinate? = { null }
+
+    fun center(on: Coordinate, zoom: Double? = null) {
+        val map = map ?: return
+        val camera = CameraOptions.Builder()
+            .center(Point.fromLngLat(on.longitude, on.latitude))
+            .apply { zoom?.let { zoom(max(it, map.cameraState.zoom)) } }
+            .build()
+        map.easeTo(camera, MapAnimationOptions.mapAnimationOptions { duration(700) })
+    }
+
+    /** Le véhicule, là où la carte le montre maintenant. */
+    fun centerOnVehicle(id: String) {
+        shown(id)?.let { center(it, zoom = 14.0) }
+    }
+}
+
+private const val SOURCE = "vehicules"
+private const val DOTS = "vehicules-points"
+private const val LABELS = "vehicules-numeros"
+
+/**
+ * La carte Mapbox (style Standard, lumière du moment) et les véhicules en direct : un point de la couleur de leur
+ * ligne qui avance le long de sa trajectoire, avec son numéro de près. Touché, un véhicule ouvre sa fiche.
+ */
+@Composable
+fun LiveMapbox(
+    live: LiveMapStore,
+    active: Boolean,
+    showsUser: Boolean,
+    selectedID: String?,
+    follow: LiveMapFollow?,
+    userPosition: Coordinate?,
+    initialCenter: Coordinate?,
+    camera: LiveMapCamera,
+    onSelect: (String?) -> Unit,
+    onUserMoved: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val select by rememberUpdatedState(onSelect)
+    val moved by rememberUpdatedState(onUserMoved)
+    val mapView = remember {
+        val start = initialCenter ?: Coordinate(48.8566, 2.3522)
+        MapView(
+            context,
+            MapInitOptions(
+                context,
+                cameraOptions = CameraOptions.Builder()
+                    .center(Point.fromLngLat(start.longitude, start.latitude))
+                    .zoom(if (initialCenter == null) 11.5 else 14.0)
+                    .build(),
+                styleUri = null,
+            ),
+        )
+    }
+    var style by remember { mutableStateOf<Style?>(null) }
+    /** Les positions montrées à l'écran : un véhicule ne recule pas quand une nouvelle réponse arrive. */
+    val shown = remember { HashMap<String, Coordinate>() }
+
+    DisposableEffect(mapView) {
+        val map = mapView.mapboxMap
+        camera.map = map
+        camera.shown = { id -> shown[id] }
+        mapView.scalebar.enabled = false
+        mapView.compass.enabled = false
+        mapView.gestures.rotateEnabled = false
+        mapView.gestures.pitchEnabled = false
+        map.loadStyle(Style.STANDARD) { loaded ->
+            loaded.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(false))
+            loaded.setStyleImportConfigProperty("basemap", "showTransitLabels", Value.valueOf(true))
+            applyLight(loaded)
+            addVehicleLayers(loaded)
+            style = loaded
+            live.regionChanged(region(map))
+        }
+        val idle = map.subscribeMapIdle { live.regionChanged(region(map)) }
+        val click = OnMapClickListener { point ->
+            val pixel = map.pixelForCoordinate(point)
+            val box = ScreenBox(ScreenCoordinate(pixel.x - 24, pixel.y - 24), ScreenCoordinate(pixel.x + 24, pixel.y + 24))
+            map.queryRenderedFeatures(RenderedQueryGeometry(box), RenderedQueryOptions(listOf(DOTS), null)) { result ->
+                val id = result.value?.firstNotNullOfOrNull { it.queriedFeature.feature.getStringProperty("id") }
+                select(id)
+            }
+            true
+        }
+        val move = object : OnMoveListener {
+            override fun onMoveBegin(detector: MoveGestureDetector) = moved()
+            override fun onMove(detector: MoveGestureDetector): Boolean = false
+            override fun onMoveEnd(detector: MoveGestureDetector) = Unit
+        }
+        mapView.gestures.addOnMapClickListener(click)
+        mapView.gestures.addOnMoveListener(move)
+        onDispose {
+            idle.cancel()
+            mapView.gestures.removeOnMapClickListener(click)
+            mapView.gestures.removeOnMoveListener(move)
+            camera.map = null
+            style = null
+            mapView.onDestroy()
+        }
+    }
+
+    // Votre position (point bleu) : seulement avec l'autorisation, et carte à l'écran.
+    LaunchedEffect(showsUser, active) {
+        mapView.location.locationPuck = createDefault2DPuck(withBearing = false)
+        mapView.location.pulsingEnabled = true
+        mapView.location.enabled = showsUser && active
+    }
+
+    // La carte suit votre position tant qu'on ne la fait pas glisser.
+    LaunchedEffect(follow, userPosition) {
+        if (follow == LiveMapFollow.User && userPosition != null) camera.center(userPosition)
+    }
+
+    // Lumière du moment (jour, aube, crépuscule, nuit), revue au retour sur la carte.
+    LaunchedEffect(style, active) {
+        val loaded = style ?: return@LaunchedEffect
+        if (active && loaded.isValid()) applyLight(loaded)
+    }
+
+    val selected by rememberUpdatedState(selectedID)
+    val following by rememberUpdatedState(follow)
+    // Les véhicules avancent : toutes les secondes de près (numéros visibles), toutes les 3 s de loin.
+    LaunchedEffect(style, live.generation, active) {
+        val loaded = style ?: return@LaunchedEffect
+        if (!active) return@LaunchedEffect
+        val response = live.response
+        val start = Date.now()
+        val tracks = response.vehicles.map { vehicle ->
+            vehicle to LiveTrack(vehicle, response.step).holding(shown[vehicle.id], start)
+        }
+        val alive = response.vehicles.mapTo(HashSet()) { it.id }
+        shown.keys.retainAll(alive)
+        while (loaded.isValid()) {
+            val now = Date.now()
+            val features = ArrayList<Feature>(tracks.size)
+            for ((vehicle, track) in tracks) {
+                val position = track.position(now) ?: continue
+                shown[vehicle.id] = position
+                val line = response.lines[vehicle.line]
+                val isSelected = vehicle.id == selected
+                val feature = Feature.fromGeometry(Point.fromLngLat(position.longitude, position.latitude))
+                feature.addStringProperty("id", vehicle.id)
+                feature.addStringProperty("color", "#" + (line?.color ?: "8A93A3"))
+                feature.addStringProperty("text", "#" + (line?.text ?: "FFFFFF"))
+                feature.addStringProperty("label", line?.code ?: "")
+                feature.addNumberProperty("stroke", if (isSelected) 3.5 else 1.2)
+                feature.addNumberProperty("order", if (isSelected) 1 else 0)
+                features.add(feature)
+                if (isSelected && following == LiveMapFollow.Vehicle(vehicle.id)) {
+                    mapView.mapboxMap.easeTo(
+                        CameraOptions.Builder().center(Point.fromLngLat(position.longitude, position.latitude)).build(),
+                        MapAnimationOptions.mapAnimationOptions { duration(900) },
+                    )
+                }
+            }
+            loaded.getSourceAs<GeoJsonSource>(SOURCE)?.featureCollection(FeatureCollection.fromFeatures(features))
+            val span = live.region?.scaleSpan ?: 1.0
+            delay((LiveMapPolicy.tickInterval(badges = span <= LiveMapPolicy.badgeMaxSpan, reduced = false) * 1000).toLong())
+        }
+    }
+
+    AndroidView(factory = { mapView }, modifier = modifier)
+}
+
+/** La zone à l'écran, pour le serveur. */
+private fun region(map: MapboxMap): LiveMapRegion {
+    val bounds = map.coordinateBoundsForCamera(map.cameraState.toCameraOptions())
+    val north = bounds.northeast.latitude()
+    val east = bounds.northeast.longitude()
+    val south = bounds.southwest.latitude()
+    val west = bounds.southwest.longitude()
+    val lonSpan = max(0.0005, east - west)
+    return LiveMapRegion(
+        center = Coordinate((north + south) / 2, (east + west) / 2),
+        latitudeSpan = max(0.0005, north - south),
+        longitudeSpan = lonSpan,
+        scaleSpan = lonSpan,
+    )
+}
+
+private fun applyLight(style: Style) {
+    val ambiance = MapAmbiance.at(Date.now(), 48.8566, 2.3522)
+    style.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf(ambiance.name))
+}
+
+/** Un point coloré par véhicule (bordure blanche, plus épaisse pour celui de la fiche) et le numéro de sa ligne. */
+private fun addVehicleLayers(style: Style) {
+    style.addSource(geoJsonSource(SOURCE) { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
+    style.addLayer(
+        circleLayer(DOTS, SOURCE) {
+            circleRadius(
+                Expression.interpolate {
+                    linear()
+                    zoom()
+                    stop { literal(9.0); literal(2.5) }
+                    stop { literal(12.0); literal(4.5) }
+                    stop { literal(13.5); literal(9.0) }
+                    stop { literal(17.0); literal(12.0) }
+                },
+            )
+            circleColor(Expression.toColor(Expression.get("color")))
+            circleStrokeColor("#FFFFFF")
+            circleStrokeWidth(Expression.get("stroke"))
+            circleSortKey(Expression.get("order"))
+            circleEmissiveStrength(1.0)
+        },
+    )
+    style.addLayer(
+        symbolLayer(LABELS, SOURCE) {
+            minZoom(13.0)
+            textField(Expression.get("label"))
+            textFont(listOf("DIN Pro Bold", "Arial Unicode MS Bold"))
+            textSize(
+                Expression.interpolate {
+                    linear()
+                    zoom()
+                    stop { literal(13.0); literal(8.0) }
+                    stop { literal(17.0); literal(11.0) }
+                },
+            )
+            textColor(Expression.toColor(Expression.get("text")))
+            textAllowOverlap(true)
+            textIgnorePlacement(true)
+            symbolSortKey(Expression.get("order"))
+            textEmissiveStrength(1.0)
+        },
+    )
+}

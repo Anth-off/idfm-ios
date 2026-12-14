@@ -1,0 +1,133 @@
+package com.anthoff.ligne.location
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import com.anthoff.ligne.core.Coordinate
+import com.anthoff.ligne.core.Date
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Une position GPS, avec ce que le guidage en utilise. */
+data class Fix(
+    val coordinate: Coordinate,
+    /** Précision horizontale (m). */
+    val accuracy: Double,
+    /** Vitesse (m/s), si le GPS la donne. */
+    val speed: Double?,
+    /** Cap (degrés, 0 = nord), si le GPS le donne. */
+    val course: Double?,
+    val at: Date,
+)
+
+/**
+ * La position du téléphone (Google Play services) : précise pendant le guidage, économe sinon. Comme sur iPhone, elle
+ * n'est demandée qu'à l'accueil (départ « Ma position ») et pendant un trajet.
+ */
+class LocationService(private val context: Context) {
+    var fix by mutableStateOf<Fix?>(null)
+        private set
+    var isAuthorized by mutableStateOf(false)
+        private set
+    /** Refusée par le voyageur (on ne redemande plus, on propose de choisir un départ). */
+    var isDenied by mutableStateOf(false)
+
+    val coordinate: Coordinate? get() = fix?.takeIf { Date.now() - it.at < 600 && it.accuracy <= 200 }?.coordinate
+    /** Même vieille ou imprécise : mieux que rien pour un départ approximatif. */
+    val approximateCoordinate: Coordinate? get() = fix?.coordinate
+
+    private val client by lazy { LocationServices.getFusedLocationProviderClient(context) }
+    private var callback: LocationCallback? = null
+    private var precise = false
+    private val listeners = mutableListOf<(Fix) -> Unit>()
+
+    fun refreshPermission() {
+        isAuthorized = has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (isAuthorized) isDenied = false
+    }
+
+    val isPrecise: Boolean get() = has(Manifest.permission.ACCESS_FINE_LOCATION)
+
+    private fun has(permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    /** Écouter la position : `precise` pendant un trajet (chaque seconde, GPS), sinon toutes les quelques secondes. */
+    @SuppressLint("MissingPermission")
+    fun start(precise: Boolean) {
+        refreshPermission()
+        if (!isAuthorized) return
+        if (callback != null && this.precise == precise) return
+        stopUpdates()
+        this.precise = precise
+        val request = LocationRequest.Builder(
+            if (precise) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+            if (precise) 1000L else 8000L,
+        ).setMinUpdateIntervalMillis(if (precise) 500L else 4000L).build()
+        val cb = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                result.lastLocation?.let(::update)
+            }
+        }
+        callback = cb
+        runCatching {
+            client.requestLocationUpdates(request, cb, Looper.getMainLooper())
+            client.lastLocation.addOnSuccessListener { it?.let(::update) }
+        }
+    }
+
+    /** Plus besoin de la position (accueil quitté, trajet fini). */
+    fun stop() {
+        stopUpdates()
+    }
+
+    private fun stopUpdates() {
+        callback?.let { runCatching { client.removeLocationUpdates(it) } }
+        callback = null
+    }
+
+    fun addListener(listener: (Fix) -> Unit) {
+        listeners += listener
+    }
+
+    fun removeListener(listener: (Fix) -> Unit) {
+        listeners -= listener
+    }
+
+    private fun update(location: Location) {
+        val f = Fix(
+            coordinate = Coordinate(location.latitude, location.longitude),
+            accuracy = if (location.hasAccuracy()) location.accuracy.toDouble() else 100.0,
+            speed = if (location.hasSpeed()) location.speed.toDouble() else null,
+            course = if (location.hasBearing()) location.bearing.toDouble() else null,
+            at = Date.ofMillis(location.time.takeIf { it > 0 } ?: System.currentTimeMillis()),
+        )
+        fix = f
+        listeners.toList().forEach { it(f) }
+    }
+
+    /** Pas encore de position : on l'attend quelques secondes. */
+    suspend fun waitForCoordinate(timeoutMillis: Long = 6000): Coordinate? {
+        coordinate?.let { return it }
+        start(precise = false)
+        return withTimeoutOrNull(timeoutMillis) {
+            var found = coordinate
+            while (found == null) {
+                delay(250)
+                found = coordinate
+            }
+            found
+        }
+    }
+}
