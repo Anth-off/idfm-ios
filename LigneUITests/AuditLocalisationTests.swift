@@ -12,8 +12,10 @@ final class AuditLocalisationTests: XCTestCase {
 
     func testLocalisationHorsCarte() {
         let app = XCUIApplication()
+        // La présentation enregistre elle-même la version courante. Une valeur forcée ici réouvrirait
+        // les nouveautés après la demande de localisation à chaque changement de version.
         app.launchArguments = ["-auditLocalisation", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR",
-                               "-whatsNew.seenVersion", "1.3", "-calendar.offered", "YES"]
+                               "-calendar.offered", "YES"]
         app.launch()
 
         // La présentation du premier lancement : « Continuer » demande la localisation, autorisée pendant l'utilisation.
