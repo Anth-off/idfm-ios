@@ -703,7 +703,8 @@ struct InstructionCard: View {
                             Text("dir. \(line.shortDirection)")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Theme.muted)
-                                .lineLimit(1)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -855,8 +856,9 @@ struct InstructionCard: View {
                     if let next = progress.nextStop {
                         (Text("Prochain : ").foregroundStyle(Theme.muted) + Text(LigneFormat.shortName(next.name)).bold())
                             .font(.system(size: 13))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
                             .layoutPriority(1)
                             .id(next.id)
                             .transition(.push(from: .trailing))

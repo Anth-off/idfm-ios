@@ -136,12 +136,14 @@ struct StationStatusRow: View {
                     .onAppear { withAnimation(.spring(response: 0.5, dampingFraction: 0.7).delay(0.2)) { doorsOpen = true } }
                 (Text("\((line?.mode ?? .other).dockedLabel) · ").foregroundStyle(Theme.muted) + Text(LigneFormat.shortName(stop.name)).bold())
                     .font(.system(size: 13))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 let left = TripTracker.dwellEnd(stop).timeIntervalSince(now)
                 if left > 0 {
                     Text("départ \(Int(left.rounded())) s")
                         .font(.system(size: 12, weight: .semibold))
+                        .fixedSize()
                         .monospacedDigit()
                         .foregroundStyle(Theme.live)
                         .contentTransition(.numericText(countsDown: true))
@@ -154,7 +156,8 @@ struct StationStatusRow: View {
                     }
                 (Text("Départ de ").foregroundStyle(Theme.muted) + Text(LigneFormat.shortName(stop.name)).bold())
                     .font(.system(size: 13))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             case .arriving(let stop):
                 Image(systemName: "chevron.forward.2")
@@ -163,7 +166,8 @@ struct StationStatusRow: View {
                     .symbolEffect(.pulse)
                 (Text("Arrivée à ").foregroundStyle(Theme.muted) + Text(LigneFormat.shortName(stop.name)).bold())
                     .font(.system(size: 13))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             case .moving:
                 EmptyView()

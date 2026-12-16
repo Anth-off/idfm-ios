@@ -274,7 +274,9 @@ final class GuidanceSession: Identifiable {
          plannedArrival: Date? = nil, share: TripShareClient.Created? = nil,
          followers: [Follower] = [], lastSentArrival: Date? = nil, recordKey: String? = nil) {
         let demo = service.isDemo
-        let clock = demo
+        // Les captures positionnent déjà le trajet à l'instant voulu. Le redémarrer au départ
+        // masquerait l'approche du dernier arrêt et remettrait toutes les scènes sur le premier quai.
+        let clock = demo && ScreenshotMode.scene == nil
             ? TripClock(realStart: Date(), tripStart: journey.departure.addingTimeInterval(-45), speed: GuidanceSession.demoSpeed)
             : TripClock(realStart: Date(), tripStart: Date(), speed: 1)
         self.journey = journey

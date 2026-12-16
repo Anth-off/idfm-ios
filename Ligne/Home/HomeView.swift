@@ -169,6 +169,15 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 fieldButton(label: String(localized: "Départ"), value: model.originLabel, isOrigin: true) { picking = .origin }
                 Rectangle().fill(Theme.divider).frame(height: 1).padding(.leading, 40).padding(.trailing, 64)
+                    .overlay(alignment: .leading) {
+                        // Rester centré sur la séparation quand un nom occupe deux lignes.
+                        DashedLine()
+                            .rotation(.degrees(90))
+                            .stroke(Color(hex: "5A6372"), style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
+                            .frame(width: 40, height: 2)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 fieldButton(label: String(localized: "Arrivée"), value: model.destination?.label ?? String(localized: "Choisir une destination"), isOrigin: false, isPlaceholder: model.destination == nil) {
                     picking = .destination
                 }
@@ -196,15 +205,6 @@ struct HomeView: View {
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .animation(.spring(response: 0.45, dampingFraction: 0.8), value: model.destination?.id)
         .animation(.spring(response: 0.45, dampingFraction: 0.8), value: model.origin?.id)
-        .overlay(alignment: .topLeading) {
-            // Pointillés entre le départ et l'arrivée.
-            DashedLine()
-                .rotation(.degrees(90))
-                .stroke(Color(hex: "5A6372"), style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
-                .frame(width: 40, height: 2)
-                .offset(x: 6, y: 66)
-                .accessibilityHidden(true)
-        }
     }
 
     private func fieldButton(label: String, value: String, isOrigin: Bool, isPlaceholder: Bool = false, action: @escaping () -> Void) -> some View {
@@ -224,7 +224,9 @@ struct HomeView: View {
                     Text(value)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(isPlaceholder ? Theme.muted : Theme.text)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .id(value)
                         .transition(.push(from: isOrigin ? .bottom : .top))
                 }
