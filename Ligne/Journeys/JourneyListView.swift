@@ -298,9 +298,11 @@ struct JourneyListView: View {
 struct SortPicker: View {
     @Binding var selection: JourneySort
     @Namespace private var namespace
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(spacing: 0) {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
             ForEach(JourneySort.allCases) { sort in
                 Button {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { selection = sort }
@@ -309,6 +311,9 @@ struct SortPicker: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(selection == sort ? Theme.text : Theme.muted)
                         .multilineTextAlignment(.center)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(0.8)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 3)
                         .frame(maxWidth: .infinity, minHeight: 44)

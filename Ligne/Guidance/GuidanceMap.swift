@@ -1,4 +1,5 @@
 import CoreLocation
+import Darwin
 import LigneCore
 import MapKit
 import SwiftUI
@@ -494,7 +495,9 @@ struct HeadingCone: Shape {
         // Des points le long de l'arc (sans `addArc`, dont le sens dépend du repère).
         for step in 0...8 {
             let angle = (-90 - spread + Double(step) * spread / 4) * .pi / 180
-            path.addLine(to: CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle)))
+            let dx = radius * CGFloat(Darwin.cos(angle))
+            let dy = radius * CGFloat(Darwin.sin(angle))
+            path.addLine(to: CGPoint(x: center.x + dx, y: center.y + dy))
         }
         path.closeSubpath()
         return path

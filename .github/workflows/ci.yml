@@ -76,7 +76,7 @@ concurrency:
 jobs:
   relais:
     name: Tests du relais PRIM, du serveur et des scripts
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements && !inputs.acces_ssh && !inputs.pont_claude }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && (!inputs.carte || inputs.visuel) && !inputs.enregistrements && !inputs.acces_ssh && !inputs.pont_claude }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,7 +107,7 @@ jobs:
 
   site:
     name: Site web (types, tests, construction)
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements && !inputs.acces_ssh && !inputs.pont_claude }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && (!inputs.carte || inputs.visuel) && !inputs.enregistrements && !inputs.acces_ssh && !inputs.pont_claude }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -129,7 +129,7 @@ jobs:
 
   app:
     name: Tests LigneCore et compilation de l'app
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && !inputs.carte && !inputs.enregistrements && !inputs.acces_ssh && !inputs.pont_claude }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && !inputs.stats && !inputs.trafic && (!inputs.carte || inputs.visuel) && !inputs.enregistrements && !inputs.acces_ssh && !inputs.pont_claude }}
     runs-on: ${{ inputs.mac || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
@@ -207,7 +207,7 @@ jobs:
   carte:
     name: Photos de la carte en relief (simulateur)
     if: ${{ inputs.carte }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
 
