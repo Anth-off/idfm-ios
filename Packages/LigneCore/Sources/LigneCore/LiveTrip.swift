@@ -935,6 +935,11 @@ public enum GPSSpeed {
     public static func isClearlyMoving(_ speed: Double, accuracy: Double?) -> Bool {
         speed >= 3 || lowest(speed, accuracy: accuracy) >= 1
     }
+
+    /// La marge d'erreur d'une mesure très imprécise ne suffit pas à immobiliser une rame qui roule.
+    public static func isStill(_ speed: Double, accuracy: Double?) -> Bool {
+        speed >= 0 && !isClearlyMoving(speed, accuracy: accuracy) && lowest(speed, accuracy: accuracy) < 0.8
+    }
 }
 
 /// Ce que fait la rame en ce moment, pour animer l'arrêt à quai et le départ.
@@ -966,6 +971,27 @@ public enum StopState: Equatable, Sendable {
 }
 
 extension TripTracker {
+    /// En bout de quai, le point de référence peut être décalé. On ne dépasse la tolérance habituelle
+    /// qu'à un arrêt intermédiaire attendu, si plusieurs positions et les capteurs confirment l'arrêt.
+    public static func longPlatformStop(in progress: TripProgress, now: Date, fixes: [Stillness.Fix],
+                                        speed: Double, stoppedSince: Date) -> Int? {
+        guard progress.phase == .riding, let leg = progress.leg, let mode = leg.line?.mode,
+              mode == .rer || mode == .train, speed >= 0, speed < 0.8,
+              now.timeIntervalSince(stoppedSince) >= 5, let fix = fixes.last, fix.accuracy <= 20,
+              (0...3).contains(now.timeIntervalSince(fix.at)), let next = progress.nextStop else { return nil }
+        let stops = leg.stops
+        let reach = mode.atStopTolerance + 30
+        guard let k = stops.indices.min(by: { distance(fix.coordinate, stops[$0]) < distance(fix.coordinate, stops[$1]) }),
+              k > 0, k + 1 < stops.count, stops[k].id == next.id || stops[k + 1].id == next.id,
+              distance(fix.coordinate, stops[k]) > mode.atStopTolerance, distance(fix.coordinate, stops[k]) <= reach,
+              !stops.indices.contains(where: { $0 != k && distance(fix.coordinate, stops[$0]) <= reach + fix.accuracy }),
+              now >= stops[k].arrival - 90, now <= dwellEnd(stops[k]) + 90 else { return nil }
+        let recent = fixes.filter { $0.at >= now - 10 }
+        guard Stillness.isStill(recent, now: now, window: 5, radius: 12) else { return nil }
+        if let along = leg.alongAhead(from: fix.coordinate, toStop: k), abs(along) > reach { return nil }
+        return k
+    }
+
     /// État de la rame d'après les horaires, corrigé par le GPS quand il est disponible :
     /// immobile près d'un arrêt → à quai (même en avance) ; en mouvement → pas à quai.
     /// L'horaire seul ne dit jamais « à quai », seulement « arrive à » : sous terre, le métro y était parfois 40 s plus
@@ -977,7 +1003,7 @@ extension TripTracker {
         let stops = leg.stops
 
         if let speed, let position {
-            if GPSSpeed.lowest(speed, accuracy: speedAccuracy) < 0.8,
+            if GPSSpeed.isStill(speed, accuracy: speedAccuracy),
                let nearest = stops.min(by: { distance(position, $0) < distance(position, $1) }),
                distance(position, nearest) <= mode.atStopTolerance, nearest.id != stops.first?.id || now >= leg.departure {
                 return .docked(nearest)

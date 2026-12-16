@@ -180,8 +180,10 @@ final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDele
         startPreparing()
     }
 
-    /// Fin du trajet : plus rien à préparer.
+    /// La fermeture du guidage arrête aussi la phrase en cours et les consignes encore en attente.
     func tripEnded() {
+        if isSpeaking { stop() }
+        lastSpoken = nil
         wanted = []
         preparing?.cancel()
         preparing = nil
@@ -313,7 +315,7 @@ final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDele
     /// Une phrase : la voix naturelle en ligne (déjà préparée, ou demandée maintenant, le temps de `patience`), sinon
     /// la voix de l'iPhone. Rien pendant un appel.
     private func speak(_ line: Line, turn: Int) async {
-        guard !isOnCall else { return }
+        guard self.turn == turn, !Task.isCancelled, !isOnCall else { return }
         if let natural, let voice = onlineVoice {
             let file = await natural.audio(for: request(for: line.text, voice: voice), waitingAtMost: line.patience)
             guard self.turn == turn, !Task.isCancelled, !isOnCall else { return }

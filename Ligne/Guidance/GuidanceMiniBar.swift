@@ -48,6 +48,7 @@ struct GuidanceMiniBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle(scale: 0.98))
+            .accessibilityIdentifier("guidance.resume")
             .accessibilityLabel("Trajet en cours : \(texts.caption) \(texts.headline). Revenir au guidage")
 
             Button { confirmStop = true } label: {

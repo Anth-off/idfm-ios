@@ -421,6 +421,7 @@ final class GuidanceSession: Identifiable {
         update()
         upgradeRailTracks()
         activity.start(
+            resumed: resumed,
             destination: journey.destination.map { LigneFormat.shortName($0.name) } ?? String(localized: "Destination"),
             state: activityState,
             staleDate: clock.real(progress.legEnd.addingTimeInterval(120))
@@ -464,6 +465,7 @@ final class GuidanceSession: Identifiable {
     /// `record` : garder dans « Mes trajets » ce qui a été prouvé (validations, montées constatées). `strict` : trajet
     /// abandonné (trains ratés) ; une section validée ne compte que si la montée a aussi été constatée.
     func stop(record: Bool = true, strict: Bool = false) {
+        guard !isStopped else { return }
         isStopped = true
         voice?.tripEnded()
         TripJournal.shared.log("fin du guidage")
@@ -484,9 +486,9 @@ final class GuidanceSession: Identifiable {
         let arrived = progress.phase == .arrived
         let finalState = activityState
         let activity = self.activity
+        NotificationService.shared.enqueueCancellation(prefix: TripAlerts.alightPrefix)
         Task {
             await activity.end(state: finalState, dismissAfter: arrived ? 300 : 0)
-            await NotificationService.shared.cancel(prefix: TripAlerts.alightPrefix)
         }
         if share != nil {
             Task { await self.pushShare(status: arrived ? .arrived : .stopped) }
@@ -529,7 +531,7 @@ final class GuidanceSession: Identifiable {
     private func cancelStartReminder() {
         guard let id = startReminderID else { return }
         startReminderID = nil
-        Task { await NotificationService.shared.cancel(prefix: id) }
+        NotificationService.shared.enqueueCancellation(prefix: id)
     }
 
     /// Le voyageur ne suit plus ce trajet (trains ratés à répétition, arrivée dépassée depuis longtemps) :
@@ -611,8 +613,13 @@ final class GuidanceSession: Identifiable {
         livePosition = p.position
         liveIsEstimated = p.positionIsEstimated
         liveSpeed = p.phase == .riding ? (p.positionIsEstimated ? p.speed : location.speed) : nil
-        var state = TripTracker.stopState(for: p, now: now, position: gps, speed: isDemo ? nil : location.speed,
-                                          speedAccuracy: isDemo ? nil : location.speedAccuracy)
+        let speed = !isDemo && location.hasGPSSpeed ? location.speed : nil
+        var state = TripTracker.stopState(for: p, now: now, position: gps, speed: speed,
+                                          speedAccuracy: speed == nil ? nil : location.speedAccuracy)
+        if let leg = p.leg, let k = longPlatformStop(in: p) {
+            state = .docked(leg.stops[k])
+            liveSpeed = 0
+        }
         // « À quai » seulement sur un arrêt vu (l'horaire seul dit « arrive à ») : le GPS (ci-dessus), les capteurs qui
         // sentent la rame arrêtée à une station, ou le bouton « Je suis à » touché à l'instant.
         if p.phase == .riding, let leg = p.leg, let docked = observer.dockedStop(in: leg),
@@ -854,7 +861,20 @@ final class GuidanceSession: Identifiable {
     /// à quai « roule » à 1 ou 2 m/s, à ± 2 m/s).
     private var gpsSeesTrainStill: Bool {
         guard location.hasGPSSpeed, let speed = location.speed else { return false }
-        return GPSSpeed.lowest(speed, accuracy: location.speedAccuracy) < 0.8
+        return GPSSpeed.isStill(speed, accuracy: location.speedAccuracy)
+    }
+
+    /// La même confirmation sert à l'affichage et au recalage. Un feu après le départ ne rouvre pas l'arrêt.
+    private func longPlatformStop(in p: TripProgress) -> Int? {
+        guard !isDemo, motion.isRunning, motion.phase == .stopped, let since = motion.phaseSince,
+              !motion.isUserActive, !motion.isWalking(), location.hasGPSSpeed, let speed = location.speed,
+              let leg = p.leg, let k = TripTracker.longPlatformStop(in: p, now: now, fixes: recentFixes,
+                                                                    speed: speed, stoppedSince: since) else { return nil }
+        let stop = leg.stops[k]
+        if dockedStops.contains("\(leg.id)|\(stop.id)") {
+            guard case .docked(let current) = stopState, current.id == stop.id else { return nil }
+        }
+        return k
     }
 
     /// Le bouton « Je suis à » vient d'être touché pour cette section (moins d'une minute).
@@ -1371,14 +1391,15 @@ final class GuidanceSession: Identifiable {
 
     private func observe(_ observation: RideObserver.Update, boarding: Bool) {
         let updated = journey.applying(observation)
+        // Une rame partie à l'heure est aussi une montée constatée, même si le trajet ne change pas.
+        if case .departed(let legIndex, 0, _) = observation, updated.legs.indices.contains(legIndex) {
+            boardedLegs.insert(updated.legs[legIndex].id)
+            refreshSuggestionAfterBoarding(updated.legs[legIndex])
+        }
         guard updated != journey else { return }
         TripJournal.shared.log("capteurs → \(observation)")
         if boarding, case .departed(let legIndex, 0, _) = observation, let line = updated.legs[legIndex].line {
             showBriefly(String(localized: "Départ détecté : vous êtes dans le \(line.displayName), le trajet suit votre rame."))
-        }
-        if case .departed(let legIndex, 0, _) = observation {
-            boardedLegs.insert(updated.legs[legIndex].id)
-            refreshSuggestionAfterBoarding(updated.legs[legIndex])
         }
         journey = updated
         update()
@@ -1779,7 +1800,7 @@ final class GuidanceSession: Identifiable {
         let leg = journey.legs[index]
         guard let mode = leg.line?.mode,
               let k = leg.stops.indices.min(by: { gap(here, leg.stops[$0]) < gap(here, leg.stops[$1]) }),
-              k > 0, gap(here, leg.stops[k]) <= mode.atStopTolerance else { return }
+              k > 0, gap(here, leg.stops[k]) <= mode.atStopTolerance || longPlatformStop(in: progress) == k else { return }
         noteAnchor(legID: leg.id, stop: k, at: now)
         let stop = leg.stops[k]
         if now < stop.arrival.addingTimeInterval(-30) {
@@ -1893,6 +1914,7 @@ final class GuidanceSession: Identifiable {
         }
         await pushShareIfNeeded()
         await checkFollowerUpdates()
+        guard !isStopped else { return }
         announce()
         if progress.phase == .arrived && !finished {
             finished = true
@@ -1900,10 +1922,11 @@ final class GuidanceSession: Identifiable {
             loop?.cancel()
             motionLoop?.cancel()
             if !isDemo { stopSensorsAtArrival() }
-            await activity.end(state: activityState, dismissAfter: 300)
-            await NotificationService.shared.cancel(prefix: TripAlerts.alightPrefix)
-            await pushShare(status: .arrived)
+            // Une autre session peut démarrer pendant la fermeture de l'activité ou l'envoi du partage.
             ActiveTripStore.clear()
+            NotificationService.shared.enqueueCancellation(prefix: TripAlerts.alightPrefix)
+            await activity.end(state: activityState, dismissAfter: 300)
+            await pushShare(status: .arrived)
         }
     }
 
@@ -1924,6 +1947,7 @@ final class GuidanceSession: Identifiable {
 
     /// Remplace le trajet suivi (retard, nouvel itinéraire) et remet tout à jour.
     private func apply(_ updated: Journey, routeChanged: Bool = false) async {
+        guard !isStopped, !finished else { return }
         keepPastLegs(replacedBy: updated)
         journey = updated
         update()
@@ -1934,7 +1958,7 @@ final class GuidanceSession: Identifiable {
             if !isDemo { MapTilePrefetcher.shared.prefetch(updated) }
         }
         upgradeRailTracks()
-        await rescheduleAlerts()
+        await rescheduleAlerts(routeChanged: routeChanged)
         save()
     }
 
@@ -2009,12 +2033,13 @@ final class GuidanceSession: Identifiable {
         let alreadyThere = progress.phase == .riding && progress.legIndex == match.legIndex
         let legID = journey.legs[match.legIndex].id
         boardedLegs.insert(legID)
+        let newlyDetected = onBoardLegID != legID
+        onBoardLegID = legID
         // Déjà recalé sur ce train : seulement un écart d'au moins 30 s (le GPS voit la rame rouler).
-        guard abs(match.delta) >= 30 || (!alreadyThere && onBoardLegID != legID) else { return }
-        if !alreadyThere, onBoardLegID != legID, let line = journey.legs[match.legIndex].line {
+        guard abs(match.delta) >= 30 || (!alreadyThere && newlyDetected) else { return }
+        if !alreadyThere, newlyDetected, let line = journey.legs[match.legIndex].line {
             showBriefly(String(localized: "Vous êtes dans le \(line.displayName) : le trajet suit votre train."))
         }
-        onBoardLegID = legID
         realtimeFetchedAt = Date()
         if !alreadyThere { refreshSuggestionAfterBoarding(journey.legs[match.legIndex]) }
         await apply(journey.boarding(legIndex: match.legIndex, shiftedBy: match.delta))
@@ -2022,15 +2047,17 @@ final class GuidanceSession: Identifiable {
 
     /// Reprogramme les alertes « Prochain arrêt » seulement si leur heure bouge d'au moins 30 s,
     /// et jamais celles qui sonnent d'ici 30 s (sinon une alerte reprogrammée sans cesse sonne en boucle).
-    private func rescheduleAlerts() async {
+    private func rescheduleAlerts(routeChanged: Bool = false) async {
+        guard !isDemo, !isStopped, !finished else { return }
         let alerts = TripAlerts.alighting(for: journey)
         let current = now
-        let keeping = Set(scheduledAlerts.filter { $0.value <= current.addingTimeInterval(30) }.keys)
+        // Les identifiants sont des indices de section. Le même indice peut désigner une autre ligne après un recalcul.
+        let keeping: Set<String> = routeChanged ? [] : Set(scheduledAlerts.filter { $0.value <= current.addingTimeInterval(30) }.keys)
         let wanted = alerts.filter { !keeping.contains($0.id) }
         let unchanged = wanted.count == scheduledAlerts.count - keeping.count && wanted.allSatisfy { alert in
             scheduledAlerts[alert.id].map { abs($0.timeIntervalSince(alert.date)) < 30 } ?? false
         }
-        guard !unchanged else { return }
+        guard routeChanged || !unchanged else { return }
         let clock = self.clock
         await NotificationService.shared.schedule(alerts, prefix: TripAlerts.alightPrefix, keeping: keeping, realDate: { clock.real($0) })
         for alert in wanted { scheduledAlerts[alert.id] = alert.date }
@@ -2126,7 +2153,9 @@ final class GuidanceSession: Identifiable {
         boardingRealtimeAt = Date()
         // RER, trains : « Prochains passages » (rame reconnue à son numéro) ; bus : le Calculateur.
         guard let passages = try? await service.passages(stopPointID: stop.id, line: line, arrivals: false, count: 6),
-              journey.legs.indices.contains(index), journey.legs[index].id == leg.id else { return }
+              !isStopped, !finished, progress.phase == .riding, progress.legIndex == index,
+              journey.legs.indices.contains(index), journey.legs[index] == leg, onBoardLegID != leg.id,
+              now < leg.stops[1].arrival else { return }
         let current = journey.legs[index]
         // Seulement une heure suivie en temps réel : l'horaire théorique d'une autre course n'est pas notre rame à quai.
         guard let ours = Realtime.passage(of: current, at: 0, arrival: false, in: passages), ours.isRealtime,
@@ -2183,17 +2212,30 @@ final class GuidanceSession: Identifiable {
 
     /// Prochains passages et voie au quai de la prochaine ligne, rafraîchis toutes les 30 s.
     func refreshDeparturesIfNeeded(force: Bool = false) async {
+        guard !isStopped, !finished else { return }
         guard let leg = upcomingTransit, let stop = leg.boardingStop else {
             if !departures.isEmpty { departures = [] }
+            departuresError = nil
             boarding = nil
             departuresKey = nil
             return
         }
-        if boarding == nil { boarding = BoardingInfo.make(leg: leg, realtime: departures) }
         let key = Self.quayKey(for: leg) ?? stop.id
+        if key != departuresKey {
+            departures = []
+            departuresError = nil
+            boarding = nil
+        }
+        if boarding == nil { boarding = BoardingInfo.make(leg: leg, realtime: departures) }
         if !force, key == departuresKey, Date().timeIntervalSince(departuresFetchedAt) < 30 { return }
         departuresKey = key
-        departuresFetchedAt = Date()
+        let requestedAt = Date()
+        departuresFetchedAt = requestedAt
+        // Une montée, une correspondance ou une autre requête peuvent avoir eu lieu pendant l'appel réseau.
+        func stillWaiting() -> Bool {
+            !isStopped && !finished && !Task.isCancelled && departuresFetchedAt == requestedAt
+                && departuresKey == key && upcomingTransit?.id == leg.id && upcomingTransit?.boardingStop?.id == stop.id
+        }
 
         if isDemo {
             departures = Self.demoDepartures(for: leg)
@@ -2211,9 +2253,11 @@ final class GuidanceSession: Identifiable {
                let hints = try? await service.platformHints(stopPointID: stop.id) {
                 found = Platforms.enrich(found, with: hints)
             }
+            guard stillWaiting(), let current = upcomingTransit else { return }
             departures = found.filter { $0.time >= now.addingTimeInterval(-60) }
             departuresError = nil
-            boarding = BoardingInfo.make(leg: leg, realtime: found)
+            boarding = BoardingInfo.make(leg: current, realtime: found)
+            guard current.departure == leg.departure else { return }
             if let index = journey.legs.firstIndex(where: { $0.id == leg.id }),
                let delta = departureCorrection(legIndex: index, passages: found),
                abs(delta) >= 30 {
@@ -2230,6 +2274,7 @@ final class GuidanceSession: Identifiable {
                 }
             }
         } catch {
+            guard stillWaiting() else { return }
             departuresError = error.localizedDescription
         }
     }
@@ -2695,13 +2740,18 @@ final class GuidanceSession: Identifiable {
     // MARK: Partage
 
     func startSharing() async {
-        guard share == nil, !isStartingShare, let client = shareClient else { return }
+        guard !isStopped, !finished, share == nil, !isStartingShare, let client = shareClient else { return }
         Statistiques.action("partage_trajet")
         isStartingShare = true
         shareError = nil
         defer { isStartingShare = false }
         do {
-            share = try await client.create(snapshot(status: .active, includeLegs: true))
+            let created = try await client.create(snapshot(status: .active, includeLegs: true))
+            guard !isStopped, !finished, progress.phase != .arrived, !Task.isCancelled else {
+                Task { try? await client.stop(created) }
+                return
+            }
+            share = created
             save()
             sharePushedAt = Date()
             sharedMilestone = progress.milestone

@@ -1,6 +1,20 @@
 import LigneCore
 import SwiftUI
 
+/// Placé sur la carte avant de l'étendre sous la barre d'état, y compris autour de la Dynamic Island.
+struct MapStatusBarShade: View {
+    var body: some View {
+        LinearGradient(stops: [
+            .init(color: .black.opacity(0.58), location: 0),
+            .init(color: .black.opacity(0.52), location: 0.52),
+            .init(color: .clear, location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+        .frame(height: 76)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Pastille de ligne aux couleurs officielles : rond pour le métro, carré arrondi sinon.
 struct LineBadge: View {
     let line: LineInfo

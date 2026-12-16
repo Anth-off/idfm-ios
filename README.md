@@ -104,6 +104,10 @@ Après le traitement par Apple (souvent 10 à 30 minutes), l'invitation arrive p
 
 ### Deux versions : TestFlight et App Store
 
+Pour une correction limitée à l’iPhone, cochez **app_seule** dans le workflow TestFlight pour garder les services en ligne sans les redéployer. Le workflow vérifie leur disponibilité. Pour l’App Store, il vérifie aussi la version de l’app et du widget, le manifeste de confidentialité et l’absence de clés serveur avant la signature.
+
+Pour vérifier l’interface, lancez la CI avec **visuel**. Le simulateur utilise les données de démonstration et du texte agrandi. Le test vérifie le tri des itinéraires et la reprise du guidage. Il conserve les huit captures pendant deux jours, indépendamment de la fiche App Store.
+
 Au lancement, le choix **version** décide de ce qui est fabriqué, à partir du même code :
 
 - **TestFlight (avec les outils de debug)**, par défaut : le journal du trajet (Réglages › Suivi sous terre), le détail du GPS et des capteurs (toucher la pastille de position pendant le guidage) et la section Réglages › Données (source, relais, « Forcer le mode démo »). Les réglages affichent « version de test ».

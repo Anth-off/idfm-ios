@@ -70,6 +70,20 @@ public struct MotionBlock: Equatable, Sendable {
     }
 }
 
+public enum LocationBatch {
+    /// Après une suspension, plusieurs positions arrivent ensemble. La précision ne départage que les
+    /// mesures prises au même instant, sinon une ancienne position à quai peut masquer le départ.
+    public static func latestIndex(in fixes: [(at: Date, accuracy: Double)], after previous: Date?) -> Int? {
+        fixes.indices.filter { index in
+            let fix = fixes[index]
+            return fix.accuracy.isFinite && fix.accuracy >= 0 && fix.at > (previous ?? .distantPast)
+        }.max { a, b in
+            let lhs = fixes[a], rhs = fixes[b]
+            return lhs.at == rhs.at ? lhs.accuracy > rhs.accuracy : lhs.at < rhs.at
+        }
+    }
+}
+
 public enum FrozenFix {
     /// La même position qu'avant (au centimètre près), sans vitesse ni cap : iOS ressert la dernière (sous terre, en
     /// sortie de tunnel). Elle ne dit pas que la rame est arrêtée : en RER, « à quai » 7 s après le départ.

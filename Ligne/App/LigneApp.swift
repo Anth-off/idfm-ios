@@ -160,7 +160,10 @@ struct RootView: View {
         }
         #endif
         // Plan B ouvert depuis une notification : l'onglet Trajet.
-        .onChange(of: model.resultsRequest) { _, _ in tab = 0 }
+        .onChange(of: model.resultsRequest) { _, _ in
+            model.minimizeGuidance()
+            tab = 0
+        }
         // Guidage en plein écran ; la croix le réduit sans arrêter le trajet.
         .fullScreenCover(isPresented: Binding(
             get: { model.guidance != nil && model.isGuidanceExpanded },
@@ -182,6 +185,7 @@ struct RootView: View {
             if url.host == "carte" {
                 let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                     .queryItems?.first { $0.name == "vehicule" }?.value
+                model.minimizeGuidance()
                 tab = 4
                 if let id, !id.isEmpty { model.mapFocus = id }
             }

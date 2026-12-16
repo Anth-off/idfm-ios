@@ -93,6 +93,7 @@ jobs:
       - name: Tests des scripts (App Store Connect, clé SSH, captures, contrôle de localisation, enregistrements, pont, traductions)
         run: |
           python3 scripts/test_asc.py
+          python3 scripts/test_verifier_archive.py
           python3 scripts/test_ssh_key.py
           python3 scripts/test_captures.py
           python3 scripts/test_audit_localisation.py
@@ -164,6 +165,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Compiler le test des captures d'écran
+        if: ${{ !inputs.visuel }}
         run: |
           xcodebuild build-for-testing \
             -quiet \
@@ -182,12 +184,16 @@ jobs:
             -destination "id=$udid" -parallel-testing-enabled NO \
             -only-testing:LigneUITests/CapturesTests/testPetitsEcrans \
             -testLanguage fr -testRegion FR -resultBundlePath "$RUNNER_TEMP/Interface.xcresult"
+
+      - name: Extraire les captures du test d'interface
+        if: ${{ !cancelled() && inputs.visuel }}
+        run: |
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Interface.xcresult" --output-path "$RUNNER_TEMP/pieces"
           python3 scripts/captures.py ranger "$RUNNER_TEMP/pieces" "$RUNNER_TEMP/interface"
           test "$(find "$RUNNER_TEMP/interface" -name '*.png' | wc -l)" -eq 8
 
       - name: Garder uniquement les captures de démonstration
-        if: inputs.visuel
+        if: ${{ !cancelled() && inputs.visuel }}
         uses: actions/upload-artifact@v4
         with:
           name: interface

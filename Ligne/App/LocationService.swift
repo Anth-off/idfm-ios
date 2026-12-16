@@ -26,6 +26,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// Faux si l'utilisateur a désactivé « Position exacte » pour Ligne.
     private(set) var isPrecise: Bool
     private(set) var isGuiding = false
+    private var guidanceRequested = false
     /// Dernière position assez bonne pour suivre une rame (± 150 m), même ancienne.
     private(set) var lastGoodFixAt: Date?
     /// La dernière position est celle d'avant, resservie par iOS sans vitesse ni cap (sous terre, en sortie de tunnel) :
@@ -168,7 +169,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         if !isGuiding { manager.requestLocation() }
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return nil }
+            guard isAuthorized else { return nil }
             if let coordinate { return coordinate }
         }
         return approximateCoordinate
@@ -183,6 +185,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     func startGuidance() {
+        guidanceRequested = true
         guard isAuthorized else { return }
         isGuiding = true
         manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
@@ -231,6 +234,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     /// Arrête tout suivi : fin du guidage, ou guidage arrêté de lui-même (trajet non suivi).
     func stopGuidance() {
+        guidanceRequested = false
+        stopTracking()
+    }
+
+    private func stopTracking() {
         isGuiding = false
         isSavingPower = false
         headingActive = false
@@ -249,6 +257,15 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorization = manager.authorizationStatus
         isPrecise = manager.accuracyAuthorization == .fullAccuracy
+        guard isAuthorized else {
+            if isGuiding { stopTracking() }
+            location = nil
+            lastGoodFixAt = nil
+            isFrozen = false
+            return
+        }
+        // L'autorisation peut être accordée après le lancement du guidage, ou rétablie dans Réglages.
+        if guidanceRequested && !isGuiding { startGuidance() }
         // Une position prête pour l'écran d'accueil, seulement app ouverte (pas quand l'automatisation Navigo
         // la lance en arrière-plan au portique).
         let foreground = Thread.isMainThread && MainActor.assumeIsolated { UIApplication.shared.applicationState != .background }
@@ -256,12 +273,14 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard isAuthorized else { return }
         #if OUTILS || DEBUG
         // Enregistreur de trajets (version de test) : toutes les positions reçues, même imprécises.
         RecordingSink.shared.locations(locations)
         #endif
-        // Garde la plus précise des positions reçues d'un coup.
-        if let best = locations.filter({ $0.horizontalAccuracy >= 0 }).min(by: { $0.horizontalAccuracy < $1.horizontalAccuracy }) {
+        let fixes = locations.map { (at: $0.timestamp, accuracy: $0.horizontalAccuracy) }
+        if let index = LocationBatch.latestIndex(in: fixes, after: location?.timestamp) {
+            let best = locations[index]
             let frozen = location.map {
                 FrozenFix.isFrozen(previous: Coordinate(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude),
                                    current: Coordinate(latitude: best.coordinate.latitude, longitude: best.coordinate.longitude),

@@ -11,6 +11,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     private var center: UNUserNotificationCenter { UNUserNotificationCenter.current() }
     /// Dernière notification immédiate envoyée, par identifiant (garde-fou contre les rafales).
     private var lastImmediate: [String: Date] = [:]
+    private var pendingChange: Task<Void, Never>?
 
     func configure() {
         center.delegate = self
@@ -32,11 +33,31 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     /// Remplace toutes les alertes dont l'identifiant commence par `prefix`, sauf celles de `keeping`
     /// (déjà programmées pour sonner d'un instant à l'autre : les reprogrammer les ferait sonner en boucle).
     func schedule(_ alerts: [PlannedAlert], prefix: String, keeping: Set<String> = [], realDate: (Date) -> Date = { $0 }) async {
+        let dated = alerts.map { alert in
+            var copy = alert
+            copy.date = realDate(alert.date)
+            return copy
+        }
+        await enqueue(dated, prefix: prefix, keeping: keeping).value
+    }
+
+    /// Conserver l'ordre des demandes pendant les suspensions du centre de notifications. Par exemple,
+    /// l'arrêt d'un guidage doit effacer ses rappels avant la programmation du trajet de remplacement.
+    private func enqueue(_ alerts: [PlannedAlert], prefix: String, keeping: Set<String> = []) -> Task<Void, Never> {
+        let change = Task { [pendingChange] in
+            await pendingChange?.value
+            await self.replace(alerts, prefix: prefix, keeping: keeping)
+        }
+        pendingChange = change
+        return change
+    }
+
+    private func replace(_ alerts: [PlannedAlert], prefix: String, keeping: Set<String>) async {
         let ids = await center.pendingNotificationRequests().map(\.identifier)
             .filter { $0.hasPrefix(prefix) && !keeping.contains($0) }
         center.removePendingNotificationRequests(withIdentifiers: ids)
         for alert in alerts where !keeping.contains(alert.id) {
-            let interval = realDate(alert.date).timeIntervalSinceNow
+            let interval = alert.date.timeIntervalSinceNow
             guard interval > 2 else { continue }
             let content = UNMutableNotificationContent()
             content.title = alert.title
@@ -49,8 +70,11 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func cancel(prefix: String) async {
-        let ids = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
-        center.removePendingNotificationRequests(withIdentifiers: ids)
+        await enqueue([], prefix: prefix).value
+    }
+
+    func enqueueCancellation(prefix: String) {
+        _ = enqueue([], prefix: prefix)
     }
 
     /// Notification immédiate (ex. nouvel itinéraire proposé alors que l'écran est verrouillé).

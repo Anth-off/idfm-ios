@@ -931,3 +931,12 @@
 "Naturelle · féminine (en ligne)" = "Natural · female (online)";
 "Naturelle · masculine (en ligne)" = "Natural · male (online)";
 "Les consignes sont dites à voix haute : la ligne à prendre, le quai, la rame qui arrive, les arrêts avant la descente, les retards. La musique baisse le temps de l'annonce. Rien n'est dit pendant un appel. Voix naturelle : les annonces du trajet sont préparées en ligne au départ, pour marcher aussi sous terre ; seul leur texte part, sans votre position ni votre compte. Sans réseau, la voix de l'iPhone prend le relais." = "Instructions are read aloud: the line to take, the platform, the arriving train, the stops before getting off, delays. Music is lowered during announcements. Nothing is said during a call. Natural voice: the trip's announcements are prepared online when you set off, so they also work underground; only their text is sent, without your location or your account. Without a network, the iPhone's voice takes over.";
+"Plus rapide" = "Fastest";
+"Moins de marche" = "Less walking";
+"Moins de changements" = "Fewer transfers";
+"Suivi des arrêts" = "Stop tracking";
+"En RER et en train, le guidage peut mieux reconnaître un arrêt en bout de quai quand le GPS et les capteurs confirment que la rame est immobile." = "On commuter and regional trains, guidance can better detect stops at the far end of the platform when GPS and motion sensors agree that the train is stationary.";
+"Itinéraires plus lisibles" = "Clearer routes";
+"Les options de tri s’adaptent à la taille du texte. Si vous lancez plusieurs recherches, seuls les résultats de la dernière s’affichent." = "Sort options adjust to your text size. If you run several searches, only results from the latest one are shown.";
+"Changement de trajet" = "Switching trips";
+"Quand vous remplacez un guidage, les anciennes annonces s’arrêtent et les alertes suivent le nouveau trajet." = "When you switch trips, old announcements stop and alerts follow the new trip.";

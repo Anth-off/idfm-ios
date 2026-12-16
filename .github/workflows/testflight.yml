@@ -12,6 +12,10 @@ on:
         description: "Construire et envoyer l'app (décoché : seulement le relais et le serveur des comptes)"
         type: boolean
         default: true
+      app_seule:
+        description: "Réutiliser les services déjà en ligne et vérifier leur disponibilité sans les redéployer"
+        type: boolean
+        default: false
       captures:
         description: "Prendre les captures d'écran de l'App Store (iPhone 6,9 pouces, app en démo) et les mettre dans la fiche"
         type: boolean
@@ -46,11 +50,13 @@ on:
 jobs:
   relais:
     name: Relais PRIM
+    if: ${{ !inputs.app_seule }}
     uses: ./.github/workflows/relais.yml
     secrets: inherit
 
   serveur:
     name: Serveur des comptes
+    if: ${{ !inputs.app_seule }}
     uses: ./.github/workflows/serveur.yml
     secrets: inherit
 
@@ -83,6 +89,7 @@ jobs:
           if [ -z "$ACCOUNT_HOST" ] && [[ "$HETZNER_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             export ACCOUNT_HOST="${HETZNER_HOST//./-}.sslip.io"
           fi
+          if [ -n "$ACCOUNT_HOST" ]; then echo "::add-mask::$ACCOUNT_HOST"; fi
           python3 -m venv "$VENV"
           "$VENV/bin/pip" install --quiet pyjwt cryptography
           mkdir -p "$RUNNER_TEMP/asc"
@@ -246,8 +253,7 @@ jobs:
   testflight:
     name: Archiver et envoyer sur TestFlight
     needs: [relais, serveur]
-    # Le build continue même si le relais ou le serveur n'ont pas pu être déployés (PRIM en direct ou démo,
-    # comptes indisponibles).
+    # En mode app seule, les services existants sont contrôlés avant la compilation.
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.app) }}
     runs-on: ${{ inputs.mac || 'macos-26' }}
     env:
@@ -318,11 +324,32 @@ jobs:
           PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
           # Jeton public Mapbox (pk.…) : la carte en relief de l'onglet Carte ; absent, la carte reste Apple Plans.
           MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+          APP_SEULE: ${{ inputs.app_seule }}
         run: |
           prim_key=""
           token=""
+          if [ -z "$ACCOUNT_HOST" ] && [[ "$HETZNER_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            ACCOUNT_HOST="${HETZNER_HOST//./-}.sslip.io"
+          fi
+          ACCOUNT_HOST="${ACCOUNT_HOST:-$HETZNER_HOST}"
+          if [ "$APP_SEULE" = true ]; then PROXY_HOST="${PROXY_HOST:-$ACCOUNT_HOST}"; fi
+          if [ -n "$ACCOUNT_HOST" ]; then echo "::add-mask::$ACCOUNT_HOST"; fi
+          if [ -n "$PROXY_HOST" ]; then echo "::add-mask::$PROXY_HOST"; fi
+          if [ "$APPSTORE" = true ] || [ "$APP_SEULE" = true ]; then
+            if [ -z "$ACCOUNT_HOST" ] || [ -z "$PROXY_HOST" ] || [ -z "$LIGNE_PROXY_TOKEN$PRIM_API_KEY" ]; then
+              echo "::error::Comptes ou relais non configurés. Envoi interrompu."
+              exit 1
+            fi
+            for host in "$ACCOUNT_HOST" "$PROXY_HOST"; do
+              if ! curl -fs --max-time 15 --retry 2 -o /dev/null "https://$host/health"; then
+                echo "::error::Un service requis ne répond pas. Envoi interrompu."
+                exit 1
+              fi
+            done
+            echo "Comptes et relais disponibles."
+          fi
           if [ -n "$PROXY_HOST" ]; then
-            mode="relais $PROXY_HOST (partage en direct actif)"
+            mode="relais (partage en direct actif)"
             # Même jeton que celui donné au relais par le workflow « Relais PRIM ».
             token="${LIGNE_PROXY_TOKEN:-$(printf 'ligne-app:%s' "$PRIM_API_KEY" | shasum -a 256 | cut -c1-40)}"
             echo "::add-mask::$token"
@@ -331,10 +358,6 @@ jobs:
             prim_key="$PRIM_API_KEY"
           else
             mode="démo (aucune clé PRIM ni relais)"
-          fi
-          # Sans nom de domaine : le serveur Hetzner est joint par <ip-en-tirets>.sslip.io (comme le workflow Serveur).
-          if [ -z "$ACCOUNT_HOST" ] && [[ "$HETZNER_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            ACCOUNT_HOST="${HETZNER_HOST//./-}.sslip.io"
           fi
           # Outils de debug (journal du trajet, détail des capteurs) : dans la version TestFlight seulement.
           admin=""
@@ -371,7 +394,7 @@ jobs:
           echo "Version : $variante"
           echo "VARIANTE=$variante" >> "$GITHUB_ENV"
           if [ -n "$ACCOUNT_HOST" ]; then
-            echo "Comptes : serveur $ACCOUNT_HOST"
+            echo "Comptes configurés"
           else
             echo "Comptes : pas de variable LIGNE_ACCOUNT_HOST, le profil dira « bientôt disponible »"
           fi
@@ -386,7 +409,7 @@ jobs:
       # Archive non signée : la signature App Store (sans appareil enregistré) est faite à l'export.
       - name: Archiver
         run: |
-          xcodebuild archive \
+          xcodebuild archive -quiet \
             -project Ligne.xcodeproj \
             -scheme Ligne \
             -configuration Release \
@@ -406,6 +429,9 @@ jobs:
           if strings -a "$binary" | grep -q -e "Envoyer le journal du dernier trajet" -e "Forcer le mode d" -e "Ouvertures par utilisateur"; then outils=oui; else outils=non; fi
           # La clé du tableau de bord : jamais dans la version App Store (sa valeur n'est pas affichée).
           admin=$(/usr/libexec/PlistBuddy -c 'Print :LigneAdminToken' "$app/Info.plist" 2>/dev/null || true)
+          if [ "$APPSTORE" = true ]; then
+            python3 scripts/verifier_archive.py "$app" "${{ github.run_number }}"
+          fi
           if [ "$APPSTORE" = true ] && [ -n "$admin" ]; then
             echo "::error::La version App Store contient la clé du tableau de bord : elle n'est pas envoyée."
             exit 1
@@ -464,6 +490,7 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
 
       - name: Ajouter le testeur interne
+        if: env.APPSTORE != 'true'
         env:
           TESTER_EMAIL: ${{ vars.TESTER_EMAIL }}
         run: '"$VENV/bin/python" scripts/asc.py add-tester'

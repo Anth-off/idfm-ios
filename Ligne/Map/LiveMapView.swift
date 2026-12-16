@@ -33,13 +33,8 @@ struct LiveMapView: View {
         ZStack(alignment: .top) {
             // Jusqu'en bas de l'écran : la barre d'onglets flotte au-dessus de la carte (floutée), sans bande sombre.
             canvas
+                .overlay(alignment: .top) { MapStatusBarShade() }
                 .ignoresSafeArea(edges: [.top, .bottom])
-
-            // L'heure et la batterie restent lisibles sur la carte de jour, claire (comme dans le guidage).
-            LinearGradient(colors: [.black.opacity(0.45), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 36)
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
 
             header
         }
@@ -65,7 +60,9 @@ struct LiveMapView: View {
         }
         .onChange(of: scenePhase) { _, _ in
             store.setActive(active, showsUser: showsUser)
+            focusRequested()
         }
+        .onChange(of: showsUser) { _, allowed in store.setActive(active, showsUser: allowed) }
         .task(id: active) {
             guard active else { return }
             await store.run()
@@ -129,7 +126,7 @@ struct LiveMapView: View {
 
     /// Le véhicule demandé par la Live Activity : pris en charge une fois (la carte s'en occupe ensuite).
     private func focusRequested() {
-        guard onScreen, let id = model.mapFocus else { return }
+        guard active, let id = model.mapFocus else { return }
         model.mapFocus = nil
         store.focus(on: id)
     }

@@ -931,3 +931,12 @@
 "Naturelle · féminine (en ligne)" = "Natürlich · weiblich (online)";
 "Naturelle · masculine (en ligne)" = "Natürlich · männlich (online)";
 "Les consignes sont dites à voix haute : la ligne à prendre, le quai, la rame qui arrive, les arrêts avant la descente, les retards. La musique baisse le temps de l'annonce. Rien n'est dit pendant un appel. Voix naturelle : les annonces du trajet sont préparées en ligne au départ, pour marcher aussi sous terre ; seul leur texte part, sans votre position ni votre compte. Sans réseau, la voix de l'iPhone prend le relais." = "Die Anweisungen werden vorgelesen: die zu nehmende Linie, der Bahnsteig, der einfahrende Zug, die Halte bis zum Aussteigen, Verspätungen. Die Musik wird während der Ansage leiser. Während eines Anrufs wird nichts gesagt. Natürliche Stimme: Die Ansagen der Fahrt werden beim Losfahren online vorbereitet, damit sie auch unter der Erde funktionieren; gesendet wird nur ihr Text, ohne deinen Standort und ohne dein Konto. Ohne Netz übernimmt die Stimme des iPhones.";
+"Plus rapide" = "Schnellste";
+"Moins de marche" = "Weniger laufen";
+"Moins de changements" = "Weniger Umstiege";
+"Suivi des arrêts" = "Halteerkennung";
+"En RER et en train, le guidage peut mieux reconnaître un arrêt en bout de quai quand le GPS et les capteurs confirment que la rame est immobile." = "Bei RER und Bahn erkennt die App einen Halt am Bahnsteigende besser, wenn GPS und Sensoren bestätigen, dass der Zug steht.";
+"Itinéraires plus lisibles" = "Übersichtlichere Routen";
+"Les options de tri s’adaptent à la taille du texte. Si vous lancez plusieurs recherches, seuls les résultats de la dernière s’affichent." = "Die Sortieroptionen passen sich der Schriftgröße an. Bei mehreren Suchen siehst du nur die Ergebnisse der letzten Suche.";
+"Changement de trajet" = "Fahrtwechsel";
+"Quand vous remplacez un guidage, les anciennes annonces s’arrêtent et les alertes suivent le nouveau trajet." = "Beim Fahrtwechsel enden die alten Durchsagen und die Hinweise gelten für die neue Fahrt.";

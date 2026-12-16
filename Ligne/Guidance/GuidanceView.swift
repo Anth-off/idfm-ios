@@ -115,13 +115,8 @@ struct GuidanceView: View {
                         onUserGesture: { following = false },
                         onUserMove: { mapTouch.last = Date() }
                     )
+                    .overlay(alignment: .top) { MapStatusBarShade() }
                     .ignoresSafeArea()
-
-                    // L'heure et la batterie restent lisibles sur la carte de jour, claire.
-                    LinearGradient(colors: [.black.opacity(0.45), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 36)
-                        .ignoresSafeArea(edges: .top)
-                        .allowsHitTesting(false)
                 } else {
                     GuidanceMap(
                         journey: session.journey,
@@ -720,8 +715,9 @@ struct InstructionCard: View {
                         .foregroundStyle(Theme.muted)
                         .frame(width: 36, height: 36)
                         .background(Theme.divider, in: Circle())
+                        .frame(width: 44, height: 44, alignment: .topTrailing)
+                        .contentShape(Rectangle())
                 }
-                .frame(width: 44, height: 44, alignment: .topTrailing)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .accessibilityLabel(progress.phase == .arrived ? String(localized: "Terminer le guidage") : String(localized: "Réduire le guidage"))
                 .accessibilityHint(progress.phase == .arrived ? "" : String(localized: "Le trajet continue ; une barre en bas de l'écran permet d'y revenir"))

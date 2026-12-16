@@ -54,6 +54,9 @@ struct ProfileView: View {
             }
             .refreshable { await account.sync() }
             .task { if account.isSignedIn { await account.sync() } }
+            .onChange(of: account.isSignedIn) { _, connected in
+                if !connected { exportURL = nil }
+            }
             .confirmationDialog("Supprimer votre compte ?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Supprimer mon compte", role: .destructive) {
                     Task { await account.deleteAccount() }

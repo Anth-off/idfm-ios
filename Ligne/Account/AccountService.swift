@@ -52,6 +52,9 @@ final class AccountService {
     @ObservationIgnored private var ledger: SyncLedger
     @ObservationIgnored private var pendingNonce: String?
     @ObservationIgnored private var scheduled: Task<Void, Never>?
+    /// Les réponses d'une session fermée ne doivent plus modifier le compte de l'iPhone.
+    @ObservationIgnored private var sessionID = UUID()
+    @ObservationIgnored private var loadingAlerts = false
 
     private enum Keys {
         static let token = "session"
@@ -144,6 +147,9 @@ final class AccountService {
         )
         do {
             let response: AuthResponse = try await send("POST", "v1/auth/apple", body: body, authenticated: false)
+            sessionID = UUID()
+            isSyncing = false
+            loadingAlerts = false
             Keychain.save(response.token, account: Keys.token)
             UserDefaults.standard.set(credential.user, forKey: Keys.appleUser)
             // Un autre compte que le dernier : tout ce qui est sur l'iPhone lui est envoyé.
@@ -162,10 +168,13 @@ final class AccountService {
     }
 
     func signOut() async {
+        let session = sessionID
         if isSignedIn {
             await unregisterDevice()
+            guard session == sessionID else { return }
             _ = try? await sendRaw("POST", "v1/auth/logout")
         }
+        guard session == sessionID else { return }
         signOutLocally(message: String(localized: "Vous êtes déconnecté. Vos lieux et vos trajets restent sur cet iPhone."))
     }
 
@@ -186,23 +195,32 @@ final class AccountService {
 
     /// Toutes les données du compte, dans un fichier JSON à partager.
     func exportFile() async -> URL? {
+        let session = sessionID
         do {
             let data = try await sendRaw("GET", "v1/me/export")
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("mon-reseau-idf-donnees.json")
-            try data.write(to: url, options: .atomic)
+            guard sessionID == session, isSignedIn else { return nil }
+            let url = Self.exportURL
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
             return url
         } catch {
+            guard sessionID == session else { return nil }
             message = Self.describe(error)
             return nil
         }
     }
 
+    private static var exportURL: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("mon-reseau-idf-donnees.json")
+    }
+
     /// Au lancement : l'identifiant Apple a-t-il été retiré de l'app (Réglages › Identifiant Apple) ?
     func checkAppleCredential() {
         guard isSignedIn, let appleUser = UserDefaults.standard.string(forKey: Keys.appleUser) else { return }
+        let session = sessionID
         ASAuthorizationAppleIDProvider().getCredentialState(forUserID: appleUser) { state, _ in
             guard state == .revoked else { return }
             Task { @MainActor [weak self] in
+                guard self?.sessionID == session else { return }
                 self?.signOutLocally(message: String(localized: "Votre identifiant Apple n'est plus lié à l'app : reconnectez-vous."))
             }
         }
@@ -214,6 +232,11 @@ final class AccountService {
     }
 
     private func signOutLocally(message: String?) {
+        sessionID = UUID()
+        isSyncing = false
+        loadingAlerts = false
+        alerts = []
+        try? FileManager.default.removeItem(at: Self.exportURL)
         scheduled?.cancel()
         Keychain.delete(account: Keys.token)
         user = nil
@@ -253,8 +276,9 @@ final class AccountService {
     /// Envoie les modifications de l'iPhone et reçoit celles des autres appareils (la plus récente gagne).
     func sync() async {
         guard isSignedIn, !isSyncing, let bridge else { return }
+        let session = sessionID
         isSyncing = true
-        defer { isSyncing = false }
+        defer { if session == sessionID { isSyncing = false } }
         let now = SyncCoding.milliseconds()
         for (id, json) in bridge.settings() { ledger.observe(.setting, id, json: json, at: now) }
         var outgoing = ledger.pending.sorted().compactMap { key -> SyncItem? in
@@ -266,11 +290,13 @@ final class AccountService {
                 let chunk = Array(outgoing.prefix(500))
                 outgoing.removeFirst(chunk.count)
                 var page: SyncResponse = try await send("POST", "v1/sync", body: SyncRequest(since: ledger.cursor, items: chunk))
+                guard sessionID == session else { return }
                 ledger.sent(chunk)
                 receive(page.items, bridge: bridge)
                 ledger.cursor = page.cursor
                 while page.more {
                     page = try await send("GET", "v1/sync?since=\(ledger.cursor)")
+                    guard sessionID == session else { return }
                     receive(page.items, bridge: bridge)
                     ledger.cursor = page.cursor
                 }
@@ -278,13 +304,15 @@ final class AccountService {
             } while !outgoing.isEmpty
             lastSync = Date()
             UserDefaults.standard.set(lastSync, forKey: Keys.lastSync)
-            if let fresh: Habits = try? await send("GET", "v1/habits") {
+            if let fresh: Habits = try? await send("GET", "v1/habits"), sessionID == session {
                 habits = fresh
                 Self.store(fresh, Keys.habits)
             }
         } catch AccountError.unauthorized {
+            guard sessionID == session else { return }
             signOutLocally(message: String(localized: "Session expirée : reconnectez-vous pour retrouver votre profil."))
         } catch {
+            guard sessionID == session, !Task.isCancelled else { return }
             message = Self.describe(error)
         }
     }
@@ -355,15 +383,21 @@ final class AccountService {
     /// Relève les alertes du serveur ; celles qu'aucune notification n'a encore montrées le sont ici
     /// (secours quand les notifications Apple ne sont pas configurées sur le serveur).
     func relayAlerts() async {
-        guard isSignedIn, let data = try? await sendRaw("GET", "v1/alerts") else { return }
+        guard isSignedIn, !loadingAlerts else { return }
+        let session = sessionID
+        loadingAlerts = true
+        defer { if session == sessionID { loadingAlerts = false } }
+        guard let data = try? await sendRaw("GET", "v1/alerts"), sessionID == session else { return }
         struct Body: Decodable { let alerts: [ServerAlert] }
         guard let list = try? ServerCoding.decoder().decode(Body.self, from: data).alerts else { return }
         alerts = list
         let fresh = list.filter { !$0.delivered && Date().timeIntervalSince($0.createdAt) < 3 * 3600 }
         guard !fresh.isEmpty else { return }
         for alert in fresh {
+            guard sessionID == session else { return }
             await NotificationService.shared.notifyNow(id: "alerte-\(alert.id)", title: alert.title, body: alert.body, minimumInterval: 0)
         }
+        guard sessionID == session else { return }
         _ = try? await sendRaw("POST", "v1/alerts/seen", body: ["ids": fresh.map(\.id)])
     }
 

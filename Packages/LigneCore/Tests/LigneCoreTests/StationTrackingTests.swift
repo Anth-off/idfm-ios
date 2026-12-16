@@ -332,6 +332,41 @@ final class DockHoldTests: XCTestCase {
         XCTAssertTrue(GPSSpeed.isClearlyMoving(3.2, accuracy: 2.5))
         XCTAssertTrue(GPSSpeed.isClearlyMoving(2.0, accuracy: 0.5))
         XCTAssertFalse(GPSSpeed.isClearlyMoving(2.0, accuracy: 1.8))
+        XCTAssertFalse(GPSSpeed.isStill(4, accuracy: 6))
+        XCTAssertNotEqual(TripTracker.stopState(for: progress, now: station.arrival, position: station.coordinate,
+                                               speed: 4, speedAccuracy: 6), .docked(station))
+    }
+
+    func testLongPlatformRequiresConcordantEvidence() {
+        let now = t0 + 90
+        func match(_ mode: TransitMode = .rer, offset: Double = 155, speed: Double = 0.1,
+                   accuracy: Double = 8, stopped: TimeInterval = 10, age: TimeInterval = 0,
+                   drifting: Bool = false, ambiguous: Bool = false) -> Int? {
+            var trip = journey()
+            trip.legs[0].line?.mode = mode
+            if ambiguous { trip.legs[0].stops[2].coordinate = at(1100) }
+            let position = at(800 + offset)
+            let progress = TripTracker.progress(for: trip, at: now, userLocation: position, userAccuracy: accuracy)
+            let fixes = (0...6).map { i -> Stillness.Fix in
+                let drift = drifting ? Double(i - 6) * 8 : 0
+                let stamp = now.addingTimeInterval(-age - Double(6 - i))
+                return Stillness.Fix(coordinate: at(800 + offset + drift), accuracy: accuracy, at: stamp)
+            }
+            return TripTracker.longPlatformStop(in: progress, now: now, fixes: fixes, speed: speed, stoppedSince: now - stopped)
+        }
+        XCTAssertEqual(match(), 1)
+        XCTAssertEqual(match(.train, offset: -150), 1)
+        XCTAssertNil(match(.bus))
+        XCTAssertNil(match(.metro))
+        XCTAssertNil(match(offset: 190))
+        XCTAssertNil(match(speed: 1.2))
+        XCTAssertNil(match(accuracy: 40))
+        XCTAssertNil(match(stopped: 2))
+        XCTAssertNil(match(age: 5))
+        XCTAssertNil(match(drifting: true))
+        XCTAssertNil(match(ambiguous: true))
+        XCTAssertNil(match(offset: -650))
+        XCTAssertNil(match(offset: 650))
     }
 
     func testDockedStaysUntilTheTrainLeaves() {

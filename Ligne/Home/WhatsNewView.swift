@@ -10,7 +10,7 @@ struct WhatsNewView: View {
     private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     /// La version que décrivent ces nouveautés : à mettre à jour à chaque version qui en a.
-    static let version = "1.3"
+    static let version = "1.3.2"
     /// La dernière version dont les nouveautés ont été vues (ou passées avec la présentation).
     static let seenKey = "whatsNew.seenVersion"
 
@@ -25,31 +25,17 @@ struct WhatsNewView: View {
         let color: Color
         let title: String
         let text: String
-        /// La mascotte à la place de l'icône.
-        var mascot = false
     }
 
-    /// Ce qui change depuis la version 1.2. Le suivi d'un véhicule sur l'écran verrouillé n'y est pas : il attend la
-    /// clé des notifications Apple du serveur (son bouton reste caché d'ici là).
     private var features: [Feature] {
-        var list: [Feature] = []
-        // Le relief et la météo viennent avec la carte Mapbox (sans clé Mapbox, la carte reste celle d'Apple Plans).
-        if MapboxConfig.isAvailable {
-            list.append(Feature(icon: "building.2", color: Color(hex: "E3E33A"), title: String(localized: "La carte en relief"),
-                                text: String(localized: "Immeubles, arbres, lumière du jour ou de la nuit et météo du moment, en 3D. Les métros, RER, trams et bus y roulent exactement sur leurs rails ou leur route, et marquent l'arrêt à chaque station.")))
-        }
-        list += [
-            Feature(icon: "tram", color: Theme.live, title: String(localized: "La fiche du véhicule"),
-                    text: String(localized: "Touchez un véhicule sur la carte : d'où il vient, où il va, son retard et ses prochains arrêts, avec une barre qui avance avec lui. La carte le suit.")),
-            Feature(icon: "view.3d", color: Theme.position, title: String(localized: "Votre trajet en relief"),
-                    text: String(localized: "À bord, la carte se penche derrière votre rame et tourne avec elle. À l'approche de votre arrêt, elle passe en vue du dessus pour vous montrer où descendre.")),
-            Feature(icon: "arrow.uturn.backward", color: Theme.warning, title: String(localized: "Toujours « Annuler »"),
-                    text: String(localized: "Trajet supprimé, favori retiré, guidage arrêté : un message le confirme, avec de quoi revenir en arrière. Et des vibrations dosées, plus fortes juste avant votre arrêt.")),
-            Feature(icon: "", color: Theme.position, title: String(localized: "Jamais dans le doute"),
-                    text: String(localized: "Sans réseau, l'app vous le dit et tout repart seul à son retour. Aucun itinéraire ? Elle explique pourquoi et propose une solution. Et une petite mascotte vous tient compagnie quand il n'y a rien à afficher."),
-                    mascot: true),
+        [
+            Feature(icon: "tram", color: Theme.live, title: String(localized: "Suivi des arrêts"),
+                    text: String(localized: "En RER et en train, le guidage peut mieux reconnaître un arrêt en bout de quai quand le GPS et les capteurs confirment que la rame est immobile.")),
+            Feature(icon: "arrow.up.arrow.down", color: Theme.position, title: String(localized: "Itinéraires plus lisibles"),
+                    text: String(localized: "Les options de tri s’adaptent à la taille du texte. Si vous lancez plusieurs recherches, seuls les résultats de la dernière s’affichent.")),
+            Feature(icon: "bell", color: Theme.warning, title: String(localized: "Changement de trajet"),
+                    text: String(localized: "Quand vous remplacez un guidage, les anciennes annonces s’arrêtent et les alertes suivent le nouveau trajet.")),
         ]
-        return list
     }
 
     var body: some View {
@@ -104,16 +90,10 @@ struct WhatsNewView: View {
 
     private func row(_ feature: Feature) -> some View {
         HStack(alignment: .top, spacing: 18) {
-            Group {
-                if feature.mascot {
-                    Mascot(mood: .waving, size: 46)
-                } else {
-                    Image(systemName: feature.icon)
-                        .font(.system(size: 26, weight: .regular))
-                        .foregroundStyle(feature.color)
-                }
-            }
-            .frame(width: 46)
+            Image(systemName: feature.icon)
+                .font(.system(size: 26, weight: .regular))
+                .foregroundStyle(feature.color)
+                .frame(width: 46)
             VStack(alignment: .leading, spacing: 3) {
                 Text(feature.title)
                     .font(.system(size: 16, weight: .bold))

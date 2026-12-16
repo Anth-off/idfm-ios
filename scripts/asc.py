@@ -385,7 +385,7 @@ def app_info(client, env):
                     "data": {"type": "appInfoLocalizations", "id": localization["id"], "attributes": changes}
                 })
                 lines.append(f"- {locale} : " + ", ".join(
-                    f"nom « {name} »" if key == "name" else f"confidentialité {privacy}" for key in changes))
+                    f"nom « {name} »" if key == "name" else "politique de confidentialité mise à jour" for key in changes))
             except ApiError as error:
                 if "name" in changes and error.status == 409:
                     print(f"::warning::Le nom « {name} » est refusé par Apple (sans doute déjà pris par une autre app). "
@@ -395,7 +395,7 @@ def app_info(client, env):
                         client.call("PATCH", f"/appInfoLocalizations/{localization['id']}", {
                             "data": {"type": "appInfoLocalizations", "id": localization["id"], "attributes": changes}
                         })
-                        lines.append(f"- {locale} : confidentialité {privacy} (nom refusé)")
+                        lines.append(f"- {locale} : politique de confidentialité mise à jour (nom refusé)")
                     else:
                         lines.append(f"- {locale} : nom refusé")
                 else:

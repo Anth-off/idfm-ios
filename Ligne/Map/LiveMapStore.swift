@@ -148,6 +148,7 @@ final class LiveMapStore {
         }
     }
     @ObservationIgnored private var pendingFocus: (id: String, position: Coordinate?)?
+    @ObservationIgnored private var focusTask: Task<Void, Never>?
     /// Le véhicule dont la fiche est ouverte : chaque réponse du serveur le contient, même hors de la zone. Sinon, une
     /// prévision qui le déplaçait hors de la petite zone suivie le laissait figé à l'écran sur son ancienne trajectoire,
     /// loin de ce que dit sa fiche, et la carte qui le suivait restait sur place (« Aucun véhicule… » affiché).
@@ -180,7 +181,11 @@ final class LiveMapStore {
         isActive = active
         map?.setActive(active)
         map?.setShowsUser(active && showsUser)
-        if !active { pending?.cancel() }
+        if !active {
+            pending?.cancel()
+            focusTask?.cancel()
+            pendingFocus = nil
+        }
     }
 
     func toggle(_ filter: LiveMapFilter) {
@@ -253,9 +258,11 @@ final class LiveMapStore {
     /// et ouvre sa fiche.
     func focus(on id: String) {
         guard let client else { return }
-        Task { [weak self] in
+        focusTask?.cancel()
+        pendingFocus = nil
+        focusTask = Task { [weak self] in
             let detail = try? await client.detail(id: id)
-            guard let self else { return }
+            guard let self, self.isActive, !Task.isCancelled else { return }
             if let map = self.map {
                 map.focus(on: id, near: detail?.pos)
             } else {

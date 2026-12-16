@@ -37,13 +37,13 @@ final class LiveActivityController {
         }
     }
 
-    func start(destination: String, state: TripActivityAttributes.ContentState, staleDate: Date?) {
+    func start(resumed: Bool, destination: String, state: TripActivityAttributes.ContentState, staleDate: Date?) {
         endingByApp = false
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         // Trajet repris (app relancée, parfois en arrière-plan où iOS interdit d'en créer une) :
         // on reprend la Live Activity déjà affichée au lieu de la fermer.
         let existing = Activity<TripActivityAttributes>.activities
-        if let current = existing.first(where: { $0.attributes.destinationName == destination && $0.activityState == .active }) {
+        if resumed, let current = existing.first(where: { $0.attributes.destinationName == destination && $0.activityState == .active }) {
             activity = current
             for other in existing where other.id != current.id {
                 Task { await other.end(nil, dismissalPolicy: .immediate) }

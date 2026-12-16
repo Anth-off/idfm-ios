@@ -57,6 +57,22 @@ final class CapturesTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        if name == "2-journeys" {
+            let sorting = app.buttons["Moins de changements"]
+            XCTAssertTrue(sorting.waitForExistence(timeout: 10))
+            XCTAssertTrue(sorting.isHittable)
+            sorting.tap()
+            XCTAssertTrue(sorting.isSelected)
+            XCTAssertTrue(app.buttons["Démarrer le guidage"].isHittable)
+        } else if name == "4-ride" {
+            let minimize = app.buttons["Réduire le guidage"]
+            XCTAssertTrue(minimize.waitForExistence(timeout: 10))
+            minimize.tap()
+            let resume = app.buttons["guidance.resume"]
+            XCTAssertTrue(resume.waitForExistence(timeout: 10))
+            resume.tap()
+            XCTAssertTrue(minimize.waitForExistence(timeout: 10))
+        }
         app.terminate()
     }
 }

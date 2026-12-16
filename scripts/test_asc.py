@@ -31,6 +31,7 @@ class FakeClient:
 class PrepareTests(unittest.TestCase):
     def setUp(self):
         self.env_file = tempfile.NamedTemporaryFile("w+", delete=False)
+        self.env_file.close()
         os.environ["GITHUB_ENV"] = self.env_file.name
         os.environ.pop("GITHUB_STEP_SUMMARY", None)
 
@@ -197,6 +198,7 @@ class AppInfoTests(unittest.TestCase):
             ("PATCH", "/appInfoLocalizations/fr", {"data": {}}),
         ])
         lines = asc.app_info(client, self.env())
+        self.assertNotIn(self.env()["ACCOUNT_HOST"], " ".join(lines))
         patch = [c for c in client.calls if c[0] == "PATCH"]
         self.assertEqual(len(patch), 1, "la langue déjà à jour n'est pas touchée")
         self.assertEqual(patch[0][2]["data"]["attributes"], {
@@ -214,6 +216,7 @@ class AppInfoTests(unittest.TestCase):
             ("PATCH", "/appInfoLocalizations/fr", {"data": {}}),
         ])
         lines = asc.app_info(client, self.env())
+        self.assertNotIn(self.env()["ACCOUNT_HOST"], " ".join(lines))
         last = [c for c in client.calls if c[0] == "PATCH"][-1]
         self.assertEqual(last[2]["data"]["attributes"], {"privacyPolicyUrl": "https://1-2-3-4.sslip.io/confidentialite"})
         self.assertIn("nom refusé", lines[0])

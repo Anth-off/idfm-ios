@@ -39,8 +39,13 @@ final class AppModel {
         didSet {
             UserDefaults.standard.set(forceDemo, forKey: Keys.forceDemo)
             service = Self.makeService(config: config, forceDemo: forceDemo)
-            journeys = []
-            journeyLoad = .idle
+            serviceID = UUID()
+            resetSearch()
+            statuses = []
+            trafficLoad = .idle
+            trafficUpdated = nil
+            trafficFeed = nil
+            trafficFeedFetchedAt = nil
             Task { await refreshTraffic() }
         }
     }
@@ -69,6 +74,8 @@ final class AppModel {
     private(set) var journeyLoad: LoadState = .idle
     /// « Plus tard » en cours, et le départ de la dernière recherche (le même pour les solutions ajoutées).
     private(set) var isLoadingMore = false
+    @ObservationIgnored private var serviceID = UUID()
+    @ObservationIgnored private var searchID = UUID()
     @ObservationIgnored private var lastSearchOrigin: Place?
     /// Pourquoi la dernière recherche a échoué (pas de réseau, aucun itinéraire, service en panne…), pour proposer
     /// la bonne solution ; nil si elle a abouti ou si l'échec vient d'un réglage (destination, position).
@@ -211,7 +218,10 @@ final class AppModel {
     func releaseIfIdle() {
         if let guidance, guidance.progress.phase != .arrived { return }
         location.releaseAll()
-        if guidance == nil { Task { await LiveActivityController.endOrphans() } }
+        Task { [weak self] in
+            guard self?.guidance == nil else { return }
+            await LiveActivityController.endOrphans()
+        }
     }
 
     private func resumeActiveTrip() {
@@ -330,8 +340,20 @@ final class AppModel {
         destination = currentOrigin
     }
 
-    func searchJourneys() async {
+    /// Les réponses d'une recherche précédente (y compris « Plus tard ») ne peuvent plus modifier la liste.
+    private func resetSearch() {
+        searchID = UUID()
+        isLoadingMore = false
+        lastSearchOrigin = nil
+        selectedJourneyID = nil
+        journeys = []
+        journeyLoad = .idle
         journeyError = nil
+    }
+
+    func searchJourneys() async {
+        resetSearch()
+        let id = searchID
         guard let destination else {
             journeyLoad = .failed(String(localized: "Choisissez une destination."))
             return
@@ -343,6 +365,7 @@ final class AppModel {
             // Pas encore de position : on la demande et on l'attend quelques secondes.
             start = .currentLocation(here)
         }
+        guard id == searchID else { return }
         guard let from = start else {
             journeyLoad = .failed(location.isAuthorized
                 ? String(localized: "Position introuvable pour l'instant (sous terre ?). Choisissez un point de départ, par exemple votre station.")
@@ -357,12 +380,14 @@ final class AppModel {
             if Date().timeIntervalSince(trafficUpdated ?? .distantPast) > 600 { Task { await refreshTraffic() } }
             // Un lieu de Plans (commerce, centre commercial…) garde son nom jusqu'au guidage.
             let found = try await service.journeys(request).map { $0.naming(origin: from, destination: destination) }
+            guard id == searchID else { return }
             journeys = found
             lastSearchOrigin = from
             selectedJourneyID = sortedJourneys.first?.id
             journeyLoad = .loaded
             remember(destination)
         } catch {
+            guard id == searchID else { return }
             journeys = []
             journeyError = error as? TransitError ?? (error is URLError ? .network : nil)
             journeyLoad = .failed(error.localizedDescription)
@@ -382,11 +407,12 @@ final class AppModel {
             guard let latest = journeys.map(\.departure).max() else { return }
             date = latest.addingTimeInterval(60)
         }
+        let id = searchID
         isLoadingMore = true
-        defer { isLoadingMore = false }
+        defer { if id == searchID { isLoadingMore = false } }
         let request = JourneyRequest(from: from, to: destination, date: date, timeMode: timeMode, wheelchair: wheelchair,
                                      avoidLines: avoidedLines.compactMap(\.id), variety: true)
-        guard let found = try? await service.journeys(request) else { return }
+        guard let found = try? await service.journeys(request), id == searchID else { return }
         let named = found.map { $0.naming(origin: from, destination: destination) }
         journeys = JourneyVariety.merge([journeys, named], limit: 48)
     }
@@ -458,7 +484,8 @@ final class AppModel {
         guard !isDemo else { return }
         if !force, let fetched = trafficFeedFetchedAt, Date().timeIntervalSince(fetched) < 60 { return }
         trafficFeedFetchedAt = Date()
-        if let feed = await account.trafficFeed() { trafficFeed = feed }
+        let id = serviceID
+        if let feed = await account.trafficFeed(), id == serviceID { trafficFeed = feed }
     }
 
     /// Les lignes du voyageur : les plus prises lors de ses trajets des trois derniers mois.
@@ -475,12 +502,16 @@ final class AppModel {
 
     func refreshTraffic() async {
         if trafficLoad.isLoading { return }
+        let id = serviceID
         trafficLoad = .loading
         do {
-            statuses = try await service.lineStatuses()
+            let result = try await service.lineStatuses()
+            guard id == serviceID else { return }
+            statuses = result
             trafficUpdated = Date()
             trafficLoad = .loaded
         } catch {
+            guard id == serviceID else { return }
             trafficLoad = .failed(error.localizedDescription)
         }
         // L'info trafic de toutes les lignes passe avant l'état officiel (accueil, badge de l'onglet, plan B).

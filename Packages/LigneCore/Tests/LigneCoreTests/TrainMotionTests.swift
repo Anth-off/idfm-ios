@@ -71,6 +71,17 @@ struct RideSimulator {
 final class TrainMotionDetectorTests: XCTestCase {
     let start = Date(timeIntervalSince1970: 1_000_000)
 
+    func testBatchAfterSuspensionDoesNotReturnToAnOldPlatform() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let fixes: [(at: Date, accuracy: Double)] = [
+            (start + 30, 18), (start, 2), (start + 30, 9), (start + 31, -1)
+        ]
+        XCTAssertEqual(LocationBatch.latestIndex(in: fixes, after: nil), 2)
+        XCTAssertEqual(LocationBatch.latestIndex(in: fixes, after: start), 2)
+        XCTAssertNil(LocationBatch.latestIndex(in: fixes, after: start + 30))
+        XCTAssertNil(LocationBatch.latestIndex(in: [], after: nil))
+    }
+
     func testWorldFrameKeepsTheTrainPushHorizontal() {
         // iPhone à plat, tourné de 90° : la poussée sur son axe x part vers y dans le repère fixe.
         let w = MotionFrame.world((1, 0, 0), roll: 0, pitch: 0, yaw: .pi / 2)

@@ -42,6 +42,7 @@ struct JourneyListView: View {
                         Button {
                             Task {
                                 let message = await model.scheduleLeaveReminder(for: journey)
+                                guard model.selectedJourney?.id == journey.id else { return }
                                 withAnimation { reminder = message }
                             }
                         } label: {
@@ -71,6 +72,11 @@ struct JourneyListView: View {
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.journeyLoad)
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.sort)
+        .onChange(of: model.sort) { _, _ in
+            // Le bouton de guidage doit suivre le nouveau premier choix, même si l'ancien reste dans la liste.
+            model.selectedJourneyID = model.sortedJourneys.first?.id
+        }
+        .onChange(of: model.selectedJourneyID) { _, _ in reminder = nil }
         .sheet(item: $detail) { journey in
             JourneyDetailView(journey: journey)
                 .statistiques("detail_trajet")
@@ -92,7 +98,8 @@ struct JourneyListView: View {
                 Text("\(LigneFormat.shortName(model.resolvedOrigin?.name ?? String(localized: "Départ"))) → \(LigneFormat.shortName(model.destination?.name ?? ""))")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.text)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(subtitle)
                     .font(.system(size: 13))
                     .monospacedDigit()
@@ -298,12 +305,14 @@ struct SortPicker: View {
                 Button {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { selection = sort }
                 } label: {
-                    Text(sort.rawValue)
-                        .font(.system(size: 13, weight: .semibold))
+                    Text(LocalizedStringKey(sort.rawValue))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(selection == sort ? Theme.text : Theme.muted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 3)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                         .background {
                             if selection == sort {
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
