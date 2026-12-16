@@ -22,6 +22,15 @@ final class CapturesTests: XCTestCase {
         capture("8-statistiques", scene: "stats", wait: 5)
     }
 
+    /// Vérification indépendante de la fiche du magasin, sans compte, réseau du projet ni jeton de carte.
+    func testPetitsEcrans() {
+        let scenes = ["home", "journeys", "guidance", "ride", "approach", "traffic", "history", "stats"]
+        for (index, scene) in scenes.enumerated() {
+            shoot("\(index + 1)-\(scene)", arguments: ["-captures", scene,
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"], wait: 5)
+        }
+    }
+
     /// Un écran de la démo (`-captures`).
     private func capture(_ name: String, scene: String, wait seconds: TimeInterval) {
         shoot(name, arguments: ["-captures", scene], wait: seconds)
@@ -38,6 +47,7 @@ final class CapturesTests: XCTestCase {
         app.launchArguments = arguments + ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         app.launch()
         Thread.sleep(forTimeInterval: seconds)
+        XCTAssertEqual(app.state, .runningForeground)
         guard let name else {
             app.terminate()
             return

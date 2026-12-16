@@ -5,6 +5,9 @@
       Lit `xcrun simctl list runtimes available -j` et écrit « RUNTIME TYPE » : le dernier iOS
       et son plus grand iPhone (Pro Max, 6,9 pouces ; sinon Plus, 6,7 pouces).
 
+  captures.py compact < runtimes.json
+      Sélectionne un petit iPhone pour contrôler la lisibilité et les débordements.
+
   captures.py ranger EXPORT DOSSIER
       Range les captures exportées d'un résultat de test (`xcresulttool export attachments`) sous
       leur nom : le test les appelle « 1-accueil », « 2-itineraires »… ; xcresulttool les exporte
@@ -28,11 +31,17 @@ def version_key(text):
     return [int(part) if part.isdigit() else 0 for part in re.split(r"[.-]", text or "0")]
 
 
-def simulator(listing):
-    """(runtime, type d'appareil) : l'iOS le plus récent et le plus grand iPhone qu'il propose."""
+def simulator(listing, compact=False):
+    """L'iOS le plus récent avec un iPhone compatible pour la fiche ou pour le contrôle visuel."""
     runtimes = [r for r in listing.get("runtimes", [])
                 if r.get("isAvailable", True) and (r.get("platform") == "iOS" or r.get("name", "").startswith("iOS "))]
     for runtime in sorted(runtimes, key=lambda r: version_key(r.get("version")), reverse=True):
+        if compact:
+            for model in ("iPhone SE", "iPhone 13 mini", "iPhone 12 mini", "iPhone 16e", "iPhone 17e", "iPhone 16"):
+                for device in runtime.get("supportedDeviceTypes", []):
+                    if device.get("name", "").split(" (")[0] == model:
+                        return runtime["identifier"], device["identifier"]
+            continue
         for size in ("Pro Max", "Plus"):
             candidates = []
             for device in runtime.get("supportedDeviceTypes", []):
@@ -108,10 +117,10 @@ def gather(source, target, prefix):
 
 
 def main(argv):
-    if len(argv) == 2 and argv[1] == "simulateur":
-        found = simulator(json.load(sys.stdin))
+    if len(argv) == 2 and argv[1] in ("simulateur", "compact"):
+        found = simulator(json.load(sys.stdin), compact=argv[1] == "compact")
         if not found:
-            print("Aucun iPhone Pro Max ou Plus dans les simulateurs installés.", file=sys.stderr)
+            print("Aucun iPhone compatible dans les simulateurs installés.", file=sys.stderr)
             return 1
         print(*found)
         return 0

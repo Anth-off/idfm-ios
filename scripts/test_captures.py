@@ -18,6 +18,12 @@ def device(name):
 
 
 class SimulatorTests(unittest.TestCase):
+    def test_compact_iphone(self):
+        small = device("iPhone SE (3rd generation)")
+        listing = {"runtimes": [{"platform": "iOS", "identifier": "iOS",
+                                 "supportedDeviceTypes": [device("iPhone 17 Pro Max"), device("iPhone 16e"), small]}]}
+        self.assertEqual(captures.simulator(listing, compact=True), ("iOS", small["identifier"]))
+
     def test_latest_ios_and_largest_iphone(self):
         listing = {"runtimes": [
             {"platform": "iOS", "version": "18.6", "identifier": "iOS-18-6", "isAvailable": True,

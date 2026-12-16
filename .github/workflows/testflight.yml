@@ -175,7 +175,7 @@ jobs:
             -project Ligne.xcodeproj \
             -scheme Captures \
             -destination "id=$SIM_UDID" \
-            -only-testing:LigneUITests/CapturesTests \
+            -only-testing:LigneUITests/CapturesTests/testCaptures \
             -testLanguage fr \
             -testRegion FR \
             -resultBundlePath "$RUNNER_TEMP/Captures.xcresult"

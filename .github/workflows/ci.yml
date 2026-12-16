@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      visuel:
+        description: "Ajouter aux tests la vérification des écrans sur un petit iPhone, avec les données de démonstration"
+        type: boolean
+        default: false
       sonde:
         description: "Sonde PRIM seulement : compare Calculateur et Prochains passages sur de vraies gares (artefact)"
         type: boolean
@@ -168,6 +172,29 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Vérifier les écrans en démo sur un petit iPhone
+        if: inputs.visuel
+        run: |
+          simulator=$(xcrun simctl list runtimes available -j | python3 scripts/captures.py compact)
+          udid=$(xcrun simctl create "Interface" "${simulator#* }" "${simulator% *}")
+          xcrun simctl bootstatus "$udid" -b
+          xcodebuild test -quiet -project Ligne.xcodeproj -scheme Captures \
+            -destination "id=$udid" -parallel-testing-enabled NO \
+            -only-testing:LigneUITests/CapturesTests/testPetitsEcrans \
+            -testLanguage fr -testRegion FR -resultBundlePath "$RUNNER_TEMP/Interface.xcresult"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Interface.xcresult" --output-path "$RUNNER_TEMP/pieces"
+          python3 scripts/captures.py ranger "$RUNNER_TEMP/pieces" "$RUNNER_TEMP/interface"
+          test "$(find "$RUNNER_TEMP/interface" -name '*.png' | wc -l)" -eq 8
+
+      - name: Garder uniquement les captures de démonstration
+        if: inputs.visuel
+        uses: actions/upload-artifact@v4
+        with:
+          name: interface
+          path: ${{ runner.temp }}/interface/*.png
+          if-no-files-found: error
+          retention-days: 2
+
   # Lancement manuel avec « carte » : la carte en relief (Mapbox) photographiée au simulateur sur les vraies données du
   # serveur de l'app — Châtelet de jour et de nuit, pluie, neige, brume, fiche d'un véhicule, vue d'ensemble, carte à plat.
   # Les photos sont gardées en artefact ; rien n'est déployé.
@@ -208,7 +235,6 @@ jobs:
             echo "LIGNE_ACCOUNT_HOST = $ACCOUNT_HOST"
             echo "LIGNE_MAPBOX_TOKEN = $MAPBOX_ACCESS_TOKEN"
           } > Config/Secrets.xcconfig
-          echo "Serveur de l'app : $ACCOUNT_HOST"
 
       - name: Générer le projet Xcode
         run: |
