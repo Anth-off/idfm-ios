@@ -131,7 +131,10 @@ struct SettingsView: View {
                     }
                 }
                 if !model.networkPass.unlocked {
-                    Button { showFunPass = true } label: {
+                    Button {
+                        model.networkPass.page = .style
+                        showFunPass = true
+                    } label: {
                         Label("Français fun · Pass Réseau", systemImage: "lock.fill")
                     }
                     .fullScreenCover(isPresented: $showFunPass) { PassView() }

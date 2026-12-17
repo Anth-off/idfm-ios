@@ -126,7 +126,10 @@ struct PassEntry: View {
 
     var body: some View {
         let active = model.networkPass.unlocked
-        Button { presented = true } label: {
+        Button {
+            model.networkPass.page = .report
+            presented = true
+        } label: {
             HStack(spacing: 12) {
                 Image(systemName: "ticket.fill")
                     .rotationEffect(.degrees(-18))

@@ -3,7 +3,6 @@ import StoreKit
 import SwiftUI
 
 struct PassView: View {
-    private enum Page: String { case report, style, access }
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -11,7 +10,6 @@ struct PassView: View {
     @AppStorage(PassColor.key) private var color = PassColor.blue
     @State private var choice = NetworkPlan.annual
     @State private var managing = false
-    @State private var page = Page.report
 
     private var store: PassStore { model.networkPass }
     private var offer: PassStore.Offer? { store.offers.first { $0.id == choice } ?? store.offers.first }
@@ -40,8 +38,8 @@ struct PassView: View {
                 .frame(maxWidth: 520).padding(.horizontal, 18)
                 .padding(.bottom, 24).frame(maxWidth: .infinity)
             }
-            .onChange(of: store.unlocked) { _, _ in
-                page = .report
+            .onChange(of: store.unlocked) { _, unlocked in
+                if !unlocked { store.page = .report }
                 reader.scrollTo("ticket", anchor: .top)
             }
         }
@@ -134,7 +132,7 @@ struct PassView: View {
             tab(.access, "Accès", icon: store.access.isOwner ? "gift.fill" : "person.fill")
         }
         .padding(4).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
-        switch page {
+        switch store.page {
         case .report: PassReportView()
         case .style: PassStyleView()
         case .access:
@@ -149,19 +147,19 @@ struct PassView: View {
         }
     }
 
-    private func tab(_ item: Page, _ label: LocalizedStringKey, icon: String) -> some View {
-        Button { page = item } label: {
+    private func tab(_ item: PassStore.Page, _ label: LocalizedStringKey, icon: String) -> some View {
+        Button { store.page = item } label: {
             VStack(spacing: 4) {
                 Image(systemName: icon)
                 Text(label)
             }
             .font(.footnote.bold()).padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(page == item ? color.ink : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .background(store.page == item ? color.ink : .clear, in: RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(page == item ? .isSelected : [])
+        .accessibilityAddTraits(store.page == item ? .isSelected : [])
         .accessibilityIdentifier("networkpass.page." + item.rawValue)
     }
 

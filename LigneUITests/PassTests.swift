@@ -51,11 +51,10 @@ final class PassTests: XCTestCase {
         mint.tap()
         // SwiftUI réévalue le contenu au changement de teinte. Vérifier la sélection sur la page ouverte.
         let current = app.buttons["networkpass.color.mint"].firstMatch
-        let present = current.waitForExistence(timeout: 4)
-        photo("13-style")
-        if !present && style.exists { style.tap() }
         XCTAssertTrue(current.waitForExistence(timeout: 6), "PASS_PALETTE")
         XCTAssertTrue(current.isSelected, "PASS_COULEUR")
+        photo("13-style")
+        XCTAssertTrue(style.isSelected, "PASS_STYLE_APRES_COULEUR")
         app.buttons["pass.preview.end"].tap()
         // Selon la version de Xcode, le processus d’interface et celui de l’app n’ont pas le même
         // catalogue. Le test hébergé dans Ligne vérifie dans tous les cas l'achat et les droits.

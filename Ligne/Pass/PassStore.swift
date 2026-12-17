@@ -7,6 +7,11 @@ import StoreKit
 @MainActor
 @Observable
 final class PassStore {
+    enum Page: String { case report, style, access }
+
+    // Changer la teinte de l'app peut recréer la vue présentée. Garder la page jusqu'à la prochaine ouverture.
+    var page = Page.report
+
     struct Offer: Identifiable {
         let id: NetworkPlan
         let product: Product
