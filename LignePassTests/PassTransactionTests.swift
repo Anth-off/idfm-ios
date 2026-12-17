@@ -37,7 +37,12 @@ final class PassTransactionTests: XCTestCase {
     @MainActor
     func testCycleDuPass() async throws {
         let url = try XCTUnwrap(Bundle(for: PassTransactionTests.self).url(forResource: "PassReseau", withExtension: "storekit"))
-        let session = try SKTestSession(contentsOf: url)
+        let session: SKTestSession
+        if Bundle.main.url(forResource: "PassReseau", withExtension: "storekit") != nil {
+            session = try SKTestSession(configurationFileNamed: "PassReseau")
+        } else {
+            session = try SKTestSession(contentsOf: url)
+        }
         session.resetToDefaultState()
         session.clearTransactions()
         session.disableDialogs = true
@@ -60,7 +65,15 @@ final class PassTransactionTests: XCTestCase {
             do {
                 let raw = try await Product.products(for: identifiers)
                 if raw.isEmpty {
-                    XCTFail("PASS_CATALOGUE_VIDE")
+                    // Faire la distinction entre un catalogue absent du simulateur et un produit filtré.
+                    do {
+                        _ = try await session.buyProduct(identifier: bundle + ".pass.monthly", options: [])
+                        await store.refresh()
+                        XCTFail(store.activePlan == .monthly ? "PASS_CATALOGUE_SEUL" : "PASS_HORS_APP")
+                    } catch {
+                        let problem = error as NSError
+                        XCTFail("PASS_CATALOGUE_VIDE \(problem.domain) Code=\(problem.code)")
+                    }
                 } else if raw.count != 2 {
                     XCTFail("PASS_CATALOGUE_PARTIEL")
                 } else if raw.contains(where: { $0.subscription == nil }) {

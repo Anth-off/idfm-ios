@@ -166,7 +166,15 @@ jobs:
         run: brew install xcodegen
 
       - name: Générer le projet Xcode
-        run: xcodegen generate
+        env:
+          VISUEL: ${{ inputs.visuel }}
+          PASS_MODE: ${{ inputs.pass_reseau }}
+        run: |
+          # Le catalogue du processus hôte reste réservé au simulateur de cette CI.
+          if [[ "$VISUEL" == true || "$PASS_MODE" == simulateur ]]; then
+            cp Config/PassReseau.storekit Ligne/PassReseau.storekit
+          fi
+          xcodegen generate
 
       # La version App Store (Release, sans les outils de debug) ; le test des captures, juste après, compile en
       # Debug la version avec les outils : les deux variantes sont vérifiées.
@@ -197,7 +205,18 @@ jobs:
         env:
           PASS_MODE: ${{ inputs.pass_reseau }}
         run: |
-          simulator=$(xcrun simctl list runtimes available -j | python3 scripts/captures.py compact)
+          # Certaines versions du simulateur ne synchronisent pas le catalogue de test en ligne de commande.
+          simulator=$(xcrun simctl list runtimes available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          for version in ("26.1", "26.2", "26.0"):
+              matches = [r for r in data["runtimes"] if r.get("name", "").startswith("iOS " + version)]
+              if matches:
+                  data["runtimes"] = matches
+                  break
+          json.dump(data, sys.stdout)
+          ' | python3 scripts/captures.py compact)
+          echo "Simulateur de test : $simulator"
           udid=$(xcrun simctl create "Interface" "${simulator#* }" "${simulator% *}")
           xcrun simctl bootstatus "$udid" -b
           tests=()
@@ -230,8 +249,8 @@ jobs:
         run: |
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Interface.xcresult" --output-path "$RUNNER_TEMP/pieces"
           python3 scripts/captures.py ranger "$RUNNER_TEMP/pieces" "$RUNNER_TEMP/interface"
-          expected=12
-          if [[ "$PASS_MODE" == simulateur ]]; then expected=4; fi
+          expected=13
+          if [[ "$PASS_MODE" == simulateur ]]; then expected=5; fi
           test "$(find "$RUNNER_TEMP/interface" -name '*.png' | wc -l)" -eq "$expected"
 
       - name: Garder uniquement les captures de démonstration

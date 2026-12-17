@@ -38,10 +38,14 @@ final class PassTests: XCTestCase {
         let style = app.buttons["networkpass.page.style"]
         XCTAssertTrue(style.waitForExistence(timeout: 10), "PASS_STYLE")
         style.tap()
-        let mint = app.buttons["networkpass.color.mint"]
+        let mint = app.buttons["networkpass.color.mint"].firstMatch
         XCTAssertTrue(mint.waitForExistence(timeout: 10), "PASS_MENTHE")
+        photo("13-style")
         mint.tap()
-        XCTAssertTrue(mint.isSelected, "PASS_COULEUR")
+        // SwiftUI recrée le contenu au changement de thème. Ne pas conserver le bouton précédent.
+        let selected = app.buttons.matching(NSPredicate(format: "identifier == %@ AND selected == true",
+                                                         "networkpass.color.mint")).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: 10), "PASS_COULEUR")
         XCTAssertFalse(app.buttons["networkpass.owner"].exists)
         let scroll = app.scrollViews.firstMatch
         scroll.swipeUp()
