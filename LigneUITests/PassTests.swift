@@ -32,22 +32,27 @@ final class PassTests: XCTestCase {
         let loaded = annual.waitForExistence(timeout: 20)
         photo("9-pass")
         preview.tap()
+        let report = app.staticTexts["networkpass.report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 12), "PASS_BILAN")
+        photo("10-bilan")
         let style = app.buttons["networkpass.page.style"]
-        XCTAssertTrue(style.waitForExistence(timeout: 10))
+        XCTAssertTrue(style.waitForExistence(timeout: 10), "PASS_STYLE")
         style.tap()
         let mint = app.buttons["networkpass.color.mint"]
-        XCTAssertTrue(mint.waitForExistence(timeout: 10))
+        XCTAssertTrue(mint.waitForExistence(timeout: 10), "PASS_MENTHE")
         mint.tap()
-        XCTAssertTrue(mint.isSelected)
+        XCTAssertTrue(mint.isSelected, "PASS_COULEUR")
         XCTAssertFalse(app.buttons["networkpass.owner"].exists)
-        app.swipeUp()
-        XCTAssertTrue(app.buttons["networkpass.icon.PassMetroPink"].waitForExistence(timeout: 8))
+        let scroll = app.scrollViews.firstMatch
+        scroll.swipeUp()
+        XCTAssertTrue(app.buttons["networkpass.icon.PassMetroPink"].waitForExistence(timeout: 8), "PASS_GALERIE")
         photo("12-icones")
-        app.swipeDown()
-        app.buttons["networkpass.page.report"].tap()
-        XCTAssertTrue(app.staticTexts["networkpass.report"].waitForExistence(timeout: 8))
-        photo("10-bilan")
-        app.swipeUp()
+        scroll.swipeDown()
+        let back = app.buttons["networkpass.page.report"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "PASS_RETOUR")
+        back.tap()
+        XCTAssertTrue(report.waitForExistence(timeout: 8), "PASS_RETOUR_BILAN")
+        scroll.swipeUp()
         photo("11-comparaison")
         app.buttons["pass.preview.end"].tap()
         // Selon la version de Xcode, le processus d’interface et celui de l’app n’ont pas le même

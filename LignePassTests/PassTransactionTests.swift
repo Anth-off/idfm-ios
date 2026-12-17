@@ -47,11 +47,31 @@ final class PassTransactionTests: XCTestCase {
         let store = PassStore()
         await store.refresh()
         XCTAssertFalse(store.unlocked, "PASS_INITIAL")
+        let identifiers = Set(["com.anthoff.ligne.pass.monthly", "com.anthoff.ligne.pass.annual"])
+        let bundle = try XCTUnwrap(Bundle.main.bundleIdentifier, "PASS_BUNDLE_ABSENT")
+        XCTAssertEqual(identifiers, Set([bundle + ".pass.monthly", bundle + ".pass.annual"]), "PASS_BUNDLE")
         // Le service StoreKit du simulateur se lance en parallèle avec le premier processus de test.
         for _ in 0..<8 {
             await store.loadOffers()
             if store.offers.count == 2 { break }
             try await Task.sleep(for: .milliseconds(500))
+        }
+        if store.offers.count != 2 {
+            do {
+                let raw = try await Product.products(for: identifiers)
+                if raw.isEmpty {
+                    XCTFail("PASS_CATALOGUE_VIDE")
+                } else if raw.count != 2 {
+                    XCTFail("PASS_CATALOGUE_PARTIEL")
+                } else if raw.contains(where: { $0.subscription == nil }) {
+                    XCTFail("PASS_TYPE_PRODUIT")
+                } else {
+                    XCTFail("PASS_PERIODE_PRODUIT")
+                }
+            } catch {
+                XCTFail("PASS_ERREUR_STOREKIT \((error as NSError).code)")
+            }
+            return
         }
         let monthly = try XCTUnwrap(store.offers.first { $0.id == .monthly }, "PASS_MENSUEL_ABSENT")
         let annual = try XCTUnwrap(store.offers.first { $0.id == .annual }, "PASS_ANNUEL_ABSENT")

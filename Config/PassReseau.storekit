@@ -10,11 +10,15 @@
   },
   "subscriptionGroups": [
     {
-      "id": "1000000",
+      "id": "AAA20001",
       "localizations": [
         {
           "displayName": "Pass Réseau",
           "locale": "fr_FR"
+        },
+        {
+          "displayName": "Pass Réseau",
+          "locale": "en_US"
         }
       ],
       "name": "Pass Réseau",
@@ -25,9 +29,9 @@
           "displayPrice": "2.99",
           "familyShareable": false,
           "groupNumber": 1,
-          "internalID": "100000001",
+          "internalID": "AAA30001",
           "introductoryOffer": {
-            "internalID": "200000001",
+            "internalID": "AAA40001",
             "numberOfPeriods": 1,
             "paymentMode": "free",
             "subscriptionPeriod": "P1W"
@@ -37,12 +41,17 @@
               "description": "Bilans détaillés, comparaisons et couleurs au choix.",
               "displayName": "Pass Réseau Mensuel",
               "locale": "fr_FR"
+            },
+            {
+              "description": "Detailed trip reports, comparisons and customization.",
+              "displayName": "Pass Réseau Monthly",
+              "locale": "en_US"
             }
           ],
           "productID": "com.anthoff.ligne.pass.monthly",
           "recurringSubscriptionPeriod": "P1M",
           "referenceName": "Pass Réseau Mensuel",
-          "subscriptionGroupID": "1000000",
+          "subscriptionGroupID": "AAA20001",
           "type": "RecurringSubscription",
           "winbackOffers": []
         },
@@ -52,9 +61,9 @@
           "displayPrice": "19.99",
           "familyShareable": false,
           "groupNumber": 1,
-          "internalID": "100000002",
+          "internalID": "AAA30002",
           "introductoryOffer": {
-            "internalID": "200000002",
+            "internalID": "AAA40002",
             "numberOfPeriods": 1,
             "paymentMode": "free",
             "subscriptionPeriod": "P1W"
@@ -64,12 +73,17 @@
               "description": "Bilans détaillés, comparaisons et couleurs au choix.",
               "displayName": "Pass Réseau Annuel",
               "locale": "fr_FR"
+            },
+            {
+              "description": "Detailed trip reports, comparisons and customization.",
+              "displayName": "Pass Réseau Annual",
+              "locale": "en_US"
             }
           ],
           "productID": "com.anthoff.ligne.pass.annual",
           "recurringSubscriptionPeriod": "P1Y",
           "referenceName": "Pass Réseau Annuel",
-          "subscriptionGroupID": "1000000",
+          "subscriptionGroupID": "AAA20001",
           "type": "RecurringSubscription",
           "winbackOffers": []
         }
@@ -77,7 +91,11 @@
     }
   ],
   "version": {
-    "major": 3,
+    "major": 4,
     "minor": 0
+  },
+  "appPolicies": {
+    "eula": "",
+    "policies": []
   }
 }
