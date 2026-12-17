@@ -37,7 +37,7 @@ on:
       pass_reseau:
         description: "Pass Réseau uniquement. serveur_proprietaire déploie l’API et vérifie le compte unique des enregistrements"
         type: choice
-        options: [aucun, lecture, brouillons, simulateur, captures_pass, serveur_proprietaire]
+        options: [aucun, lecture, brouillons, metadonnees, simulateur, captures_pass, serveur_proprietaire]
         default: aucun
       commentaires:
         description: "Commentaires TestFlight seulement (texte, captures, plantages), chiffrés avec la clé publique ci-dessous"
@@ -541,7 +541,7 @@ jobs:
   # seule, rien de personnel dans le journal.
   etat:
     name: App Store Connect
-    if: ${{ inputs.etat || inputs.pass_reseau == 'lecture' || inputs.pass_reseau == 'brouillons' }}
+    if: ${{ inputs.etat || inputs.pass_reseau == 'lecture' || inputs.pass_reseau == 'brouillons' || inputs.pass_reseau == 'metadonnees' }}
     runs-on: ubuntu-latest
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -570,6 +570,9 @@ jobs:
           elif [ "$PASS_RESEAU" = brouillons ]; then
             "$VENV/bin/python" scripts/test_pass_reseau.py
             "$VENV/bin/python" scripts/pass_reseau.py --creer
+          elif [ "$PASS_RESEAU" = metadonnees ]; then
+            "$VENV/bin/python" scripts/test_pass_reseau.py
+            "$VENV/bin/python" scripts/pass_reseau.py --metadonnees
           else
             "$VENV/bin/python" scripts/pass_reseau.py
           fi

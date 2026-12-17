@@ -1,12 +1,13 @@
 """Vérification des brouillons Apple, sans compte ni accès réseau."""
 
+import hashlib
 import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from pass_reseau import PLANS, TRIAL, prepare, ref
+from pass_reseau import PLANS, SCREENSHOTS, TRIAL, complete_metadata, prepare, read_photo, ref, review
 
 
 class Apple:
@@ -17,17 +18,30 @@ class Apple:
     def call(self, method, path, body=None):
         path = urlsplit(path).path
         if method == "GET":
-            if path.endswith("/subscriptionAvailability"):
+            if path.endswith(("/subscriptionAvailability", "/appStoreReviewScreenshot")):
                 return {"data": self.rows.get(path)}
             if path.endswith("/pricePoints"):
                 return {"data": [{"id": price, "attributes": {"customerPrice": price},
                                   "relationships": {"territory": ref("territories", "FRA")}} for *_, price in PLANS]}
             return {"data": self.rows.get(path, [])}
-        assert method == "POST"
         item = body["data"]
-        rel = item["relationships"]
         self.writes.append(item)
+        if method == "PATCH":
+            dest = self.rows[path]
+            dest["attributes"].update(item["attributes"])
+            if item["type"] == SCREENSHOTS:
+                dest["attributes"]["assetDeliveryState"] = {"state": "COMPLETE"}
+                parent = dest["relationships"]["subscription"]["data"]["id"]
+                self.rows["/subscriptions/" + parent]["attributes"]["state"] = "READY_TO_SUBMIT"
+            return {"data": dest}
+        assert method == "POST"
+        rel = item["relationships"]
         item["id"] = str(len(self.writes))
+        self.rows[path + "/" + item["id"]] = item
+        if path == "/" + SCREENSHOTS:
+            item["attributes"]["uploadOperations"] = [{"url": "https://example.invalid", "method": "PUT"}]
+            self.rows["/subscriptions/" + rel["subscription"]["data"]["id"] + "/appStoreReviewScreenshot"] = item
+            return {"data": item}
         if path == "/subscriptionAvailabilities":
             self.rows["/subscriptions/" + rel["subscription"]["data"]["id"] + "/subscriptionAvailability"] = item
             self.rows["/subscriptionAvailabilities/" + item["id"] + "/availableTerritories"] = rel["availableTerritories"]["data"]
@@ -103,6 +117,92 @@ class DraftTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prepare(apple, "test", write=True)
             self.assertEqual(len(apple.writes), 12)
+
+    def drafts(self):
+        _, plans = prepare(self.apple, "test", write=True)
+        self.apple.writes.clear()
+        return ["/subscriptions/" + plan["id"] for plan in plans.values()]
+
+    @patch("pass_reseau.time.sleep")
+    @patch("pass_reseau.upload")
+    @patch("pass_reseau.read_photo", side_effect=lambda title: title.encode())
+    def test_metadata_only_and_repeatable(self, read, upload, sleep):
+        monthly, annual = self.drafts()
+        self.assertEqual(review(self.apple, "test"), (False, []))
+        self.assertFalse(self.apple.writes)
+        self.apple.rows[monthly]["attributes"]["reviewNote"] = "Note conservée"
+        french = self.apple.rows[annual + "/subscriptionLocalizations"][0]["attributes"]
+        french["name"] = "Nom conservé"
+        del french["description"]
+        complete_metadata(self.apple, "test")
+        self.assertEqual([x["type"] for x in self.apple.writes],
+                         [SCREENSHOTS, SCREENSHOTS, "subscriptionLocalizations", "subscriptions", SCREENSHOTS, SCREENSHOTS])
+        self.assertEqual(self.apple.rows[monthly]["attributes"]["reviewNote"], "Note conservée")
+        self.assertIn("Annuel", self.apple.rows[annual]["attributes"]["reviewNote"])
+        self.assertEqual(french["name"], "Nom conservé")
+        self.assertTrue(french["description"])
+        self.assertEqual([c.args[1] for c in upload.call_args_list], [b"Mensuel", b"Annuel"])
+        for path, title in ((monthly, b"Mensuel"), (annual, b"Annuel")):
+            info = self.apple.rows[path + "/appStoreReviewScreenshot"]["attributes"]
+            self.assertTrue(info["uploaded"])
+            self.assertEqual(info["sourceFileChecksum"], hashlib.md5(title).hexdigest())
+        self.apple.writes.clear()
+        complete_metadata(self.apple, "test")
+        self.assertFalse(self.apple.writes)
+        self.assertEqual(upload.call_count, 2)
+
+    @patch("pass_reseau.read_photo", return_value=b"photo")
+    def test_preflight_both_before_writing(self, read):
+        _, annual = self.drafts()
+        attrs = self.apple.rows[annual]["attributes"]
+        attrs["state"] = "IN_REVIEW"
+        with self.assertRaises(ValueError):
+            complete_metadata(self.apple, "test")
+        attrs["state"] = "MISSING_METADATA"
+        for state in ("AWAITING_UPLOAD", "FAILED"):
+            self.apple.rows[annual + "/appStoreReviewScreenshot"] = {
+                "attributes": {"fileName": "autre.png", "assetDeliveryState": {"state": state}}}
+            with self.assertRaises(ValueError):
+                complete_metadata(self.apple, "test")
+        self.assertFalse(self.apple.writes)
+
+    @patch("pass_reseau.read_photo", side_effect=[b"photo", ValueError("Capture invalide")])
+    def test_second_photo_missing_no_partial_write(self, read):
+        self.drafts()
+        with self.assertRaises(ValueError):
+            complete_metadata(self.apple, "test")
+        self.assertFalse(self.apple.writes)
+
+    @patch("pass_reseau.time.sleep")
+    def test_processing_is_not_confirmation(self, sleep):
+        for path in self.drafts():
+            self.apple.rows[path]["attributes"]["reviewNote"] = "Déjà renseignée"
+            self.apple.rows[path + "/appStoreReviewScreenshot"] = {
+                "attributes": {"assetDeliveryState": {"state": "UPLOAD_COMPLETE"}}}
+        with self.assertRaisesRegex(ValueError, "pas encore confirmé"):
+            complete_metadata(self.apple, "test")
+        self.assertFalse(self.apple.writes)
+
+    @patch.object(Path, "is_file", return_value=True)
+    @patch.object(Path, "read_bytes", return_value=b"PNG")
+    def test_invalid_photo(self, data, exists):
+        with self.assertRaisesRegex(ValueError, "invalide"):
+            read_photo("Mensuel")
+
+    def test_review_photos_are_distinct(self):
+        digests = {hashlib.sha256(read_photo(title)).digest() for _, title, _, _ in PLANS}
+        self.assertEqual(len(digests), len(PLANS))
+
+    @patch("pass_reseau.upload", side_effect=OSError("détail confidentiel"))
+    @patch("pass_reseau.read_photo", return_value=b"photo")
+    def test_preserve_existing_photo_and_hide_upload_error(self, read, upload):
+        monthly, _ = self.drafts()
+        self.apple.rows[monthly + "/appStoreReviewScreenshot"] = {"attributes": {"assetDeliveryState": {"state": "COMPLETE"}}}
+        with self.assertRaises(ValueError) as caught:
+            complete_metadata(self.apple, "test")
+        self.assertNotIn("confidentiel", str(caught.exception))
+        read.assert_called_once_with("Annuel")
+        self.assertEqual([x["type"] for x in self.apple.writes], ["subscriptions", "subscriptions", SCREENSHOTS])
 
 
 if __name__ == "__main__":

@@ -1,12 +1,16 @@
 """Prépare uniquement les brouillons français du Pass. Aucun envoi en vérification ni ouverture à la vente."""
 
+import hashlib
 import json
 import os
 import re
+import struct
 import sys
+import time
 from decimal import Decimal
+from pathlib import Path
 
-from asc import ApiError, Client, fail, find_app, make_token, query, summary
+from asc import ApiError, Client, fail, find_app, make_token, query, summary, upload
 
 GROUP = "Pass Réseau"
 PLANS = (
@@ -14,6 +18,10 @@ PLANS = (
     ("annual", "Annuel", "ONE_YEAR", "19.99"),
 )
 TRIAL = dict(duration="ONE_WEEK", numberOfPeriods=1, offerMode="FREE_TRIAL")
+DRAFTS = ("MISSING_METADATA", "READY_TO_SUBMIT")
+DESCRIPTION = "Bilans détaillés, comparaisons et couleurs au choix."
+SCREENSHOTS = "subscriptionAppStoreReviewScreenshots"
+FOLDER = Path(__file__).resolve().parents[1] / "store" / "pass-reseau"
 
 
 def ref(kind, identifier):
@@ -35,16 +43,21 @@ def listing(client, path, **params):
     return response["data"]
 
 
-def localized(client, parent, identifier, **fields):
+def french_text(client, parent, identifier):
     kind = parent + "Localizations"
     path = f"/{parent}s/{identifier}/{kind}"
     existing = listing(client, path, limit=50)
-    french = next((x for x in existing if x["attributes"]["locale"] == "fr-FR"), None)
+    return next((x for x in existing if x["attributes"]["locale"] == "fr-FR"), None)
+
+
+def localized(client, parent, identifier, **fields):
+    french = french_text(client, parent, identifier)
     if french:
         if any(french["attributes"].get(k) != v for k, v in fields.items()):
             raise ValueError("Texte français différent, laissé en place.")
     else:
-        create(client, kind, dict(locale="fr-FR", **fields), **{parent: ref(parent + "s", identifier)})
+        create(client, parent + "Localizations", dict(locale="fr-FR", **fields),
+               **{parent: ref(parent + "s", identifier)})
 
 
 def territory(client, product, write):
@@ -118,12 +131,11 @@ def prepare(client, bundle, write=False):
         key = attrs["productId"]
         if key not in ids or attrs.get("subscriptionPeriod") != ids[key] or attrs.get("groupLevel") != 1:
             raise ValueError("Produit ou niveau inattendu dans le groupe.")
-        if write and attrs["state"] not in ("MISSING_METADATA", "READY_TO_SUBMIT"):
+        if write and attrs["state"] not in DRAFTS:
             raise ValueError("Ce produit n’est plus un brouillon.")
         products[key] = product
     if write:
         localized(client, "subscriptionGroup", group, name=GROUP)
-    lines = ["### Pass Réseau · France"]
     for code, title, period, amount in PLANS:
         key = bundle + ".pass." + code
         name = GROUP + " " + title
@@ -135,17 +147,148 @@ def prepare(client, bundle, write=False):
                                   subscriptionPeriod=period, groupLevel=1), group=ref("subscriptionGroups", group))
         product = products[key]
         if write:
-            localized(client, "subscription", product["id"], name=name,
-                      description="Bilans détaillés, comparaisons et couleurs au choix.")
+            localized(client, "subscription", product["id"], name=name, description=DESCRIPTION)
     for code, title, _, amount in PLANS:
         product = products[bundle + ".pass." + code]
         print(f"Contrôle du tarif {title.lower()}", flush=True)
         territory(client, product, write)
         configure(client, product, amount, write)
-        state = product["attributes"]["state"]
-        lines.append(f"- {title} · {amount.replace('.', ',')} € · essai de 7 jours · {state}")
-    if not write:
-        summary(lines)
+    return group, {code: products[bundle + ".pass." + code] for code, *_ in PLANS}
+
+
+def review_photo(client, identifier):
+    try:
+        return client.call("GET", f"/subscriptions/{identifier}/appStoreReviewScreenshot").get("data")
+    except ApiError as error:
+        if error.status != 404:
+            raise
+        return None
+
+
+def delivery(photo):
+    if not photo:
+        return "absente"
+    return (photo["attributes"].get("assetDeliveryState") or {}).get("state", "inconnu")
+
+
+def update(client, kind, identifier, **attributes):
+    data = {"type": kind, "id": identifier, "attributes": attributes}
+    client.call("PATCH", f"/{kind}/{identifier}", {"data": data})
+
+
+def review_note(title):
+    return (
+        f"Dans Réglages, ouvrez Pass Réseau et sélectionnez « {title} ». "
+        "Aucun compte dans l’app n’est requis pour souscrire. "
+        "Les deux formules donnent accès aux bilans sur 7, 30 et 90 jours, aux comparaisons "
+        "avec la période précédente, aux 30 icônes et au français fun. "
+        "L’essai gratuit de 7 jours est réservé aux comptes Apple éligibles."
+    )
+
+
+def read_photo(title):
+    path = FOLDER / (title.lower() + ".png")
+    if not path.is_file():
+        raise ValueError(f"Capture manquante pour le forfait {title}.")
+    data = path.read_bytes()
+    if (not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") or len(data) < 33
+            or struct.unpack(">II", data[16:24]) not in ((1320, 2868), (1290, 2796))
+            or not data.endswith(b"IEND\xaeB\x60\x82")):
+        raise ValueError(f"Capture iPhone invalide pour le forfait {title}.")
+    return data
+
+
+def attach_photo(client, identifier, name, data, photo):
+    if not photo:
+        photo = create(client, SCREENSHOTS, dict(fileName=name, fileSize=len(data)),
+                       subscription=ref("subscriptions", identifier))
+    operations = photo["attributes"].get("uploadOperations")
+    if not operations:
+        raise ValueError("Apple n’a pas fourni les instructions d’envoi de la capture.")
+    for operation in operations:
+        if not operation["url"].startswith("https://"):
+            raise ValueError("Adresse d’envoi invalide.")
+        try:
+            upload(operation, data)
+        except Exception:
+            # Ne jamais afficher l’URL signée d’une opération, même en cas d’erreur réseau.
+            raise ValueError("Le transfert de la capture vers Apple a échoué.") from None
+    update(client, SCREENSHOTS, photo["id"], uploaded=True, sourceFileChecksum=hashlib.md5(data).hexdigest())
+
+
+def review(client, bundle, *, preflight=False):
+    """Relit les deux fiches sans écriture. Prépare si demandé la liste des champs manquants."""
+    group, products = prepare(client, bundle)
+    group_text = french_text(client, "subscriptionGroup", group)
+    if not group_text or not group_text["attributes"].get("name"):
+        raise ValueError("Le nom français du groupe manque. Groupe laissé en place.")
+    lines = ["### Pass Réseau · France"]
+    tasks = []
+    ready = True
+    for code, title, _, amount in PLANS:
+        product = products[code]
+        identifier = product["id"]
+        attrs = product["attributes"]
+        state = attrs["state"]
+        french = french_text(client, "subscription", identifier)
+        fields = {"name": GROUP + " " + title, "description": DESCRIPTION}
+        missing = {k: v for k, v in fields.items() if not french or not french["attributes"].get(k)}
+        note = bool((attrs.get("reviewNote") or "").strip())
+        photo = review_photo(client, identifier)
+        status = delivery(photo)
+        ready &= state == "READY_TO_SUBMIT" and not missing and note and status == "COMPLETE"
+        lines.append(f"- {title} · {amount.replace('.', ',')} € · essai de 7 jours · {state} · "
+                     f"texte FR {'incomplet' if missing else 'complet'} · note {'présente' if note else 'absente'} · "
+                     f"capture {status}")
+        if not preflight:
+            continue
+        if state not in DRAFTS:
+            raise ValueError("Les deux abonnements doivent encore être en brouillon.")
+        image = None
+        if not photo or status == "AWAITING_UPLOAD":
+            data = read_photo(title)
+            name = f"pass-{title.lower()}-{hashlib.sha256(data).hexdigest()[:16]}.png"
+            if photo and (photo["attributes"].get("fileName") != name or photo["attributes"].get("fileSize") != len(data)):
+                raise ValueError("Une autre capture est en attente. Aucun remplacement.")
+            image = (name, data, photo)
+        elif status not in ("COMPLETE", "UPLOAD_COMPLETE"):
+            raise ValueError("Une capture existante doit être vérifiée. Aucun remplacement.")
+        tasks.append((identifier, title, french, missing, note, image))
+    summary(lines)
+    return ready, tasks
+
+
+def complete_metadata(client, bundle):
+    ready, tasks = review(client, bundle, preflight=True)
+    if ready:
+        return
+    for identifier, title, french, missing, note, image in tasks:
+        if missing:
+            if french:
+                update(client, "subscriptionLocalizations", french["id"], **missing)
+            else:
+                localized(client, "subscription", identifier, **missing)
+        if not note:
+            update(client, "subscriptions", identifier, reviewNote=review_note(title))
+        if image:
+            attach_photo(client, identifier, *image)
+    # Attendre le traitement des images sans recharger tout le catalogue de prix à chaque essai.
+    pending = {identifier for identifier, *_ in tasks}
+    for _ in range(12):
+        time.sleep(5)
+        for identifier in pending.copy():
+            status = delivery(review_photo(client, identifier))
+            if status == "FAILED":
+                raise ValueError("Apple a refusé une capture. Aucune suppression automatique.")
+            if status == "COMPLETE":
+                product = client.call("GET", f"/subscriptions/{identifier}")["data"]
+                if product["attributes"]["state"] == "READY_TO_SUBMIT":
+                    pending.remove(identifier)
+        if not pending:
+            break
+    ready, _ = review(client, bundle)
+    if not ready:
+        raise ValueError("Apple n’a pas encore confirmé les deux fiches. Relancer la lecture sans nouvel envoi.")
 
 
 def main():
@@ -153,11 +296,14 @@ def main():
     token = make_token(env["ASC_KEY_PATH"], env["ASC_KEY_ID"], env["ASC_ISSUER_ID"])
     client = Client(token)
     try:
+        if sys.argv[1:] == ["--metadonnees"]:
+            complete_metadata(client, env["LIGNE_BUNDLE_ID"])
+            return
         if sys.argv[1:] == ["--creer"]:
             prepare(client, env["LIGNE_BUNDLE_ID"], write=True)
         elif sys.argv[1:]:
-            fail("Utilisation de pass_reseau.py avec --creer ou sans argument pour la lecture.")
-        prepare(client, env["LIGNE_BUNDLE_ID"])
+            fail("Utiliser --creer, --metadonnees ou aucun argument pour la lecture.")
+        review(client, env["LIGNE_BUNDLE_ID"])
     except ApiError as error:
         # L'API peut renvoyer des identifiants dans le détail, ne publier que le code et le champ.
         try:
