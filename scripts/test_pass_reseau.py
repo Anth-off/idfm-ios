@@ -16,7 +16,8 @@ class Apple:
         path = urlsplit(path).path
         if method == "GET":
             if path.endswith("/pricePoints"):
-                return {"data": [{"id": price, "attributes": {"customerPrice": price}} for *_, price in PLANS]}
+                return {"data": [{"id": price, "attributes": {"customerPrice": price},
+                                  "relationships": {"territory": ref("territories", "FRA")}} for *_, price in PLANS]}
             return {"data": self.rows.get(path, [])}
         assert method == "POST"
         item = body["data"]
@@ -63,9 +64,10 @@ class DraftTests(unittest.TestCase):
         for item in self.apple.writes:
             if item["type"] == "subscriptionLocalizations":
                 self.assertLessEqual(len(item["attributes"]["description"]), 55)
-            if item["type"] in ("subscriptionPrices", "subscriptionIntroductoryOffers"):
-                self.assertEqual(item["relationships"]["territory"], ref("territories", "FRA"))
+            if item["type"] == "subscriptionPrices":
+                self.assertNotIn("territory", item["relationships"])
             if item["type"] == "subscriptionIntroductoryOffers":
+                self.assertEqual(item["relationships"]["territory"], ref("territories", "FRA"))
                 self.assertEqual(item["attributes"], TRIAL)
 
     def test_existing_offers_preserved(self):

@@ -51,8 +51,9 @@ def configure(client, product, amount, write):
     identifier = product["id"]
     path = "/subscriptions/" + identifier
     france = {"filter[territory]": "FRA"}
-    points = listing(client, path + "/pricePoints", **france, limit=8000)
-    choices = [p for p in points if Decimal(p["attributes"]["customerPrice"]) == Decimal(amount)]
+    points = listing(client, path + "/pricePoints", **france, include="territory", limit=8000)
+    choices = [p for p in points if p["relationships"]["territory"]["data"]["id"] == "FRA"
+               and Decimal(p["attributes"]["customerPrice"]) == Decimal(amount)]
     if not choices:
         raise ValueError("Tarif français exact indisponible, aucun tarif de remplacement.")
     price = choices[0]["id"]
@@ -66,7 +67,9 @@ def configure(client, product, amount, write):
         raise ValueError("Une autre offre existe déjà, laissée en place.")
     relations = dict(subscription=ref("subscriptions", identifier), territory=ref("territories", "FRA"))
     if write and not prices:
-        create(client, "subscriptionPrices", {}, **relations, subscriptionPricePoint=ref("subscriptionPricePoints", price))
+        # Le palier désigne déjà son pays. Apple refuse de lui réassocier un territoire dans cette requête.
+        create(client, "subscriptionPrices", {}, subscription=relations["subscription"],
+               subscriptionPricePoint=ref("subscriptionPricePoints", price))
     if write and not trials:
         create(client, "subscriptionIntroductoryOffers", TRIAL, **relations)
     if not write and (not prices or not trials):
@@ -135,6 +138,9 @@ def main():
         try:
             errors = json.loads(error.body).get("errors", [])
             fields = [(e.get("code", ""), e.get("source", {}).get("pointer", "")) for e in errors]
+            for word in ("agreement", "contract", "available", "territory", "required", "pricing", "sale", "price point"):
+                if any(word in (e.get("detail") or "").lower() for e in errors):
+                    print("Motif Apple", word)
         except (ValueError, AttributeError):
             fields = []
         safe = [a + " " + b for a, b in fields if re.fullmatch(r"[A-Z_.]+", a) and re.fullmatch(r"[/A-Za-z]*", b)]
