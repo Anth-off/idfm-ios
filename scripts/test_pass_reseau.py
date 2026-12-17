@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from pass_reseau import PLANS, SCREENSHOTS, TRIAL, complete_metadata, prepare, read_photo, ref, review
+from pass_reseau import PLANS, SCREENSHOTS, TRIAL, complete_metadata, prepare, read_photo, ref, review, version_status
 
 
 class Apple:
@@ -192,6 +192,14 @@ class DraftTests(unittest.TestCase):
     def test_review_photos_are_distinct(self):
         digests = {hashlib.sha256(read_photo(title)).digest() for _, title, _, _ in PLANS}
         self.assertEqual(len(digests), len(PLANS))
+
+    def test_latest_metadata_version(self):
+        self.apple.rows["/subscriptions/item/versions"] = [
+            {"id": "next", "attributes": {"version": 2, "state": "PREPARE_FOR_SUBMISSION"}},
+            {"id": "old", "attributes": {"version": 1, "state": "APPROVED"}}]
+        self.apple.rows["/subscriptionVersions/next/localizations"] = [{"attributes": {"locale": "fr-FR"}}]
+        self.assertEqual(version_status(self.apple, "subscription", "item"), "PREPARE_FOR_SUBMISSION · texte FR présent")
+        self.assertFalse(self.apple.writes)
 
     @patch("pass_reseau.upload", side_effect=OSError("détail confidentiel"))
     @patch("pass_reseau.read_photo", return_value=b"photo")

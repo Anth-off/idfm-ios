@@ -216,7 +216,34 @@ def attach_photo(client, identifier, name, data, photo):
     update(client, SCREENSHOTS, photo["id"], uploaded=True, sourceFileChecksum=hashlib.md5(data).hexdigest())
 
 
-def review(client, bundle, *, preflight=False):
+def version_status(client, parent, identifier):
+    """Les localisations des fiches récentes sont aussi rattachées à une version de métadonnées."""
+    versions = listing(client, f"/{parent}s/{identifier}/versions", limit=50)
+    if not versions:
+        return "aucune version"
+    latest = max(versions, key=lambda version: version["attributes"]["version"])
+    texts = listing(client, f"/{parent}Versions/{latest['id']}/localizations", limit=50)
+    french = any(t["attributes"]["locale"] == "fr-FR" for t in texts)
+    return f"{latest['attributes']['state']} · texte FR {'présent' if french else 'absent'}"
+
+
+def diagnose(client, group, products):
+    """Distingue les prix enregistrés chez Apple des pays où la vente est autorisée."""
+    print("Diagnostic du groupe ·", version_status(client, "subscriptionGroup", group))
+    for code, title, _, _ in PLANS:
+        identifier = products[code]["id"]
+        version = version_status(client, "subscription", identifier)
+        prices = listing(client, f"/subscriptions/{identifier}/prices", limit=200, include="territory,subscriptionPricePoint")
+        markets = {p["relationships"]["territory"]["data"]["id"] for p in prices}
+        print(f"Diagnostic {title} · {version} · {len(markets)} pays tarifés · disponibilité France uniquement")
+        point = next(p["relationships"]["subscriptionPricePoint"]["data"]["id"] for p in prices
+                     if p["relationships"]["territory"]["data"]["id"] == "FRA")
+        equivalents = listing(client, f"/subscriptionPricePoints/{point}/equalizations", limit=8000, include="territory")
+        comparable = {p["relationships"]["territory"]["data"]["id"] for p in equivalents}
+        print(f"Diagnostic {title} · {len(comparable - markets)} tarifs équivalents Apple hors grille actuelle")
+
+
+def review(client, bundle, *, preflight=False, details=False):
     """Relit les deux fiches sans écriture. Prépare si demandé la liste des champs manquants."""
     group, products = prepare(client, bundle)
     group_text = french_text(client, "subscriptionGroup", group)
@@ -255,6 +282,8 @@ def review(client, bundle, *, preflight=False):
             raise ValueError("Une capture existante doit être vérifiée. Aucun remplacement.")
         tasks.append((identifier, title, french, missing, note, image))
     summary(lines)
+    if details and not ready:
+        diagnose(client, group, products)
     return ready, tasks
 
 
@@ -303,7 +332,7 @@ def main():
             prepare(client, env["LIGNE_BUNDLE_ID"], write=True)
         elif sys.argv[1:]:
             fail("Utiliser --creer, --metadonnees ou aucun argument pour la lecture.")
-        review(client, env["LIGNE_BUNDLE_ID"])
+        review(client, env["LIGNE_BUNDLE_ID"], details=True)
     except ApiError as error:
         # L'API peut renvoyer des identifiants dans le détail, ne publier que le code et le champ.
         try:
