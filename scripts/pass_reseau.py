@@ -227,20 +227,81 @@ def version_status(client, parent, identifier):
     return f"{latest['attributes']['state']} · texte FR {'présent' if french else 'absent'}"
 
 
+def price_grid(client, identifier):
+    """Compare les paliers existants aux équivalences Apple du prix français déjà contrôlé."""
+    prices = listing(client, f"/subscriptions/{identifier}/prices", limit=200, include="territory,subscriptionPricePoint")
+    current = {}
+    for row in prices:
+        country = row["relationships"]["territory"]["data"]["id"]
+        if country in current or row["attributes"].get("planType") not in (None, "UPFRONT"):
+            raise ValueError("Plusieurs tarifs ou modalités pour un même pays. Grille laissée en place.")
+        current[country] = row["relationships"]["subscriptionPricePoint"]["data"]["id"]
+    if "FRA" not in current:
+        raise ValueError("Le prix français de référence manque.")
+    base = current["FRA"]
+    target = {"FRA": base}
+    for point in listing(client, f"/subscriptionPricePoints/{base}/equalizations", limit=8000, include="territory"):
+        country = point["relationships"]["territory"]["data"]["id"]
+        if country in target and target[country] != point["id"]:
+            raise ValueError("Équivalences Apple contradictoires pour un pays.")
+        target[country] = point["id"]
+    return current, target
+
+
+def save_grid(client, identifier, target):
+    """Un seul enregistrement de prix par abonnement, sans relation de disponibilité."""
+    links, rows = [], []
+    for index, (country, point) in enumerate(sorted(target.items()), 1):
+        link = ref("subscriptionPrices", "${price-%d}" % index)["data"]
+        links.append(link)
+        rows.append(dict(link, attributes={"planType": "UPFRONT"}, relationships={
+            "subscription": ref("subscriptions", identifier),
+            "territory": ref("territories", country),
+            "subscriptionPricePoint": ref("subscriptionPricePoints", point),
+        }))
+    client.call("PATCH", f"/subscriptions/{identifier}", {
+        "data": {"type": "subscriptions", "id": identifier, "relationships": {"prices": {"data": links}}},
+        "included": rows,
+    })
+
+
+def complete_grids(client, bundle):
+    _, products = prepare(client, bundle)
+    tasks = []
+    for code, title, _, _ in PLANS:
+        product = products[code]
+        if product["attributes"]["state"] not in DRAFTS:
+            raise ValueError("Les deux abonnements doivent encore être en brouillon.")
+        identifier = product["id"]
+        current, target = price_grid(client, identifier)
+        if len(target) != 175 or not current.items() <= target.items():
+            raise ValueError("Grille Apple incomplète ou tarif différent. Aucun remplacement.")
+        tasks.append((identifier, title, current, target))
+    for identifier, title, current, target in tasks:
+        if current != target:
+            print(f"Ajout en brouillon · {title} · {len(target) - len(current)} équivalences Apple")
+            save_grid(client, identifier, target)
+    for identifier, title, _, expected in tasks:
+        for attempt in range(6):
+            stored, _ = price_grid(client, identifier)
+            if stored == expected:
+                break
+            if attempt < 5:
+                time.sleep(5)
+        else:
+            raise ValueError(f"Grille {title} non confirmée. Relancer la lecture sans nouvel envoi.")
+    verify_status(client, bundle, [identifier for identifier, *_ in tasks])
+
+
 def diagnose(client, group, products):
     """Distingue les prix enregistrés chez Apple des pays où la vente est autorisée."""
     print("Diagnostic du groupe ·", version_status(client, "subscriptionGroup", group))
     for code, title, _, _ in PLANS:
         identifier = products[code]["id"]
         version = version_status(client, "subscription", identifier)
-        prices = listing(client, f"/subscriptions/{identifier}/prices", limit=200, include="territory,subscriptionPricePoint")
-        markets = {p["relationships"]["territory"]["data"]["id"] for p in prices}
-        print(f"Diagnostic {title} · {version} · {len(markets)} pays tarifés · disponibilité France uniquement")
-        point = next(p["relationships"]["subscriptionPricePoint"]["data"]["id"] for p in prices
-                     if p["relationships"]["territory"]["data"]["id"] == "FRA")
-        equivalents = listing(client, f"/subscriptionPricePoints/{point}/equalizations", limit=8000, include="territory")
-        comparable = {p["relationships"]["territory"]["data"]["id"] for p in equivalents}
-        print(f"Diagnostic {title} · {len(comparable - markets)} tarifs équivalents Apple hors grille actuelle")
+        current, target = price_grid(client, identifier)
+        print(f"Diagnostic {title} · {version} · {len(current)} pays avec un prix · disponibilité France uniquement")
+        print(f"Diagnostic {title} · {len(target.items() - current.items())} tarifs équivalents Apple hors grille actuelle")
 
 
 def review(client, bundle, *, preflight=False, details=False):
@@ -282,7 +343,7 @@ def review(client, bundle, *, preflight=False, details=False):
             raise ValueError("Une capture existante doit être vérifiée. Aucun remplacement.")
         tasks.append((identifier, title, french, missing, note, image))
     summary(lines)
-    if details and not ready:
+    if details:
         diagnose(client, group, products)
     return ready, tasks
 
@@ -301,8 +362,12 @@ def complete_metadata(client, bundle):
             update(client, "subscriptions", identifier, reviewNote=review_note(title))
         if image:
             attach_photo(client, identifier, *image)
-    # Attendre le traitement des images sans recharger tout le catalogue de prix à chaque essai.
-    pending = {identifier for identifier, *_ in tasks}
+    verify_status(client, bundle, [identifier for identifier, *_ in tasks])
+
+
+def verify_status(client, bundle, identifiers):
+    # Attendre le traitement des fiches sans recharger tout le catalogue de prix à chaque essai.
+    pending = set(identifiers)
     for _ in range(12):
         time.sleep(5)
         for identifier in pending.copy():
@@ -325,13 +390,16 @@ def main():
     token = make_token(env["ASC_KEY_PATH"], env["ASC_KEY_ID"], env["ASC_ISSUER_ID"])
     client = Client(token)
     try:
+        if sys.argv[1:] == ["--grille"]:
+            complete_grids(client, env["LIGNE_BUNDLE_ID"])
+            return
         if sys.argv[1:] == ["--metadonnees"]:
             complete_metadata(client, env["LIGNE_BUNDLE_ID"])
             return
         if sys.argv[1:] == ["--creer"]:
             prepare(client, env["LIGNE_BUNDLE_ID"], write=True)
         elif sys.argv[1:]:
-            fail("Utiliser --creer, --metadonnees ou aucun argument pour la lecture.")
+            fail("Utiliser --creer, --metadonnees, --grille ou aucun argument pour la lecture.")
         review(client, env["LIGNE_BUNDLE_ID"], details=True)
     except ApiError as error:
         # L'API peut renvoyer des identifiants dans le détail, ne publier que le code et le champ.

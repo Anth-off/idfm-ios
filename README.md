@@ -133,6 +133,7 @@ L’offre est accessible depuis **Réglages** et **Mes trajets**. Le guidage, le
 - La CI **pass_reseau** en mode **lecture** vérifie les offres sans modification. Le mode **brouillons** crée uniquement les éléments manquants de l’offre française à 2,99 € par mois et 19,99 € par an avec une semaine d’essai. Il refuse de modifier un abonnement soumis ou un prix différent. Il ne soumet rien à Apple et ne publie rien.
 - Le mode **captures_pass** photographie les deux formules avec le catalogue de test sur simulateur, sans achat. Après contrôle visuel, les images de démonstration choisies sont rangées dans `store/pass-reseau` sous les noms `mensuel.png` et `annuel.png`. Elles sont distinctes des captures de la fiche publique de l’app.
 - Le mode **metadonnees** vérifie les deux brouillons avant de compléter les textes français, notes et captures d’examen manquants. Il conserve les champs déjà renseignés et les conditions commerciales. Il relit ensuite l’état des deux fiches, sans les soumettre.
+- Le mode **grille** complète les brouillons avec les 174 tarifs équivalents calculés par Apple pour chaque prix français. Il refuse de remplacer un tarif différent et vérifie que la France reste le seul pays activé. Il ne modifie ni les pays de vente ni les offres d’essai.
 
 ## Vraies données PRIM et partage en direct
 

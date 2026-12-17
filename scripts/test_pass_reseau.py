@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from pass_reseau import PLANS, SCREENSHOTS, TRIAL, complete_metadata, prepare, read_photo, ref, review, version_status
+from pass_reseau import (PLANS, SCREENSHOTS, TRIAL, complete_grids, complete_metadata, prepare, price_grid,
+                         read_photo, ref, review, version_status)
 
 
 class Apple:
@@ -59,6 +60,29 @@ class Apple:
             dest = "/subscriptions/" + rel["subscription"]["data"]["id"] + suffix
         self.rows.setdefault(dest, []).append(item)
         return {"data": item}
+
+
+class ApplePrices(Apple):
+    """Reproduit la lecture française filtrée et la grille complète sur la même ressource."""
+    def __init__(self):
+        super().__init__()
+        self.grids = {}
+        self.saved = []
+
+    def call(self, method, path, body=None):
+        key = urlsplit(path).path
+        if method == "GET" and key.endswith("/prices") and "filter" not in path:
+            if key in self.grids:
+                return {"data": self.grids[key]}
+            price = self.rows[key][0]["relationships"]["subscriptionPricePoint"]
+            return {"data": [{"attributes": {}, "relationships": {
+                "territory": ref("territories", "FRA"), "subscriptionPricePoint": price}}]}
+        if method == "PATCH" and "included" in body:
+            self.saved.append(body)
+            self.grids[key + "/prices"] = body["included"]
+            self.rows[key]["attributes"]["state"] = "READY_TO_SUBMIT"
+            return {"data": self.rows[key]}
+        return super().call(method, path, body)
 
 
 class DraftTests(unittest.TestCase):
@@ -200,6 +224,47 @@ class DraftTests(unittest.TestCase):
         self.apple.rows["/subscriptionVersions/next/localizations"] = [{"attributes": {"locale": "fr-FR"}}]
         self.assertEqual(version_status(self.apple, "subscription", "item"), "PREPARE_FOR_SUBMISSION · texte FR présent")
         self.assertFalse(self.apple.writes)
+
+    def price_drafts(self):
+        self.apple = ApplePrices()
+        paths = self.drafts()
+        for path, (*_, price) in zip(paths, PLANS):
+            self.apple.rows[path]["attributes"]["reviewNote"] = "Remplie"
+            self.apple.rows[path + "/appStoreReviewScreenshot"] = {"attributes": {"assetDeliveryState": {"state": "COMPLETE"}}}
+            self.apple.rows[f"/subscriptionPricePoints/{price}/equalizations"] = [
+                {"id": f"{price}-{i}", "relationships": {"territory": ref("territories", f"T{i}")}}
+                for i in range(174)]
+        return paths
+
+    @patch("pass_reseau.time.sleep")
+    def test_equalized_prices_preserve_france_only(self, sleep):
+        paths = self.price_drafts()
+        complete_grids(self.apple, "test")
+        complete_grids(self.apple, "test")
+        self.assertEqual(len(self.apple.saved), 2)
+        self.assertFalse(self.apple.writes)
+        for path, payload, (*_, price) in zip(paths, self.apple.saved, PLANS):
+            self.assertEqual(set(payload["data"]["relationships"]), {"prices"})
+            links = payload["data"]["relationships"]["prices"]["data"]
+            self.assertEqual([x["id"] for x in links], [x["id"] for x in payload["included"]])
+            grid, _ = price_grid(self.apple, path.split("/")[-1])
+            self.assertEqual(len(grid), 175)
+            self.assertEqual(grid["FRA"], price)
+
+    def test_incomplete_equivalents_or_existing_different_price(self):
+        _, annual = self.price_drafts()
+        points = self.apple.rows[f"/subscriptionPricePoints/{PLANS[1][-1]}/equalizations"]
+        row = points.pop()
+        with self.assertRaises(ValueError):
+            complete_grids(self.apple, "test")
+        points.append(row)
+        current = self.apple.call("GET", annual + "/prices")["data"]
+        current.append({"attributes": {}, "relationships": {
+            "territory": ref("territories", "T0"), "subscriptionPricePoint": ref("subscriptionPricePoints", "autre")}})
+        self.apple.grids[annual + "/prices"] = current
+        with self.assertRaises(ValueError):
+            complete_grids(self.apple, "test")
+        self.assertFalse(self.apple.saved or self.apple.writes)
 
     @patch("pass_reseau.upload", side_effect=OSError("détail confidentiel"))
     @patch("pass_reseau.read_photo", return_value=b"photo")
