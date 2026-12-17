@@ -35,9 +35,9 @@ on:
         type: boolean
         default: false
       pass_reseau:
-        description: "Pass Réseau uniquement, brouillons français sans publication"
+        description: "Pass Réseau uniquement. serveur_proprietaire déploie l’API et vérifie le compte unique des enregistrements"
         type: choice
-        options: [aucun, lecture, brouillons]
+        options: [aucun, lecture, brouillons, serveur_proprietaire]
         default: aucun
       commentaires:
         description: "Commentaires TestFlight seulement (texte, captures, plantages), chiffrés avec la clé publique ci-dessous"
@@ -79,6 +79,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  serveur_pass:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.pass_reseau == 'serveur_proprietaire' }}
+    uses: ./.github/workflows/serveur.yml
+    with:
+      pass_seul: true
+      proprietaire_unique: true
+    secrets: inherit
+
   relais:
     name: Tests du relais PRIM, du serveur et des scripts
     if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && (!inputs.pass_reseau || inputs.pass_reseau == 'aucun') && !inputs.stats && !inputs.trafic && (!inputs.carte || inputs.visuel) && !inputs.enregistrements && !inputs.acces_ssh && !inputs.pont_claude }}

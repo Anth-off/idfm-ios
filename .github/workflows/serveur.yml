@@ -19,6 +19,13 @@ on:
     branches: [main]
     paths: ["server/**", "web/**"]
   workflow_call:
+    inputs:
+      pass_seul:
+        type: boolean
+        default: false
+      proprietaire_unique:
+        type: boolean
+        default: false
     outputs:
       host:
         description: Adresse du serveur des comptes (vide s'il n'est pas configuré)
