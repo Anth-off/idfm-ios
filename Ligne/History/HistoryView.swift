@@ -55,6 +55,8 @@ struct HistoryView: View {
                     }
                     .listRowBackground(Theme.surface)
                 }
+                PassEntry()
+                    .listRowBackground(Theme.surface)
             }
             .listRowBackground(Theme.background)
             .listRowSeparator(.hidden)

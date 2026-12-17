@@ -51,6 +51,8 @@ struct SettingsView: View {
                 Text("Compte")
             }
 
+            Section { PassEntry() }
+
             // Outils de test : la source des données, le relais et « Forcer le mode démo » ne sont pas dans la version
             // App Store.
             #if OUTILS || DEBUG
@@ -69,6 +71,7 @@ struct SettingsView: View {
                         LabeledContent("Connexion", value: String(localized: "PRIM en direct"))
                     }
                     Toggle("Forcer le mode démo", isOn: $model.forceDemo)
+                        .accessibilityIdentifier("diagnostics.demo.toggle")
                 } else {
                     Text("Cette version n'a pas d'accès PRIM : l'app montre un trajet enregistré, Oberkampf → La Défense, en accéléré.")
                         .font(.system(size: 13))
@@ -253,11 +256,13 @@ struct SettingsView: View {
                 } label: {
                     Label("Statistiques de l'app", systemImage: "chart.xyaxis.line")
                 }
+                .accessibilityIdentifier("diagnostics.stats.dashboard")
                 NavigationLink {
                     RecordingsListView()
                 } label: {
                     Label("Enregistrements de trajets", systemImage: "record.circle")
                 }
+                .accessibilityIdentifier("diagnostics.recordings.list")
             } header: {
                 Text("Outils de test")
             } footer: {
@@ -294,6 +299,7 @@ struct SettingsView: View {
                     ShareLink(item: TripJournal.url) {
                         Label("Envoyer le journal du dernier trajet", systemImage: "doc.text.magnifyingglass")
                     }
+                    .accessibilityIdentifier("diagnostics.journal.share")
                 } else {
                     Text("Aucun trajet enregistré pour l'instant.")
                         .foregroundStyle(Theme.muted)

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from verifier_archive import check
+from verifier_archive import DIAGNOSTICS, check, check_tools
 
 
 class ArchiveTests(unittest.TestCase):
@@ -30,6 +30,17 @@ class ArchiveTests(unittest.TestCase):
 
     def test_valid(self):
         self.verify()
+
+    def test_tools_are_required_together_and_never_in_the_store(self):
+        check_tools(b"app", False)
+        check_tools(b" ".join(DIAGNOSTICS), True)
+        for marker in DIAGNOSTICS:
+            with self.assertRaises(ValueError):
+                check_tools(marker, False)
+            with self.assertRaises(ValueError):
+                check_tools(b" ".join(m for m in DIAGNOSTICS if m != marker), True)
+        with self.assertRaises(ValueError):
+            check_tools(b"pass.preview.start", False)
 
     def test_rejects_bad_configurations(self):
         for key in ("LigneAdminToken", "LignePrimKey", "MBXAccessToken", "CFBundleVersion", "CFBundleShortVersionString"):

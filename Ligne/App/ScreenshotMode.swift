@@ -34,6 +34,7 @@ enum ScreenshotMode {
     static var initialTab: Int {
         #if DEBUG
         if MapCaptureMode.isActive { return 4 }
+        if ProcessInfo.processInfo.arguments.contains("-pass-test") { return 3 }
         #endif
         switch scene {
         case .history, .stats: return 1

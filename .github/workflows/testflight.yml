@@ -64,7 +64,7 @@ jobs:
   fiche:
     name: Fiche App Store (nom, confidentialité)
     needs: serveur
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (!inputs.app_seule || startsWith(inputs.version, 'App Store')) }}
     runs-on: ubuntu-latest
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -418,31 +418,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }}
 
-      # La version App Store ne contient pas du tout les outils de debug (journal, mode démo forcé) : sinon, elle
-      # n'est pas envoyée.
-      - name: Vérifier la version (outils de debug)
+      - name: Vérifier la version et les outils attendus dans le binaire
         run: |
           app=$(find "$RUNNER_TEMP/Ligne.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -1)
-          binary="$app/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
-          # Repères : le journal du trajet (Réglages), « Forcer le mode démo » (accent coupé par strings) et le tableau de
-          # bord des statistiques.
-          if strings -a "$binary" | grep -q -e "Envoyer le journal du dernier trajet" -e "Forcer le mode d" -e "Ouvertures par utilisateur"; then outils=oui; else outils=non; fi
-          # La clé du tableau de bord : jamais dans la version App Store (sa valeur n'est pas affichée).
-          admin=$(/usr/libexec/PlistBuddy -c 'Print :LigneAdminToken' "$app/Info.plist" 2>/dev/null || true)
           if [ "$APPSTORE" = true ]; then
             python3 scripts/verifier_archive.py "$app" "${{ github.run_number }}"
-          fi
-          if [ "$APPSTORE" = true ] && [ -n "$admin" ]; then
-            echo "::error::La version App Store contient la clé du tableau de bord : elle n'est pas envoyée."
-            exit 1
-          fi
-          echo "Outils de debug dans l'app : $outils ($VARIANTE)"
-          if [ "$APPSTORE" = true ] && [ "$outils" = oui ]; then
-            echo "::error::La version App Store contient les outils de debug : elle n'est pas envoyée."
-            exit 1
-          fi
-          if [ "$APPSTORE" != true ] && [ "$outils" = non ]; then
-            echo "::warning::Outils de debug introuvables dans la version TestFlight."
+            echo "Outils de debug dans l'app : non"
+          else
+            python3 scripts/verifier_archive.py "$app" "${{ github.run_number }}" --testflight
+            echo "Outils de debug dans l'app : oui (six contrôles)"
           fi
 
       # L'archive n'est pas signée : on y appose une signature locale qui porte les droits de l'app
@@ -466,6 +450,8 @@ jobs:
 
       - name: Exporter et envoyer sur TestFlight
         run: |
+          interne=false
+          if [ "$APPSTORE" != true ]; then interne=true; fi
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -477,6 +463,7 @@ jobs:
             <key>signingStyle</key><string>automatic</string>
             <key>manageAppVersionAndBuildNumber</key><false/>
             <key>uploadSymbols</key><true/>
+            <key>testFlightInternalTestingOnly</key><${interne}/>
           </dict>
           </plist>
           PLIST
@@ -490,7 +477,7 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
 
       - name: Ajouter le testeur interne
-        if: env.APPSTORE != 'true'
+        if: env.APPSTORE != 'true' && !inputs.app_seule
         env:
           TESTER_EMAIL: ${{ vars.TESTER_EMAIL }}
         run: '"$VENV/bin/python" scripts/asc.py add-tester'

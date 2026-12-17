@@ -453,6 +453,7 @@ struct GuidanceView: View {
                     .background(Theme.surface.opacity(0.94), in: Circle())
             }
             .buttonStyle(PressableStyle())
+            .accessibilityIdentifier("diagnostics.recording.start")
             .accessibilityLabel("Enregistrer ce trajet")
             .transition(.scale.combined(with: .opacity))
         }
@@ -492,6 +493,7 @@ struct GuidanceView: View {
             positionLabel(status, detail: showSensorDetails ? sensorDetail : nil)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("diagnostics.sensors.detail")
         .accessibilityHint("Affiche le détail du GPS et des capteurs")
     }
     #else

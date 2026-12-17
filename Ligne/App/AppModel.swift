@@ -32,6 +32,7 @@ final class AppModel {
     let location = LocationService()
     let motion = MotionService()
     let voice = VoiceGuide()
+    let networkPass = PassStore()
 
     private(set) var service: TransitService
 

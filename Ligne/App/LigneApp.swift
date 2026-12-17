@@ -8,6 +8,9 @@ struct LigneApp: App {
     @State private var model: AppModel
 
     init() {
+        #if DEBUG && targetEnvironment(simulator)
+        PassSimulator.start()
+        #endif
         #if DEBUG
         // Contrôle de la localisation au simulateur (CI) : avant toute carte.
         AuditLocalisation.start()
@@ -51,6 +54,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(WelcomeView.seenKey) private var welcomeSeen = false
     @AppStorage(WhatsNewView.seenKey) private var whatsNewSeen = ""
+    @AppStorage(PassColor.key) private var passColor = PassColor.blue
     @State private var tab = ScreenshotMode.initialTab
     @State private var update = AppUpdate()
     @State private var shownSheet: StartSheet?
@@ -148,7 +152,18 @@ struct RootView: View {
         // L'onglet choisi, en bleu (celui de la mascotte et de votre position) : lisible sur la barre sombre comme sur
         // le verre clair au-dessus de la carte de jour, où le blanc disparaissait. Le contenu des onglets garde le
         // blanc.
-        .tint(Theme.position)
+        .tint(model.networkPass.unlocked ? passColor.accent : Theme.position)
+        .task { await model.networkPass.observe() }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await model.networkPass.refresh() }
+        }
+        .task(id: model.networkPass.nextCheck) {
+            guard let next = model.networkPass.nextCheck else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)))
+                await model.networkPass.refresh()
+            } catch { return }
+        }
         // Changer d'onglet, c'est changer de page : une vibration légère.
         .haptic(.page, trigger: tab)
         // Le réseau revient : ce qui avait échoué faute de réseau repart tout seul.

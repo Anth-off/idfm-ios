@@ -189,6 +189,7 @@ jobs:
           xcodebuild test -quiet -project Ligne.xcodeproj -scheme Captures \
             -destination "id=$udid" -parallel-testing-enabled NO \
             -only-testing:LigneUITests/CapturesTests/testPetitsEcrans \
+            -only-testing:LigneUITests/PassTests \
             -testLanguage fr -testRegion FR -resultBundlePath "$RUNNER_TEMP/Interface.xcresult"
 
       - name: Extraire les captures du test d'interface
@@ -196,7 +197,7 @@ jobs:
         run: |
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Interface.xcresult" --output-path "$RUNNER_TEMP/pieces"
           python3 scripts/captures.py ranger "$RUNNER_TEMP/pieces" "$RUNNER_TEMP/interface"
-          test "$(find "$RUNNER_TEMP/interface" -name '*.png' | wc -l)" -eq 8
+          test "$(find "$RUNNER_TEMP/interface" -name '*.png' | wc -l)" -eq 11
 
       - name: Garder uniquement les captures de démonstration
         if: ${{ !cancelled() && inputs.visuel }}

@@ -1,0 +1,83 @@
+{
+  "identifier": "9ADCEAF8",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "fr_FR",
+    "_storefront": "FRA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [
+    {
+      "id": "1000000",
+      "localizations": [
+        {
+          "displayName": "Pass Réseau",
+          "locale": "fr_FR"
+        }
+      ],
+      "name": "Pass Réseau",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "2.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "100000001",
+          "introductoryOffer": {
+            "internalID": "200000001",
+            "numberOfPeriods": 1,
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          },
+          "localizations": [
+            {
+              "description": "Bilans détaillés, comparaisons et couleurs au choix.",
+              "displayName": "Pass Réseau Mensuel",
+              "locale": "fr_FR"
+            }
+          ],
+          "productID": "com.anthoff.ligne.pass.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Pass Réseau Mensuel",
+          "subscriptionGroupID": "1000000",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "19.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "100000002",
+          "introductoryOffer": {
+            "internalID": "200000002",
+            "numberOfPeriods": 1,
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          },
+          "localizations": [
+            {
+              "description": "Bilans détaillés, comparaisons et couleurs au choix.",
+              "displayName": "Pass Réseau Annuel",
+              "locale": "fr_FR"
+            }
+          ],
+          "productID": "com.anthoff.ligne.pass.annual",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Pass Réseau Annuel",
+          "subscriptionGroupID": "1000000",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

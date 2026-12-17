@@ -1,0 +1,262 @@
+import LigneCore
+import StoreKit
+import SwiftUI
+
+struct PassView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(PassColor.key) private var color = PassColor.blue
+    @State private var choice = NetworkPlan.annual
+    @State private var managing = false
+
+    private var store: PassStore { model.networkPass }
+    private var offer: PassStore.Offer? { store.offers.first { $0.id == choice } ?? store.offers.first }
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 16) {
+                    PassTicket(color: store.unlocked ? color : .blue)
+                        .padding(.top, 12).id("ticket")
+                    if store.unlocked {
+                        member
+                    } else {
+                        comparison
+                        options
+                    }
+                    if let message = store.message {
+                        Text(message)
+                            .foregroundStyle(Theme.warningText).font(.callout)
+                            .multilineTextAlignment(.center).accessibilityIdentifier("networkpass.notice")
+                    }
+                    links
+                }
+                .frame(maxWidth: 520).padding(.horizontal, 18)
+                .padding(.bottom, 24).frame(maxWidth: .infinity)
+            }
+            .onChange(of: store.unlocked) { _, _ in reader.scrollTo("ticket", anchor: .top) }
+        }
+        .background {
+            LinearGradient(colors: [Color(hex: "0B2053"), Color(hex: "091328"), Theme.background],
+                           startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { topBar }
+        .foregroundStyle(.white)
+        .tint(PassColor.blue.accent)
+        .manageSubscriptionsSheet(isPresented: $managing)
+        .onChange(of: managing) { _, open in
+            if !open { Task { await store.refresh() } }
+        }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            if !store.checked { await store.refresh() }
+            if store.activePlan == nil { await store.loadOffers() }
+        }
+        .onDisappear { store.message = nil }
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.body.bold()).frame(width: 44, height: 44)
+                    .background(.white.opacity(0.10), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Fermer").accessibilityIdentifier("networkpass.close")
+            Spacer()
+            #if OUTILS || DEBUG
+            if store.activePlan == nil {
+                if store.preview {
+                    Button("Quitter l’aperçu") { store.preview = false }
+                        .accessibilityIdentifier("pass.preview.end")
+                } else {
+                    Button("Aperçu sans achat") {
+                        store.message = nil
+                        store.preview = true
+                    }
+                    .disabled(store.busy)
+                    .accessibilityIdentifier("pass.preview.start")
+                }
+            }
+            #endif
+            if store.activePlan != nil {
+                Button("Gérer l’abonnement") { managing = true }
+            }
+        }
+        .buttonStyle(.plain)
+        .font(.subheadline.weight(.semibold))
+        .frame(minHeight: 44)
+        .padding(.horizontal, 18)
+        .padding(.top, 12)
+        .padding(.bottom, 5)
+        .background(Color(hex: "0B2053"))
+    }
+
+    @ViewBuilder private var member: some View {
+        if let plan = store.activePlan {
+            Label(plan == .annual ? String(localized: "Abonnement annuel actif") :
+                    String(localized: "Abonnement mensuel actif"), systemImage: "checkmark.seal.fill")
+                .font(.subheadline.bold()).foregroundStyle(Theme.live)
+                .accessibilityIdentifier("networkpass.active")
+        } else {
+            #if OUTILS || DEBUG
+            Text("Aperçu TestFlight · Aucun achat")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.warningText)
+            #endif
+        }
+        PassReportView()
+    }
+
+    private var comparison: some View {
+        VStack(spacing: 0) {
+            if !typeSize.isAccessibilitySize {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Text("Gratuit").frame(minWidth: 76)
+                    Text(verbatim: "Pass").frame(width: 62)
+                        .padding(.vertical, 9)
+                        .background(PassColor.blue.ink, in: UnevenRoundedRectangle(topLeadingRadius: 13, topTrailingRadius: 13))
+                }.font(.subheadline.bold())
+            }
+            benefit("Guidage et temps réel", free: true)
+            benefit("Historique et statistiques", free: true)
+            benefit("Bilans détaillés", free: false)
+            benefit("Comparaison de deux périodes", free: false)
+            benefit("Couleur des onglets et du Pass", free: false)
+        }
+        .padding(.bottom, 2)
+    }
+
+    private func benefit(_ title: LocalizedStringKey, free: Bool) -> some View {
+        let detail = free ? String(localized: "Gratuit et Pass") : String(localized: "Pass uniquement")
+        return HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                if typeSize.isAccessibilitySize {
+                    Text(detail).font(.caption).foregroundStyle(PassColor.blue.accent)
+                }
+            }
+            .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 10)
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: free ? "checkmark" : "minus")
+                    .foregroundStyle(free ? .white : Theme.faint).frame(width: 76)
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color(hex: "83BEFF")).frame(width: 62)
+                    .frame(maxHeight: .infinity).background(Theme.position.opacity(0.23))
+            }
+        }
+        .font(.body.bold())
+        .overlay(alignment: .bottom) { Divider().overlay(.white.opacity(0.12)) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(detail))
+    }
+
+    @ViewBuilder private var options: some View {
+        if !store.checked || store.loading && store.offers.isEmpty {
+            ProgressView().frame(minHeight: 60)
+        } else if let selected = offer {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                ForEach(store.offers) { item in
+                    planButton(item, selected: item.id == selected.id)
+                }
+            }
+            VStack(spacing: 10) {
+                Button {
+                    Task { await store.purchase(selected) }
+                } label: {
+                    Group {
+                        if store.busy {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text(selected.weekTrial ? String(localized: "Essayer gratuitement 7 jours") : String(localized: "S’abonner"))
+                                .font(.headline).multilineTextAlignment(.center)
+                        }
+                    }.frame(maxWidth: .infinity, minHeight: 28)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.roundedRectangle(radius: 17))
+                .tint(PassColor.blue.ink).frame(maxWidth: .infinity)
+                .disabled(store.busy || store.loading || !canPurchase)
+                .accessibilityIdentifier("networkpass.purchase")
+                Text(renewal(selected))
+                    .font(.footnote).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
+            }
+        } else {
+            VStack(spacing: 6) {
+                Text("Les offres de l’App Store sont indisponibles pour le moment.")
+                    .multilineTextAlignment(.center).font(.callout).foregroundStyle(Theme.textSecondary)
+                Button("Réessayer") { Task { await store.loadOffers() } }
+                    .frame(minHeight: 44).disabled(store.busy)
+            }
+        }
+    }
+
+    private var canPurchase: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if PassSimulator.session != nil { return true }
+        #endif
+        return model.account.privacyURL != nil
+    }
+
+    private func planButton(_ item: PassStore.Offer, selected: Bool) -> some View {
+        Button { choice = item.id } label: {
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.id == .monthly ? String(localized: "Mensuel") : String(localized: "Annuel"))
+                        .font(.subheadline).foregroundStyle(Theme.textSecondary)
+                    Text(verbatim: item.product.displayPrice).font(.title3.bold())
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? Color(hex: "82BCFF") : Theme.muted)
+            }
+            .padding(13).frame(maxWidth: .infinity)
+            .background(selected ? Theme.position.opacity(0.22) : .white.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(selected ? PassColor.blue.accent : .white.opacity(0.16),
+                                                                      lineWidth: selected ? 2 : 1))
+        }
+        .buttonStyle(.plain).disabled(store.busy)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("networkpass." + item.id.rawValue)
+    }
+
+    private func renewal(_ selected: PassStore.Offer) -> String {
+        let price = selected.product.displayPrice
+        let frequency = selected.id == .monthly ? String(localized: "\(price) par mois") : String(localized: "\(price) par an")
+        if selected.weekTrial {
+            return String(localized: "7 jours gratuits, puis \(frequency). Renouvellement automatique, résiliable dans l’App Store.")
+        }
+        return String(localized: "\(frequency). Renouvellement automatique, résiliable dans l’App Store.")
+    }
+
+    private var links: some View {
+        VStack(spacing: 0) {
+            if !store.unlocked {
+                Button("Restaurer les achats") { Task { await store.restore() } }
+                    .disabled(store.busy).frame(minHeight: 44)
+                    .accessibilityIdentifier("networkpass.restore")
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 18) { legalLinks }.fixedSize()
+                VStack { legalLinks }
+            }
+        }.font(.footnote.weight(.semibold)).tint(Color(hex: "9AC6FF"))
+    }
+
+    @ViewBuilder private var legalLinks: some View {
+        if let url = model.account.privacyURL {
+            Link("Politique de confidentialité", destination: url).frame(minHeight: 44)
+        }
+        if let url = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/") {
+            Link("Conditions d’utilisation", destination: url).frame(minHeight: 44)
+        }
+    }
+}
