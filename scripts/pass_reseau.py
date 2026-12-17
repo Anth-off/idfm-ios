@@ -21,6 +21,7 @@ def ref(kind, identifier):
 
 
 def create(client, kind, attributes, **relationships):
+    print("Ajout en brouillon", kind, flush=True)
     data = {"type": kind, "relationships": relationships}
     if attributes:
         data["attributes"] = attributes
@@ -111,7 +112,7 @@ def prepare(client, bundle, write=False):
         product = products[key]
         if write:
             localized(client, "subscription", product["id"], name=name,
-                      description="Bilans détaillés, comparaisons et couleurs personnalisées.")
+                      description="Bilans détaillés, comparaisons et couleurs au choix.")
         configure(client, product, amount, write)
         state = product["attributes"]["state"]
         lines.append(f"- {title} · {amount.replace('.', ',')} € · essai de 7 jours · {state}")

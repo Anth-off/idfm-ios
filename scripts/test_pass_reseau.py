@@ -61,6 +61,8 @@ class DraftTests(unittest.TestCase):
         self.assertEqual([x["productId"] for x in subs], ["test.pass.monthly", "test.pass.annual"])
         self.assertEqual([x["subscriptionPeriod"] for x in subs], ["ONE_MONTH", "ONE_YEAR"])
         for item in self.apple.writes:
+            if item["type"] == "subscriptionLocalizations":
+                self.assertLessEqual(len(item["attributes"]["description"]), 55)
             if item["type"] in ("subscriptionPrices", "subscriptionIntroductoryOffers"):
                 self.assertEqual(item["relationships"]["territory"], ref("territories", "FRA"))
             if item["type"] == "subscriptionIntroductoryOffers":
