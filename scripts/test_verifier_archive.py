@@ -56,6 +56,11 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
+    def test_never_ship_the_simulator_catalogue(self):
+        (self.app / "Test.storekit").touch()
+        with self.assertRaises(ValueError):
+            self.verify()
+
 
 if __name__ == "__main__":
     unittest.main()

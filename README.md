@@ -106,18 +106,27 @@ Après le traitement par Apple (souvent 10 à 30 minutes), l'invitation arrive p
 
 Pour une correction limitée à l’iPhone, cochez **app_seule** dans le workflow TestFlight pour garder les services en ligne sans les redéployer. Le workflow vérifie leur disponibilité. Pour l’App Store, il vérifie aussi la version de l’app et du widget, le manifeste de confidentialité et l’absence de clés serveur avant la signature.
 
-Pour vérifier l’interface, lancez la CI avec **visuel**. Le simulateur utilise les données de démonstration et du texte agrandi. Le test vérifie le tri des itinéraires et la reprise du guidage. Il conserve les huit captures pendant deux jours, indépendamment de la fiche App Store.
+Pour vérifier l’interface, lancez la CI avec **visuel**. Le simulateur vérifie le tri, la reprise du guidage et les écrans du Pass avec des données de démonstration. Les captures restent disponibles pendant deux jours, indépendamment de la fiche App Store.
 
 Au lancement, le choix **version** décide de ce qui est fabriqué, à partir du même code :
 
 - **TestFlight (avec les outils de debug)**, par défaut : le journal du trajet (Réglages › Suivi sous terre), le détail du GPS et des capteurs (toucher la pastille de position pendant le guidage) et la section Réglages › Données (source, relais, « Forcer le mode démo »). Les réglages affichent « version de test ».
 - **App Store (sans les outils de debug)** : ces outils ne sont pas du tout dans l'app (drapeau de compilation `OUTILS` absent), et le workflow vérifie qu'ils n'y sont pas avant l'envoi. Une fois le build traité par Apple, il est choisi pour la version en préparation dans App Store Connect (ex. 1.0). Cochez **soumettre** pour l'envoyer aussi à Apple pour vérification ; s'il manque quelque chose (confidentialité de l'app, coordonnées pour l'examen…), le résumé du workflow dit quoi et où. Si un envoi attend déjà la vérification, il est retiré puis refait avec le nouveau build.
 
-Les deux arrivent dans TestFlight, avec une note « Quoi tester » qui dit laquelle c'est : installez la version App Store une fois avant de la soumettre. Un tag `v1.1` fabrique la version App Store.
+Le groupe interne reçoit aussi les builds App Store. Après un envoi App Store, la mise à jour automatique de TestFlight peut donc remplacer la bêta avec outils. Pour les essais de terrain, choisissez la dernière « version de test » dans **TestFlight › Builds précédents** ou envoyez un nouveau build **TestFlight** avec **app_seule**. Ce dernier réutilise le groupe interne et laisse la fiche publique intacte. La vérification avant signature impose la présence des six outils dans la bêta et leur absence dans la version App Store. Les archives avec outils sont réservées au test interne.
 
 Pour envoyer à Apple la version App Store déjà prête, sans nouveau build : **app** décoché, **version** App Store, **soumettre** coché.
 
 **Variables facultatives** (onglet Variables) : `LIGNE_BUNDLE_ID` pour un autre identifiant, `LIGNE_TEAM_ID` si le Team ID n'est pas retrouvé, `TESTER_EMAIL` pour inviter une autre adresse que celle du titulaire.
+
+### Pass Réseau
+
+L’offre est accessible depuis **Réglages** et **Mes trajets**. Le guidage, le temps réel, l’historique, les statistiques et les fonctions existantes restent gratuits. Les bilans du Pass comparent les 7, 30 ou 90 derniers jours à la période précédente. Ils utilisent l’historique local des trajets et validations, sans accéder aux enregistrements techniques. La couleur choisie s’applique au ticket et à l’onglet sélectionné.
+
+- Les abonnements mensuel et annuel appartiennent au même groupe Apple. Leurs identifiants sont l’identifiant de l’app suivi de `.pass.monthly` et `.pass.annual`. StoreKit fournit le prix localisé et confirme l’admissibilité à l’essai avant son affichage. La restauration passe par le compte App Store.
+- Dans TestFlight, **Aperçu sans achat** ouvre temporairement les bilans et la personnalisation. **Quitter l’aperçu** revient aux produits Apple. L’aperçu n’accorde aucun droit permanent et disparaît à la fermeture de l’app. Les outils de guidage restent disponibles dans les deux cas.
+- La CI **visuel** utilise le catalogue local `Config/PassReseau.storekit` sur simulateur. Les archives distribuées excluent ce fichier. Les achats TestFlight utilisent le bac à sable Apple.
+- La CI **pass_reseau** en mode **lecture** vérifie les offres sans modification. Le mode **brouillons** crée uniquement les éléments manquants de l’offre française à 2,99 € par mois et 19,99 € par an avec une semaine d’essai. Il refuse de modifier un abonnement soumis ou un prix différent. Il ne soumet rien à Apple et ne publie rien.
 
 ## Vraies données PRIM et partage en direct
 

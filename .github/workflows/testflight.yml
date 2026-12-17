@@ -402,6 +402,8 @@ jobs:
           echo "DATA_MODE=$mode" >> "$GITHUB_ENV"
 
       - name: Générer le projet Xcode
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
           brew install xcodegen
           xcodegen generate

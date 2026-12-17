@@ -1,6 +1,8 @@
 """Vérification des brouillons Apple, sans compte ni accès réseau."""
 
+import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -58,6 +60,21 @@ class DraftTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare(self.apple, "test")
         self.assertFalse(self.apple.writes)
+
+    def test_simulator_matches_both_drafts(self):
+        config = Path(__file__).resolve().parents[1] / "Config" / "PassReseau.storekit"
+        groups = json.loads(config.read_text(encoding="utf-8"))["subscriptionGroups"]
+        self.assertEqual(len(groups), 1)
+        products = {p["productID"]: p for p in groups[0]["subscriptions"]}
+        self.assertEqual(len(products), 2)
+        for code, _, period, price in PLANS:
+            p = products["com.anthoff.ligne.pass." + code]
+            self.assertEqual(p["groupNumber"], 1)
+            self.assertEqual(p["displayPrice"], price)
+            self.assertEqual(p["recurringSubscriptionPeriod"], {"ONE_MONTH": "P1M", "ONE_YEAR": "P1Y"}[period])
+            intro = p["introductoryOffer"]
+            self.assertEqual((intro["paymentMode"], intro["subscriptionPeriod"], intro["numberOfPeriods"]),
+                             ("free", "P1W", 1))
 
     def test_french_drafts_only_and_repeatable(self):
         prepare(self.apple, "test", write=True)
