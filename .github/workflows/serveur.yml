@@ -6,6 +6,15 @@ name: Serveur
 # Appelé aussi par le workflow TestFlight (avant de construire l'app, qui est reliée à ce serveur).
 on:
   workflow_dispatch:
+    inputs:
+      pass_seul:
+        description: "Mettre à jour uniquement l’API du Pass sur une installation existante"
+        type: boolean
+        default: false
+      proprietaire_unique:
+        description: "Avec pass_seul, désigner une seule fois le compte unique des enregistrements"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ["server/**", "web/**"]
@@ -33,7 +42,40 @@ jobs:
           npm run check
           npm test
 
+  pass:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.pass_seul }}
+    name: API du Pass Réseau
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: serveur-deploiement
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Sauvegarder la base et mettre à jour le service des comptes
+        env:
+          HOST: ${{ secrets.HETZNER_HOST }}
+          SSH_USER: ${{ secrets.HETZNER_USER || 'root' }}
+          SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+          OWNER: ${{ inputs.proprietaire_unique }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          python3 scripts/ssh_key.py ~/.ssh/deploiement
+          ssh-keyscan -T 10 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          remote=(ssh -i "$HOME/.ssh/deploiement" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$SSH_USER@$HOST")
+          stage="/opt/mon-reseau-idf/.pass-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tar -C server -czf - src/app.js src/db.js src/pass.js src/pass-owner.js |
+            "${remote[@]}" "umask 077 && mkdir '$stage' && tar -C '$stage' -xzf -" 2>/dev/null
+          "${remote[@]}" "bash -s -- '$stage' '$OWNER'" < scripts/deployer-pass.sh 2>/dev/null
+
   deploy:
+    if: ${{ !inputs.pass_seul && !inputs.proprietaire_unique }}
     name: Installer ou mettre à jour sur Hetzner
     needs: tests
     runs-on: ubuntu-latest

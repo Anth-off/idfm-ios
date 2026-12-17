@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 /** Les sortes d'éléments que l'app synchronise. */
 export const KINDS = ['place', 'favorite', 'trip', 'validation', 'setting'];
@@ -172,6 +172,24 @@ function migrate(db) {
         sum REAL NOT NULL,
         late REAL NOT NULL,
         PRIMARY KEY (line, stop, daytype, hour)
+      );
+    `);
+  }
+  if (version < 6) {
+    // L'identifiant à partager ne permet ni de se connecter ni de réclamer un abonnement.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS pass_codes (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        code TEXT UNIQUE NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS pass_owner (
+        slot INTEGER PRIMARY KEY CHECK (slot = 1),
+        user_id TEXT UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS pass_gifts (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        granted_at INTEGER NOT NULL,
+        expires_at INTEGER CHECK (expires_at IS NULL OR expires_at > granted_at)
       );
     `);
   }

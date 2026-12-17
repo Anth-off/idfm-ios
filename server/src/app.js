@@ -15,6 +15,7 @@ import { MODES as VEHICLE_MODES } from './vehicles-service.js';
 import { VOICES, VoiceError, voiceRequest } from './voix.js';
 import { SECTIONS_MAX, SECTION_MAX_STOPS, encodeTrack, parisSlot } from './vehicles.js';
 import { createWeb } from './web.js';
+import { passRoutes } from './pass.js';
 
 const DAY = 86400_000;
 
@@ -245,6 +246,7 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
   }
 
   const routes = {
+    ...passRoutes({ store, authenticate, readJSON, now }),
     'GET /health': () => {
       store.sql('SELECT 1').get();
       return { status: 200, body: { ok: true } };
