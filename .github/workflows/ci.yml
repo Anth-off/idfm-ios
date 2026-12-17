@@ -203,6 +203,19 @@ jobs:
             -only-testing:LignePassTests \
             -testLanguage fr -testRegion FR -resultBundlePath "$RUNNER_TEMP/Interface.xcresult"
 
+      - name: Identifier les échecs du simulateur sans publier de journaux
+        if: failure() && inputs.visuel
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Interface.xcresult" --compact |
+            python3 -c '
+          import json, sys, re
+          for failure in json.load(sys.stdin).get("testFailures", []):
+              # Seuls les repères de test et les catégories d’erreur sont publics.
+              message = failure.get("failureText", "")
+              tags = re.findall(r"PASS_[A-Z_]+|[A-Za-z]+\.swift:\d+|XCTAssert\w+|XCTUnwrap|[a-zA-Z]+ErrorDomain Code=\d+", message)
+              print("Erreur simulateur", tags[:5])
+          '
+
       - name: Extraire les captures du test d'interface
         if: ${{ !cancelled() && inputs.visuel }}
         run: |

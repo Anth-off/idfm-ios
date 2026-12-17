@@ -43,6 +43,16 @@ struct RootView: View {
     @State private var update = AppUpdate()
     @State private var shownSheet: StartSheet?
 
+    // Dans le test hébergé, la session locale doit être installée avant le premier appel à StoreKit.
+    // L’app du test d’interface tourne dans un autre processus et suit son parcours normal.
+    private static var hostsStoreTests: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        Bundle.allBundles.contains { $0.bundleURL.lastPathComponent == "LignePassTests.xctest" }
+        #else
+        false
+        #endif
+    }
+
     /// Les fenêtres de démarrage, une à la fois.
     private enum StartSheet: String, Identifiable {
         case welcome, whatsNew, update
@@ -137,9 +147,11 @@ struct RootView: View {
         // le verre clair au-dessus de la carte de jour, où le blanc disparaissait. Le contenu des onglets garde le
         // blanc.
         .tint(model.networkPass.unlocked ? passColor.accent : Theme.position)
-        .task { await model.networkPass.observe() }
+        .task {
+            if !Self.hostsStoreTests { await model.networkPass.observe() }
+        }
         .task(id: scenePhase) {
-            if scenePhase == .active { await model.networkPass.refresh() }
+            if scenePhase == .active && !Self.hostsStoreTests { await model.networkPass.refresh() }
         }
         .task(id: model.networkPass.nextCheck) {
             guard let next = model.networkPass.nextCheck else { return }

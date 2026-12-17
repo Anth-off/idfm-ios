@@ -7,12 +7,12 @@ import XCTest
 /// Ce test s'exécute dans le processus de l'app. Le catalogue et les achats restent sur le simulateur.
 final class PassTransactionTests: XCTestCase {
     @MainActor
-    func testIconesEtApercu() throws {
+    func testIconesEtApercu() async throws {
         let icons = PassIcon.collection
         let info = try XCTUnwrap(Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any])
         let choices = try XCTUnwrap(info["CFBundleAlternateIcons"] as? [String: Any])
         XCTAssertEqual(icons.count, 30)
-        XCTAssertEqual(Set(icons.map(\.id)), Set(choices.keys))
+        XCTAssertEqual(Set(icons.map(\.id)), Set(choices.keys), "PASS_ICONES")
         for icon in icons {
             XCTAssertNotNil(UIImage(named: icon.id + "Preview"))
         }
@@ -41,30 +41,39 @@ final class PassTransactionTests: XCTestCase {
         session.resetToDefaultState()
         session.clearTransactions()
         session.disableDialogs = true
+        session.storefront = "FRA"
         defer { session.clearTransactions() }
 
         let store = PassStore()
         await store.refresh()
-        XCTAssertFalse(store.unlocked)
-        await store.loadOffers()
-        XCTAssertEqual(store.offers.count, 2)
-        let monthly = try XCTUnwrap(store.offers.first { $0.id == .monthly })
-        let annual = try XCTUnwrap(store.offers.first { $0.id == .annual })
-        XCTAssertTrue(monthly.weekTrial)
-        XCTAssertTrue(annual.weekTrial)
+        XCTAssertFalse(store.unlocked, "PASS_INITIAL")
+        // Le service StoreKit du simulateur se lance en parallèle avec le premier processus de test.
+        for _ in 0..<8 {
+            await store.loadOffers()
+            if store.offers.count == 2 { break }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        let monthly = try XCTUnwrap(store.offers.first { $0.id == .monthly }, "PASS_MENSUEL_ABSENT")
+        let annual = try XCTUnwrap(store.offers.first { $0.id == .annual }, "PASS_ANNUEL_ABSENT")
+        XCTAssertTrue(monthly.weekTrial, "PASS_ESSAI_MENSUEL")
+        XCTAssertTrue(annual.weekTrial, "PASS_ESSAI_ANNUEL")
         await store.purchase(monthly)
-        XCTAssertEqual(store.activePlan, .monthly)
-        XCTAssertTrue(store.unlocked)
+        XCTAssertEqual(store.activePlan, .monthly, "PASS_ACHAT_MENSUEL")
+        XCTAssertTrue(store.unlocked, "PASS_DEVERROUILLAGE")
 
         let reopened = PassStore()
         await reopened.refresh()
-        XCTAssertEqual(reopened.activePlan, .monthly)
+        XCTAssertEqual(reopened.activePlan, .monthly, "PASS_REOUVERTURE")
         try session.expireSubscription(productIdentifier: monthly.product.id)
-        await reopened.refresh()
-        XCTAssertFalse(reopened.unlocked)
+        for _ in 0..<20 {
+            await reopened.refresh()
+            if !reopened.unlocked { break }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        XCTAssertFalse(reopened.unlocked, "PASS_EXPIRATION")
         await reopened.loadOffers()
-        XCTAssertFalse(reopened.offers.contains { $0.weekTrial })
+        XCTAssertFalse(reopened.offers.contains { $0.weekTrial }, "PASS_DEUXIEME_ESSAI")
         await reopened.purchase(annual)
-        XCTAssertEqual(reopened.activePlan, .annual)
+        XCTAssertEqual(reopened.activePlan, .annual, "PASS_ACHAT_ANNUEL")
     }
 }

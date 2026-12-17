@@ -158,6 +158,9 @@ targets:
 
 schemes:
   Captures:
+    run:
+      config: Debug
+      storeKitConfiguration: Config/PassReseau.storekit
     build:
       targets:
         Ligne: all
