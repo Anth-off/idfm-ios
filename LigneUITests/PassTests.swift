@@ -55,6 +55,11 @@ final class PassTests: XCTestCase {
         XCTAssertTrue(current.isSelected, "PASS_COULEUR")
         photo("13-style")
         XCTAssertTrue(style.isSelected, "PASS_STYLE_APRES_COULEUR")
+        let access = app.buttons["networkpass.page.access"]
+        let subscriptions = app.buttons["diagnostics.pass.offers"]
+        access.tap()
+        XCTAssertTrue(access.isSelected)
+        XCTAssertFalse(subscriptions.exists, "PASS_APERCU_SANS_ACHAT")
         app.buttons["pass.preview.end"].tap()
         // Selon la version de Xcode, le processus d’interface et celui de l’app n’ont pas le même
         // catalogue. Le test hébergé dans Ligne vérifie dans tous les cas l'achat et les droits.
@@ -78,5 +83,13 @@ final class PassTests: XCTestCase {
         XCTAssertFalse(preview.exists)
         app.buttons["networkpass.close"].tap()
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+        XCTAssertTrue(access.waitForExistence(timeout: 10), "PASS_ACCES")
+        access.tap()
+        XCTAssertTrue(subscriptions.waitForExistence(timeout: 10), "PASS_TEST_ABONNEMENTS")
+        subscriptions.tap()
+        let catalog = app.descendants(matching: .any)["diagnostics.pass.catalog"].firstMatch
+        XCTAssertTrue(catalog.waitForExistence(timeout: 20), "PASS_CATALOGUE_APPLE")
+        photo("14-abonnements")
     }
 }

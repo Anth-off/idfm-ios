@@ -14,6 +14,7 @@ def read_plist(path):
 DIAGNOSTICS = (
     b"diagnostics.recording.start", b"diagnostics.sensors.detail", b"diagnostics.demo.toggle",
     b"diagnostics.stats.dashboard", b"diagnostics.recordings.list", b"diagnostics.journal.share",
+    b"diagnostics.pass.offers", b"pass.preview.start",
 )
 ICONS = {"Pass" + motif + color
          for motif in ("Mascot", "Train", "Ticket", "Bus", "Metro")
@@ -25,7 +26,7 @@ def check_tools(binary, testflight):
     present = [marker in binary for marker in DIAGNOSTICS]
     if testflight and not all(present):
         raise ValueError("Il manque des outils dans la version de test.")
-    if not testflight and (any(present) or b"pass.preview.start" in binary):
+    if not testflight and any(present):
         raise ValueError("La version App Store contient des outils de test.")
 
 

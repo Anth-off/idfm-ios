@@ -951,6 +951,8 @@
 "Annuel" = "Yearly";
 "Aperçu TestFlight · Aucun achat" = "TestFlight preview · No purchase";
 "Aperçu sans achat" = "Preview without buying";
+"Tester les abonnements" = "Test subscriptions";
+"TestFlight · Achats simulés, sans débit." = "TestFlight · Simulated purchases. You won’t be charged.";
 "Apple n’a pas pu vérifier cet achat." = "Apple couldn’t verify this purchase.";
 "Aucun abonnement actif trouvé." = "No active subscription found.";
 "Avec correspondance" = "With transfers";

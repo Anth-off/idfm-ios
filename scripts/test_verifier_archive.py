@@ -51,6 +51,8 @@ class ArchiveTests(unittest.TestCase):
             self.assertEqual(len(data), 30)
 
     def test_tools_are_required_together_and_never_in_the_store(self):
+        self.assertIn(b"diagnostics.pass.offers", DIAGNOSTICS)
+        self.assertIn(b"pass.preview.start", DIAGNOSTICS)
         check_tools(b"app", False)
         check_tools(b" ".join(DIAGNOSTICS), True)
         for marker in DIAGNOSTICS:

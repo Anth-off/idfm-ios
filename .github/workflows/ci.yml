@@ -261,6 +261,8 @@ jobs:
           expected=13
           if [[ "$PASS_MODE" == captures_pass ]]; then expected=2; fi
           if [[ "$PASS_MODE" == simulateur ]]; then expected=5; fi
+          # Le catalogue Apple ne peut s’ouvrir qu’après un achat de test réussi sur ce simulateur.
+          if [[ -f "$RUNNER_TEMP/interface/14-abonnements.png" ]]; then expected=$((expected + 1)); fi
           test "$(find "$RUNNER_TEMP/interface" -name '*.png' | wc -l)" -eq "$expected"
 
       - name: Garder uniquement les captures de démonstration

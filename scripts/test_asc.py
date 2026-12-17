@@ -406,6 +406,7 @@ class BuildReadyTests(unittest.TestCase):
         note = client.calls[-1][2]["data"]
         self.assertEqual(note["attributes"]["locale"], "fr-FR")
         self.assertTrue(note["attributes"]["whatsNew"].startswith("Version de test, avec les outils de debug"))
+        self.assertIn("Tester les abonnements", note["attributes"]["whatsNew"])
         self.assertFalse([c for c in client.calls if "appStoreVersions" in c[1]], "la version App Store n'est pas touchée")
 
     def test_app_store_build_is_chosen_for_the_version_in_preparation(self):

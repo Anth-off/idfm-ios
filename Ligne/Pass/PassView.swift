@@ -10,6 +10,9 @@ struct PassView: View {
     @AppStorage(PassColor.key) private var color = PassColor.blue
     @State private var choice = NetworkPlan.annual
     @State private var managing = false
+    #if OUTILS || DEBUG
+    @State private var testingSubscriptions = false
+    #endif
 
     private var store: PassStore { model.networkPass }
     private var offer: PassStore.Offer? { store.offers.first { $0.id == choice } ?? store.offers.first }
@@ -136,6 +139,11 @@ struct PassView: View {
         case .report: PassReportView()
         case .style: PassStyleView()
         case .access:
+            #if OUTILS || DEBUG
+            if !store.preview && (store.access.hasGift || store.activePlan != nil) {
+                subscriptionTest
+            }
+            #endif
             PassAccessView()
             if store.activePlan != nil {
                 Button("Gérer l’abonnement") { managing = true }.frame(minHeight: 44)
@@ -146,6 +154,50 @@ struct PassView: View {
             }
         }
     }
+
+    #if OUTILS || DEBUG
+    // Le Pass offert masque normalement les achats. Dans la bêta, StoreKit permet de tester les deux
+    // formules sans déconnecter le propriétaire ni modifier les droits accordés par le serveur.
+    private var subscriptionTest: some View {
+        VStack(spacing: 8) {
+            if store.access.hasGift, let plan = store.activePlan {
+                Text(plan == .annual ? String(localized: "Abonnement annuel actif") :
+                        String(localized: "Abonnement mensuel actif"))
+                    .font(.subheadline.bold()).foregroundStyle(Theme.live)
+            }
+            Button { testingSubscriptions = true } label: {
+                Label("Tester les abonnements", systemImage: "testtube.2")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent).tint(PassColor.blue.ink)
+            .disabled(store.busy || !store.checked)
+            .accessibilityIdentifier("diagnostics.pass.offers")
+            Text("TestFlight · Achats simulés, sans débit.")
+                .font(.footnote).foregroundStyle(Theme.textSecondary)
+        }
+        .sheet(isPresented: $testingSubscriptions) {
+            let bundle = Bundle.main.bundleIdentifier ?? ""
+            SubscriptionStoreView(productIDs: NetworkPlan.allCases.map { $0.productID(bundle: bundle) }) {
+                VStack(spacing: 8) {
+                    Text(verbatim: "Pass Réseau").font(.title.bold())
+                    Text("TestFlight · Achats simulés, sans débit.").font(.subheadline)
+                }
+                .multilineTextAlignment(.center).padding()
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("diagnostics.pass.catalog")
+            }
+            .storeButton(.visible, for: .cancellation)
+            .onInAppPurchaseCompletion { product, result in
+                guard case .success(.success(.verified(let transaction))) = result,
+                      transaction.productID == product.id,
+                      NetworkPlan.match(product.id, bundle: bundle) != nil else { return }
+                await store.refresh()
+                await transaction.finish()
+                testingSubscriptions = false
+            }
+        }
+    }
+    #endif
 
     private func tab(_ item: PassStore.Page, _ label: LocalizedStringKey, icon: String) -> some View {
         Button { store.page = item } label: {
