@@ -115,7 +115,21 @@ final class PassStore {
     }
 
     func purchase(_ offer: Offer) async {
-        guard checked, !unlocked, access.checked, !busy, !loading,
+        guard !unlocked else { return }
+        await requestPurchase(offer)
+    }
+
+    #if OUTILS || DEBUG
+    // Dans le bac à sable, un membre peut aussi tester l’autre formule. Le Pass offert reste indépendant.
+    func testPurchase(_ offer: Offer) async {
+        guard !preview, access.hasGift || activePlan != nil, activePlan != offer.id else { return }
+        await requestPurchase(offer)
+        await loadOffers()
+    }
+    #endif
+
+    private func requestPurchase(_ offer: Offer) async {
+        guard checked, access.checked, !busy, !loading,
               offers.contains(where: { $0.product.id == offer.product.id }) else { return }
         busy = true
         message = nil

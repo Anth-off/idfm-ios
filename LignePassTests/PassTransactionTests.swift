@@ -126,9 +126,15 @@ final class PassTransactionTests: XCTestCase {
         let annual = try XCTUnwrap(store.offers.first { $0.id == .annual }, "PASS_ANNUEL_ABSENT")
         XCTAssertTrue(monthly.weekTrial, "PASS_ESSAI_MENSUEL")
         XCTAssertTrue(annual.weekTrial, "PASS_ESSAI_ANNUEL")
+        store.preview = true
+        await store.testPurchase(annual)
+        XCTAssertNil(store.activePlan, "PASS_APERCU_SANS_ACHAT")
+        store.preview = false
         await store.purchase(monthly)
         XCTAssertEqual(store.activePlan, .monthly, "PASS_ACHAT_MENSUEL")
         XCTAssertTrue(store.unlocked, "PASS_DEVERROUILLAGE")
+        await store.testPurchase(monthly)
+        XCTAssertEqual(store.activePlan, .monthly, "PASS_FORMULE_DEJA_ACTIVE")
 
         let reopened = PassStore()
         await reopened.refresh()

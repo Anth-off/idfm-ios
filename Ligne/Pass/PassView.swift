@@ -165,7 +165,11 @@ struct PassView: View {
                         String(localized: "Abonnement mensuel actif"))
                     .font(.subheadline.bold()).foregroundStyle(Theme.live)
             }
-            Button { testingSubscriptions = true } label: {
+            Button {
+                choice = store.activePlan == .annual ? .monthly : .annual
+                store.message = nil
+                testingSubscriptions = true
+            } label: {
                 Label("Tester les abonnements", systemImage: "testtube.2")
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -175,26 +179,38 @@ struct PassView: View {
             Text("TestFlight · Achats simulés, sans débit.")
                 .font(.footnote).foregroundStyle(Theme.textSecondary)
         }
-        .sheet(isPresented: $testingSubscriptions) {
-            let bundle = Bundle.main.bundleIdentifier ?? ""
-            SubscriptionStoreView(productIDs: NetworkPlan.allCases.map { $0.productID(bundle: bundle) }) {
-                VStack(spacing: 8) {
-                    Text(verbatim: "Pass Réseau").font(.title.bold())
-                    Text("TestFlight · Achats simulés, sans débit.").font(.subheadline)
+        .sheet(isPresented: $testingSubscriptions, onDismiss: { store.message = nil }) {
+            NavigationStack {
+                ScrollView {
+                    VStack(spacing: 16) {
+                        PassTicket(color: .blue)
+                        Text("TestFlight · Achats simulés, sans débit.")
+                            .font(.subheadline.bold()).foregroundStyle(Theme.live)
+                        if let plan = store.activePlan {
+                            Text(plan == .annual ? String(localized: "Abonnement annuel actif") :
+                                    String(localized: "Abonnement mensuel actif"))
+                                .font(.subheadline).accessibilityIdentifier("diagnostics.pass.active")
+                        }
+                        options
+                        if let message = store.message {
+                            Text(message).font(.callout).foregroundStyle(Theme.warningText)
+                        }
+                        links
+                    }
+                    .multilineTextAlignment(.center).padding(18)
+                    .frame(maxWidth: 520).frame(maxWidth: .infinity)
                 }
-                .multilineTextAlignment(.center).padding()
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("diagnostics.pass.catalog")
+                .background(Theme.background).foregroundStyle(.white)
+                .navigationTitle("Tester les abonnements")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Fermer") { testingSubscriptions = false }
+                    }
+                }
             }
-            .storeButton(.visible, for: .cancellation)
-            .onInAppPurchaseCompletion { product, result in
-                guard case .success(.success(.verified(let transaction))) = result,
-                      transaction.productID == product.id,
-                      NetworkPlan.match(product.id, bundle: bundle) != nil else { return }
-                await store.refresh()
-                await transaction.finish()
-                testingSubscriptions = false
-            }
+            .preferredColorScheme(.dark)
+            .task { await store.loadOffers() }
         }
     }
     #endif
@@ -277,7 +293,15 @@ struct PassView: View {
             }
             VStack(spacing: 10) {
                 Button {
-                    Task { await store.purchase(selected) }
+                    Task {
+                        #if OUTILS || DEBUG
+                        if testingSubscriptions {
+                            await store.testPurchase(selected)
+                            return
+                        }
+                        #endif
+                        await store.purchase(selected)
+                    }
                 } label: {
                     Group {
                         if store.busy {
@@ -290,7 +314,7 @@ struct PassView: View {
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.roundedRectangle(radius: 17))
                 .tint(PassColor.blue.ink).frame(maxWidth: .infinity)
-                .disabled(store.busy || store.loading || !store.access.checked || !canPurchase)
+                .disabled(store.busy || store.loading || !store.access.checked || !canPurchase || store.activePlan == selected.id)
                 .accessibilityIdentifier("networkpass.purchase")
                 Text(renewal(selected))
                     .font(.footnote).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)

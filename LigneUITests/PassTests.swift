@@ -88,8 +88,14 @@ final class PassTests: XCTestCase {
         access.tap()
         XCTAssertTrue(subscriptions.waitForExistence(timeout: 10), "PASS_TEST_ABONNEMENTS")
         subscriptions.tap()
-        let catalog = app.descendants(matching: .any)["diagnostics.pass.catalog"].firstMatch
-        XCTAssertTrue(catalog.waitForExistence(timeout: 20), "PASS_CATALOGUE_APPLE")
+        XCTAssertTrue(annual.waitForExistence(timeout: 20) && monthly.exists, "PASS_CATALOGUE_APPLE")
+        XCTAssertTrue(app.staticTexts["diagnostics.pass.active"].exists, "PASS_FORMULE_ACTIVE")
+        XCTAssertTrue(annual.isSelected, "PASS_AUTRE_FORMULE")
+        monthly.tap()
+        XCTAssertFalse(buy.isEnabled, "PASS_DEJA_ABONNE")
+        annual.tap()
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: buy)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed, "PASS_CHANGEMENT_FORMULE")
         photo("14-abonnements")
     }
 }
