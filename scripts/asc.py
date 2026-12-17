@@ -610,10 +610,12 @@ def release_setup(client, app_id, version, lines):
 
 TESTFLIGHT_NOTES = {
     True: "Version App Store, sans les outils de debug : c'est elle qui sera publiée. "
-          "Installez-la pour une dernière vérification avant l'envoi à Apple.",
+          "Pour garder les outils de diagnostic, choisissez la dernière version de test dans les builds précédents.",
     False: "Version de test, avec les outils de debug : journal du trajet (Réglages › Suivi sous terre), détail du GPS "
            "et des capteurs (toucher la pastille de position pendant le guidage) et enregistreur de trajets (bouton rouge "
-           "pendant le guidage ; envois dans Réglages › Outils de test › Enregistrements de trajets).",
+           "pendant le guidage, envois dans Réglages › Outils de test › Enregistrements de trajets). "
+           "Réglages › Pass Réseau › Aperçu sans achat permet de comparer les périodes et de changer les couleurs. "
+           "Pour tester les offres Apple en environnement de test, quittez l’aperçu. Le guidage reste gratuit.",
 }
 
 

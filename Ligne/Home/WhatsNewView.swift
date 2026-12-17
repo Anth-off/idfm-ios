@@ -10,7 +10,7 @@ struct WhatsNewView: View {
     private var reduceMotion: Bool { systemReduceMotion || Effects.shared.reduced }
 
     /// La version que décrivent ces nouveautés : à mettre à jour à chaque version qui en a.
-    static let version = "1.3.2"
+    static let version = "1.4.0"
     /// La dernière version dont les nouveautés ont été vues (ou passées avec la présentation).
     static let seenKey = "whatsNew.seenVersion"
 
@@ -28,14 +28,19 @@ struct WhatsNewView: View {
     }
 
     private var features: [Feature] {
-        [
-            Feature(icon: "tram", color: Theme.live, title: String(localized: "Suivi des arrêts"),
-                    text: String(localized: "En RER et en train, le guidage peut mieux reconnaître un arrêt en bout de quai quand le GPS et les capteurs confirment que la rame est immobile.")),
-            Feature(icon: "arrow.up.arrow.down", color: Theme.position, title: String(localized: "Itinéraires plus lisibles"),
-                    text: String(localized: "Les options de tri s’adaptent à la taille du texte. Si vous lancez plusieurs recherches, seuls les résultats de la dernière s’affichent.")),
-            Feature(icon: "bell", color: Theme.warning, title: String(localized: "Changement de trajet"),
-                    text: String(localized: "Quand vous remplacez un guidage, les anciennes annonces s’arrêtent et les alertes suivent le nouveau trajet.")),
+        var items = [
+            Feature(icon: "ticket.fill", color: PassColor.blue.accent, title: "Pass Réseau",
+                    text: String(localized: "Le guidage, le temps réel, l’historique et les statistiques restent gratuits. Le Pass est facultatif.")),
+            Feature(icon: "chart.bar.xaxis", color: Theme.live, title: String(localized: "Bilans détaillés"),
+                    text: String(localized: "Dans Mes trajets, comparez deux périodes de 7, 30 ou 90 jours avec le Pass. Vos bilans sont calculés sur l’iPhone.")),
+            Feature(icon: "paintpalette.fill", color: Theme.warning, title: String(localized: "Couleurs au choix"),
+                    text: String(localized: "Avec le Pass, changez la couleur du ticket et de l’onglet sélectionné.")),
         ]
+        #if OUTILS || DEBUG
+        items.append(Feature(icon: "wrench.and.screwdriver", color: Theme.text, title: "TestFlight",
+                             text: String(localized: "Les outils de diagnostic sont de retour dans Réglages. Testez le Pass dans l’aperçu sans achat.")))
+        #endif
+        return items
     }
 
     var body: some View {
