@@ -428,7 +428,7 @@ jobs:
             echo "Outils de debug dans l'app : non"
           else
             python3 scripts/verifier_archive.py "$app" "${{ github.run_number }}" --testflight
-            echo "Outils de debug dans l'app : oui (six contrôles)"
+            echo "Outils de debug dans l'app : oui (six diagnostics, aperçu et test des abonnements)"
           fi
 
       # L'archive n'est pas signée : on y appose une signature locale qui porte les droits de l'app
