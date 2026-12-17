@@ -199,7 +199,7 @@ struct PassView: View {
 
     private var canPurchase: Bool {
         #if DEBUG && targetEnvironment(simulator)
-        if PassSimulator.session != nil { return true }
+        if ProcessInfo.processInfo.arguments.contains("-pass-test") { return true }
         #endif
         return model.account.privacyURL != nil
     }

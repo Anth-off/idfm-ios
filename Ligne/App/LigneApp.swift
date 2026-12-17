@@ -8,9 +8,6 @@ struct LigneApp: App {
     @State private var model: AppModel
 
     init() {
-        #if DEBUG && targetEnvironment(simulator)
-        PassSimulator.start()
-        #endif
         #if DEBUG
         // Contrôle de la localisation au simulateur (CI) : avant toute carte.
         AuditLocalisation.start()

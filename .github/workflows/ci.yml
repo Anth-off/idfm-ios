@@ -152,6 +152,8 @@ jobs:
         run: swift test --package-path Packages/LigneCore
 
       - name: Installer XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew install xcodegen
 
       - name: Générer le projet Xcode
@@ -190,6 +192,7 @@ jobs:
             -destination "id=$udid" -parallel-testing-enabled NO \
             -only-testing:LigneUITests/CapturesTests/testPetitsEcrans \
             -only-testing:LigneUITests/PassTests \
+            -only-testing:LignePassTests \
             -testLanguage fr -testRegion FR -resultBundlePath "$RUNNER_TEMP/Interface.xcresult"
 
       - name: Extraire les captures du test d'interface
