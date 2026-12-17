@@ -157,6 +157,15 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:
+  CapturesPass:
+    build:
+      targets:
+        Ligne: all
+        LigneUITests: [test]
+    test:
+      config: Release
+      targets:
+        - LigneUITests
   Captures:
     run:
       config: Debug

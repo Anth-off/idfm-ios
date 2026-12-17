@@ -37,7 +37,7 @@ on:
       pass_reseau:
         description: "Pass Réseau uniquement. serveur_proprietaire déploie l’API et vérifie le compte unique des enregistrements"
         type: choice
-        options: [aucun, lecture, brouillons, simulateur, serveur_proprietaire]
+        options: [aucun, lecture, brouillons, simulateur, captures_pass, serveur_proprietaire]
         default: aucun
       commentaires:
         description: "Commentaires TestFlight seulement (texte, captures, plantages), chiffrés avec la clé publique ci-dessous"
@@ -143,8 +143,11 @@ jobs:
 
   app:
     name: Tests LigneCore et compilation de l'app
-    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && (!inputs.pass_reseau || inputs.pass_reseau == 'aucun' || inputs.pass_reseau == 'simulateur') && !inputs.stats && !inputs.trafic && (!inputs.carte || inputs.visuel) && !inputs.enregistrements && !inputs.acces_ssh && !inputs.pont_claude }}
+    if: ${{ !inputs.sonde && !inputs.textes && !inputs.commentaires && !inputs.etat && (!inputs.pass_reseau || inputs.pass_reseau == 'aucun' || inputs.pass_reseau == 'simulateur' || inputs.pass_reseau == 'captures_pass') && !inputs.stats && !inputs.trafic && (!inputs.carte || inputs.visuel) && !inputs.enregistrements && !inputs.acces_ssh && !inputs.pont_claude }}
     runs-on: ${{ inputs.mac || 'macos-26' }}
+    env:
+      PASS_MODE: ${{ inputs.pass_reseau }}
+      PASS_ONLY: ${{ inputs.pass_reseau == 'simulateur' || inputs.pass_reseau == 'captures_pass' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -157,7 +160,7 @@ jobs:
         run: xcodebuild -version
 
       - name: Tests LigneCore (modèles, client PRIM, suivi de trajet)
-        if: inputs.pass_reseau != 'simulateur'
+        if: env.PASS_ONLY != 'true'
         run: swift test --package-path Packages/LigneCore
 
       - name: Installer XcodeGen
@@ -168,10 +171,9 @@ jobs:
       - name: Générer le projet Xcode
         env:
           VISUEL: ${{ inputs.visuel }}
-          PASS_MODE: ${{ inputs.pass_reseau }}
         run: |
           # Le catalogue du processus hôte reste réservé au simulateur de cette CI.
-          if [[ "$VISUEL" == true || "$PASS_MODE" == simulateur ]]; then
+          if [[ "$VISUEL" == true || "$PASS_ONLY" == true ]]; then
             cp Config/PassReseau.storekit Ligne/PassReseau.storekit
           fi
           xcodegen generate
@@ -179,7 +181,7 @@ jobs:
       # La version App Store (Release, sans les outils de debug) ; le test des captures, juste après, compile en
       # Debug la version avec les outils : les deux variantes sont vérifiées.
       - name: Compiler la version App Store pour le simulateur (sans signature)
-        if: inputs.pass_reseau != 'simulateur'
+        if: env.PASS_ONLY != 'true'
         run: |
           xcodebuild build \
             -quiet \
@@ -191,7 +193,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Compiler le test des captures d'écran
-        if: ${{ !inputs.visuel && inputs.pass_reseau != 'simulateur' }}
+        if: ${{ !inputs.visuel && env.PASS_ONLY != 'true' }}
         run: |
           xcodebuild build-for-testing \
             -quiet \
@@ -200,12 +202,12 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Vérifier les écrans en démo sur un petit iPhone
-        if: inputs.visuel || inputs.pass_reseau == 'simulateur'
-        env:
-          PASS_MODE: ${{ inputs.pass_reseau }}
+      - name: Vérifier les écrans en démo sur iPhone
+        if: inputs.visuel || env.PASS_ONLY == 'true'
         run: |
           # Certaines versions du simulateur ne synchronisent pas le catalogue de test en ligne de commande.
+          model=compact
+          if [[ "$PASS_MODE" == captures_pass ]]; then model=simulateur; fi
           simulator=$(xcrun simctl list runtimes available -j | python3 -c '
           import json, sys
           data = json.load(sys.stdin)
@@ -215,21 +217,26 @@ jobs:
                   data["runtimes"] = matches
                   break
           json.dump(data, sys.stdout)
-          ' | python3 scripts/captures.py compact)
+          ' | python3 scripts/captures.py "$model")
           echo "Simulateur de test : $simulator"
           udid=$(xcrun simctl create "Interface" "${simulator#* }" "${simulator% *}")
           xcrun simctl bootstatus "$udid" -b
-          tests=()
-          if [[ "$PASS_MODE" != simulateur ]]; then tests+=(-only-testing:LigneUITests/CapturesTests/testPetitsEcrans); fi
-          xcodebuild test -quiet -project Ligne.xcodeproj -scheme Captures \
+          scheme=Captures
+          tests=(-only-testing:LigneUITests/PassTests -only-testing:LignePassTests)
+          if [[ "$PASS_MODE" == captures_pass ]]; then
+            # Aucune clé de production dans le simulateur. L'adresse factice active les liens de confidentialité.
+            scheme=CapturesPass
+            tests=(-only-testing:LigneUITests/PassReviewTests LIGNE_ACCOUNT_HOST=example.invalid)
+          elif [[ "$PASS_MODE" != simulateur ]]; then
+            tests+=(-only-testing:LigneUITests/CapturesTests/testPetitsEcrans)
+          fi
+          xcodebuild test -quiet -project Ligne.xcodeproj -scheme "$scheme" \
             -destination "id=$udid" -parallel-testing-enabled NO \
             "${tests[@]}" \
-            -only-testing:LigneUITests/PassTests \
-            -only-testing:LignePassTests \
             -testLanguage fr -testRegion FR -resultBundlePath "$RUNNER_TEMP/Interface.xcresult"
 
       - name: Identifier les tests ignorés et les échecs sans publier de journaux
-        if: "!cancelled() && (inputs.visuel || inputs.pass_reseau == 'simulateur')"
+        if: "!cancelled() && (inputs.visuel || env.PASS_ONLY == 'true')"
         run: |
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Interface.xcresult" --compact |
             python3 -c '
@@ -247,18 +254,17 @@ jobs:
           '
 
       - name: Extraire les captures du test d'interface
-        if: ${{ !cancelled() && (inputs.visuel || inputs.pass_reseau == 'simulateur') }}
-        env:
-          PASS_MODE: ${{ inputs.pass_reseau }}
+        if: ${{ !cancelled() && (inputs.visuel || env.PASS_ONLY == 'true') }}
         run: |
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Interface.xcresult" --output-path "$RUNNER_TEMP/pieces"
           python3 scripts/captures.py ranger "$RUNNER_TEMP/pieces" "$RUNNER_TEMP/interface"
           expected=13
+          if [[ "$PASS_MODE" == captures_pass ]]; then expected=2; fi
           if [[ "$PASS_MODE" == simulateur ]]; then expected=5; fi
           test "$(find "$RUNNER_TEMP/interface" -name '*.png' | wc -l)" -eq "$expected"
 
       - name: Garder uniquement les captures de démonstration
-        if: ${{ !cancelled() && (inputs.visuel || inputs.pass_reseau == 'simulateur') }}
+        if: ${{ !cancelled() && (inputs.visuel || env.PASS_ONLY == 'true') }}
         uses: actions/upload-artifact@v4
         with:
           name: interface
