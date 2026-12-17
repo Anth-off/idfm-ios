@@ -56,7 +56,7 @@ final class PassTests: XCTestCase {
         photo("13-style")
         XCTAssertTrue(style.isSelected, "PASS_STYLE_APRES_COULEUR")
         let access = app.buttons["networkpass.page.access"]
-        let subscriptions = app.buttons["diagnostics.pass.offers"]
+        let subscriptions = app.staticTexts["diagnostics.pass.offers"]
         access.tap()
         XCTAssertTrue(access.isSelected)
         XCTAssertFalse(subscriptions.exists, "PASS_APERCU_SANS_ACHAT")
@@ -86,16 +86,20 @@ final class PassTests: XCTestCase {
         entry.tap()
         XCTAssertTrue(access.waitForExistence(timeout: 10), "PASS_ACCES")
         access.tap()
-        XCTAssertTrue(subscriptions.waitForExistence(timeout: 10), "PASS_TEST_ABONNEMENTS")
-        subscriptions.tap()
-        XCTAssertTrue(annual.waitForExistence(timeout: 20) && monthly.exists, "PASS_CATALOGUE_APPLE")
-        XCTAssertTrue(app.staticTexts["diagnostics.pass.active"].exists, "PASS_FORMULE_ACTIVE")
+        let catalog = subscriptions.waitForExistence(timeout: 10) && annual.waitForExistence(timeout: 20) && monthly.exists
+        photo("14-abonnements")
+        XCTAssertTrue(catalog, "PASS_CATALOGUE_APPLE")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "networkpass.active").firstMatch.exists,
+                      "PASS_FORMULE_ACTIVE")
         XCTAssertTrue(annual.isSelected, "PASS_AUTRE_FORMULE")
+        if !monthly.isHittable { app.swipeUp() }
         monthly.tap()
+        XCTAssertTrue(monthly.isSelected, "PASS_MENSUEL_SELECTION")
         XCTAssertFalse(buy.isEnabled, "PASS_DEJA_ABONNE")
         annual.tap()
+        XCTAssertTrue(annual.isSelected, "PASS_ANNUEL_SELECTION")
+        if !buy.isHittable { app.swipeUp() }
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: buy)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed, "PASS_CHANGEMENT_FORMULE")
-        photo("14-abonnements")
     }
 }

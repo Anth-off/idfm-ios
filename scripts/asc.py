@@ -616,8 +616,8 @@ TESTFLIGHT_NOTES = {
            "pendant le guidage, envois dans Réglages › Outils de test › Enregistrements de trajets). "
            "Réglages › Pass Réseau propose un bilan sur 7, 30 ou 90 jours. Dans Style, testez 30 icônes et le français fun. "
            "Dans Accès, retrouvez votre code de compte pour les Pass offerts. L’aperçu sans achat reste disponible sans Pass. "
-           "Testez les abonnements mensuel et annuel sans débit. Si votre Pass est déjà actif, ouvrez Accès puis "
-           "Tester les abonnements. Sinon, quittez l’aperçu pour afficher les deux formules. Le guidage reste gratuit.",
+           "Testez les abonnements mensuel et annuel sans débit. Si votre Pass est déjà actif, les deux formules "
+           "sont dans Accès, sous Tester les abonnements. Sinon, quittez l’aperçu. Le guidage reste gratuit.",
 }
 
 

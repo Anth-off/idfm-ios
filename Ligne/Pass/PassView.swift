@@ -10,9 +10,6 @@ struct PassView: View {
     @AppStorage(PassColor.key) private var color = PassColor.blue
     @State private var choice = NetworkPlan.annual
     @State private var managing = false
-    #if OUTILS || DEBUG
-    @State private var testingSubscriptions = false
-    #endif
 
     private var store: PassStore { model.networkPass }
     private var offer: PassStore.Offer? { store.offers.first { $0.id == choice } ?? store.offers.first }
@@ -27,7 +24,7 @@ struct PassView: View {
                         member
                     } else {
                         comparison
-                        options
+                        options(purchase: store.purchase)
                         if model.account.baseURL != nil { PassAccessView() }
                         PassIconPicker()
                     }
@@ -159,58 +156,24 @@ struct PassView: View {
     // Le Pass offert masque normalement les achats. Dans la bêta, StoreKit permet de tester les deux
     // formules sans déconnecter le propriétaire ni modifier les droits accordés par le serveur.
     private var subscriptionTest: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 12) {
+            VStack(spacing: 4) {
+                Text("Tester les abonnements").font(.headline)
+                    .accessibilityIdentifier("diagnostics.pass.offers")
+                Text("TestFlight · Achats simulés, sans débit.")
+                    .font(.footnote).foregroundStyle(Theme.textSecondary)
+            }
             if store.access.hasGift, let plan = store.activePlan {
                 Text(plan == .annual ? String(localized: "Abonnement annuel actif") :
                         String(localized: "Abonnement mensuel actif"))
                     .font(.subheadline.bold()).foregroundStyle(Theme.live)
             }
-            Button {
-                choice = store.activePlan == .annual ? .monthly : .annual
-                store.message = nil
-                testingSubscriptions = true
-            } label: {
-                Label("Tester les abonnements", systemImage: "testtube.2")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent).tint(PassColor.blue.ink)
-            .disabled(store.busy || !store.checked)
-            .accessibilityIdentifier("diagnostics.pass.offers")
-            Text("TestFlight · Achats simulés, sans débit.")
-                .font(.footnote).foregroundStyle(Theme.textSecondary)
+            options(purchase: store.testPurchase)
         }
-        .sheet(isPresented: $testingSubscriptions, onDismiss: { store.message = nil }) {
-            NavigationStack {
-                ScrollView {
-                    VStack(spacing: 16) {
-                        PassTicket(color: .blue)
-                        Text("TestFlight · Achats simulés, sans débit.")
-                            .font(.subheadline.bold()).foregroundStyle(Theme.live)
-                        if let plan = store.activePlan {
-                            Text(plan == .annual ? String(localized: "Abonnement annuel actif") :
-                                    String(localized: "Abonnement mensuel actif"))
-                                .font(.subheadline).accessibilityIdentifier("diagnostics.pass.active")
-                        }
-                        options
-                        if let message = store.message {
-                            Text(message).font(.callout).foregroundStyle(Theme.warningText)
-                        }
-                        links
-                    }
-                    .multilineTextAlignment(.center).padding(18)
-                    .frame(maxWidth: 520).frame(maxWidth: .infinity)
-                }
-                .background(Theme.background).foregroundStyle(.white)
-                .navigationTitle("Tester les abonnements")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Fermer") { testingSubscriptions = false }
-                    }
-                }
-            }
-            .preferredColorScheme(.dark)
-            .task { await store.loadOffers() }
+        .multilineTextAlignment(.center)
+        .onAppear { choice = store.activePlan == .annual ? .monthly : .annual }
+        .task(id: store.busy) {
+            if !store.busy { await store.loadOffers() }
         }
     }
     #endif
@@ -281,7 +244,7 @@ struct PassView: View {
         .accessibilityValue(Text(detail))
     }
 
-    @ViewBuilder private var options: some View {
+    @ViewBuilder private func options(purchase: @escaping (PassStore.Offer) async -> Void) -> some View {
         if !store.checked || (!store.access.checked && !store.access.unavailable) || store.loading && store.offers.isEmpty {
             ProgressView().frame(minHeight: 60)
         } else if let selected = offer {
@@ -293,15 +256,7 @@ struct PassView: View {
             }
             VStack(spacing: 10) {
                 Button {
-                    Task {
-                        #if OUTILS || DEBUG
-                        if testingSubscriptions {
-                            await store.testPurchase(selected)
-                            return
-                        }
-                        #endif
-                        await store.purchase(selected)
-                    }
+                    Task { await purchase(selected) }
                 } label: {
                     Group {
                         if store.busy {

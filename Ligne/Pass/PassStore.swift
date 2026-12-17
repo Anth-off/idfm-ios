@@ -124,7 +124,6 @@ final class PassStore {
     func testPurchase(_ offer: Offer) async {
         guard !preview, access.hasGift || activePlan != nil, activePlan != offer.id else { return }
         await requestPurchase(offer)
-        await loadOffers()
     }
     #endif
 
