@@ -20,7 +20,7 @@ for file in pass.js pass-owner.js; do
   [[ ! -e "src/$file" ]] || cmp -s "src/$file" "$stage/src/$file"
 done
 api() {
-  docker compose exec -T api node --disable-warning=ExperimentalWarning "$@"
+  docker compose exec -T api node --disable-warning=ExperimentalWarning "$@" </dev/null
 }
 api --input-type=module -e '
   import { DatabaseSync } from "node:sqlite";

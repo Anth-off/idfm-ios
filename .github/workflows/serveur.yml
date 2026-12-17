@@ -77,9 +77,15 @@ jobs:
           ssh-keyscan -T 10 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
           remote=(ssh -i "$HOME/.ssh/deploiement" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$SSH_USER@$HOST")
           stage="/opt/mon-reseau-idf/.pass-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          tar -C server -czf - src/app.js src/db.js src/pass.js src/pass-owner.js |
+          tar -czf - scripts/deployer-pass.sh -C server src/app.js src/db.js src/pass.js src/pass-owner.js |
             "${remote[@]}" "umask 077 && mkdir '$stage' && tar -C '$stage' -xzf -" 2>/dev/null
-          "${remote[@]}" "bash -s -- '$stage' '$OWNER'" < scripts/deployer-pass.sh 2>/dev/null
+          # Docker Compose peut consommer l'entrée standard. Exécuter le fichier complet déjà transféré.
+          "${remote[@]}" "bash '$stage/scripts/deployer-pass.sh' '$stage' '$OWNER'" </dev/null 2>/dev/null |
+            tee "$RUNNER_TEMP/verification"
+          grep -Fxq 'API opérationnelle et authentification du Pass vérifiée.' "$RUNNER_TEMP/verification"
+          if [[ "$OWNER" == true ]]; then
+            grep -Eq '^Droits du propriétaire (assigned|already)$' "$RUNNER_TEMP/verification"
+          fi
 
   deploy:
     if: ${{ !inputs.pass_seul && !inputs.proprietaire_unique }}
