@@ -47,6 +47,27 @@ def localized(client, parent, identifier, **fields):
         create(client, kind, dict(locale="fr-FR", **fields), **{parent: ref(parent + "s", identifier)})
 
 
+def territory(client, product, write):
+    """Les deux brouillons concernent uniquement la France, sans extension aux futurs pays."""
+    identifier = product["id"]
+    try:
+        entry = client.call("GET", f"/subscriptions/{identifier}/subscriptionAvailability").get("data")
+    except ApiError as error:
+        if error.status != 404:
+            raise
+        entry = None
+    if not entry:
+        if not write:
+            raise ValueError("Le pays du brouillon manque chez Apple.")
+        create(client, "subscriptionAvailabilities", {"availableInNewTerritories": False},
+               subscription=ref("subscriptions", identifier),
+               availableTerritories={"data": [ref("territories", "FRA")["data"]]})
+        return
+    countries = listing(client, f"/subscriptionAvailabilities/{entry['id']}/availableTerritories", limit=200)
+    if [t["id"] for t in countries] != ["FRA"] or entry["attributes"]["availableInNewTerritories"]:
+        raise ValueError("Zone différente du brouillon français, laissée en place.")
+
+
 def configure(client, product, amount, write):
     identifier = product["id"]
     path = "/subscriptions/" + identifier
@@ -67,7 +88,7 @@ def configure(client, product, amount, write):
         raise ValueError("Une autre offre existe déjà, laissée en place.")
     relations = dict(subscription=ref("subscriptions", identifier), territory=ref("territories", "FRA"))
     if write and not prices:
-        # Le palier désigne déjà son pays. Apple refuse de lui réassocier un territoire dans cette requête.
+        # Le palier désigne déjà son pays.
         create(client, "subscriptionPrices", {}, subscription=relations["subscription"],
                subscriptionPricePoint=ref("subscriptionPricePoints", price))
     if write and not trials:
@@ -116,6 +137,10 @@ def prepare(client, bundle, write=False):
         if write:
             localized(client, "subscription", product["id"], name=name,
                       description="Bilans détaillés, comparaisons et couleurs au choix.")
+    for code, title, _, amount in PLANS:
+        product = products[bundle + ".pass." + code]
+        print(f"Contrôle du tarif {title.lower()}", flush=True)
+        territory(client, product, write)
         configure(client, product, amount, write)
         state = product["attributes"]["state"]
         lines.append(f"- {title} · {amount.replace('.', ',')} € · essai de 7 jours · {state}")

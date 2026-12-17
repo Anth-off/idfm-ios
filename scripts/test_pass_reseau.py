@@ -15,6 +15,8 @@ class Apple:
     def call(self, method, path, body=None):
         path = urlsplit(path).path
         if method == "GET":
+            if path.endswith("/subscriptionAvailability"):
+                return {"data": self.rows.get(path)}
             if path.endswith("/pricePoints"):
                 return {"data": [{"id": price, "attributes": {"customerPrice": price},
                                   "relationships": {"territory": ref("territories", "FRA")}} for *_, price in PLANS]}
@@ -24,6 +26,10 @@ class Apple:
         rel = item["relationships"]
         self.writes.append(item)
         item["id"] = str(len(self.writes))
+        if path == "/subscriptionAvailabilities":
+            self.rows["/subscriptions/" + rel["subscription"]["data"]["id"] + "/subscriptionAvailability"] = item
+            self.rows["/subscriptionAvailabilities/" + item["id"] + "/availableTerritories"] = rel["availableTerritories"]["data"]
+            return {"data": item}
         if path == "/subscriptionGroups":
             dest = "/apps/app/subscriptionGroups"
         elif path == "/subscriptions":
@@ -57,7 +63,7 @@ class DraftTests(unittest.TestCase):
         prepare(self.apple, "test", write=True)
         prepare(self.apple, "test")
         prepare(self.apple, "test", write=True)
-        self.assertEqual(len(self.apple.writes), 10)
+        self.assertEqual(len(self.apple.writes), 12)
         subs = [x["attributes"] for x in self.apple.writes if x["type"] == "subscriptions"]
         self.assertEqual([x["productId"] for x in subs], ["test.pass.monthly", "test.pass.annual"])
         self.assertEqual([x["subscriptionPeriod"] for x in subs], ["ONE_MONTH", "ONE_YEAR"])
@@ -79,7 +85,7 @@ class DraftTests(unittest.TestCase):
                 apple.writes[-1]["attributes"] = dict(TRIAL, numberOfPeriods=2)
             with self.assertRaises(ValueError):
                 prepare(apple, "test", write=True)
-            self.assertEqual(len(apple.writes), 10)
+            self.assertEqual(len(apple.writes), 12)
 
 
 if __name__ == "__main__":
