@@ -1,10 +1,39 @@
 import StoreKit
 import StoreKitTest
+import UIKit
 import XCTest
 @testable import Ligne
 
 /// Ce test s'exécute dans le processus de l'app. Le catalogue et les achats restent sur le simulateur.
 final class PassTransactionTests: XCTestCase {
+    @MainActor
+    func testIconesEtApercu() throws {
+        let icons = PassIcon.collection
+        let info = try XCTUnwrap(Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any])
+        let choices = try XCTUnwrap(info["CFBundleAlternateIcons"] as? [String: Any])
+        XCTAssertEqual(icons.count, 30)
+        XCTAssertEqual(Set(icons.map(\.id)), Set(choices.keys))
+        for icon in icons {
+            XCTAssertNotNil(UIImage(named: icon.id + "Preview"))
+        }
+        let store = PassStore()
+        XCTAssertFalse(store.access.isOwner)
+        store.preview = true
+        XCTAssertTrue(store.unlocked)
+        XCTAssertFalse(store.access.isOwner)
+        store.preview = false
+        XCTAssertFalse(store.unlocked)
+    }
+
+    func testExpirationDuCadeau() {
+        let code = String(repeating: "A", count: 16)
+        let end = Date(timeIntervalSinceReferenceDate: 345_678)
+        let grant = PassAccount(code: code, owner: false, active: true, expiresAt: end.timeIntervalSince1970, gifts: nil)
+        XCTAssertTrue(grant.valid(at: end - 1))
+        XCTAssertFalse(grant.valid(at: end))
+        XCTAssertEqual(PassAccount.normalize(PassAccount.display(code).lowercased()), code)
+    }
+
     @MainActor
     func testCycleDuPass() async throws {
         let url = try XCTUnwrap(Bundle(for: PassTransactionTests.self).url(forResource: "PassReseau", withExtension: "storekit"))

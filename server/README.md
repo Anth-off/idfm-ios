@@ -8,6 +8,12 @@ réglages, historique des trajets et des validations Navigo, et les **habitudes*
 - Caddy devant, pour le HTTPS (certificat Let's Encrypt obtenu et renouvelé tout seul).
 - Sans compte, l'app fonctionne comme avant : tout reste sur l'iPhone.
 
+## Accès offerts au Pass Réseau
+
+`GET /v1/pass` exige une session. Il donne le code aléatoire du compte et son droit offert, avec une date de fin éventuelle en secondes Unix. Seul le propriétaire reçoit la liste des codes bénéficiant d’un cadeau. Les routes `POST /v1/pass/gift` et `POST /v1/pass/revoke` vérifient son rôle en base avant toute modification. Le code sert à désigner le destinataire. Les achats sont gérés séparément par StoreKit sur l’iPhone.
+
+La désignation initiale du propriétaire exige une action manuelle autorisée. L’option `serveur_proprietaire` du workflow CI applique la migration ciblée après sauvegarde, vérifie le service puis recherche un seul compte existant associé à des tranches d’enregistrements. Seuls les noms des dossiers et la présence de fichiers sont examinés. La commande refuse un résultat absent ou ambigu. Aucun démarrage ni appel HTTP ne peut attribuer ce rôle. La suppression du compte efface ses droits et laisse le verrou d’initialisation en place.
+
 ## Installer sur Hetzner (une fois, ~15 minutes, rien à taper sur le serveur)
 
 C'est GitHub qui se connecte au serveur et installe tout (Docker, configuration, HTTPS, sauvegardes).

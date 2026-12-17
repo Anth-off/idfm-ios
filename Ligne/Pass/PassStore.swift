@@ -3,7 +3,7 @@ import LigneCore
 import Observation
 import StoreKit
 
-/// StoreKit est la seule source des droits persistants. Aucun achat ni trajet n'est envoyé au serveur.
+/// Apple vérifie les abonnements. Les accès offerts sont liés au compte, indépendamment des achats.
 @MainActor
 @Observable
 final class PassStore {
@@ -14,6 +14,17 @@ final class PassStore {
     }
 
     private let bundle = Bundle.main.bundleIdentifier ?? ""
+    let access = PassAccess()
+    var language = AppLanguage.chosen {
+        didSet { AppLanguage.chosen = language }
+    }
+
+    var funEnabled: Bool { unlocked && L10n.isFunIdentifier(language) }
+
+    func chooseLanguage(_ id: String) {
+        guard !L10n.isFunIdentifier(id) || unlocked else { return }
+        language = id
+    }
     private(set) var offers: [Offer] = []
     private(set) var activePlan: NetworkPlan?
     private(set) var loading = false
@@ -32,7 +43,7 @@ final class PassStore {
         #if OUTILS || DEBUG
         if preview { return true }
         #endif
-        return activePlan != nil
+        return activePlan != nil || access.hasGift
     }
 
     func observe() async {
@@ -99,7 +110,7 @@ final class PassStore {
     }
 
     func purchase(_ offer: Offer) async {
-        guard checked, !unlocked, !busy, !loading,
+        guard checked, !unlocked, access.checked, !busy, !loading,
               offers.contains(where: { $0.product.id == offer.product.id }) else { return }
         busy = true
         message = nil

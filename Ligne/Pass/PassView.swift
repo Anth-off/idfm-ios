@@ -3,6 +3,7 @@ import StoreKit
 import SwiftUI
 
 struct PassView: View {
+    private enum Page: String { case report, style, access }
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -10,6 +11,7 @@ struct PassView: View {
     @AppStorage(PassColor.key) private var color = PassColor.blue
     @State private var choice = NetworkPlan.annual
     @State private var managing = false
+    @State private var page = Page.report
 
     private var store: PassStore { model.networkPass }
     private var offer: PassStore.Offer? { store.offers.first { $0.id == choice } ?? store.offers.first }
@@ -25,6 +27,8 @@ struct PassView: View {
                     } else {
                         comparison
                         options
+                        if model.account.baseURL != nil { PassAccessView() }
+                        PassIconPicker()
                     }
                     if let message = store.message {
                         Text(message)
@@ -36,7 +40,10 @@ struct PassView: View {
                 .frame(maxWidth: 520).padding(.horizontal, 18)
                 .padding(.bottom, 24).frame(maxWidth: .infinity)
             }
-            .onChange(of: store.unlocked) { _, _ in reader.scrollTo("ticket", anchor: .top) }
+            .onChange(of: store.unlocked) { _, _ in
+                page = .report
+                reader.scrollTo("ticket", anchor: .top)
+            }
         }
         .background {
             LinearGradient(colors: [Color(hex: "0B2053"), Color(hex: "091328"), Theme.background],
@@ -44,16 +51,17 @@ struct PassView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .foregroundStyle(.white)
-        .tint(PassColor.blue.accent)
+        .tint(store.unlocked ? color.accent : PassColor.blue.accent)
         .manageSubscriptionsSheet(isPresented: $managing)
         .onChange(of: managing) { _, open in
             if !open { Task { await store.refresh() } }
         }
-        .task(id: phase) {
+        .task(id: "\(phase == .active)-\(store.unlocked)") {
             guard phase == .active else { return }
             if !store.checked { await store.refresh() }
-            if store.activePlan == nil { await store.loadOffers() }
+            if !store.unlocked && store.offers.isEmpty { await store.loadOffers() }
         }
+        .task { await store.access.refresh() }
         .onDisappear { store.message = nil }
     }
 
@@ -67,7 +75,7 @@ struct PassView: View {
             .accessibilityLabel("Fermer").accessibilityIdentifier("networkpass.close")
             Spacer()
             #if OUTILS || DEBUG
-            if store.activePlan == nil {
+            if store.activePlan == nil && (!store.access.hasGift || store.preview) {
                 if store.preview {
                     Button("Quitter l’aperçu") { store.preview = false }
                         .accessibilityIdentifier("pass.preview.end")
@@ -95,7 +103,20 @@ struct PassView: View {
     }
 
     @ViewBuilder private var member: some View {
-        if let plan = store.activePlan {
+        if let account = store.access.current, store.access.hasGift {
+            HStack(spacing: 5) {
+                Image(systemName: account.owner ? "person.badge.key.fill" : "gift.fill")
+                if account.owner {
+                    Text("Propriétaire · Pass à vie")
+                } else if let end = account.end {
+                    Text("Pass offert jusqu’au \(end.formatted(date: .abbreviated, time: .shortened))")
+                } else {
+                    Text("Pass offert à vie")
+                }
+            }
+            .font(.subheadline.bold()).foregroundStyle(Theme.live)
+            .accessibilityIdentifier("networkpass.gift")
+        } else if let plan = store.activePlan {
             Label(plan == .annual ? String(localized: "Abonnement annuel actif") :
                     String(localized: "Abonnement mensuel actif"), systemImage: "checkmark.seal.fill")
                 .font(.subheadline.bold()).foregroundStyle(Theme.live)
@@ -106,7 +127,42 @@ struct PassView: View {
                 .font(.footnote.weight(.semibold)).foregroundStyle(Theme.warningText)
             #endif
         }
-        PassReportView()
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        layout {
+            tab(.report, "Bilan", icon: "chart.bar.fill")
+            tab(.style, "Style", icon: "paintpalette.fill")
+            tab(.access, "Accès", icon: store.access.isOwner ? "gift.fill" : "person.fill")
+        }
+        .padding(4).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+        switch page {
+        case .report: PassReportView()
+        case .style: PassStyleView()
+        case .access:
+            PassAccessView()
+            if store.activePlan != nil {
+                Button("Gérer l’abonnement") { managing = true }.frame(minHeight: 44)
+            } else if store.access.hasGift {
+                Text("Un Pass offert ne modifie pas un abonnement Apple existant.")
+                    .font(.footnote).foregroundStyle(Theme.textSecondary)
+                Button("Restaurer les achats") { Task { await store.restore() } }.disabled(store.busy)
+            }
+        }
+    }
+
+    private func tab(_ item: Page, _ label: LocalizedStringKey, icon: String) -> some View {
+        Button { page = item } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                Text(label)
+            }
+            .font(.footnote.bold()).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(page == item ? color.ink : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(page == item ? .isSelected : [])
+        .accessibilityIdentifier("networkpass.page." + item.rawValue)
     }
 
     private var comparison: some View {
@@ -125,6 +181,8 @@ struct PassView: View {
             benefit("Bilans détaillés", free: false)
             benefit("Comparaison de deux périodes", free: false)
             benefit("Couleur des onglets et du Pass", free: false)
+            benefit("30 icônes au choix", free: false)
+            benefit("Français fun", free: false)
         }
         .padding(.bottom, 2)
     }
@@ -158,7 +216,7 @@ struct PassView: View {
     }
 
     @ViewBuilder private var options: some View {
-        if !store.checked || store.loading && store.offers.isEmpty {
+        if !store.checked || (!store.access.checked && !store.access.unavailable) || store.loading && store.offers.isEmpty {
             ProgressView().frame(minHeight: 60)
         } else if let selected = offer {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
@@ -182,7 +240,7 @@ struct PassView: View {
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.roundedRectangle(radius: 17))
                 .tint(PassColor.blue.ink).frame(maxWidth: .infinity)
-                .disabled(store.busy || store.loading || !canPurchase)
+                .disabled(store.busy || store.loading || !store.access.checked || !canPurchase)
                 .accessibilityIdentifier("networkpass.purchase")
                 Text(renewal(selected))
                     .font(.footnote).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)

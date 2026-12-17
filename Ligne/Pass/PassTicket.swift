@@ -146,6 +146,6 @@ struct PassEntry: View {
             .contentShape(Rectangle())
         }
         .accessibilityIdentifier("networkpass.open")
-        .sheet(isPresented: $presented) { PassView() }
+        .fullScreenCover(isPresented: $presented) { PassView() }
     }
 }

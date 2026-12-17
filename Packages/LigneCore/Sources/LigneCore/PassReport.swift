@@ -17,6 +17,12 @@ public struct PassReport: Sendable {
         public let avoidedCO2: Double?
         public let byWeekday: [Int]
         public let connections: Int
+        public let byHour: [Int]
+        public let longestJourney: TimeInterval?
+        public let longestStreak: Int
+        public let lines: [TravelStats.LineCount]
+        public let measuredArrivals: Int
+        public let withinFiveMinutes: Int
 
         fileprivate init(start: Date, until end: Date, groups: [[TripRecord]], calendar: Calendar) {
             self.start = start
@@ -28,11 +34,45 @@ public struct PassReport: Sendable {
             }
             let dates = rides.compactMap { $0.first?.start }
             journeys = dates.count
-            activeDays = Set(dates.map { calendar.startOfDay(for: $0) }).count
+            let days = Set(dates.map { calendar.startOfDay(for: $0) }).sorted()
+            activeDays = days.count
+            var streak = 0
+            var best = 0
+            var previous: Date?
+            for day in days {
+                if let previous, calendar.date(byAdding: .day, value: 1, to: previous) == day {
+                    streak += 1
+                } else {
+                    streak = 1
+                }
+                previous = day
+                best = max(best, streak)
+            }
+            longestStreak = best
             connections = rides.filter { $0.count > 1 }.count
             var counts = Array(repeating: 0, count: 7)
             for date in dates { counts[(calendar.component(.weekday, from: date) + 5) % 7] += 1 }
             byWeekday = counts
+            var hours = Array(repeating: 0, count: 24)
+            for date in dates { hours[calendar.component(.hour, from: date)] += 1 }
+            byHour = hours
+
+            // Une ligne par trajet, même si plusieurs tronçons se succèdent sur cette ligne.
+            var usage: [String: TravelStats.LineCount] = [:]
+            for group in rides {
+                var seen = Set<String>()
+                for line in group.flatMap(\.lines) where !line.code.isEmpty {
+                    let entry = TravelStats.LineCount(line: line, count: 0)
+                    if seen.insert(entry.id).inserted {
+                        usage[entry.id, default: entry].count += 1
+                    }
+                }
+            }
+            lines = usage.values.sorted { $0.count > $1.count || ($0.count == $1.count && $0.id < $1.id) }
+            // Seule l'arrivée finale peut qualifier le trajet. Ne pas compter les retards inconnus.
+            let delays = rides.compactMap { $0.last?.arrivalDelay }.filter(\.isFinite)
+            measuredArrivals = delays.count
+            withinFiveMinutes = delays.filter { $0 <= 300 }.count
 
             // Une validation seule ne donne pas une durée de trajet nulle.
             let durations = rides.compactMap { group -> TimeInterval? in
@@ -41,6 +81,7 @@ public struct PassReport: Sendable {
                 return arrival.timeIntervalSince(first.start)
             }
             let total = durations.reduce(0, +)
+            longestJourney = durations.max()
             duration = durations.isEmpty ? nil : total
             averageDuration = durations.isEmpty ? nil : total / Double(durations.count)
             let carbon = CarbonFootprint.summary(of: rides.flatMap { $0 })

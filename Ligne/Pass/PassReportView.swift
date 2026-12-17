@@ -9,7 +9,6 @@ struct PassReportView: View {
     var body: some View {
         let report = PassReport(trips: TripHistory.shared.allTrips, period: period, now: Date())
         VStack(alignment: .leading, spacing: 16) {
-            palette
             Text("Bilan de mes trajets").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("networkpass.report")
             Picker("Période", selection: $period) {
@@ -25,15 +24,41 @@ struct PassReportView: View {
             } else {
                 let current = report.current
                 let previous = report.previous
+                if current.journeys > 0 {
+                    departures(current, previous)
+                    if !current.lines.isEmpty {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text("Mes lignes les plus prises").font(.headline)
+                            ForEach(current.lines.prefix(3)) { entry in
+                                HStack(spacing: 10) {
+                                    LineBadge(line: entry.line, size: 28)
+                                    Text(entry.line.displayName).font(.subheadline)
+                                    Spacer()
+                                    Text(verbatim: "\(entry.count) / \(current.journeys)")
+                                        .monospacedDigit().foregroundStyle(color.accent)
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                        }.card()
+                    }
+                }
+                Text("Comparaison de deux périodes").font(.headline)
                 VStack(spacing: 0) {
+                    metric("", String(localized: "Récente"), String(localized: "Précédente"))
                     metric("Période", range(current), range(previous))
                     metric("Trajets", "\(current.journeys)", "\(previous.journeys)")
                     metric("Jours de trajet", "\(current.activeDays)", "\(previous.activeDays)")
+                    metric("Jours consécutifs", "\(current.longestStreak)", "\(previous.longestStreak)")
+                    metric("Lignes empruntées", "\(current.lines.count)", "\(previous.lines.count)")
                     metric("Avec correspondance", "\(current.connections)", "\(previous.connections)")
                     metric("Temps de trajet", time(current.duration), time(previous.duration))
                     metric("Durée moyenne", time(current.averageDuration), time(previous.averageDuration))
+                    metric("Trajet le plus long", time(current.longestJourney), time(previous.longestJourney))
                     metric("Distance", amount(current.distance, "km"), amount(previous.distance, "km"))
                     metric("CO₂ évité", amount(current.avoidedCO2, "kg"), amount(previous.avoidedCO2, "kg"))
+                    if current.measuredArrivals + previous.measuredArrivals > 0 {
+                        metric("À l’heure ou jusqu’à 5 min de retard", punctuality(current), punctuality(previous))
+                    }
                 }.card(padding: 13)
                 Text("La période récente inclut aujourd’hui. Les durées et distances inconnues sont exclues des calculs. Le CO₂ évité est une estimation.")
                     .font(.footnote).foregroundStyle(Theme.muted)
@@ -42,25 +67,45 @@ struct PassReportView: View {
         }
     }
 
-    private var palette: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text("Couleur des onglets et du Pass").font(.subheadline.bold())
-            HStack(spacing: 12) {
-                ForEach(PassColor.allCases, id: \.self) { item in
-                    Button { color = item } label: {
-                        Circle().fill(item.accent).frame(width: 34, height: 34)
-                            .overlay {
-                                if item == color { Image(systemName: "checkmark").bold().foregroundStyle(Theme.background) }
-                            }
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(item.name))
-                    .accessibilityAddTraits(item == color ? .isSelected : [])
-                    .accessibilityIdentifier("networkpass.color." + item.rawValue)
+    private func punctuality(_ summary: PassReport.Summary) -> String {
+        guard summary.measuredArrivals > 0 else { return "—" }
+        return "\(summary.withinFiveMinutes) / \(summary.measuredArrivals)"
+    }
+
+    private func departures(_ current: PassReport.Summary, _ previous: PassReport.Summary) -> some View {
+        let delta = current.journeys - previous.journeys
+        let maximum = current.byHour.max() ?? 1
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: "\(current.journeys)").font(.largeTitle.bold()).foregroundStyle(color.accent)
+                Text("Trajets").font(.headline)
+                Spacer()
+                Text(verbatim: (delta > 0 ? "+" : "") + "\(delta)")
+                    .monospacedDigit().font(.subheadline.bold()).padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(color.accent.opacity(0.18), in: Capsule())
+            }
+            Text("Écart avec la période précédente").font(.caption).foregroundStyle(Theme.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            Divider()
+            Text("Heures de départ").font(.headline)
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(0..<24, id: \.self) { hour in
+                    let count = current.byHour[hour]
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(count == maximum ? color.accent : color.accent.opacity(count == 0 ? 0.18 : 0.55))
+                        .frame(height: max(3, 64 * CGFloat(count) / CGFloat(maximum)))
+                        .accessibilityElement()
+                        .accessibilityLabel(Text(verbatim: "\(hour) h"))
+                        .accessibilityValue(Text(verbatim: "\(count)"))
                 }
             }
-        }
+            HStack {
+                ForEach(0..<4, id: \.self) { index in
+                    Text(verbatim: "\(index * 6) h").frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .font(.caption2.monospacedDigit()).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
+        }.card()
     }
 
     private func range(_ summary: PassReport.Summary) -> String {

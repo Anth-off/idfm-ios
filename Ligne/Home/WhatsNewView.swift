@@ -34,7 +34,7 @@ struct WhatsNewView: View {
             Feature(icon: "chart.bar.xaxis", color: Theme.live, title: String(localized: "Bilans détaillés"),
                     text: String(localized: "Dans Mes trajets, comparez deux périodes de 7, 30 ou 90 jours avec le Pass. Vos bilans sont calculés sur l’iPhone.")),
             Feature(icon: "paintpalette.fill", color: Theme.warning, title: String(localized: "Couleurs au choix"),
-                    text: String(localized: "Avec le Pass, changez la couleur du ticket et de l’onglet sélectionné.")),
+                    text: String(localized: "Avec le Pass, choisissez parmi 30 icônes, colorez les onglets et activez le français fun.")),
         ]
         #if OUTILS || DEBUG
         items.append(Feature(icon: "wrench.and.screwdriver", color: Theme.text, title: "TestFlight",

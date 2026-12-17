@@ -148,6 +148,7 @@ final class AppModel {
         self.work = Self.load(Place.self, key: Keys.work)
         self.favorites = Self.load([FavoritePlace].self, key: Keys.favorites) ?? []
         self.recents = Self.load([Place].self, key: Keys.recents) ?? []
+        networkPass.access.account = account
         account.bridge = SyncBridge(
             data: { [weak self] kind, id in self?.syncData(kind, id) },
             apply: { [weak self] item in self?.applySync(item) },

@@ -32,10 +32,20 @@ final class PassTests: XCTestCase {
         let loaded = annual.waitForExistence(timeout: 20)
         photo("9-pass")
         preview.tap()
+        let style = app.buttons["networkpass.page.style"]
+        XCTAssertTrue(style.waitForExistence(timeout: 10))
+        style.tap()
         let mint = app.buttons["networkpass.color.mint"]
         XCTAssertTrue(mint.waitForExistence(timeout: 10))
         mint.tap()
         XCTAssertTrue(mint.isSelected)
+        XCTAssertFalse(app.buttons["networkpass.owner"].exists)
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["networkpass.icon.PassMetroPink"].waitForExistence(timeout: 8))
+        photo("12-icones")
+        app.swipeDown()
+        app.buttons["networkpass.page.report"].tap()
+        XCTAssertTrue(app.staticTexts["networkpass.report"].waitForExistence(timeout: 8))
         photo("10-bilan")
         app.swipeUp()
         photo("11-comparaison")
@@ -43,8 +53,8 @@ final class PassTests: XCTestCase {
         // Selon la version de Xcode, le processus d’interface et celui de l’app n’ont pas le même
         // catalogue. Le test hébergé dans Ligne vérifie dans tous les cas l'achat et les droits.
         if !loaded {
-            XCTAssertTrue(app.buttons["Réessayer"].waitForExistence(timeout: 10))
-            XCTAssertTrue(app.buttons["networkpass.restore"].exists)
+            XCTAssertTrue(app.buttons["networkpass.restore"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.buttons["Réessayer"].waitForExistence(timeout: 15))
             XCTAssertTrue(preview.exists)
             print("Interface en mode offres indisponibles. Achat vérifié par le test hébergé.")
             return

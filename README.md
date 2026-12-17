@@ -121,10 +121,14 @@ Pour envoyer à Apple la version App Store déjà prête, sans nouveau build : *
 
 ### Pass Réseau
 
-L’offre est accessible depuis **Réglages** et **Mes trajets**. Le guidage, le temps réel, l’historique, les statistiques et les fonctions existantes restent gratuits. Les bilans du Pass comparent les 7, 30 ou 90 derniers jours à la période précédente. Ils utilisent l’historique local des trajets et validations, sans accéder aux enregistrements techniques. La couleur choisie s’applique au ticket et à l’onglet sélectionné.
+L’offre est accessible depuis **Réglages** et **Mes trajets**. Le guidage, le temps réel, l’historique, les statistiques habituelles et les outils de diagnostic TestFlight restent gratuits.
+
+- **Bilan** compare les 7, 30 ou 90 derniers jours à la période précédente. Le calcul utilise l’historique local des trajets et validations, sans accéder aux enregistrements techniques. Une correspondance reste rattachée au départ initial. La ponctualité ne tient compte que des arrivées finales renseignées.
+- **Style** propose le français fun pour les textes et les annonces, la couleur du ticket et de l’onglet sélectionné, ainsi que 30 icônes. Les cinq motifs sont déclinés en six couleurs. Le retour à l’icône d’origine reste disponible après expiration. iOS garde l’icône choisie jusqu’au prochain changement demandé par la personne.
+- **Accès** donne le code du compte connecté. Le code est aussi disponible sous les offres, sans abonnement. Sur le compte propriétaire, **Offrir un Pass** permet de saisir le code du destinataire, de choisir 7, 30, 90 ou 365 jours ou un accès à vie, puis de confirmer. Une nouvelle attribution remplace la durée en cours. **Retirer le Pass** révoque le cadeau uniquement. Le destinataire peut toucher **Actualiser mes accès** sans attendre la prochaine vérification.
 
 - Les abonnements mensuel et annuel appartiennent au même groupe Apple. Leurs identifiants sont l’identifiant de l’app suivi de `.pass.monthly` et `.pass.annual`. StoreKit fournit le prix localisé et confirme l’admissibilité à l’essai avant son affichage. La restauration passe par le compte App Store.
-- Dans TestFlight, **Aperçu sans achat** ouvre temporairement les bilans et la personnalisation. **Quitter l’aperçu** revient aux produits Apple. L’aperçu n’accorde aucun droit permanent et disparaît à la fermeture de l’app. Les outils de guidage restent disponibles dans les deux cas.
+- Dans TestFlight, **Aperçu sans achat** ouvre temporairement les bilans et la personnalisation aux personnes sans Pass. **Quitter l’aperçu** revient aux produits Apple. L’aperçu n’accorde aucun droit propriétaire et disparaît à la fermeture de l’app. Les outils de guidage restent disponibles dans les deux cas.
 - La CI **visuel** utilise le catalogue local `Config/PassReseau.storekit` sur simulateur. Les archives distribuées excluent ce fichier. Les achats TestFlight utilisent le bac à sable Apple.
 - La CI **pass_reseau** en mode **lecture** vérifie les offres sans modification. Le mode **brouillons** crée uniquement les éléments manquants de l’offre française à 2,99 € par mois et 19,99 € par an avec une semaine d’essai. Il refuse de modifier un abonnement soumis ou un prix différent. Il ne soumet rien à Apple et ne publie rien.
 

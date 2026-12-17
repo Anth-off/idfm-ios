@@ -20,8 +20,7 @@ struct SettingsView: View {
     @AppStorage(AlertSettings.weekendKey) private var weekendWorks = true
     @AppStorage(AlertSettings.strikesKey) private var strikes = true
     @AppStorage(Haptic.enabledKey) private var haptics = true
-    @State private var appLanguage = AppLanguage.chosen
-    @State private var languageRestart = AppLanguage.needsRestart
+    @State private var showFunPass = false
 
     var body: some View {
         @Bindable var model = model
@@ -120,13 +119,24 @@ struct SettingsView: View {
             }
 
             Section {
-                Picker("Langue de l'app", selection: $appLanguage) {
+                Picker("Langue de l'app", selection: Binding(
+                    get: { model.networkPass.displayedLanguage },
+                    set: { model.networkPass.chooseLanguage($0) }
+                )) {
                     Text("Comme l'iPhone").tag("")
                     ForEach(AppLanguage.choices) { choice in
-                        Text(verbatim: choice.name).tag(choice.id)
+                        if model.networkPass.unlocked || !L10n.isFunIdentifier(choice.id) {
+                            Text(verbatim: choice.name).tag(choice.id)
+                        }
                     }
                 }
-                if languageRestart {
+                if !model.networkPass.unlocked {
+                    Button { showFunPass = true } label: {
+                        Label("Français fun · Pass Réseau", systemImage: "lock.fill")
+                    }
+                    .fullScreenCover(isPresented: $showFunPass) { PassView() }
+                }
+                if model.networkPass.needsLanguageRestart {
                     Label("Pour changer de langue, fermez l'app (balayez-la vers le haut dans le sélecteur d'apps), puis rouvrez-la.",
                           systemImage: "arrow.clockwise")
                         .font(.system(size: 13))
@@ -136,10 +146,6 @@ struct SettingsView: View {
                 Text("Langue")
             } footer: {
                 Text("Français fun : tutoiement, vannes et annonces vocales qui chambrent, parfois un brin insolentes. Les SMS envoyés à vos proches et l'aide en cas de danger restent en français normal.")
-            }
-            .onChange(of: appLanguage) { _, language in
-                AppLanguage.chosen = language
-                languageRestart = AppLanguage.needsRestart
             }
 
             Section {

@@ -99,6 +99,7 @@ targets:
         # OUTILS (version TestFlight) : outils de debug compilés ; vide (version App Store) : retirés.
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(LIGNE_OUTILS)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "PassBusBlue PassBusCoral PassBusMint PassBusPink PassBusPurple PassBusSun PassMascotBlue PassMascotCoral PassMascotMint PassMascotPink PassMascotPurple PassMascotSun PassMetroBlue PassMetroCoral PassMetroMint PassMetroPink PassMetroPurple PassMetroSun PassTicketBlue PassTicketCoral PassTicketMint PassTicketPink PassTicketPurple PassTicketSun PassTrainBlue PassTrainCoral PassTrainMint PassTrainPink PassTrainPurple PassTrainSun"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 
   LigneWidgets:

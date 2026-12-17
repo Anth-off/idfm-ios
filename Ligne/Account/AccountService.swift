@@ -53,7 +53,7 @@ final class AccountService {
     @ObservationIgnored private var pendingNonce: String?
     @ObservationIgnored private var scheduled: Task<Void, Never>?
     /// Les réponses d'une session fermée ne doivent plus modifier le compte de l'iPhone.
-    @ObservationIgnored private var sessionID = UUID()
+    private(set) var sessionID = UUID()
     @ObservationIgnored private var loadingAlerts = false
 
     private enum Keys {

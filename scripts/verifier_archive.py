@@ -15,6 +15,9 @@ DIAGNOSTICS = (
     b"diagnostics.recording.start", b"diagnostics.sensors.detail", b"diagnostics.demo.toggle",
     b"diagnostics.stats.dashboard", b"diagnostics.recordings.list", b"diagnostics.journal.share",
 )
+ICONS = {"Pass" + motif + color
+         for motif in ("Mascot", "Train", "Ticket", "Bus", "Metro")
+         for color in ("Blue", "Mint", "Purple", "Coral", "Sun", "Pink")}
 
 
 def check_tools(binary, testflight):
@@ -28,6 +31,8 @@ def check_tools(binary, testflight):
 
 def check(app, version, build, testflight=False):
     info = read_plist(app / "Info.plist")
+    if set(info.get("CFBundleIcons", {}).get("CFBundleAlternateIcons", {})) != ICONS:
+        raise ValueError("Le catalogue des 30 icônes du Pass est incomplet.")
     if list(app.glob("*.storekit")):
         raise ValueError("La configuration StoreKit du simulateur est présente dans l'archive.")
     extensions = list((app / "PlugIns").glob("*.appex"))

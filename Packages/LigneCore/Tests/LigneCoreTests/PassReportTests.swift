@@ -59,5 +59,29 @@ struct PassReportTests {
         #expect(stats.duration == nil)
         #expect(stats.distance == nil)
         #expect(stats.avoidedCO2 == nil)
+        #expect(stats.measuredArrivals == 0)
+        #expect(stats.longestJourney == nil)
+    }
+
+    @Test func detailsByJourney() throws {
+        let line = LineInfo(id: nil, code: "Soleil", mode: .tram, modeName: "Tram",
+                            colorHex: "FFFFFF", textColorHex: "000000", direction: "Jardin des Rêves")
+        var first = ride("a", now - 2400)
+        var last = ride("b", now - 800)
+        first.journey = "commun"
+        last.journey = "commun"
+        first.lines = [line]
+        last.lines = [line]
+        first.arrivalDelay = 0
+        last.arrivalDelay = 301
+        var earlier = ride("c", try #require(calendar.date(byAdding: .day, value: -1, to: now)))
+        earlier.arrivalDelay = 300
+        let report = PassReport(trips: [last, earlier, first], period: .week, now: now)
+        #expect(report.current.lines.first?.count == 1)
+        #expect(report.current.byHour.reduce(0, +) == 2)
+        #expect(report.current.measuredArrivals == 2)
+        #expect(report.current.withinFiveMinutes == 1)
+        #expect(report.current.longestJourney == 2200)
+        #expect(report.current.longestStreak == 2)
     }
 }

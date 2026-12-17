@@ -614,7 +614,8 @@ TESTFLIGHT_NOTES = {
     False: "Version de test, avec les outils de debug : journal du trajet (Réglages › Suivi sous terre), détail du GPS "
            "et des capteurs (toucher la pastille de position pendant le guidage) et enregistreur de trajets (bouton rouge "
            "pendant le guidage, envois dans Réglages › Outils de test › Enregistrements de trajets). "
-           "Réglages › Pass Réseau › Aperçu sans achat permet de comparer les périodes et de changer les couleurs. "
+           "Réglages › Pass Réseau propose un bilan sur 7, 30 ou 90 jours. Dans Style, testez 30 icônes et le français fun. "
+           "Dans Accès, retrouvez votre code de compte pour les Pass offerts. L’aperçu sans achat reste disponible sans Pass. "
            "Pour tester les offres Apple en environnement de test, quittez l’aperçu. Le guidage reste gratuit.",
 }
 
