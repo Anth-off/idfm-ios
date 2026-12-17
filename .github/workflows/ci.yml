@@ -35,10 +35,14 @@ on:
         type: boolean
         default: false
       pass_reseau:
-        description: "Pass Réseau uniquement. serveur_proprietaire déploie l’API et vérifie le compte unique des enregistrements"
+        description: "Pass Réseau. soumission_auto envoie les 4 éléments à Apple avec publication automatique. serveur_proprietaire déploie l’API."
         type: choice
-        options: [aucun, lecture, brouillons, metadonnees, grille, simulateur, captures_pass, serveur_proprietaire]
+        options: [aucun, lecture, brouillons, metadonnees, grille, controle_envoi, soumission_auto, simulateur, captures_pass, serveur_proprietaire]
         default: aucun
+      version_pass:
+        description: "Version et build App Store au format X.Y.Z-N pour controle_envoi ou soumission_auto"
+        type: string
+        default: ""
       commentaires:
         description: "Commentaires TestFlight seulement (texte, captures, plantages), chiffrés avec la clé publique ci-dessous"
         type: boolean
@@ -107,6 +111,7 @@ jobs:
         run: |
           python3 scripts/test_asc.py
           python3 scripts/test_pass_reseau.py
+          python3 scripts/test_soumission_pass.py
           python3 scripts/test_verifier_archive.py
           python3 scripts/test_ssh_key.py
           python3 scripts/test_captures.py
@@ -543,7 +548,7 @@ jobs:
   # seule, rien de personnel dans le journal.
   etat:
     name: App Store Connect
-    if: ${{ inputs.etat || inputs.pass_reseau == 'lecture' || inputs.pass_reseau == 'brouillons' || inputs.pass_reseau == 'metadonnees' || inputs.pass_reseau == 'grille' }}
+    if: ${{ inputs.etat || inputs.pass_reseau == 'lecture' || inputs.pass_reseau == 'brouillons' || inputs.pass_reseau == 'metadonnees' || inputs.pass_reseau == 'grille' || inputs.pass_reseau == 'controle_envoi' || inputs.pass_reseau == 'soumission_auto' }}
     runs-on: ubuntu-latest
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -553,9 +558,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: État Apple ou préparation des brouillons du Pass
+      - name: État Apple ou opération demandée pour le Pass
         env:
           PASS_RESEAU: ${{ inputs.pass_reseau }}
+          VERSION_PASS: ${{ inputs.version_pass }}
           ETAT: ${{ inputs.etat }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
@@ -578,6 +584,13 @@ jobs:
           elif [ "$PASS_RESEAU" = grille ]; then
             "$VENV/bin/python" scripts/test_pass_reseau.py
             "$VENV/bin/python" scripts/pass_reseau.py --grille
+          elif [ "$PASS_RESEAU" = controle_envoi ] || [ "$PASS_RESEAU" = soumission_auto ]; then
+            "$VENV/bin/python" scripts/test_soumission_pass.py
+            if [ "$PASS_RESEAU" = soumission_auto ]; then
+              "$VENV/bin/python" scripts/soumission_pass.py --soumettre
+            else
+              "$VENV/bin/python" scripts/soumission_pass.py
+            fi
           else
             "$VENV/bin/python" scripts/pass_reseau.py
           fi

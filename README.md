@@ -136,6 +136,13 @@ L’offre est accessible depuis **Réglages** et **Mes trajets**. Le guidage, le
 - Le mode **metadonnees** vérifie les deux brouillons avant de compléter les textes français, notes et captures d’examen manquants. Il conserve les champs déjà renseignés et les conditions commerciales. Il relit ensuite l’état des deux fiches, sans les soumettre.
 - Le mode **grille** complète les brouillons avec les 174 tarifs équivalents calculés par Apple pour chaque prix français. Il refuse de remplacer un tarif différent et vérifie que la France reste le seul pays activé. Il ne modifie ni les pays de vente ni les offres d’essai.
 
+### Premier envoi du Pass à Apple
+
+1. Construisez la version **App Store** avec **app_seule** et sans cocher **soumettre**. Attendez la fin du traitement du build.
+2. Dans **CI**, sélectionnez **pass_reseau › controle_envoi** et renseignez **version_pass** au format `X.Y.Z-N` avec le numéro de build à la place de N. Ce contrôle en lecture seule vérifie la version choisie et les deux abonnements.
+3. Avec l’accord de publication, **soumission_auto** pour cette même version réunit dans un seul dossier l’app, le groupe Pass Réseau et les deux formules. Le script relit les quatre éléments et le mode de publication automatique avant l’envoi à Apple. Il ne retire aucun dossier en examen.
+4. Utilisez **controle_envoi** pour relire l’état du dossier et de chaque formule.
+
 ## Vraies données PRIM et partage en direct
 
 Trois possibilités, choisies automatiquement à chaque build :
