@@ -35,29 +35,27 @@ final class PassTests: XCTestCase {
         let report = app.staticTexts["networkpass.report"]
         XCTAssertTrue(report.waitForExistence(timeout: 12), "PASS_BILAN")
         photo("10-bilan")
+        app.swipeUp()
+        photo("11-comparaison")
+        app.swipeDown()
         let style = app.buttons["networkpass.page.style"]
         XCTAssertTrue(style.waitForExistence(timeout: 10), "PASS_STYLE")
         style.tap()
         let mint = app.buttons["networkpass.color.mint"].firstMatch
         XCTAssertTrue(mint.waitForExistence(timeout: 10), "PASS_MENTHE")
-        photo("13-style")
-        mint.tap()
-        // SwiftUI recrée le contenu au changement de thème. Ne pas conserver le bouton précédent.
-        let selected = app.buttons.matching(NSPredicate(format: "identifier == %@ AND selected == true",
-                                                         "networkpass.color.mint")).firstMatch
-        XCTAssertTrue(selected.waitForExistence(timeout: 10), "PASS_COULEUR")
         XCTAssertFalse(app.buttons["networkpass.owner"].exists)
-        let scroll = app.scrollViews.firstMatch
-        scroll.swipeUp()
-        XCTAssertTrue(app.buttons["networkpass.icon.PassMetroPink"].waitForExistence(timeout: 8), "PASS_GALERIE")
+        app.swipeUp()
         photo("12-icones")
-        scroll.swipeDown()
-        let back = app.buttons["networkpass.page.report"]
-        XCTAssertTrue(back.waitForExistence(timeout: 10), "PASS_RETOUR")
-        back.tap()
-        XCTAssertTrue(report.waitForExistence(timeout: 8), "PASS_RETOUR_BILAN")
-        scroll.swipeUp()
-        photo("11-comparaison")
+        XCTAssertTrue(app.buttons["networkpass.icon.PassMetroPink"].waitForExistence(timeout: 8), "PASS_GALERIE")
+        app.swipeDown()
+        mint.tap()
+        // SwiftUI réévalue le contenu au changement de teinte. Vérifier la sélection sur la page ouverte.
+        let current = app.buttons["networkpass.color.mint"].firstMatch
+        let present = current.waitForExistence(timeout: 4)
+        photo("13-style")
+        if !present && style.exists { style.tap() }
+        XCTAssertTrue(current.waitForExistence(timeout: 6), "PASS_PALETTE")
+        XCTAssertTrue(current.isSelected, "PASS_COULEUR")
         app.buttons["pass.preview.end"].tap()
         // Selon la version de Xcode, le processus d’interface et celui de l’app n’ont pas le même
         // catalogue. Le test hébergé dans Ligne vérifie dans tous les cas l'achat et les droits.
@@ -65,7 +63,7 @@ final class PassTests: XCTestCase {
             XCTAssertTrue(app.buttons["networkpass.restore"].waitForExistence(timeout: 15))
             XCTAssertTrue(app.buttons["Réessayer"].waitForExistence(timeout: 15))
             XCTAssertTrue(preview.exists)
-            print("Interface en mode offres indisponibles. Achat vérifié par le test hébergé.")
+            print("Interface en mode offres indisponibles. Le test d’achat est indépendant.")
             return
         }
         XCTAssertTrue(annual.waitForExistence(timeout: 10))

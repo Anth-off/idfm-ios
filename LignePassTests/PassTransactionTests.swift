@@ -6,6 +6,43 @@ import XCTest
 
 /// Ce test s'exécute dans le processus de l'app. Le catalogue et les achats restent sur le simulateur.
 final class PassTransactionTests: XCTestCase {
+    /// Vérifier le service du simulateur avec un produit standard indépendant du fichier du Pass.
+    /// Une erreur de lecture ou un catalogue du Pass partiellement disponible reste un échec.
+    private func localStoreUnavailable() async throws -> Bool {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".storekit")
+        let data = """
+        {
+          "identifier": "BA29117C",
+          "nonRenewingSubscriptions": [],
+          "products": [{
+            "displayPrice": "0.99", "familyShareable": false, "internalID": "DAD021EA",
+            "localizations": [{"displayName": "Test", "description": "Test", "locale": "en_US"}],
+            "productID": "test.catalogue.temoin", "referenceName": "Test", "type": "NonConsumable"
+          }],
+          "subscriptionGroups": [],
+          "settings": {"_locale": "en_US", "_storefront": "USA", "_disableDialogs": true},
+          "version": {"major": 4, "minor": 0}
+        }
+        """
+        try Data(data.utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let probe = try SKTestSession(contentsOf: url)
+        probe.disableDialogs = true
+        defer { probe.clearTransactions() }
+        let id = "test.catalogue.temoin"
+        for _ in 0..<4 {
+            let products = try await Product.products(for: [id])
+            if !products.isEmpty { return false }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        do {
+            _ = try await probe.buyProduct(identifier: id, options: [])
+            return false
+        } catch {
+            return true
+        }
+    }
+
     @MainActor
     func testIconesEtApercu() async throws {
         let icons = PassIcon.collection
@@ -62,27 +99,26 @@ final class PassTransactionTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(500))
         }
         if store.offers.count != 2 {
-            do {
-                let raw = try await Product.products(for: identifiers)
-                if raw.isEmpty {
-                    // Faire la distinction entre un catalogue absent du simulateur et un produit filtré.
-                    do {
-                        _ = try await session.buyProduct(identifier: bundle + ".pass.monthly", options: [])
-                        await store.refresh()
-                        XCTFail(store.activePlan == .monthly ? "PASS_CATALOGUE_SEUL" : "PASS_HORS_APP")
-                    } catch {
-                        let problem = error as NSError
-                        XCTFail("PASS_CATALOGUE_VIDE \(problem.domain) Code=\(problem.code)")
+            let raw = try await Product.products(for: identifiers)
+            if raw.isEmpty {
+                // Faire la distinction entre un catalogue absent du simulateur et un produit filtré.
+                do {
+                    _ = try await session.buyProduct(identifier: bundle + ".pass.monthly", options: [])
+                    await store.refresh()
+                    XCTFail(store.activePlan == .monthly ? "PASS_CATALOGUE_SEUL" : "PASS_HORS_APP")
+                } catch {
+                    if try await localStoreUnavailable() {
+                        throw XCTSkip("PASS_SIMULATEUR_INDISPONIBLE — ni le catalogue du Pass ni le produit témoin ne fonctionnent.")
                     }
-                } else if raw.count != 2 {
-                    XCTFail("PASS_CATALOGUE_PARTIEL")
-                } else if raw.contains(where: { $0.subscription == nil }) {
-                    XCTFail("PASS_TYPE_PRODUIT")
-                } else {
-                    XCTFail("PASS_PERIODE_PRODUIT")
+                    let problem = error as NSError
+                    XCTFail("PASS_CATALOGUE_VIDE \(problem.domain) Code=\(problem.code)")
                 }
-            } catch {
-                XCTFail("PASS_ERREUR_STOREKIT \((error as NSError).code)")
+            } else if raw.count != 2 {
+                XCTFail("PASS_CATALOGUE_PARTIEL")
+            } else if raw.contains(where: { $0.subscription == nil }) {
+                XCTFail("PASS_TYPE_PRODUIT")
+            } else {
+                XCTFail("PASS_PERIODE_PRODUIT")
             }
             return
         }

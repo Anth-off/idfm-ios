@@ -228,13 +228,17 @@ jobs:
             -only-testing:LignePassTests \
             -testLanguage fr -testRegion FR -resultBundlePath "$RUNNER_TEMP/Interface.xcresult"
 
-      - name: Identifier les échecs du simulateur sans publier de journaux
-        if: failure() && (inputs.visuel || inputs.pass_reseau == 'simulateur')
+      - name: Identifier les tests ignorés et les échecs sans publier de journaux
+        if: "!cancelled() && (inputs.visuel || inputs.pass_reseau == 'simulateur')"
         run: |
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Interface.xcresult" --compact |
             python3 -c '
           import json, sys, re
-          for failure in json.load(sys.stdin).get("testFailures", []):
+          results = json.load(sys.stdin)
+          print("Tests simulateur", results.get("passedTests"), "réussis,", results.get("failedTests"), "échecs,", results.get("skippedTests"), "ignorés")
+          if results.get("skippedTests"):
+              print("::warning::Le simulateur ne charge ni le Pass ni le produit témoin. Achat non vérifié dans ce test.")
+          for failure in results.get("testFailures", []):
               # Seuls les repères de test et les catégories d’erreur sont publics.
               message = failure.get("failureText", "")
               tags = re.findall(r"PASS_[A-Z_]+|[A-Za-z]+\.swift:\d+|XCTAssert\w+|XCTUnwrap|[a-zA-Z]+ErrorDomain Code=\d+|networkpass[.a-zA-Z]+|pass.preview.[a-z]+", message)

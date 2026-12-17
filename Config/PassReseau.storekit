@@ -6,21 +6,12 @@
     "_failTransactionsEnabled": false,
     "_locale": "fr_FR",
     "_storefront": "FRA",
-    "_storeKitErrors": []
+    "_disableDialogs": true
   },
   "subscriptionGroups": [
     {
       "id": "AAA20001",
-      "localizations": [
-        {
-          "displayName": "Pass Réseau",
-          "locale": "fr_FR"
-        },
-        {
-          "displayName": "Pass Réseau",
-          "locale": "en_US"
-        }
-      ],
+      "localizations": [],
       "name": "Pass Réseau",
       "subscriptions": [
         {
