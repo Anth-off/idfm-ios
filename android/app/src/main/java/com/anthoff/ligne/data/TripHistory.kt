@@ -22,8 +22,8 @@ data class FavoritePlace(
 )
 
 /** L'historique des trajets guidés, gardé sur le téléphone (un an au plus), comme sur l'iPhone. */
-class TripHistory(context: Context) {
-    private val file = File(context.filesDir, "historique-trajets.json")
+class TripHistory(context: Context, suffix: String = "") {
+    private val file = File(context.filesDir, "historique-trajets$suffix.json")
     private val serializer = ListSerializer(TripRecord.serializer())
 
     var trips by mutableStateOf<List<TripRecord>>(emptyList())
@@ -55,6 +55,11 @@ class TripHistory(context: Context) {
 
     fun clear() {
         trips = emptyList()
+        save()
+    }
+
+    fun merge(records: List<TripRecord>) {
+        trips = records.distinctBy { it.id }.filter { it.start > Date.now() - 366 * 86400.0 }
         save()
     }
 

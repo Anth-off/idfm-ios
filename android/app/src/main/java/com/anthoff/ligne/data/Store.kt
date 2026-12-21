@@ -6,8 +6,8 @@ import com.anthoff.ligne.core.Http
 import kotlinx.serialization.KSerializer
 
 /** Ce que l'app garde sur le téléphone (lieux, favoris, réglages), en JSON dans les préférences. */
-class Store(context: Context) {
-    val prefs: SharedPreferences = context.getSharedPreferences("ligne", Context.MODE_PRIVATE)
+class Store(context: Context, suffix: String = "") {
+    val prefs: SharedPreferences = context.getSharedPreferences("ligne" + suffix, Context.MODE_PRIVATE)
 
     fun <T> load(key: String, serializer: KSerializer<T>): T? {
         val text = prefs.getString(key, null) ?: return null

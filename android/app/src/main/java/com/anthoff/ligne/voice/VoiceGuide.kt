@@ -29,6 +29,19 @@ class VoiceGuide(context: Context) : TextToSpeech.OnInitListener {
     private val prefs = this.context.getSharedPreferences("ligne", Context.MODE_PRIVATE)
     private val audio = this.context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val tts = TextToSpeech(this.context, this)
+    private val online = OnlineVoice()
+    var networkVoice by mutableStateOf(prefs.getString("voice.online", null))
+        private set
+    var onlineReady by mutableStateOf(false)
+        private set
+
+    suspend fun checkOnline() { onlineReady = online.available() }
+
+    fun chooseNetwork(id: String?) {
+        stop()
+        networkVoice = id
+        prefs.edit().putString("voice.online", id).apply()
+    }
 
     var isReady by mutableStateOf(false)
         private set
@@ -73,6 +86,7 @@ class VoiceGuide(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun choose(voiceName: String) {
+        chooseNetwork(null)
         chosenVoiceName = voiceName
         val key = chosenKey(L10n.language)
         prefs.edit().apply { if (voiceName.isEmpty()) remove(key) else putString(key, voiceName) }.apply()
@@ -141,23 +155,39 @@ class VoiceGuide(context: Context) : TextToSpeech.OnInitListener {
      * (français fun, séparées par « ‖ ») : l'une d'elles, au hasard.
      */
     fun say(text: String, interrupt: Boolean = false, force: Boolean = false) {
-        if ((!isEnabled && !force) || text.isEmpty() || isOnCall || !isReady) return
+        if ((!isEnabled && !force) || text.isEmpty() || isOnCall || (!isReady && networkVoice == null)) return
         val now = Date.now()
         // Pas deux fois la même phrase à moins de 20 s d'écart.
         if (!force) lastSpoken?.let { (last, at) -> if (last == text && now - at < 20) return }
         lastSpoken = text to now
         requestFocus()
+        val spoken = L10n.spokenVariant(text)
+        val voice = networkVoice
+        if (voice != null) {
+            isSpeaking = true
+            online.speak(spoken, voice, { !isOnCall }, { local(spoken, interrupt, now) }, ::finished)
+        } else local(spoken, interrupt, now)
+    }
+
+    private fun local(text: String, interrupt: Boolean, now: Date) {
+        if (!isReady || isOnCall) return finished()
         // Le flux vient des attributs audio (guidage) : la musique baisse le temps de l'annonce.
         val params = Bundle()
         tts.setSpeechRate(1.02f)
         tts.speak(
-            L10n.spokenVariant(text), if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, params,
+            text, if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, params,
             "ligne-${now.seconds}",
         )
         isSpeaking = true
     }
 
+    fun close() {
+        stop()
+        tts.shutdown()
+    }
+
     fun stop() {
+        online.stop()
         runCatching { tts.stop() }
         finished()
     }

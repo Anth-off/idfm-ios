@@ -46,11 +46,13 @@ import kotlin.math.abs
 
 /**
  * Un trajet guidé, seconde par seconde : où l'on en est (horaires, GPS, temps réel), ce qu'il faut annoncer, les alertes
- * avant la descente, la notification du trajet et l'enregistrement dans « Mes trajets ». Le même déroulé que sur l'iPhone,
- * sans ses capteurs (baromètre, accéléromètre) : les boutons « Je suis dans le… » et « Je suis descendu » les remplacent.
+ * avant la descente, la notification du trajet et l'enregistrement dans « Mes trajets ». Les capteurs prennent le
+ * relais du GPS sous terre. Les gestes de confirmation restent prioritaires.
  */
 class GuidanceSession(initial: Journey, private val model: AppModel) {
     private val context: Context = model.app
+    private val sensors = RideSensors(context)
+    val sharing = TripSharing(model, this)
 
     var journey by mutableStateOf(initial)
         private set
@@ -131,6 +133,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
         say(VoiceScript.start(journey, time), force = true)
         model.location.start(precise = true)
         GuidanceService.start(context)
+        if (!isDemo) sensors.start()
         job = model.scope.launch {
             while (isActive) {
                 tick()
@@ -144,6 +147,8 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
         if (stopped) return
         stopped = true
         job?.cancel()
+        sharing.close()
+        sensors.stop()
         // Monté (bouton) mais pas arrivé : le trajet fait jusqu'ici compte quand même.
         if (!recorded && boardedLegs.isNotEmpty()) record(Date.now())
         model.voice.stop()
@@ -158,6 +163,17 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
 
     // Boutons
 
+    fun reportCrowding(level: com.anthoff.ligne.core.CrowdLevel) {
+        val client = model.crowdClient ?: return
+        val leg = progress.leg ?: return
+        val report = com.anthoff.ligne.core.CrowdingReport.make(leg, level, null) ?: return
+        model.scope.launch {
+            notice = runCatching { client.report(report) }.fold(
+                onSuccess = { t("Merci pour votre signalement.") },
+                onFailure = { t("Signalement non envoyé. Réessayez plus tard.") })
+        }
+    }
+
     /** « Je suis dans le RER B » : cette rame est la nôtre, partie maintenant (ou à son heure si elle est proche). */
     fun boarded() {
         val p = progress
@@ -168,6 +184,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
         boardedLegs += leg.id
         missedInARow = 0
         apply(journey.boardedManually(index, Date.now()))
+        sensors.boarded(journey.legs[index], Date.now())
         leg.line?.let { notice = t("Vous êtes dans le %@ : le trajet suit votre rame.", it.displayName) }
         tick()
     }
@@ -178,6 +195,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
         if (progress.phase != Phase.riding) return
         boardedLegs += journey.legs[index].id
         apply(journey.alightedManually(index, Date.now()))
+        sensors.reset()
         tick()
     }
 
@@ -199,6 +217,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
                     return@launch
                 }
                 journey = best
+                sensors.reset()
                 stepKey = null
                 said.clear()
                 realtimeFetchedAt = Date.distantPast
@@ -224,7 +243,14 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
         val time = Date.now()
         now = time
         val fix = freshFix
-        val p = TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy)
+        var p = TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy)
+        if (!isDemo && arrivedAt == null && p.phase != Phase.arrived) {
+            val refined = sensors.refine(journey, p, fix, time, boardedLegs)
+            if (refined != journey) {
+                apply(refined)
+                p = TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy)
+            }
+        }
         progress = p
         texts = TripTexts.make(p, journey, time)
         announce(p, time)
@@ -309,6 +335,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
         val at = arrivedAt
         if (at == null) {
             arrivedAt = time
+            sensors.stop()
             record(time)
             model.location.stop()
             return

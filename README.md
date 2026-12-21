@@ -20,6 +20,15 @@ Suivi de trajet en Île-de-France, façon GPS, avec les données temps réel d'�
 - **Trafic** : état des lignes de métro et de RER.
 - **Mode démo** : sans accès PRIM configuré, l'app rejoue un vrai trajet enregistré (Oberkampf → La Défense), en accéléré ×8.
 
+## Android
+
+L’app native Kotlin et Jetpack Compose fonctionne à partir d’Android 8. Elle reprend la recherche, les itinéraires, la carte, le guidage vocal et en arrière-plan, les capteurs, le partage, le trafic, l’historique et le Pass. Dans **Réglages › Autorisations**, le détecteur de pas aide à reconnaître la descente lorsque le téléphone le permet.
+
+- Depuis `android`, avec un JDK 17 et le SDK Android 36, exécutez `./gradlew :core:test :app:lintDebug :app:assembleDebug` ou `.\gradlew.bat` avec les mêmes arguments sous Windows. Sans configuration, le mode démo utilise les données de démonstration communes aux deux apps.
+- Le travail **CI › pass_reseau › apk_prive** compile la variante `prive` avec le relais, les comptes et Mapbox, sans déploiement. Renseignez **cle** avec une clé publique RSA au format PEM encodée en base64. Le seul artefact contient le paquet chiffré, sa clé enveloppée et son empreinte. Déchiffrez localement et vérifiez l’empreinte avant de signer le paquet avec `apksigner`. Gardez la même clé de signature hors du dépôt pour les mises à jour.
+- La variante privée débloque le Pass uniquement sur l’appareil, sans achat, sans renouvellement et sans accorder de droits propriétaire. Ne diffusez pas ce paquet publiquement. Aucun achat Google Play n’est configuré.
+- Dans **Profil**, choisissez **Afficher mon code** puis **Profil › Jumeler un Android** sur l’iPhone connecté. Saisissez les huit chiffres sur l’iPhone et confirmez si les six chiffres de contrôle concordent. Les deux écrans doivent rester ouverts pendant le jumelage. Les lieux, favoris et trajets du compte sont synchronisés, les validations Navigo proviennent de l’iPhone. Le profil invité reste séparé. Pour révoquer les sessions Android, utilisez le même menu sur l’iPhone.
+
 ## Compte et profil (serveur Hetzner)
 
 « Se connecter avec Apple » (Profil, en haut à droite de l'accueil) sauvegarde sur un serveur à vous les lieux

@@ -1,4 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.awt.image.BufferedImage
+import java.awt.RenderingHints
+import javax.imageio.ImageIO
 
 // L'app Android (Jetpack Compose), au-dessus du cœur partagé avec l'iPhone (:core, port de LigneCore).
 plugins {
@@ -23,7 +26,8 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = setting("LIGNE_VERSION_CODE").toIntOrNull() ?: 1
-        versionName = setting("LIGNE_VERSION_NAME").ifEmpty { "1.3.1" }
+        versionName = setting("LIGNE_VERSION_NAME").ifEmpty { "1.4.1" }
+        buildConfigField("boolean", "PASS_PREVIEW", "false")
 
         // Les mêmes réglages que l'app iPhone (Config/*.xcconfig) : relais PRIM, serveur de l'app, carte.
         buildConfigField("String", "PROXY_HOST", quoted(setting("LIGNE_PROXY_HOST")))
@@ -50,11 +54,19 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "PASS_PREVIEW", "true")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfigs.findByName("ligne")?.let { signingConfig = it }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        create("prive") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "PASS_PREVIEW", "true")
         }
     }
 
@@ -73,8 +85,7 @@ android {
     }
 
     lint {
-        abortOnError = false
-        checkReleaseBuilds = false
+        abortOnError = true
     }
 }
 
@@ -110,8 +121,39 @@ val copyAppStrings = tasks.register<CopyAppStrings>("copyAppStrings") {
     output.set(layout.buildDirectory.dir("generated/lproj"))
 }
 
+/** Les originaux restent dans le catalogue partagé. Seule la taille du lanceur entre dans l'APK. */
+abstract class CopyPassIcons : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val icons: ConfigurableFileCollection
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val folder = output.get().asFile.resolve("mipmap-nodpi")
+        folder.mkdirs()
+        check(icons.files.size == 30) { "Collection du Pass incomplète" }
+        for (file in icons.files) {
+            val bitmap = BufferedImage(216, 216, BufferedImage.TYPE_INT_ARGB)
+            val image = ImageIO.read(file)
+            val draw = bitmap.createGraphics()
+            draw.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+            draw.drawImage(image, 0, 0, 216, 216, null)
+            draw.dispose()
+            ImageIO.write(bitmap, "png", folder.resolve(file.name.lowercase()))
+        }
+    }
+}
+
+val copyPassIcons = tasks.register<CopyPassIcons>("copyPassIcons") {
+    icons.from(fileTree("../../Ligne/Assets.xcassets") { include("Pass*.appiconset/*.png") })
+    output.set(layout.buildDirectory.dir("generated/launchers"))
+}
+
 androidComponents {
     onVariants { variant ->
+        variant.sources.res?.addGeneratedSourceDirectory(copyPassIcons, CopyPassIcons::output)
         variant.sources.assets?.addGeneratedSourceDirectory(copyAppStrings, CopyAppStrings::output)
     }
 }

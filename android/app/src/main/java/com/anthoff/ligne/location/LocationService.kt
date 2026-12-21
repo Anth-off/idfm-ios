@@ -5,6 +5,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.SystemClock
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +17,8 @@ import androidx.core.content.ContextCompat
 import com.anthoff.ligne.core.Coordinate
 import com.anthoff.ligne.core.Date
 import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
@@ -30,6 +36,7 @@ data class Fix(
     /** Cap (degrés, 0 = nord), si le GPS le donne. */
     val course: Double?,
     val at: Date,
+    val speedAccuracy: Double? = null,
 )
 
 /**
@@ -50,6 +57,9 @@ class LocationService(private val context: Context) {
 
     private val client by lazy { LocationServices.getFusedLocationProviderClient(context) }
     private var callback: LocationCallback? = null
+    private val manager = context.getSystemService(LocationManager::class.java)
+    private var native: LocationListener? = null
+    private var newest = -1L
     private var precise = false
     private val listeners = mutableListOf<(Fix) -> Unit>()
 
@@ -67,24 +77,55 @@ class LocationService(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun start(precise: Boolean) {
         refreshPermission()
-        if (!isAuthorized) return
-        if (callback != null && this.precise == precise) return
+        if (!isAuthorized) return stopUpdates()
+        if ((callback != null || native != null) && this.precise == precise) return
         stopUpdates()
         this.precise = precise
+        if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) {
+            return startNative()
+        }
         val request = LocationRequest.Builder(
             if (precise) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY,
             if (precise) 1000L else 8000L,
         ).setMinUpdateIntervalMillis(if (precise) 500L else 4000L).build()
         val cb = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                result.lastLocation?.let(::update)
+                if (callback === this) result.lastLocation?.let(::update)
             }
         }
         callback = cb
         runCatching {
-            client.requestLocationUpdates(request, cb, Looper.getMainLooper())
-            client.lastLocation.addOnSuccessListener { it?.let(::update) }
+            client.requestLocationUpdates(request, cb, Looper.getMainLooper()).addOnFailureListener {
+                if (callback === cb) startNative()
+            }
+            client.lastLocation.addOnSuccessListener { if (callback === cb) it?.let(::update) }
+        }.onFailure { startNative() }
+    }
+
+    /** Android sans les services Google ou localisation fusionnée indisponible. */
+    @SuppressLint("MissingPermission")
+    private fun startNative() {
+        stopUpdates()
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (native === this) update(location)
+            }
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
         }
+        native = listener
+        val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+        var active = false
+        for (provider in providers) {
+            if (provider == LocationManager.GPS_PROVIDER && !isPrecise) continue
+            runCatching {
+                manager.requestLocationUpdates(provider, if (precise) 1000L else 8000L, 0f, listener, Looper.getMainLooper())
+                active = true
+                manager.getLastKnownLocation(provider)?.let(::update)
+            }
+        }
+        if (!active) native = null
     }
 
     /** Plus besoin de la position (accueil quitté, trajet fini). */
@@ -93,6 +134,8 @@ class LocationService(private val context: Context) {
     }
 
     private fun stopUpdates() {
+        native?.let { runCatching { manager.removeUpdates(it) } }
+        native = null
         callback?.let { runCatching { client.removeLocationUpdates(it) } }
         callback = null
     }
@@ -106,12 +149,17 @@ class LocationService(private val context: Context) {
     }
 
     private fun update(location: Location) {
+        val nanos = location.elapsedRealtimeNanos
+        val age = SystemClock.elapsedRealtimeNanos() - nanos
+        if (nanos <= newest || age !in -1_000_000_000L..600_000_000_000L) return
+        newest = nanos
         val f = Fix(
             coordinate = Coordinate(location.latitude, location.longitude),
             accuracy = if (location.hasAccuracy()) location.accuracy.toDouble() else 100.0,
             speed = if (location.hasSpeed()) location.speed.toDouble() else null,
             course = if (location.hasBearing()) location.bearing.toDouble() else null,
-            at = Date.ofMillis(location.time.takeIf { it > 0 } ?: System.currentTimeMillis()),
+            at = Date.ofMillis(System.currentTimeMillis() - age.coerceAtLeast(0) / 1_000_000L),
+            speedAccuracy = if (location.hasSpeedAccuracy()) location.speedAccuracyMetersPerSecond.toDouble() else null,
         )
         fix = f
         listeners.toList().forEach { it(f) }

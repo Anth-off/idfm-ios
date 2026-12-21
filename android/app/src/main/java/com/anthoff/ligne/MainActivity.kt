@@ -77,13 +77,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             LigneTheme {
                 // Une autre langue choisie : toute l'app se redessine dans la nouvelle.
-                key(Texts.revision) { LigneApp(model) }
+                key(model, Texts.revision) { LigneApp(model) }
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
+        model.account.refresh()
         model.location.refreshPermission()
         if (model.guidance == null && model.location.isAuthorized) model.location.start(precise = false)
     }
@@ -125,7 +126,9 @@ fun LigneApp(model: AppModel) {
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     LaunchedEffect(Unit) {
+        model.account.observe()
         model.location.refreshPermission()
+        if (model.location.isAuthorized && model.guidance == null) model.location.start(precise = false)
         if (!model.location.isAuthorized) {
             locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
@@ -201,6 +204,8 @@ fun LigneApp(model: AppModel) {
         ) {
             model.guidance?.let { GuidanceScreen(model, it) }
         }
+        if (model.showPass) com.anthoff.ligne.pass.PassScreen(model)
+        if (model.showProfile) com.anthoff.ligne.account.ProfileScreen(model)
     }
 }
 
@@ -226,10 +231,10 @@ private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
                 ) {
                     Icon(
                         painterResource(if (on) tab.iconOn else tab.icon), t(tab.key),
-                        tint = if (on) Palette.text else Palette.faint, modifier = Modifier.size(24.dp),
+                        tint = if (on) Palette.live else Palette.faint, modifier = Modifier.size(24.dp),
                     )
                     Spacer(Modifier.height(3.dp))
-                    Text(t(tab.key), color = if (on) Palette.text else Palette.faint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(t(tab.key), color = if (on) Palette.live else Palette.faint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
         }

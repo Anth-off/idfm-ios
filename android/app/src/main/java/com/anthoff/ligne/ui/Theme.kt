@@ -1,5 +1,9 @@
 package com.anthoff.ligne.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 import android.graphics.Typeface
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +33,7 @@ object Palette {
     val faint = Color(0xFF7C8594)
     val walk = Color(0xFF8A93A3)
 
-    val live = Color(0xFF3DDC97)
+    var live by mutableStateOf(Color(0xFF3DDC97))
     val liveBackground = Color(0xFF13261F)
     val yoursBackground = Color(0xFF12281F)
     val warning = Color(0xFFFFB547)

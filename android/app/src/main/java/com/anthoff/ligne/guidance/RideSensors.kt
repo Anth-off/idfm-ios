@@ -1,0 +1,172 @@
+package com.anthoff.ligne.guidance
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import com.anthoff.ligne.core.*
+import com.anthoff.ligne.core.TripProgress.Phase
+import com.anthoff.ligne.location.Fix
+
+/** Une seule session, sur le fil principal comme le guidage. Aucune mesure n'est écrite sur disque. */
+internal class RideSensors(private val context: Context) : SensorEventListener {
+    private val manager = context.getSystemService(SensorManager::class.java)
+    private var detector = TrainMotionDetector()
+    private var observer = RideObserver()
+    private var stations = StationFixTracker()
+    private val matrix = FloatArray(9)
+    private var attitudeAt = 0L
+    private var turn = 0.0
+    private var sampleAt = Date.distantPast
+    private var previous: Fix? = null
+    private var movingFix: Fix? = null
+    private var lastStop = Date.distantPast
+    private var lastStep = Date.distantPast
+    private var walkingSince = Date.distantPast
+    private var legID: String? = null
+
+    fun start() {
+        val attitude = manager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: return
+        val acceleration = manager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) ?: return
+        fun listen(sensor: Sensor?, period: Int = 20_000): Boolean =
+            sensor != null && manager.registerListener(this, sensor, period)
+        if (!listen(attitude) || !listen(acceleration)) return stop()
+        listen(manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE))
+        listen(manager.getDefaultSensor(Sensor.TYPE_PRESSURE), 100_000)
+        if (Build.VERSION.SDK_INT < 29 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+        ) runCatching { listen(manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)) }
+    }
+
+    fun stop() = manager.unregisterListener(this)
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val age = SystemClock.elapsedRealtimeNanos() - event.timestamp
+        if (age !in -100_000_000L..3_000_000_000L) return
+        val at = Date.ofMillis(System.currentTimeMillis() - age / 1_000_000L)
+        val v = event.values
+        when (event.sensor.type) {
+            Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> {
+                SensorManager.getRotationMatrixFromVector(matrix, v)
+                attitudeAt = event.timestamp
+            }
+            Sensor.TYPE_GYROSCOPE -> turn = v.vector().norm
+            Sensor.TYPE_PRESSURE -> detector.addPressure(v[0].toDouble(), at)
+            Sensor.TYPE_STEP_DETECTOR -> {
+                if (at - lastStep > 2) walkingSince = at
+                lastStep = at
+                detector.userIsWalking(at)
+            }
+            Sensor.TYPE_LINEAR_ACCELERATION -> {
+                if (attitudeAt == 0L || event.timestamp - attitudeAt !in -200_000_000L..500_000_000L) return
+                val acceleration = v.vector()
+                val gravity = Vector3(matrix[6].toDouble(), matrix[7].toDouble(), matrix[8].toDouble())
+                detector.addWorld(acceleration, MotionFrame.world(acceleration, matrix), turn, gravity, at)
+                sampleAt = at
+            }
+        }
+    }
+
+    private fun FloatArray.vector() = Vector3(this[0].toDouble(), this[1].toDouble(), this[2].toDouble())
+
+    fun reset() {
+        detector = TrainMotionDetector()
+        observer = RideObserver()
+        stations = StationFixTracker()
+        previous = null
+        movingFix = null
+        lastStop = Date.distantPast
+        legID = null
+    }
+
+    fun boarded(leg: Leg, now: Date) {
+        reset()
+        legID = leg.id
+        observer.sync(leg.id, 0, now)
+        detector.assume(TrainMotionPhase.moving, now)
+    }
+
+    /** Le GPS récent et précis prime. Dans un tunnel, le dernier point fiable peut encore contredire un faux arrêt. */
+    fun refine(route: Journey, progress: TripProgress, fix: Fix?, now: Date, boarded: MutableSet<String>): Journey {
+        val riding = progress.phase == Phase.riding
+        val leg = (if (riding) progress.leg else progress.nextTransitLeg) ?: return route
+        val index = route.legs.indexOfFirst { it.id == leg.id }
+        if (index < 0 || leg.stops.size < 2) return route
+        if (legID != null && legID != leg.id) reset()
+        legID = leg.id
+        detector.settings = TrainMotionDetector.Settings.forMode(leg.line?.mode)
+        val fresh = fix?.takeIf { now - it.at < 15 && it.accuracy <= 65 }
+        if (fresh != null && fresh.at != previous?.at) {
+            val speed = fresh.speed
+            val last = previous
+            previous = fresh
+            if (speed != null) {
+                val frozen = last != null && FrozenFix.isFrozen(last.coordinate, fresh.coordinate, speed, fresh.course ?: -1.0)
+                detector.addGpsSpeed(speed, frozen, fresh.at, fresh.speedAccuracy)
+                if (!frozen) movingFix = fresh
+            }
+        }
+        val events = detector.drainEvents()
+        if (fresh != null && movingFix?.at == fresh.at && (fresh.speedAccuracy ?: 0.0) <= 5.0) {
+            if (observer.legID != null) observer = RideObserver()
+            if (riding && Alighting.byGPS(leg, route.legs.getOrNull(index + 1), fresh.coordinate, fresh.speed, now)) {
+                boarded += leg.id
+                return route.alightedManually(index, now)
+            }
+            return route
+        }
+        var result = route
+        var aboard = riding
+        fun apply(update: RideObserver.Update?) {
+            if (update == null) return
+            if (update is RideObserver.Update.Departed && update.at <= now) {
+                aboard = true
+                boarded += leg.id
+            }
+            result = result.applying(update)
+        }
+        if (riding && fresh != null) {
+            val station = stations.observe(fresh.coordinate, fresh.accuracy, fresh.at, route, index, now)
+            if (station != null) {
+                observer.sync(leg.id, station.stopIndex, null, station.at)
+                apply(station)
+            }
+        }
+        if (now - sampleAt > 2) return result
+        for (event in events) {
+            val gps = movingFix
+            val conflict = gps != null && (gps.speed ?: 0.0) >= 3 &&
+                if (event.kind == TrainMotionEvent.Kind.stopped) {
+                    !SensorStopCheck.gpsAllowsStop(leg, gps.coordinate, gps.accuracy, gps.speed!!, gps.at, event.at)
+                } else {
+                    observer.dockedSince == null && event.at < gps.at + 30 && lastStop <= gps.at
+                }
+            if (event.kind == TrainMotionEvent.Kind.stopped) lastStop = event.at
+            if (conflict) {
+                if (!aboard) continue
+                observer.noteIgnoredStop(leg)
+                if (event.kind == TrainMotionEvent.Kind.stopped) continue
+            }
+            apply(observer.handle(event, result, index, aboard))
+        }
+        val walking = now - lastStep < 2
+        val measuring = !detector.isUserActive && !walking
+        apply(observer.tick(now, result, index, aboard, if (measuring) detector.phase else TrainMotionPhase.unknown,
+            if (measuring) detector.push >= detector.threshold else null))
+        val docked = observer.station.takeIf { observer.dockedSince != null }
+        if (aboard && walking && Alighting.byWalking(result.legs[index], docked, detector.phase, now - walkingSince, now)) {
+            boarded += leg.id
+            return result.alightedManually(index, now)
+        }
+        return result
+    }
+}

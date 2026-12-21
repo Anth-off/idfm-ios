@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Accessible
 import androidx.compose.material.icons.rounded.Add
@@ -153,9 +154,10 @@ fun HomeScreen(
 private fun Header(model: AppModel) {
     Row(verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Eyebrow(t("%@ · Temps réel", t("Mon Réseau IDF")))
+            Eyebrow(t("Mon Réseau IDF"))
             Text(t("Où va-t-on ?"), style = Fonts.display(46.sp), color = Palette.text, lineHeight = 46.sp)
         }
+        com.anthoff.ligne.ui.CircleButton(Icons.Rounded.AccountCircle, t("Profil"), size = 40.dp) { model.showProfile = true }
         if (model.isDemo) {
             DemoBadge()
         } else {

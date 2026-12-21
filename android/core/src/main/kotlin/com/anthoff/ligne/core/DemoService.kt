@@ -99,7 +99,7 @@ class DemoService(
         }
 
         fun decodeJourneys(text: String): List<Journey> {
-            val response = Http.json.decodeFromString(NJourneysResponse.serializer(), text)
+            val response = NavitiaJson.decodeFromString(NJourneysResponse.serializer(), text)
             return (response.journeys ?: emptyList()).mapIndexedNotNull { index, journey -> NavitiaMapper.journey(journey, index) }
         }
     }

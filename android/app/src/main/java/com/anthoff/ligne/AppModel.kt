@@ -1,6 +1,9 @@
 package com.anthoff.ligne
 
 import android.app.Application
+import com.anthoff.ligne.account.AndroidAccount
+import com.anthoff.ligne.account.SessionVault
+import kotlinx.coroutines.cancel
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +27,7 @@ import com.anthoff.ligne.core.TrafficRow
 import com.anthoff.ligne.core.TransitError
 import com.anthoff.ligne.core.TransitService
 import com.anthoff.ligne.core.TripAlerts
+import com.anthoff.ligne.core.VehicleClient
 import com.anthoff.ligne.core.naming
 import com.anthoff.ligne.core.tr
 import com.anthoff.ligne.data.FavoritePlace
@@ -32,6 +36,7 @@ import com.anthoff.ligne.data.TripHistory
 import com.anthoff.ligne.guidance.GuidanceSession
 import com.anthoff.ligne.guidance.Reminders
 import com.anthoff.ligne.location.LocationService
+import com.anthoff.ligne.map.LiveMapStore
 import com.anthoff.ligne.ui.Toasts
 import com.anthoff.ligne.ui.t
 import com.anthoff.ligne.voice.VoiceGuide
@@ -64,10 +69,12 @@ enum class PlaceField { origin, destination, home, work, favorite }
 /** État partagé de l'app : recherche, résultats, favoris, trafic et guidage en cours (le même rôle que sur l'iPhone). */
 class AppModel(val app: Application) {
     val config = AppConfig.load()
-    val store = Store(app)
+    private val session = SessionVault.read(app)
+    val store = Store(app, session?.suffix.orEmpty())
+    val liveMap = LiveMapStore(store, config.accountURL?.let { VehicleClient(it, config.proxyToken) })
     val location = LocationService(app)
     val voice = VoiceGuide(app)
-    val history = TripHistory(app)
+    val history = TripHistory(app, session?.suffix.orEmpty())
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val service: TransitService = makeService(config)
@@ -168,6 +175,21 @@ class AppModel(val app: Application) {
 
     /** Partage à bord et horaires corrigés par les voyageurs : le serveur de l'app. */
     val crowdClient: CrowdClient? get() = makeCrowdClient(config)
+    val account = AndroidAccount(this, session)
+    var showProfile by mutableStateOf(false)
+    var showPass by mutableStateOf(false)
+
+    fun receiveFavorites(places: List<FavoritePlace>) {
+        favorites = places
+        saveFavorites()
+    }
+
+    fun close() {
+        guidance?.stop()
+        voice.close()
+        location.stop()
+        scope.cancel()
+    }
 
     // Départ
 

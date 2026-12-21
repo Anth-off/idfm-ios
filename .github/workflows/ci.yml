@@ -37,7 +37,7 @@ on:
       pass_reseau:
         description: "Pass Réseau. soumission_auto envoie les 4 éléments à Apple avec publication automatique. serveur_proprietaire déploie l’API."
         type: choice
-        options: [aucun, lecture, brouillons, metadonnees, grille, controle_envoi, soumission_auto, simulateur, captures_pass, serveur_proprietaire, serveur_jumelage]
+        options: [aucun, lecture, brouillons, metadonnees, grille, controle_envoi, soumission_auto, simulateur, captures_pass, serveur_proprietaire, serveur_jumelage, apk_prive]
         default: aucun
       version_pass:
         description: "Version et build App Store au format X.Y.Z-N pour controle_envoi ou soumission_auto"
@@ -48,7 +48,7 @@ on:
         type: boolean
         default: false
       cle:
-        description: "Clé publique RSA (PEM en base64) qui chiffre les commentaires ou les enregistrements : le dépôt est public"
+        description: "Clé publique RSA (PEM en base64) pour chiffrer les commentaires, les enregistrements ou l’APK privé"
         type: string
         default: ""
       enregistrements:
@@ -83,6 +83,81 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  apk_prive:
+    name: APK Android privé chiffré
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.pass_reseau == 'apk_prive' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Vérifier la clé publique et le lanceur Gradle
+        env:
+          CLE: ${{ inputs.cle }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$CLE" | base64 -d > "$RUNNER_TEMP/cle.pem"
+          openssl rsa -pubin -in "$RUNNER_TEMP/cle.pem" -noout
+          echo "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  android/gradle/wrapper/gradle-wrapper.jar" | sha256sum -c
+      - name: Tester le cœur et contrôler Android
+        working-directory: android
+        run: |
+          python3 ../scripts/test_verifier_apk.py
+          bash gradlew --no-daemon --console=plain --max-workers=3 :core:test :app:lintDebug
+      - name: Construire avec le relais et chiffrer avant transfert
+        working-directory: android
+        env:
+          HOST: ${{ secrets.HETZNER_HOST }}
+          PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+          PROXY_TOKEN: ${{ secrets.LIGNE_PROXY_TOKEN }}
+          LIGNE_MAPBOX_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+          LIGNE_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ "$HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            export LIGNE_ACCOUNT_HOST="${HOST//./-}.sslip.io"
+          fi
+          export LIGNE_ACCOUNT_HOST="${LIGNE_ACCOUNT_HOST:-$HOST}"
+          export LIGNE_PROXY_HOST="${LIGNE_PROXY_HOST:-$LIGNE_ACCOUNT_HOST}"
+          [[ -n "$LIGNE_ACCOUNT_HOST" && -n "$LIGNE_PROXY_HOST" && -n "$PROXY_TOKEN$PRIM_API_KEY" && "$LIGNE_MAPBOX_TOKEN" == pk.* ]]
+          export LIGNE_PROXY_TOKEN="${PROXY_TOKEN:-$(printf 'ligne-app:%s' "$PRIM_API_KEY" | sha256sum | cut -c1-40)}"
+          for value in "$LIGNE_ACCOUNT_HOST" "$LIGNE_PROXY_HOST" "$LIGNE_PROXY_TOKEN"; do echo "::add-mask::$value"; done
+          unset HOST PRIM_API_KEY PROXY_TOKEN
+          for host in "$LIGNE_ACCOUNT_HOST" "$LIGNE_PROXY_HOST"; do
+            curl -fs --max-time 15 --retry 2 -o /dev/null "https://$host/health"
+          done
+          echo "Services disponibles. Relais et carte configurés."
+          if ! bash gradlew --no-daemon --console=plain --max-workers=3 :app:assemblePrive > "$RUNNER_TEMP/construction" 2>&1; then
+            grep -E '^> Task :[a-z]+:[A-Za-z0-9]+ FAILED$' "$RUNNER_TEMP/construction" || true
+            exit 1
+          fi
+          apk=app/build/outputs/apk/prive/app-prive-unsigned.apk
+          test -s "$apk"
+          python3 ../scripts/verifier_apk.py "$apk"
+          cd "$RUNNER_TEMP"
+          mkdir chiffre
+          openssl rand -hex 32 > secret.bin
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$GITHUB_WORKSPACE/android/$apk" -out chiffre/application.enc -pass file:secret.bin
+          openssl pkeyutl -encrypt -pubin -inkey cle.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in secret.bin -out chiffre/secret.bin.enc
+          sha256sum "$GITHUB_WORKSPACE/android/$apk" | cut -c1-64 > chiffre/empreinte
+          echo "APK privé vérifié et chiffré."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-prive-chiffre
+          path: ${{ runner.temp }}/chiffre/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
   serveur_pass:
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.pass_reseau == 'serveur_proprietaire' || inputs.pass_reseau == 'serveur_jumelage') }}
     uses: ./.github/workflows/serveur.yml

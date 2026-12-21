@@ -1,5 +1,12 @@
 package com.anthoff.ligne.settings
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -19,13 +26,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anthoff.ligne.AppModel
+import com.anthoff.ligne.pass.hasPass
 import com.anthoff.ligne.BuildConfig
 import com.anthoff.ligne.core.Date
 import com.anthoff.ligne.core.VoiceScript
@@ -44,7 +50,7 @@ import com.anthoff.ligne.ui.t
 @Composable
 fun SettingsScreen(model: AppModel) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { model.voice.refresh() }
+    LaunchedEffect(Unit) { model.voice.refresh(); model.voice.checkOnline() }
 
     fun open(intent: Intent) {
         try {
@@ -68,11 +74,19 @@ fun SettingsScreen(model: AppModel) {
             Text(t("Réglages"), style = Fonts.display(40.sp), color = Palette.text)
         }
 
+        com.anthoff.ligne.pass.PassEntry(model)
+        SettingsGroup(t("Profil")) {
+            SettingRow(t("Mon compte"), if (model.account.connected) t("Synchroniser maintenant") else t("Jumeler avec un iPhone"),
+                onClick = { model.showProfile = true })
+        }
         SettingsGroup(t("Langue"), footer = t("Le français fun parle comme un vrai Parisien : textes et annonces vocales pleins d'humour, parfois un peu piquants.")) {
             LanguageRow(t("Langue du téléphone"), Texts.chosen.isEmpty()) { choose(model, context, "") }
             for (choice in Texts.choices) {
                 Divider()
-                LanguageRow(choice.name, Texts.chosen == choice.id) { choose(model, context, choice.id) }
+                LanguageRow(choice.name, Texts.chosen == choice.id) {
+                    if (choice.id == com.anthoff.ligne.core.L10n.funIdentifier && !model.hasPass) model.showPass = true
+                    else choose(model, context, choice.id)
+                }
             }
         }
 
@@ -88,6 +102,19 @@ fun SettingsScreen(model: AppModel) {
             SettingRow(t("Écouter un exemple"), onClick = { sample(model) }) {
                 Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Palette.text, modifier = Modifier.size(20.dp))
             }
+            if (model.voice.onlineReady || model.voice.networkVoice != null) {
+                for ((id, title) in listOf("femme" to "Naturelle · féminine", "homme" to "Naturelle · masculine")) {
+                    Divider()
+                    SettingRow(t(title), t("En ligne · le texte de l’annonce est envoyé au service vocal"), onClick = {
+                        model.voice.chooseNetwork(id)
+                        sample(model)
+                    }) {
+                        if (model.voice.networkVoice == id) Icon(Icons.Rounded.Check, null, tint = Palette.live)
+                    }
+                }
+                Divider()
+                SettingRow(t("Utiliser la voix du téléphone"), onClick = { model.voice.chooseNetwork(null) })
+            }
             val voices = model.voice.voices
             val chosen = model.voice.voice
             for (voice in voices.take(8)) {
@@ -96,7 +123,7 @@ fun SettingsScreen(model: AppModel) {
                     model.voice.choose(voice.name)
                     sample(model)
                 }) {
-                    if (voice.name == chosen?.name) Icon(Icons.Rounded.Check, null, tint = Palette.live, modifier = Modifier.size(20.dp))
+                    if (model.voice.networkVoice == null && voice.name == chosen?.name) Icon(Icons.Rounded.Check, null, tint = Palette.live, modifier = Modifier.size(20.dp))
                 }
             }
             Divider()
@@ -110,6 +137,19 @@ fun SettingsScreen(model: AppModel) {
         }
 
         SettingsGroup(t("Autorisations")) {
+            if (Build.VERSION.SDK_INT >= 29 && context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_STEP_DETECTOR)) {
+                val permission = Manifest.permission.ACTIVITY_RECOGNITION
+                var granted by remember { mutableStateOf(false) }
+                androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                    granted = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+                    onPauseOrDispose { }
+                }
+                val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+                SettingRow(t("Détection de la marche"),
+                    if (granted) t("Activée pendant le guidage") else t("Aide à repérer la descente de la rame au prochain trajet."),
+                    onClick = { if (granted) open(appSettings) else request.launch(permission) })
+                Divider()
+            }
             SettingRow(
                 t("Localisation"),
                 if (model.location.isAuthorized) (if (model.location.isPrecise) t("Position exacte") else t("Position approximative")) else t("Refusée"),

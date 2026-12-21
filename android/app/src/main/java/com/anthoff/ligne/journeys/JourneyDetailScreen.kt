@@ -108,6 +108,7 @@ fun JourneyDetailScreen(model: AppModel, journey: Journey, onBack: () -> Unit, o
                 }
             }
             Summary(journey)
+            if (model.config.mapboxToken != null) com.anthoff.ligne.map.RouteMap(journey)
             Card(Modifier.fillMaxWidth(), padding = 18.dp, radius = 24.dp) {
                 steps.forEachIndexed { index, step ->
                     val leg = step.legIndex?.let { journey.legs.getOrNull(it) }

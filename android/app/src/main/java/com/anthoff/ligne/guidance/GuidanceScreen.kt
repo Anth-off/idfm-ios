@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -80,6 +81,8 @@ import com.anthoff.ligne.ui.t
 fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
     BackHandler { model.minimizeGuidance() }
     var confirmStop by remember { mutableStateOf(false) }
+    var share by remember { mutableStateOf(false) }
+    if (share) ShareDialog(session) { share = false }
     val p = session.progress
     val texts = session.texts
     val line = texts.line
@@ -105,7 +108,7 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
                     color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (session.isDemo) DemoBadge()
+            CircleButton(Icons.Rounded.Share, t("Partager le trajet"), size = 40.dp) { share = true }
             CircleButton(
                 if (model.voice.isEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
                 t("Guidage vocal"), size = 40.dp,
@@ -160,8 +163,23 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
             }
         }
 
-        // Les boutons qui remplacent les capteurs de l'iPhone.
+        if (session.sharing.link != null) {
+            ChipButton(t(if (session.sharing.stale) "Partage interrompu" else "Partage en direct actif")) { share = true }
+        }
+        if (model.config.mapboxToken != null) com.anthoff.ligne.map.RouteMap(session.journey, p)
+        // Les boutons restent accessibles si la détection a raté un arrêt.
         Actions(session)
+        if (p.phase == Phase.riding && model.crowdClient != null && p.leg?.vehicleJourneyID != null) {
+            var report by remember { mutableStateOf(false) }
+            ChipButton(t("Signaler l’affluence à bord"), isOn = report) { report = !report }
+            if (report) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (level in com.anthoff.ligne.core.CrowdLevel.entries) {
+                        ChipButton(level.title) { report = false; session.reportCrowding(level) }
+                    }
+                }
+            }
+        }
 
         // Prochains passages au quai de la prochaine ligne.
         val upcoming = session.upcomingTransit

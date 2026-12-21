@@ -52,7 +52,7 @@ private val paris: ZoneId = ZoneId.of("Europe/Paris")
 /** Mes trajets : ceux faits avec le guidage, jour par jour, et le bilan du mois (kilomètres, CO₂ évité). */
 @Composable
 fun HistoryScreen(model: AppModel, onRepeat: (String) -> Unit) {
-    val trips = model.history.sorted
+    val trips = model.account.trips.sortedByDescending { it.start }
     val today = LocalDate.now(paris)
     val monthTrips = trips.filter { it.start.instant.atZone(paris).toLocalDate().let { d -> d.year == today.year && d.month == today.month } }
     val summary = CarbonFootprint.summary(monthTrips)
@@ -69,6 +69,7 @@ fun HistoryScreen(model: AppModel, onRepeat: (String) -> Unit) {
                 Text(t("Mes trajets"), style = Fonts.display(40.sp), color = Palette.text)
             }
         }
+        item { com.anthoff.ligne.pass.PassEntry(model) }
         if (trips.isEmpty()) {
             item {
                 EmptyState(
@@ -88,6 +89,7 @@ fun HistoryScreen(model: AppModel, onRepeat: (String) -> Unit) {
                 }
             }
         }
+        item { ExpenseCard(model, trips) }
         for ((day, list) in byDay) {
             item(key = "d-$day") {
                 Eyebrow(dayTitle(day, today), modifier = Modifier.padding(top = 8.dp))
@@ -153,7 +155,9 @@ private fun TripRow(trip: TripRecord, onDelete: () -> Unit, onRepeat: () -> Unit
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text(t("Refaire ce trajet")) }, onClick = { menu = false; onRepeat() })
-            DropdownMenuItem(text = { Text(t("Supprimer")) }, onClick = { menu = false; onDelete() })
+            if (trip.source != TripRecord.Source.navigo) {
+                DropdownMenuItem(text = { Text(t("Supprimer")) }, onClick = { menu = false; onDelete() })
+            }
         }
     }
 }

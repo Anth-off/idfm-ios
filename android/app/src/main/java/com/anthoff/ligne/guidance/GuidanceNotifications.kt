@@ -87,7 +87,11 @@ object GuidanceNotifications {
 
     fun update(context: Context, session: GuidanceSession) {
         if (!canPost(context)) return
-        runCatching { NotificationManagerCompat.from(context).notify(TRIP_ID, trip(context, session)) }
+        try {
+            NotificationManagerCompat.from(context).notify(TRIP_ID, trip(context, session))
+        } catch (_: SecurityException) {
+            // Autorisation retirée entre le contrôle et l'envoi.
+        }
     }
 
     fun cancelTrip(context: Context) {
@@ -107,7 +111,11 @@ object GuidanceNotifications {
             .setAutoCancel(true)
             .setContentIntent(openApp(context))
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(id.hashCode(), notification) }
+        try {
+            NotificationManagerCompat.from(context).notify(id.hashCode(), notification)
+        } catch (_: SecurityException) {
+            // L'utilisateur peut couper les notifications à tout moment.
+        }
     }
 
     fun canPost(context: Context): Boolean {
@@ -133,13 +141,15 @@ object Reminders {
             context, alert.id.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val at = alert.date.epochMillis
-        runCatching {
-            if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+        if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+            try {
                 alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-            } else {
-                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+                return
+            } catch (_: SecurityException) {
+                // L'accès aux alarmes exactes a pu être retiré pendant la planification.
             }
         }
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
     }
 }
 
