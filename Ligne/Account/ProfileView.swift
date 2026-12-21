@@ -307,6 +307,11 @@ struct ProfileView: View {
 
     private var accountSection: some View {
         Section {
+            NavigationLink {
+                AndroidPairingView(account: account)
+            } label: {
+                Label("Jumeler un Android", systemImage: "iphone.gen3.radiowaves.left.and.right")
+            }
             Button {
                 Task { await account.sync() }
             } label: {

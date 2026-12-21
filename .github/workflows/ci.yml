@@ -37,7 +37,7 @@ on:
       pass_reseau:
         description: "Pass Réseau. soumission_auto envoie les 4 éléments à Apple avec publication automatique. serveur_proprietaire déploie l’API."
         type: choice
-        options: [aucun, lecture, brouillons, metadonnees, grille, controle_envoi, soumission_auto, simulateur, captures_pass, serveur_proprietaire]
+        options: [aucun, lecture, brouillons, metadonnees, grille, controle_envoi, soumission_auto, simulateur, captures_pass, serveur_proprietaire, serveur_jumelage]
         default: aucun
       version_pass:
         description: "Version et build App Store au format X.Y.Z-N pour controle_envoi ou soumission_auto"
@@ -84,11 +84,11 @@ concurrency:
 
 jobs:
   serveur_pass:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.pass_reseau == 'serveur_proprietaire' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.pass_reseau == 'serveur_proprietaire' || inputs.pass_reseau == 'serveur_jumelage') }}
     uses: ./.github/workflows/serveur.yml
     with:
       pass_seul: true
-      proprietaire_unique: true
+      proprietaire_unique: ${{ inputs.pass_reseau == 'serveur_proprietaire' }}
     secrets: inherit
 
   relais:

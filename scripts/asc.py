@@ -611,7 +611,10 @@ def release_setup(client, app_id, version, lines):
 TESTFLIGHT_NOTES = {
     True: "Version App Store, sans les outils de debug : c'est elle qui sera publiée. "
           "Pour garder les outils de diagnostic, choisissez la dernière version de test dans les builds précédents.",
-    False: "Version de test, avec les outils de debug : journal du trajet (Réglages › Suivi sous terre), détail du GPS "
+    False: "Version de test, avec les outils de debug. Dans Profil, choisissez Jumeler un Android. "
+           "Saisissez les huit chiffres affichés sur votre appareil Android "
+           "et confirmez uniquement si les six chiffres de contrôle sont identiques sur les deux appareils. "
+           "Retrouvez le journal du trajet (Réglages › Suivi sous terre), le détail du GPS "
            "et des capteurs (toucher la pastille de position pendant le guidage) et enregistreur de trajets (bouton rouge "
            "pendant le guidage, envois dans Réglages › Outils de test › Enregistrements de trajets). "
            "Réglages › Pass Réseau propose un bilan sur 7, 30 ou 90 jours. Dans Style, testez 30 icônes et le français fun. "

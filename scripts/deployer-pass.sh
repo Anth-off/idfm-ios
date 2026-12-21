@@ -12,11 +12,11 @@ test -f docker-compose.yml
 compatible() {
   cmp -s "$stage/src/$1" "src/$1" || [[ "$(sha256sum "src/$1" | cut -d' ' -f1)" == "$2" ]]
 }
-compatible app.js cfdc081f2ef2d43a3d78dc5ba1a4a13547b1e4eb5d15279c9716980444d7cbe5 ||
+compatible app.js 415e02e2db3cc1303e4a7d0ab693355722f261e71fe87f9361f10d5473397e25 ||
   { echo 'Version inattendue du service de comptes.'; exit 1; }
 compatible db.js aacb5e346a02fc641ba01d22e82938c2f793b3b6a2bcbed7c0b97b885c88a728 ||
   { echo 'Version inattendue du stockage.'; exit 1; }
-for file in pass.js pass-owner.js; do
+for file in pass.js pass-owner.js pairing.js; do
   [[ ! -e "src/$file" ]] || cmp -s "src/$file" "$stage/src/$file"
 done
 api() {
@@ -38,7 +38,7 @@ api --input-type=module -e '
 '
 echo 'Sauvegarde SQLite vérifiée.'
 mkdir "$stage/avant"
-for file in app.js db.js pass.js pass-owner.js; do
+for file in app.js db.js pass.js pass-owner.js pairing.js; do
   [[ ! -e "src/$file" ]] || cp -p "src/$file" "$stage/avant/"
 done
 restart() {
@@ -56,7 +56,8 @@ check_api() {
   api --input-type=module -e '
     const address = "http://localhost:8080";
     if ((await fetch(address+"/health")).status !== 200 ||
-        (await fetch(address+"/v1/pass")).status !== 401) process.exit(1);
+        (await fetch(address+"/v1/pass")).status !== 401 ||
+        (await fetch(address+"/v1/pair", {method:"DELETE"})).status !== 401) process.exit(1);
   '
 }
 for attempt in {1..20}; do

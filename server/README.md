@@ -8,6 +8,12 @@ réglages, historique des trajets et des validations Navigo, et les **habitudes*
 - Caddy devant, pour le HTTPS (certificat Let's Encrypt obtenu et renouvelé tout seul).
 - Sans compte, l'app fonctionne comme avant : tout reste sur l'iPhone.
 
+## Jumeler Android depuis l’iPhone
+
+Dans le profil Android, lancez le jumelage. Dans **Profil › Jumeler un Android** sur l’iPhone connecté, saisissez les huit chiffres. Comparez les six chiffres de contrôle sur les deux appareils, puis confirmez. La demande expire au bout de trois minutes et le code du Pass reste indépendant. L’iPhone permet aussi de révoquer tous les Android du compte.
+
+Les demandes temporaires restent en mémoire. Seul l’appareil qui possède la clé aléatoire du début peut recevoir sa propre session, une seule fois après accord. Une session jumelée ne peut pas en autoriser une autre. Le workflow **CI** avec **serveur_jumelage** sauvegarde la base, met à jour l’API et vérifie l’authentification sans réattribuer le propriétaire.
+
 ## Accès offerts au Pass Réseau
 
 `GET /v1/pass` exige une session. Il donne le code aléatoire du compte et son droit offert, avec une date de fin éventuelle en secondes Unix. Seul le propriétaire reçoit la liste des codes bénéficiant d’un cadeau. Les routes `POST /v1/pass/gift` et `POST /v1/pass/revoke` vérifient son rôle en base avant toute modification. Le code sert à désigner le destinataire. Les achats sont gérés séparément par StoreKit sur l’iPhone.

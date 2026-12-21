@@ -16,6 +16,7 @@ import { VOICES, VoiceError, voiceRequest } from './voix.js';
 import { SECTIONS_MAX, SECTION_MAX_STOPS, encodeTrack, parisSlot } from './vehicles.js';
 import { createWeb } from './web.js';
 import { passRoutes } from './pass.js';
+import { pairingRoutes } from './pairing.js';
 
 const DAY = 86400_000;
 
@@ -246,6 +247,7 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
   }
 
   const routes = {
+    ...pairingRoutes({ store, authenticate, readJSON, clientAddress, hashToken, publicUser, now, sessionLifetime: sessionDays * DAY }),
     ...passRoutes({ store, authenticate, readJSON, now }),
     'GET /health': () => {
       store.sql('SELECT 1').get();

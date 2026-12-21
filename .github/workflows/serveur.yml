@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       pass_seul:
-        description: "Mettre à jour uniquement l’API du Pass sur une installation existante"
+        description: "Mettre à jour uniquement l’API des comptes, du jumelage et du Pass"
         type: boolean
         default: false
       proprietaire_unique:
@@ -77,7 +77,7 @@ jobs:
           ssh-keyscan -T 10 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
           remote=(ssh -i "$HOME/.ssh/deploiement" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$SSH_USER@$HOST")
           stage="/opt/mon-reseau-idf/.pass-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          tar -czf - scripts/deployer-pass.sh -C server src/app.js src/db.js src/pass.js src/pass-owner.js |
+          tar -czf - scripts/deployer-pass.sh -C server src/app.js src/db.js src/pass.js src/pass-owner.js src/pairing.js |
             "${remote[@]}" "umask 077 && mkdir '$stage' && tar -C '$stage' -xzf -" 2>/dev/null
           # Docker Compose peut consommer l'entrée standard. Exécuter le fichier complet déjà transféré.
           "${remote[@]}" "bash '$stage/scripts/deployer-pass.sh' '$stage' '$OWNER'" </dev/null 2>/dev/null |
