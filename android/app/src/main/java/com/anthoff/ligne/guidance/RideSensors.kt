@@ -47,6 +47,15 @@ internal class RideSensors(private val context: Context) : SensorEventListener {
 
     fun stop() = manager.unregisterListener(this)
 
+    fun walkingSeconds(now: Date) = if (now - lastStep < 2) now - walkingSince else 0.0
+    fun motion(now: Date) = if (now - sampleAt <= 2 && !detector.isUserActive && now - lastStep >= 2)
+        detector.phase else TrainMotionPhase.unknown
+    val motionSince get() = detector.phaseStart
+
+    fun measuredSpeed(fix: Fix?): Double? = fix?.takeIf {
+        it.at == movingFix?.at && (it.speedAccuracy ?: 0.0) <= 5.0
+    }?.speed
+
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -82,6 +91,7 @@ internal class RideSensors(private val context: Context) : SensorEventListener {
         detector = TrainMotionDetector()
         observer = RideObserver()
         stations = StationFixTracker()
+        sampleAt = Date.distantPast
         previous = null
         movingFix = null
         lastStop = Date.distantPast

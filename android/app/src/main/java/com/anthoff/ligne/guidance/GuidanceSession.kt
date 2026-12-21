@@ -6,6 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.anthoff.ligne.AppModel
 import com.anthoff.ligne.core.BoardingInfo
+import com.anthoff.ligne.core.BoardingGuard
+import com.anthoff.ligne.core.DockHold
+import com.anthoff.ligne.core.OnBoard
+import com.anthoff.ligne.core.Stillness
+import com.anthoff.ligne.core.StopState
+import com.anthoff.ligne.core.departed
+import com.anthoff.ligne.core.stopState
 import com.anthoff.ligne.core.Continuation
 import com.anthoff.ligne.core.Date
 import com.anthoff.ligne.core.Departure
@@ -52,6 +59,10 @@ import kotlin.math.abs
 class GuidanceSession(initial: Journey, private val model: AppModel) {
     private val context: Context = model.app
     private val sensors = RideSensors(context)
+    private val guard = BoardingGuard()
+    private val dock = DockHold()
+    var stopState by mutableStateOf<StopState>(StopState.Moving)
+        private set
     val sharing = TripSharing(model, this)
 
     var journey by mutableStateOf(initial)
@@ -183,8 +194,10 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
         val leg = journey.legs[index]
         boardedLegs += leg.id
         missedInARow = 0
-        apply(journey.boardedManually(index, Date.now()))
-        sensors.boarded(journey.legs[index], Date.now())
+        val at = Date.now()
+        val boarded = journey.boardedManually(index, at)
+        apply(if (boarded.legs[index].departure > at) boarded.departed(index, 0, at) else boarded)
+        sensors.boarded(journey.legs[index], at)
         leg.line?.let { notice = t("Vous êtes dans le %@ : le trajet suit votre rame.", it.displayName) }
         tick()
     }
@@ -218,6 +231,8 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
                 }
                 journey = best
                 sensors.reset()
+                guard.reset()
+                dock.reset()
                 stepKey = null
                 said.clear()
                 realtimeFetchedAt = Date.distantPast
@@ -245,6 +260,11 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
         val fix = freshFix
         var p = TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy)
         if (!isDemo && arrivedAt == null && p.phase != Phase.arrived) {
+            val adjusted = adjustBoarding(p, time, fix)
+            if (adjusted != journey) {
+                apply(adjusted)
+                p = TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy)
+            }
             val refined = sensors.refine(journey, p, fix, time, boardedLegs)
             if (refined != journey) {
                 apply(refined)
@@ -252,6 +272,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
             }
         }
         progress = p
+        stopState = currentStop(p, time, fix)
         texts = TripTexts.make(p, journey, time)
         announce(p, time)
         alertBeforeAlighting(p, time)
@@ -283,6 +304,39 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
 
     private val destinationName: String
         get() = journey.destination?.let { LigneFormat.shortName(it.name) } ?: t("Destination")
+
+    /** Un départ théorique ne suffit pas à compter les arrêts si on est encore sur le quai. */
+    private fun adjustBoarding(p: TripProgress, time: Date, fix: Fix?): Journey {
+        val leg = (if (p.phase == Phase.riding) p.leg else p.nextTransitLeg) ?: return journey
+        val recent = fix?.takeIf { time - it.at in 0.0..14.0 && it.accuracy <= 50 }
+        val speed = recent?.speed?.takeIf { (recent.speedAccuracy ?: 0.0) <= 5.0 }
+        val walking = sensors.walkingSeconds(time)
+        if (recent != null && leg.id !in boardedLegs &&
+            (p.phase == Phase.riding || p.phase == Phase.waiting && leg.departure <= time + 180) &&
+            OnBoard.roadState(leg, recent.coordinate, speed, recent.course, walking >= 2) is OnBoard.RoadState.Aboard
+        ) {
+            boardedLegs += leg.id
+            missedInARow = 0
+            if (leg.departure > time) return journey.departed(journey.legs.indexOfFirst { it.id == leg.id }, 0, time)
+        }
+        val key = "${leg.boardingStop?.id}|${leg.line?.id ?: ""}"
+        return guard.adjust(journey, p, time, boardedLegs,
+            recent?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, speed, walking,
+            sensors.motion(time), if (key == departuresKey) departures else emptyList())
+    }
+
+    private fun currentStop(p: TripProgress, time: Date, fix: Fix?): StopState {
+        val leg = p.leg
+        if (p.phase != Phase.riding || leg == null) {
+            dock.reset()
+            return StopState.Moving
+        }
+        val fresh = fix?.takeIf { !isDemo && time - it.at in 0.0..14.0 && it.accuracy <= 50 }
+        val speed = sensors.measuredSpeed(fresh)
+        return dock.apply(TripTracker.stopState(p, time, fresh?.coordinate, speed, fresh?.speedAccuracy),
+            leg, time, fresh?.coordinate, fresh?.accuracy, speed, fresh?.speedAccuracy,
+            sensors.motion(time), sensors.motionSince)
+    }
 
     private fun announce(p: TripProgress, time: Date) {
         val key = "${p.phase.name}-${p.legIndex ?: -1}"
@@ -438,6 +492,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
         if (boarding == null) boarding = BoardingInfo.make(leg, departures)
         val key = "${stop.id}|${leg.line?.id ?: ""}"
         if (key == departuresKey && Date.now().timeIntervalSince(departuresFetchedAt) < 30) return
+        if (key != departuresKey) departures = emptyList()
         departuresKey = key
         departuresFetchedAt = Date.now()
         val line = leg.line
@@ -448,6 +503,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
         if (line?.mode == TransitMode.rer || line?.mode == TransitMode.train) {
             runCatching { model.service.platformHints(stop.id) }.getOrNull()?.let { found = Platforms.enrich(found, it) }
         }
+        if (stopped || departuresKey != key || upcomingTransit?.id != leg.id || leg.id in boardedLegs) return
         val time = Date.now()
         departures = found.filter { it.time >= time - 60.0 }
         boarding = BoardingInfo.make(leg, found)
@@ -456,7 +512,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel) {
         val delta = departureCorrection(index, found) ?: return
         if (abs(delta) < 30) return
         val departs = journey.legs[index].departure + delta
-        if (departs >= time - 30.0 || leg.id in boardedLegs) apply(journey.boardingRetimed(index, departs))
+        if (departs >= time - 30.0) apply(journey.boardingRetimed(index, departs))
     }
 
     /**

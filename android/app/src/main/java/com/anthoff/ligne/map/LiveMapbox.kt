@@ -116,6 +116,7 @@ fun LiveMapbox(
 
     DisposableEffect(mapView) {
         val map = mapView.mapboxMap
+        var disposed = false
         camera.map = map
         camera.shown = { id -> shown[id] }
         mapView.scalebar.enabled = false
@@ -123,6 +124,7 @@ fun LiveMapbox(
         mapView.gestures.rotateEnabled = false
         mapView.gestures.pitchEnabled = false
         map.loadStyle(Style.STANDARD) { loaded ->
+            if (disposed) return@loadStyle
             loaded.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(false))
             loaded.setStyleImportConfigProperty("basemap", "showTransitLabels", Value.valueOf(true))
             applyLight(loaded)
@@ -130,13 +132,29 @@ fun LiveMapbox(
             style = loaded
             live.regionChanged(region(map))
         }
-        val idle = map.subscribeMapIdle { live.regionChanged(region(map)) }
+        // Le point GPS et les véhicules animés peuvent empêcher Mapbox de devenir inactif.
+        // Échantillonner le cadrage, y compris à la fin d'un geste et pendant un suivi.
+        var scheduled = false
+        val updateRegion = Runnable {
+            scheduled = false
+            if (!disposed && mapView.width > 0 && mapView.height > 0) live.regionChanged(region(map))
+        }
+        val motion = map.subscribeCameraChanged {
+            if (!disposed && !scheduled) {
+                scheduled = mapView.postDelayed(updateRegion, 180L)
+            }
+        }
+        val layout = android.view.View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            mapView.removeCallbacks(updateRegion)
+            updateRegion.run()
+        }
+        mapView.addOnLayoutChangeListener(layout)
         val click = OnMapClickListener { point ->
             val pixel = map.pixelForCoordinate(point)
             val box = ScreenBox(ScreenCoordinate(pixel.x - 24, pixel.y - 24), ScreenCoordinate(pixel.x + 24, pixel.y + 24))
             map.queryRenderedFeatures(RenderedQueryGeometry(box), RenderedQueryOptions(listOf(DOTS), null)) { result ->
                 val id = result.value?.firstNotNullOfOrNull { it.queriedFeature.feature.getStringProperty("id") }
-                select(id)
+                if (!disposed) select(id)
             }
             true
         }
@@ -148,10 +166,14 @@ fun LiveMapbox(
         mapView.gestures.addOnMapClickListener(click)
         mapView.gestures.addOnMoveListener(move)
         onDispose {
-            idle.cancel()
+            disposed = true
+            motion.cancel()
+            mapView.removeCallbacks(updateRegion)
+            mapView.removeOnLayoutChangeListener(layout)
             mapView.gestures.removeOnMapClickListener(click)
             mapView.gestures.removeOnMoveListener(move)
             camera.map = null
+            camera.shown = { null }
             style = null
             mapView.onDestroy()
         }

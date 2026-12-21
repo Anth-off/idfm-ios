@@ -136,7 +136,9 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
                     }
                 }
             }
-            texts.next?.let { Text(it, color = Palette.textSecondary, fontSize = 15.sp) }
+            if (p.phase == Phase.riding) StationStrip(p, session.stopState, accent)
+            texts.next?.let { Text(it, color = Palette.textSecondary, fontSize = 15.sp,
+                modifier = Modifier.padding(top = if (p.phase == Phase.riding) 8.dp else 0.dp)) }
             Spacer(Modifier.height(14.dp))
             val fraction by animateFloatAsState(p.journeyFraction.toFloat().coerceIn(0f, 1f), label = "progression")
             LinearProgressIndicator(

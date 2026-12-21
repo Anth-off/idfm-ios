@@ -8,6 +8,14 @@ object AndroidTexts {
     fun get(language: String, key: String): String? = tables[language]?.get(key)
 
     private val en = mapOf(
+        "En approche" to "Approaching",
+        "À l’arrêt" to "At stop",
+        "À quai" to "At platform",
+        "Prochain arrêt" to "Next stop",
+        "Masquer les arrêts" to "Hide stops",
+        "Voir les arrêts" to "Show stops",
+        "Position estimée" to "Estimated position",
+        "Position GPS" to "GPS position",
         "Actualiser" to "Refresh",
         "Ajouter aux favoris" to "Add to favourites",
         "Alertes du trajet" to "Trip alerts",
@@ -52,6 +60,14 @@ object AndroidTexts {
     )
 
     private val es = mapOf(
+        "En approche" to "Llegando",
+        "À l’arrêt" to "En la parada",
+        "À quai" to "En el andén",
+        "Prochain arrêt" to "Próxima parada",
+        "Masquer les arrêts" to "Ocultar paradas",
+        "Voir les arrêts" to "Ver paradas",
+        "Position estimée" to "Posición estimada",
+        "Position GPS" to "Posición GPS",
         "Actualiser" to "Actualizar",
         "Ajouter aux favoris" to "Añadir a favoritos",
         "Alertes du trajet" to "Alertas del trayecto",
@@ -98,6 +114,14 @@ object AndroidTexts {
     )
 
     private val de = mapOf(
+        "En approche" to "Einfahrt",
+        "À l’arrêt" to "An der Haltestelle",
+        "À quai" to "Am Bahnsteig",
+        "Prochain arrêt" to "Nächster Halt",
+        "Masquer les arrêts" to "Halte ausblenden",
+        "Voir les arrêts" to "Halte anzeigen",
+        "Position estimée" to "Geschätzte Position",
+        "Position GPS" to "GPS-Position",
         "Actualiser" to "Aktualisieren",
         "Ajouter aux favoris" to "Zu Favoriten hinzufügen",
         "Alertes du trajet" to "Fahrtbenachrichtigungen",
@@ -144,6 +168,14 @@ object AndroidTexts {
     )
 
     private val it = mapOf(
+        "En approche" to "In arrivo",
+        "À l’arrêt" to "Alla fermata",
+        "À quai" to "In banchina",
+        "Prochain arrêt" to "Prossima fermata",
+        "Masquer les arrêts" to "Nascondi fermate",
+        "Voir les arrêts" to "Mostra fermate",
+        "Position estimée" to "Posizione stimata",
+        "Position GPS" to "Posizione GPS",
         "Actualiser" to "Aggiorna",
         "Ajouter aux favoris" to "Aggiungi ai preferiti",
         "Alertes du trajet" to "Avvisi del tragitto",
@@ -191,6 +223,14 @@ object AndroidTexts {
 
     /** Le français fun : seulement quelques textes, les autres restent en français normal. */
     private val funny = mapOf(
+        "En approche" to "On y est presque",
+        "À l’arrêt" to "On fait une pause",
+        "À quai" to "On est à quai",
+        "Prochain arrêt" to "Prochain stop",
+        "Masquer les arrêts" to "Replier la liste",
+        "Voir les arrêts" to "Voir les arrêts",
+        "Position estimée" to "Position estimée",
+        "Position GPS" to "Position GPS",
         "Aucun trajet pour l'instant" to "Zéro trajet. T'as même pas pris le métro, champion ?",
         "Les trajets faits avec le guidage s'ajoutent ici tout seuls." to "Lance le guidage une fois, et tes exploits s'affichent ici tout seuls.",
         "Aucun lieu trouvé." to "Rien trouvé. T'es sûr que ça existe, ton truc ?",

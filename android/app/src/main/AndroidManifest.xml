@@ -18,6 +18,7 @@
     <application
         android:name=".LigneApplication"
         android:allowBackup="false"
+        android:fullBackupContent="false"
         android:dataExtractionRules="@xml/protection_donnees"
         android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
