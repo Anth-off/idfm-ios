@@ -167,7 +167,11 @@ fun SettingsScreen(model: AppModel) {
         SettingsGroup(t("À propos"), footer = t("Données : Île-de-France Mobilités (PRIM). Icônes des onglets : Heroicons (licence MIT).")) {
             SettingRow(t("Version %@", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"))
             Divider()
-            SettingRow(t("Données"), if (model.isDemo) t("Mode démo") else t("Temps réel"))
+            SettingRow(t("Données"), when {
+                model.isDemo -> t("Mode démo")
+                model.offline -> t("Hors connexion")
+                else -> t("Temps réel")
+            })
         }
     }
 }

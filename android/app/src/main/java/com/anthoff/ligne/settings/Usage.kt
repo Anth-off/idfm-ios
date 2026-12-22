@@ -24,6 +24,7 @@ import com.anthoff.ligne.core.*
 import com.anthoff.ligne.ui.*
 import kotlinx.coroutines.launch
 import android.os.SystemClock
+import androidx.core.content.edit
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.anthoff.ligne.data.Store
 
@@ -40,9 +41,9 @@ class Usage(private val store: Store) {
         enabled = value
         store.setBool("compteurs.actifs", value)
         if (!value) {
-            val edit = store.prefs.edit()
-            for (page in Screen.entries) edit.remove(countKey(page)).remove(timeKey(page))
-            edit.apply()
+            store.prefs.edit {
+                for (page in Screen.entries) remove(countKey(page)).remove(timeKey(page))
+            }
         }
     }
     private fun countKey(page: Screen) = "compteurs.vues." + page.name
@@ -50,10 +51,10 @@ class Usage(private val store: Store) {
     fun views(page: Screen) = store.prefs.getInt(countKey(page), 0)
     fun time(page: Screen) = store.prefs.getLong(timeKey(page), 0)
     fun open(page: Screen) {
-        if (enabled) store.prefs.edit().putInt(countKey(page), views(page) + 1).apply()
+        if (enabled) store.prefs.edit { putInt(countKey(page), views(page) + 1) }
     }
     fun close(page: Screen, duration: Long) {
-        if (enabled) store.prefs.edit().putLong(timeKey(page), time(page) + duration).apply()
+        if (enabled) store.prefs.edit { putLong(timeKey(page), time(page) + duration) }
     }
 }
 

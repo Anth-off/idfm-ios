@@ -202,6 +202,8 @@ class AppModel(val app: Application) {
     internal val archive = com.anthoff.ligne.guidance.RideArchive(app, session?.suffix.orEmpty())
     val account = AndroidAccount(this, session)
     val community = com.anthoff.ligne.traffic.Community(this)
+    var alertPolling by mutableStateOf(store.bool("alertes.fond"))
+    var showAlerts by mutableStateOf(false)
     var showProfile by mutableStateOf(false)
     var showPass by mutableStateOf(false)
     var calendarEnabled by mutableStateOf(store.bool("agenda.actif"))

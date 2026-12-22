@@ -73,7 +73,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (intent.action == com.anthoff.ligne.map.VehicleWatch.OPEN) com.anthoff.ligne.map.VehicleWatch.open()
+        if (intent.action == "com.anthoff.ligne.ALERTES" && model.account.connected) model.showAlerts = true
+        else if (intent.action == com.anthoff.ligne.map.VehicleWatch.OPEN) com.anthoff.ligne.map.VehicleWatch.open()
         val bars = SystemBarStyle.dark(Palette.background.toArgb())
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         setContent {
@@ -86,7 +87,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (intent.action == com.anthoff.ligne.map.VehicleWatch.OPEN) com.anthoff.ligne.map.VehicleWatch.open()
+        if (intent.action == "com.anthoff.ligne.ALERTES" && model.account.connected) model.showAlerts = true
+        else if (intent.action == com.anthoff.ligne.map.VehicleWatch.OPEN) com.anthoff.ligne.map.VehicleWatch.open()
         else if (model.guidance != null) model.expandGuidance()
     }
 
@@ -243,6 +245,11 @@ fun LigneApp(model: AppModel) {
             exit = if (model.reducedEffects) androidx.compose.animation.ExitTransition.None else slideOutVertically { it } + fadeOut(),
         ) {
             model.guidance?.let { GuidanceScreen(model, it) }
+        }
+        if (model.showAlerts) com.anthoff.ligne.ui.DetailPage(t("Mes alertes"), { model.showAlerts = false }) {
+            if (model.account.alerts.isEmpty()) com.anthoff.ligne.ui.SmallText(t(if (model.account.busy) "Chargement…" else "Aucune alerte en attente"))
+            else com.anthoff.ligne.account.AccountAlerts(model)
+            com.anthoff.ligne.ui.ChipButton(t("Actualiser"), isOn = false) { model.account.refresh() }
         }
         if (model.showPass) com.anthoff.ligne.pass.PassScreen(model)
         if (model.showProfile) com.anthoff.ligne.account.ProfileScreen(model)

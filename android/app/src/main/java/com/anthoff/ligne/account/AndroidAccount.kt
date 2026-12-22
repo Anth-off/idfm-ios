@@ -99,6 +99,7 @@ class AndroidAccount(private val model: AppModel, private val session: AccountSe
                 throw e
             } catch (e: Refusal) {
                 if (e.status == 401 && connected) {
+                    AccountAlertsJob.configure(model, false)
                     SessionVault.save(model.app, null)
                     LigneApplication.changeSession()
                 } else message = when (e.status) {
@@ -152,6 +153,7 @@ class AndroidAccount(private val model: AppModel, private val session: AccountSe
         if (!connected || model.guidance != null) return
         run {
             call("v1/auth/logout", "{}")
+            AccountAlertsJob.configure(model, false)
             SessionVault.save(model.app, null)
             LigneApplication.changeSession()
         }
@@ -181,7 +183,15 @@ class AndroidAccount(private val model: AppModel, private val session: AccountSe
             message = "Compte synchronisé"
             habits = Http.json.parseToJsonElement(call("v1/habits")).jsonObject
             alerts = objects("v1/alerts", "alerts").mapNotNull(ServerAlert::from).filterNot { it.delivered }
+            if (alerts.isEmpty()) AccountAlertsJob.clear(model) else AccountAlertsJob.publish(model, alerts)
         }
+    }
+
+    internal suspend fun backgroundAlerts(): List<ServerAlert> = try {
+        objects("v1/alerts", "alerts").mapNotNull(ServerAlert::from)
+    } catch (e: Refusal) {
+        if (e.status == 401 && model === LigneApplication.model) AccountAlertsJob.configure(model, false)
+        throw e
     }
 
     internal suspend fun objects(path: String, key: String, query: List<Pair<String, String>> = emptyList()) =
@@ -193,6 +203,7 @@ class AndroidAccount(private val model: AppModel, private val session: AccountSe
         run {
             call("v1/alerts/seen", buildJsonObject { put("ids", JsonArray(ids.map(::JsonPrimitive))) }.toString())
             alerts = alerts.filterNot { it.id in ids }
+            AccountAlertsJob.clear(model)
         }
     }
 
@@ -210,6 +221,7 @@ class AndroidAccount(private val model: AppModel, private val session: AccountSe
         if (!connected || model.guidance != null) return
         run {
             call("v1/me", method = "DELETE")
+            AccountAlertsJob.configure(model, false)
             SessionVault.save(model.app, null)
             model.guidance?.diagnostics?.finish()
             model.archive.clear()

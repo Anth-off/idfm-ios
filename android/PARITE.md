@@ -25,7 +25,7 @@ Comparaison de l’application iPhone 1.4.1 avec l’APK privé Android. La colo
 ## Écarts entre les plateformes
 
 - Le jumelage avec un iPhone remplace la connexion Apple native. Les abonnements StoreKit et la gestion de l’abonnement Apple restent sur iPhone.
-- Les notifications Android assurent le suivi en arrière-plan. Les Live Activities, la Dynamic Island et les notifications APNs sont propres à Apple. Les alertes du compte se chargent à l’ouverture et à la reconnexion. La réception à distance lorsque l’application est fermée nécessiterait un service de notifications Android.
+- Les notifications Android assurent le suivi en arrière-plan. Les Live Activities, la Dynamic Island et les notifications APNs sont propres à Apple. Les alertes du compte se chargent à l’ouverture et à la reconnexion. Pour recevoir des alertes après fermeture, activez **Réglages › Vérifier mes alertes en arrière-plan**. Le téléphone consulte le compte environ toutes les quinze minutes, avec un délai possible selon la connexion et les restrictions de batterie d’Android. La déconnexion du compte arrête cette vérification.
 - L’import automatique des passages par Apple Wallet et Raccourcis reste sur iPhone. Les données synchronisées et la saisie manuelle permettent de tenir l’historique sur Android.
 - Les statistiques facultatives mesurent uniquement les durées et le nombre de visites par écran sur ce téléphone. Elles restent locales. Le serveur distingue les canaux App Store et TestFlight uniquement.
 - Les mesures disponibles dépendent des capteurs du téléphone. Les annonces hors ligne utilisent les voix installées sur Android. Les rendus des cartes et les animations peuvent différer.

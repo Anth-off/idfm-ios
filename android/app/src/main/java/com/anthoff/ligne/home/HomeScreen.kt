@@ -165,7 +165,7 @@ private fun Header(model: AppModel) {
         com.anthoff.ligne.ui.CircleButton(Icons.Rounded.AccountCircle, t("Profil"), size = 40.dp) { model.showProfile = true }
         if (model.isDemo) {
             DemoBadge()
-        } else {
+        } else if (!model.offline) {
             Row(
                 Modifier
                     .clip(CircleShape)

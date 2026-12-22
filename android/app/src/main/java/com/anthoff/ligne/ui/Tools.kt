@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Surface
 import androidx.compose.ui.window.Dialog
@@ -73,7 +73,7 @@ fun Context.openExternal(intent: Intent) {
 }
 
 fun Context.openLink(url: String) {
-    val uri = Uri.parse(url)
+    val uri = url.toUri()
     if (uri.scheme == "https") openExternal(Intent(Intent.ACTION_VIEW, uri))
 }
 

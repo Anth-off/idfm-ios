@@ -40,6 +40,15 @@ class ParityTest {
         }
     }
 
+    @Test fun backgroundMessagesAreRecentUniqueAndRespectPreferences() {
+        fun alert(key: String, kind: String = "report", age: Int = 0) = ServerAlert(key, kind, "Avis", "", now - age, false)
+        val active = alert("a")
+        val list = listOf(active, active, alert("b").copy(delivered = true), alert("c", age = 4000),
+            alert("old", "departure", 1000), alert("soon", "departure", 40), alert("seen"), alert("other", "unknown"))
+        assertEquals(listOf(active), AlertPolicy.pending(list, now, setOf("seen")) { _, default -> default })
+        assertEquals(listOf("soon"), AlertPolicy.pending(list, now, setOf("seen")) { k, _ -> k == "departureReminder" }.map { it.id })
+    }
+
     @Test fun activeRideRoundTrip() {
         val state = ActiveRide(route, route.arrival, setOf("leg"), now, listOf(leg))
         val data = Http.json.encodeToString(ActiveRide.serializer(), state)

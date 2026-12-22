@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 
 import android.Manifest
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.anthoff.ligne.BuildConfig
@@ -38,6 +38,14 @@ fun TravelSettings(model: AppModel) {
     var licenses by remember { mutableStateOf(false) }
     var sender by remember { mutableStateOf(false) }
     val prefs = model.preferences
+    fun alerts(enabled: Boolean) {
+        if (!com.anthoff.ligne.account.AccountAlertsJob.configure(model, enabled)) {
+            Toasts.show(t("Vérifiez les autorisations de notification de l’application."))
+        }
+    }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) alerts(true) else Toasts.show(t("Notifications désactivées."))
+    }
     val calendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         model.calendarEnabled = allowed
         model.store.setBool("agenda.actif", allowed)
@@ -53,6 +61,14 @@ fun TravelSettings(model: AppModel) {
             }
         }
         if (model.account.connected) {
+            SwitchRow(t("Vérifier mes alertes en arrière-plan"), model.alertPolling) { enabled ->
+                if (enabled && android.os.Build.VERSION.SDK_INT >= 33 &&
+                    !com.anthoff.ligne.guidance.GuidanceNotifications.canPost(model.app))
+                    notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else alerts(enabled)
+            }
+            SmallText(t("Vérification environ toutes les 15 minutes avec une connexion, selon la batterie. Les alertes peuvent arriver en retard."))
+            SettingRow(t("Mes alertes"), onClick = { model.showAlerts = true })
             for ((key, title) in listOf("alerts" to "Perturbations sur mes trajets habituels",
                 "departureReminder" to "Rappel avant mon départ habituel", "weekendWorks" to "Travaux du week-end (le jeudi soir)",
                 "strikes" to "Grèves (la veille au soir)")) {
@@ -119,19 +135,19 @@ fun SafetyPage(model: AppModel, close: () -> Unit) {
     DetailPage(t("Alerte sécurité"), close) {
         SmallText(t("En cas de danger dans les transports, ouvre le téléphone ou prépare un SMS. Tu confirmes toi-même l’appel ou l’envoi."))
         PrimaryButton(t("Appeler le 3117"), icon = Icons.Rounded.Phone) {
-            context.openExternal(Intent(Intent.ACTION_DIAL, Uri.parse(SafetyAlert.phoneURI(SafetyAlert.callNumber))))
+            context.openExternal(Intent(Intent.ACTION_DIAL, SafetyAlert.phoneURI(SafetyAlert.callNumber).toUri()))
         }
         Card(Modifier.fillMaxWidth()) {
             Eyebrow(t("Message à compléter"))
             SmallText(text, Modifier.padding(vertical = 12.dp))
             PrimaryButton(t("SMS au 31177"), icon = Icons.Rounded.Sms) {
-                context.openExternal(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + SafetyAlert.smsNumber)).putExtra("sms_body", text))
+                context.openExternal(Intent(Intent.ACTION_SENDTO, ("smsto:" + SafetyAlert.smsNumber).toUri()).putExtra("sms_body", text))
             }
         }
         Eyebrow(t("Numéros d’urgence"))
         for ((number, label) in listOf("112" to "Urgences", "17" to "Police", "15" to "SAMU", "18" to "Pompiers")) {
             SettingRow(t(label), number, onClick = {
-                context.openExternal(Intent(Intent.ACTION_DIAL, Uri.parse(SafetyAlert.phoneURI(number))))
+                context.openExternal(Intent(Intent.ACTION_DIAL, SafetyAlert.phoneURI(number).toUri()))
             })
         }
     }

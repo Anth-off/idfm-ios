@@ -64,6 +64,7 @@ import kotlin.math.max
 /** Ordres donnés à la carte par l'écran (boutons « Suivre ma position », « Centrer sur ce véhicule »). */
 class LiveMapCamera {
     internal var map: MapboxMap? = null
+    internal var centeredAt = Date.distantPast
     internal var shown: (String) -> Coordinate? = { null }
 
     fun center(on: Coordinate, zoom: Double? = null) {
@@ -79,8 +80,9 @@ class LiveMapCamera {
     fun centerOnVehicle(id: String, relief: Boolean) {
         val map = map ?: return
         val point = shown(id) ?: return
+        centeredAt = Date.now()
         val camera = CameraOptions.Builder().center(Point.fromLngLat(point.longitude, point.latitude))
-            .zoom(max(if (relief) 16.8 else 14.5, map.cameraState.zoom))
+            .zoom(max(if (relief) 17.1 else 14.5, map.cameraState.zoom))
             .pitch(if (relief) 48.0 else 0.0).build()
         map.easeTo(camera, MapAnimationOptions.mapAnimationOptions { duration(600) })
     }
@@ -255,7 +257,7 @@ fun LiveMapbox(
             if (lastModelMode != models) {
                 lastModelMode = models
                 for (prop in listOf("circle-opacity", "circle-stroke-opacity"))
-                    loaded.setStyleLayerProperty(DOTS, prop, Value.valueOf(if (models) 0.30 else 1.0))
+                    loaded.setStyleLayerProperty(DOTS, prop, Value.valueOf(if (models) 0.045 else 1.0))
                 loaded.setStyleLayerProperty(LABELS, "visibility", Value.valueOf(if (models) "none" else "visible"))
             }
             val features = ArrayList<Feature>(tracks.size)
@@ -280,7 +282,9 @@ fun LiveMapbox(
                     feature.addProperty("echelle", JsonArray().apply { repeat(3) { add(scale) } })
                 }
                 features.add(feature)
-                if (isSelected && following == LiveMapFollow.Vehicle(vehicle.id) && now - lastCamera >= 0.95) {
+                // Laisser le zoom demandé à l'ouverture de la fiche se terminer avant le premier recentrage.
+                if (isSelected && following == LiveMapFollow.Vehicle(vehicle.id) && now - lastCamera >= 0.95 &&
+                    now - camera.centeredAt >= 0.8) {
                     lastCamera = now
                     mapView.mapboxMap.easeTo(
                         CameraOptions.Builder().center(Point.fromLngLat(position.longitude, position.latitude)).build(),
