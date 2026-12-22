@@ -118,6 +118,10 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Header(model)
+        if (model.offline && !model.isDemo) Card {
+            com.anthoff.ligne.ui.SectionTitle(t("Hors connexion"))
+            com.anthoff.ligne.ui.SmallText(t("Les horaires en direct reprendront au retour du réseau. L’historique reste disponible."))
+        }
         SearchCard(model, onPick)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ChipButton(timeLabel(model), icon = Icons.Rounded.Schedule) { showTime = true }
@@ -136,6 +140,7 @@ fun HomeScreen(
             onShowResults()
             model.search()
         }
+        TravelCards(model, model::showRoute)
         Favorites(model, onOpen = ::open, onPick = onPick, onRename = { renaming = it })
         if (model.recents.isNotEmpty()) Recents(model) { open(it, PlaceField.destination) }
         TrafficSummary(model, onShowTraffic)

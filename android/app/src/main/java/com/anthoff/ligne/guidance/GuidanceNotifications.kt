@@ -130,6 +130,18 @@ object GuidanceNotifications {
 object Reminders {
     fun canNotify(context: Context): Boolean = GuidanceNotifications.canPost(context)
 
+    fun cancelLastTrain(context: Context) {
+        for (minutes in listOf(10, 30)) cancel(context, "ligne.lasttrain.$minutes")
+    }
+
+    fun cancel(context: Context, id: String) {
+        val intent = Intent(context, AlertReceiver::class.java).setAction(AlertReceiver.ACTION_ALERT)
+        val token = PendingIntent.getBroadcast(context, id.hashCode(), intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) ?: return
+        context.getSystemService(AlarmManager::class.java)?.cancel(token)
+        token.cancel()
+    }
+
     fun schedule(context: Context, alert: PlannedAlert) {
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         val intent = Intent(context, AlertReceiver::class.java)

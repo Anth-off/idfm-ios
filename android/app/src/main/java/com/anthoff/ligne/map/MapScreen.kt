@@ -72,6 +72,8 @@ fun MapScreen(model: AppModel) {
     var follow by remember { mutableStateOf<LiveMapFollow?>(null) }
     var showsInfo by remember { mutableStateOf(false) }
     val camera = remember { LiveMapCamera() }
+    var marker by remember { mutableStateOf(model.mapFocus) }
+    DisposableEffect(Unit) { onDispose { model.mapFocus = null } }
     val showsUser = model.location.isAuthorized
     val hasMap = model.config.mapboxToken != null
 
@@ -110,10 +112,10 @@ fun MapScreen(model: AppModel) {
                 selectedID = selection?.id,
                 follow = follow,
                 userPosition = if (follow == LiveMapFollow.User) model.location.coordinate else null,
-                initialCenter = model.location.coordinate,
+                initialCenter = marker ?: model.location.coordinate?.takeIf { com.anthoff.ligne.core.PlaceSearch.isInIleDeFrance(it) },
                 camera = camera,
                 onSelect = { select(it) },
-                onUserMoved = { follow = null },
+                onUserMoved = { follow = null; marker = null },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -123,6 +125,8 @@ fun MapScreen(model: AppModel) {
             }
         }
 
+        if (marker != null && follow == null && selection == null) Icon(Icons.Rounded.MyLocation,
+            t("Lieu sélectionné"), tint = Palette.position, modifier = Modifier.align(Alignment.Center).size(34.dp))
         // L'heure et la batterie restent lisibles sur la carte de jour, claire.
         Box(
             Modifier.fillMaxWidth().height(56.dp)
@@ -159,6 +163,7 @@ fun MapScreen(model: AppModel) {
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (hasMap && selection == null) MapOptions(model, active) { showsInfo = false }
             if (showsUser && hasMap) {
                 val following = follow == LiveMapFollow.User
                 CircleButton(

@@ -96,7 +96,13 @@ object AndroidPlaces {
         if (!Geocoder.isPresent()) return@withContext emptyList()
         val geocoder = Geocoder(context, java.util.Locale.FRANCE)
         // L'Île-de-France : PRIM ne fait pas d'itinéraire au-delà.
-        val found = runCatching { geocoder.getFromLocationName(query, 8, 48.10, 1.40, 49.25, 3.60) }.getOrNull() ?: emptyList()
+        val nearby = around?.takeIf { PlaceSearch.isInIleDeFrance(it) }?.let { p ->
+            runCatching { geocoder.getFromLocationName(query, 8, p.latitude - 0.045, p.longitude - 0.065,
+                p.latitude + 0.045, p.longitude + 0.065) }.getOrNull()
+        }.orEmpty()
+        val found = nearby.ifEmpty {
+            runCatching { geocoder.getFromLocationName(query, 8, 48.10, 1.40, 49.25, 3.60) }.getOrNull() ?: emptyList()
+        }
         found.mapNotNull { address ->
             if (!address.hasLatitude() || !address.hasLongitude()) return@mapNotNull null
             val coordinate = Coordinate(address.latitude, address.longitude)
@@ -125,6 +131,11 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
     var results by remember { mutableStateOf(PlaceResults()) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var area by remember { mutableStateOf<Place?>(null) }
+    var chooseArea by remember { mutableStateOf(false) }
+    var showMap by remember { mutableStateOf(false) }
+    var previousQuery by remember { mutableStateOf("") }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
     BackHandler(onBack = onClose)
 
@@ -133,7 +144,7 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, area) {
         val text = query.trim()
         if (text.length < 2) {
             results = PlaceResults()
@@ -143,7 +154,7 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
         delay(250)
         loading = true
         failed = false
-        val around = model.location.coordinate ?: model.location.approximateCoordinate
+        val around = area?.coordinate ?: model.location.coordinate ?: model.location.approximateCoordinate
         val (transit, nearby) = coroutineScope {
             val prim = async { runCatching { model.service.places(text, around) }.getOrNull() }
             val android = async { if (model.isDemo) emptyList() else AndroidPlaces.search(context, text, around) }
@@ -155,6 +166,12 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
     }
 
     fun choose(place: Place) {
+        if (chooseArea) {
+            area = place
+            chooseArea = false
+            query = previousQuery
+            return
+        }
         when (field) {
             PlaceField.origin -> model.origin = if (place.kind == Place.Kind.currentLocation) null else place
             PlaceField.destination -> model.destination = place
@@ -166,7 +183,11 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
         onClose()
     }
 
-    val title = when (field) {
+    if (showMap) MapPicker(area?.coordinate ?: model.location.coordinate, { showMap = false }) {
+        showMap = false
+        choose(it)
+    }
+    val title = if (chooseArea) t("Zone de recherche") else when (field) {
         PlaceField.origin -> t("Départ")
         PlaceField.destination -> t("Arrivée")
         PlaceField.home -> t("Maison")
@@ -218,13 +239,28 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
                 .padding(horizontal = 16.dp)
                 .focusRequester(focus),
         )
+        com.anthoff.ligne.ui.ScrollingChips {
+            androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+            if (model.config.mapboxToken != null) com.anthoff.ligne.ui.ChipButton(t("Carte"), icon = Icons.Rounded.Place) {
+                keyboard?.hide()
+                showMap = true
+            }
+            com.anthoff.ligne.ui.ChipButton(if (chooseArea) t("Annuler") else area?.let { it.name + " ×" } ?: t("Près de…"), isOn = chooseArea || area != null) {
+                if (area != null) area = null
+                else if (chooseArea) { query = previousQuery; chooseArea = false }
+                else { previousQuery = query; query = ""; chooseArea = true; focus.requestFocus() }
+            }
+            if (!chooseArea) for (category in listOf("Gare", "Restaurant", "Pharmacie", "Hôpital", "Café", "Musée", "Parc")) {
+                com.anthoff.ligne.ui.ChipButton(t(category), isOn = query == category) { query = category }
+            }
+        }
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             if (query.trim().length < 2) {
-                if (field == PlaceField.origin) {
+                if (field == PlaceField.origin && !chooseArea) {
                     item {
                         PlaceRow(Icons.Rounded.MyLocation, t("Ma position"), null, "") {
                             model.origin = null

@@ -17,12 +17,10 @@ import java.util.Locale
 
 @Composable
 fun ExpenseCard(model: AppModel, trips: List<TripRecord>) {
-    val store = model.store
-    var pass by remember { mutableStateOf(TransportPass.entries.firstOrNull {
-        it.name == store.string("tarif.pass")?.trim('"') } ?: TransportPass.tickets) }
-    var reduced by remember { mutableStateOf(store.string("tarif.reduced") == "true") }
-    val summary = remember(trips, pass, reduced) { Expenses.month(Date.now(), trips, pass, reduced) }
-    fun euros(amount: Double) = String.format(Locale.FRANCE, "%.2f €", amount)
+    val prefs = model.preferences
+    val pass = prefs.pass
+    val reduced = prefs.reduced
+    val summary = remember(trips, pass, reduced) { Expenses.month(trips.firstOrNull()?.start ?: Date.now(), trips, pass, reduced) }
     Card(Modifier.fillMaxWidth()) {
         Eyebrow(t("Budget estimé du mois"))
         Text(euros(summary.spent), style = Fonts.display(32.sp), color = Palette.text)
@@ -30,14 +28,23 @@ fun ExpenseCard(model: AppModel, trips: List<TripRecord>) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TransportPass.entries.forEach { choice ->
                 ChipButton(choice.title, isOn = choice == pass) {
-                    pass = choice
-                    store.setString("tarif.pass", choice.name)
+                    prefs.set("pass", choice.name)
                 }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(t("Tarif réduit"), color = Palette.text, modifier = Modifier.weight(1f))
-            Switch(reduced, { reduced = it; store.setString("tarif.reduced", it.toString()) })
+            Switch(reduced, { prefs.set("reduced", it) })
+        }
+        var compare by remember { mutableStateOf(false) }
+        SmallText("${summary.railTrips} " + t("en train ou métro") + " · ${summary.busTrips} " + t("en bus ou tram"))
+        summary.costPerTrip?.let { SmallText(euros(it) + " / " + t("trajet")) }
+        ChipButton(t("Comparer les titres"), isOn = compare) { compare = !compare }
+        if (compare) summary.byPass.entries.sortedBy { it.value }.forEach { (title, cost) ->
+            Row(Modifier.padding(vertical = 5.dp)) {
+                SmallText(title.title, Modifier.weight(1f))
+                Text(euros(cost), color = if (title == summary.cheapest) Palette.live else Palette.text)
+            }
         }
         PassAdvice.saving(summary, pass)?.let { (other, saving) ->
             Text(t("Économie possible avec %@ : %@", other.title, euros(saving)), color = Palette.live)

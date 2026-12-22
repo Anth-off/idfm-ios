@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.action == com.anthoff.ligne.map.VehicleWatch.OPEN) com.anthoff.ligne.map.VehicleWatch.open()
         val bars = SystemBarStyle.dark(Palette.background.toArgb())
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         setContent {
@@ -82,16 +83,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == com.anthoff.ligne.map.VehicleWatch.OPEN) com.anthoff.ligne.map.VehicleWatch.open()
+        else if (model.guidance != null) model.expandGuidance()
+    }
+
     override fun onStart() {
         super.onStart()
         model.account.refresh()
         model.location.refreshPermission()
+        model.resumeIfNeeded()
         if (model.guidance == null && model.location.isAuthorized) model.location.start(precise = false)
     }
 
     override fun onStop() {
         super.onStop()
         // Sans trajet en cours, plus de position en arrière-plan.
+        model.guidance?.saveActive(true)
         if (model.guidance == null) model.location.stop()
     }
 }
@@ -125,8 +134,9 @@ fun LigneApp(model: AppModel) {
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(model.introduction) {
         model.account.observe()
+        if (model.introduction) return@LaunchedEffect
         model.location.refreshPermission()
         if (model.location.isAuthorized && model.guidance == null) model.location.start(precise = false)
         if (!model.location.isAuthorized) {
@@ -147,6 +157,21 @@ fun LigneApp(model: AppModel) {
         model.startGuidance(journey)
     }
 
+    LaunchedEffect(model.detailRequest) {
+        model.detailRequest?.let {
+            tab = Tab.trajet
+            screen = Screen.Detail(it)
+            model.detailRequest = null
+        }
+    }
+    LaunchedEffect(model.showMap) {
+        if (model.showMap) {
+            model.minimizeGuidance()
+            tab = Tab.carte
+            model.showMap = false
+        }
+    }
+    MonitorConnectivity(model, tab == Tab.trajet && screen == Screen.Results)
     val session = model.guidance
     Box(Modifier.fillMaxSize().background(Palette.background)) {
         Column(Modifier.fillMaxSize()) {
@@ -206,6 +231,7 @@ fun LigneApp(model: AppModel) {
         }
         if (model.showPass) com.anthoff.ligne.pass.PassScreen(model)
         if (model.showProfile) com.anthoff.ligne.account.ProfileScreen(model)
+        if (model.introduction || model.news) com.anthoff.ligne.settings.Introduction(model)
     }
 }
 

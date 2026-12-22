@@ -36,6 +36,7 @@ object AccountWire {
 
     fun trip(value: TripRecord): String = dates(format.encodeToJsonElement(value), true).toString()
     fun trip(text: String): TripRecord = format.decodeFromJsonElement(dates(format.parseToJsonElement(text), false))
+    fun validation(value: NavigoValidation): String = dates(format.encodeToJsonElement(value), true).toString()
     fun validation(text: String): NavigoValidation =
         format.decodeFromJsonElement(dates(format.parseToJsonElement(text), false))
 

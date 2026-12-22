@@ -136,6 +136,7 @@ fun SettingsScreen(model: AppModel) {
             }
         }
 
+        TravelSettings(model)
         SettingsGroup(t("Autorisations")) {
             if (Build.VERSION.SDK_INT >= 29 && context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_STEP_DETECTOR)) {
                 val permission = Manifest.permission.ACTIVITY_RECOGNITION

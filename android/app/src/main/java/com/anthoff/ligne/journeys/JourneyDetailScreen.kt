@@ -109,6 +109,13 @@ fun JourneyDetailScreen(model: AppModel, journey: Journey, onBack: () -> Unit, o
             }
             Summary(journey)
             if (model.config.mapboxToken != null) com.anthoff.ligne.map.RouteMap(journey)
+            var focus by remember { mutableStateOf<com.anthoff.ligne.core.LineInfo?>(null) }
+            focus?.let { com.anthoff.ligne.traffic.LineDetails(model, it) { focus = null } }
+            com.anthoff.ligne.ui.ScrollingChips {
+                for (line in journey.lines.distinctBy { it.id ?: it.code }) {
+                    com.anthoff.ligne.ui.ChipButton(line.displayName, isOn = false) { focus = line }
+                }
+            }
             Card(Modifier.fillMaxWidth(), padding = 18.dp, radius = 24.dp) {
                 steps.forEachIndexed { index, step ->
                     val leg = step.legIndex?.let { journey.legs.getOrNull(it) }
@@ -121,6 +128,7 @@ fun JourneyDetailScreen(model: AppModel, journey: Journey, onBack: () -> Unit, o
                     )
                 }
             }
+            com.anthoff.ligne.home.NearbyBikes(model, journey.destination?.coordinate)
         }
         Row(
             Modifier

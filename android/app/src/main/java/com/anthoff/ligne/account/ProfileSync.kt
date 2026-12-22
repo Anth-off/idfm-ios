@@ -1,6 +1,8 @@
 package com.anthoff.ligne.account
 
 import com.anthoff.ligne.AppModel
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.anthoff.ligne.core.*
 import com.anthoff.ligne.data.FavoritePlace
 import kotlinx.serialization.encodeToString
@@ -12,7 +14,9 @@ internal class ProfileSync(private val model: AppModel) {
     private val store = model.store
     private val outbox = mutableMapOf<String, SyncRecord>()
     private val passes = mutableMapOf<String, NavigoValidation>()
-    private var before = snapshot()
+    var revision by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+    private var before: Map<String, Any>
 
     init {
         store.string("sync.envois")?.let { text ->
@@ -21,6 +25,19 @@ internal class ProfileSync(private val model: AppModel) {
         store.string("sync.validations")?.let { text ->
             runCatching { passes.putAll(format.decodeFromString<Map<String, NavigoValidation>>(text)) }
         }
+        before = snapshot()
+    }
+
+    private fun savePasses() {
+        store.setString("sync.validations", format.encodeToString(passes))
+        revision++
+    }
+
+    fun saveValidation(value: NavigoValidation, remove: Boolean) {
+        val key = passes.entries.firstOrNull { it.value.date == value.date }?.key ?: value.id
+        if (remove) passes.remove(key) else passes[key] = value
+        savePasses()
+        if (model.account.connected) track()
     }
 
     private fun snapshot() = buildMap<String, Any> {
@@ -28,6 +45,8 @@ internal class ProfileSync(private val model: AppModel) {
         model.work?.let { put("place/work", it) }
         model.favorites.forEach { put("favorite/" + it.id, it) }
         model.history.trips.forEach { put("trip/" + it.id, it) }
+        passes.forEach { (id, value) -> put("validation/" + id, value) }
+        model.preferences.values.forEach { (key, value) -> put("setting/" + key, value) }
     }
 
     private fun save() = store.setString("sync.envois", format.encodeToString(outbox))
@@ -42,6 +61,8 @@ internal class ProfileSync(private val model: AppModel) {
                 is FavoritePlace -> format.encodeToString(value)
                 is Place -> format.encodeToString(value)
                 is TripRecord -> AccountWire.trip(value)
+                is NavigoValidation -> AccountWire.validation(value)
+                is String -> value
                 else -> null
             }
             val time = maxOf(System.currentTimeMillis(), (outbox[key]?.updatedAt ?: 0L) + 1)
@@ -98,7 +119,7 @@ internal class ProfileSync(private val model: AppModel) {
                         if (value.id == row.id) trips[row.id] = value
                     }
                     "validation" -> if (data == null) passes.remove(row.id) else passes[row.id] = AccountWire.validation(data)
-                    "setting" -> if (row.id == "pass" || row.id == "reduced") store.setString("tarif." + row.id, data)
+                    "setting" -> model.preferences.receive(row.id, data)
                     else -> Unit
                 }
                 outbox.remove(row.key)
@@ -106,7 +127,7 @@ internal class ProfileSync(private val model: AppModel) {
         }
         model.receiveFavorites(favorites.values.toList())
         model.history.merge(trips.values.toList())
-        store.setString("sync.validations", format.encodeToString(passes))
+        savePasses()
         before = snapshot()
     }
 }

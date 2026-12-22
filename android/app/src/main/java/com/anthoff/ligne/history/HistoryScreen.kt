@@ -44,6 +44,20 @@ import com.anthoff.ligne.ui.combinedPressable
 import com.anthoff.ligne.ui.t
 import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.YearMonth
+import com.anthoff.ligne.core.Expenses
+import com.anthoff.ligne.ui.ChipButton
+import com.anthoff.ligne.ui.ScrollingChips
+import com.anthoff.ligne.ui.CircleButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -54,9 +68,24 @@ private val paris: ZoneId = ZoneId.of("Europe/Paris")
 fun HistoryScreen(model: AppModel, onRepeat: (String) -> Unit) {
     val trips = model.account.trips.sortedByDescending { it.start }
     val today = LocalDate.now(paris)
-    val monthTrips = trips.filter { it.start.instant.atZone(paris).toLocalDate().let { d -> d.year == today.year && d.month == today.month } }
+    var month by remember { mutableStateOf(YearMonth.from(today)) }
+    val monthTrips = trips.filter { YearMonth.from(it.start.instant.atZone(paris)) == month }
     val summary = CarbonFootprint.summary(monthTrips)
-    val byDay = trips.groupBy { it.start.instant.atZone(paris).toLocalDate() }
+    val byDay = monthTrips.groupBy { it.start.instant.atZone(paris).toLocalDate() }
+    val prices = Expenses.prices(monthTrips, model.preferences.pass, model.preferences.reduced)
+    var selected by remember { mutableStateOf<TripRecord?>(null) }
+    var stats by remember { mutableStateOf(false) }
+    var validate by remember { mutableStateOf(false) }
+    if (validate) ValidationPage(model) { validate = false }
+    if (stats) TravelStatsPage(model) { stats = false }
+    selected?.let { trip -> TripTools(model, trip, trips) { selected = null } }
+    val context = LocalContext.current
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) model.scope.launch {
+            val ok = saveStatement(context, uri, month, monthTrips, model.preferences.pass, model.preferences.reduced)
+            Toasts.show(t(if (ok) "Relevé enregistré" else "Impossible d’enregistrer le relevé."))
+        }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 32.dp),
@@ -70,10 +99,29 @@ fun HistoryScreen(model: AppModel, onRepeat: (String) -> Unit) {
             }
         }
         item { com.anthoff.ligne.pass.PassEntry(model) }
-        if (trips.isEmpty()) {
+        item {
+            ScrollingChips {
+                ChipButton(t("Statistiques"), icon = Icons.Rounded.BarChart) { stats = true }
+                ChipButton(t("Validation Navigo"), isOn = false) { validate = true }
+                if (monthTrips.isNotEmpty()) ChipButton(t("Relevé PDF"), isOn = false) { export.launch("mes-trajets-$month.pdf") }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val earliest = minOf(YearMonth.from(today.minusDays(366)), trips.lastOrNull()?.let {
+                    YearMonth.from(it.start.instant.atZone(paris))
+                } ?: month)
+                if (month > earliest) CircleButton(Icons.Rounded.ChevronLeft, t("Mois précédent")) { month = month.minusMonths(1) }
+                else Spacer(Modifier.width(44.dp))
+                Text(month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Texts.locale)), color = Palette.text,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(horizontal = 16.dp))
+                if (month < YearMonth.from(today)) CircleButton(Icons.Rounded.ChevronRight, t("Mois suivant")) { month = month.plusMonths(1) }
+            }
+        }
+        if (monthTrips.isEmpty()) {
             item {
                 EmptyState(
-                    title = t("Aucun trajet pour l'instant"),
+                    title = t("Aucun trajet ce mois-ci"),
                     message = t("Les trajets faits avec le guidage s'ajoutent ici tout seuls."),
                 )
             }
@@ -81,23 +129,28 @@ fun HistoryScreen(model: AppModel, onRepeat: (String) -> Unit) {
         }
         item {
             Card(Modifier.fillMaxWidth()) {
-                Eyebrow(DateTimeFormatter.ofPattern("LLLL yyyy", Texts.locale).format(today))
+                Eyebrow(t("Bilan du mois"))
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                    Fact(t("Trajets"), "${monthTrips.size}", Modifier.weight(1f))
+                    Fact(t("Trajets"), "${Expenses.fares(monthTrips).size}", Modifier.weight(1f))
                     Fact(t("En transport"), "${number(summary.kilometers)} km", Modifier.weight(1f))
                     Fact(t("CO₂ évité"), "${number(summary.avoided)} kg", Modifier.weight(1f))
                 }
             }
         }
-        item { ExpenseCard(model, trips) }
+        item { ExpenseCard(model, monthTrips) }
         for ((day, list) in byDay) {
             item(key = "d-$day") {
                 Eyebrow(dayTitle(day, today), modifier = Modifier.padding(top = 8.dp))
             }
             items(list, key = { it.id }) { trip ->
-                TripRow(trip, onDelete = {
-                    model.history.remove(trip.id)
-                    Toasts.show(t("Trajet supprimé"), action = t("Annuler")) { model.history.add(trip) }
+                TripRow(trip, prices[trip.id]?.amount?.let(::euros) ?: t("Inclus"), onDetail = { selected = trip }, onDelete = {
+                    val validation = if (trip.source == TripRecord.Source.navigo)
+                        model.account.validations.firstOrNull { it.date == trip.start } else null
+                    if (validation != null) model.account.saveValidation(validation, remove = true)
+                    else model.history.remove(trip.id)
+                    Toasts.show(t("Trajet supprimé"), action = t("Annuler")) {
+                        if (validation != null) model.account.saveValidation(validation) else model.history.add(trip)
+                    }
                 }, onRepeat = {
                     onRepeat(trip.destination)
                 })
@@ -106,7 +159,7 @@ fun HistoryScreen(model: AppModel, onRepeat: (String) -> Unit) {
     }
 }
 
-private fun number(value: Double): String =
+internal fun number(value: Double): String =
     NumberFormat.getNumberInstance(Texts.locale).apply { maximumFractionDigits = if (value < 10) 1 else 0 }.format(value)
 
 private fun dayTitle(day: LocalDate, today: LocalDate): String = when (day) {
@@ -124,7 +177,7 @@ private fun Fact(title: String, value: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TripRow(trip: TripRecord, onDelete: () -> Unit, onRepeat: () -> Unit) {
+private fun TripRow(trip: TripRecord, price: String, onDetail: () -> Unit, onDelete: () -> Unit, onRepeat: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Column(
@@ -138,14 +191,15 @@ private fun TripRow(trip: TripRecord, onDelete: () -> Unit, onRepeat: () -> Unit
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${LigneFormat.shortName(trip.origin)} → ${LigneFormat.shortName(trip.destination)}",
+                    LigneFormat.shortName(trip.origin) + " → " + (trip.destination.takeIf { it.isNotBlank() }?.let { LigneFormat.shortName(it) } ?: t("Préciser la descente")),
                     color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 Text(LigneFormat.time(trip.start), color = Palette.muted, fontSize = 13.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (line in trip.lines.distinctBy { it.id ?: it.code }.take(5)) LineBadge(line, 22.dp)
+                for (line in trip.lines.distinctBy { it.id ?: it.code }.take(4)) LineBadge(line, 22.dp)
+                Text(price, color = Palette.text, fontSize = 13.sp)
                 Text(
                     LigneFormat.duration(trip.duration) + (trip.arrivalDelay?.takeIf { it >= 60 }?.let { " · " + t("Retard de %lld min", LigneFormat.minutes(it)) } ?: ""),
                     color = if ((trip.arrivalDelay ?: 0.0) >= 300) Palette.warning else Palette.muted, fontSize = 13.sp,
@@ -154,7 +208,8 @@ private fun TripRow(trip: TripRecord, onDelete: () -> Unit, onRepeat: () -> Unit
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text(t("Refaire ce trajet")) }, onClick = { menu = false; onRepeat() })
+            DropdownMenuItem(text = { Text(t("Détails et descente")) }, onClick = { menu = false; onDetail() })
+            if (trip.destination.isNotBlank()) DropdownMenuItem(text = { Text(t("Refaire ce trajet")) }, onClick = { menu = false; onRepeat() })
             if (trip.source != TripRecord.Source.navigo) {
                 DropdownMenuItem(text = { Text(t("Supprimer")) }, onClick = { menu = false; onDelete() })
             }

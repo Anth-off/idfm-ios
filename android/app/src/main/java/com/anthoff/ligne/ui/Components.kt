@@ -113,7 +113,7 @@ fun Modifier.pressable(scale: Float = 0.96f, enabled: Boolean = true, haptic: Bo
     return this
         .graphicsLayer { scaleX = factor; scaleY = factor }
         .clickable(interactionSource = source, indication = null, enabled = enabled) {
-            if (haptic) feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (haptic && com.anthoff.ligne.LigneApplication.model.haptics) feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         }
 }
@@ -191,7 +191,7 @@ fun ChipButton(
 fun Modifier.combinedPressable(onClick: () -> Unit, onLongClick: () -> Unit): Modifier {
     val feedback = LocalHapticFeedback.current
     return this.combinedClickable(onClick = onClick, onLongClick = {
-        feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (com.anthoff.ligne.LigneApplication.model.haptics) feedback.performHapticFeedback(HapticFeedbackType.LongPress)
         onLongClick()
     })
 }

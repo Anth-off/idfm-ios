@@ -77,7 +77,25 @@ class AppModel(val app: Application) {
     val history = TripHistory(app, session?.suffix.orEmpty())
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val service: TransitService = makeService(config)
+    var service by mutableStateOf<TransitService>(makeService(config))
+        private set
+    var introduction by mutableStateOf(!store.bool("accueil.vu") && session == null && store.prefs.all.isEmpty())
+    var news by mutableStateOf(false)
+    var haptics by mutableStateOf(store.bool("vibrations", true))
+    var shareRide by mutableStateOf(store.bool("partage.rame"))
+    fun toggleDemo(demo: Boolean) {
+        if (guidance != null) return
+        service = if (demo) DemoService() else makeService(config)
+        journeys = emptyList()
+        journeyLoad = LoadState.Idle
+        destination = null
+        origin = null
+        statuses = emptyList()
+        trafficFeed = null
+        trafficUpdated = null
+        trafficFeedFetchedAt = null
+        refreshTrafficSoon()
+    }
     val isDemo: Boolean get() = service.isDemo
 
     // Recherche
@@ -175,9 +193,30 @@ class AppModel(val app: Application) {
 
     /** Partage à bord et horaires corrigés par les voyageurs : le serveur de l'app. */
     val crowdClient: CrowdClient? get() = makeCrowdClient(config)
+    val preferences = com.anthoff.ligne.account.TravelPreferences(store)
+    internal val archive = com.anthoff.ligne.guidance.RideArchive(app, session?.suffix.orEmpty())
     val account = AndroidAccount(this, session)
+    val community = com.anthoff.ligne.traffic.Community(this)
     var showProfile by mutableStateOf(false)
     var showPass by mutableStateOf(false)
+    var calendarEnabled by mutableStateOf(store.bool("agenda.actif"))
+    var mapFocus by mutableStateOf<com.anthoff.ligne.core.Coordinate?>(null)
+    var showMap by mutableStateOf(false)
+    var detailRequest by mutableStateOf<Journey?>(null)
+    fun focusMap(point: com.anthoff.ligne.core.Coordinate) {
+        mapFocus = point
+        showMap = true
+    }
+
+    fun showRoute(route: Journey) {
+        origin = route.origin?.takeUnless { it.kind == Place.Kind.currentLocation }
+        destination = route.destination
+        journeys = listOf(route)
+        lastSearchOrigin = route.origin
+        selectedJourneyID = route.id
+        journeyLoad = LoadState.Loaded
+        detailRequest = route
+    }
 
     fun receiveFavorites(places: List<FavoritePlace>) {
         favorites = places
@@ -247,11 +286,16 @@ class AppModel(val app: Application) {
         destination = currentOrigin
     }
 
+    var offline by mutableStateOf(false)
+    private var revision = 0
+
     fun search() {
         scope.launch { searchJourneys() }
     }
 
     suspend fun searchJourneys() {
+        val requestId = ++revision
+        isLoadingMore = false
         journeyError = null
         val to = destination ?: run {
             journeyLoad = LoadState.Failed(t("Choisissez une destination."))
@@ -264,6 +308,7 @@ class AppModel(val app: Application) {
             location.start(precise = location.isPrecise)
             location.waitForCoordinate()?.let { start = Place.currentLocation(it) }
         }
+        if (requestId != revision) return
         val from = start ?: run {
             journeyLoad = LoadState.Failed(
                 if (location.isAuthorized) t("Position introuvable pour l'instant (sous terre ?). Choisissez un point de départ, par exemple votre station.")
@@ -279,12 +324,14 @@ class AppModel(val app: Application) {
             // L'info trafic sert au plan B (« éviter cette ligne ») : relue si elle date.
             if (Date.now().timeIntervalSince(trafficUpdated ?: Date.distantPast) > 600) scope.launch { refreshTraffic() }
             val found = service.journeys(request).map { it.naming(from, to) }
+            if (requestId != revision) return
             journeys = found
             lastSearchOrigin = from
             selectedJourneyID = sortedJourneys.firstOrNull()?.id
             journeyLoad = LoadState.Loaded
             remember(to)
         } catch (error: Exception) {
+            if (requestId != revision || error is kotlinx.coroutines.CancellationException) return
             journeys = emptyList()
             journeyError = error as? TransitError ?: TransitError.Network
             journeyLoad = LoadState.Failed(message(error))
@@ -301,6 +348,7 @@ class AppModel(val app: Application) {
         } else {
             journeys.maxOf { it.departure.seconds }.let { Date(it + 60) }
         }
+        val requestId = revision
         isLoadingMore = true
         scope.launch {
             try {
@@ -309,10 +357,11 @@ class AppModel(val app: Application) {
                     avoidLines = avoidedLines.mapNotNull { it.id }, variety = true,
                 )
                 val found = runCatching { service.journeys(request) }.getOrNull() ?: return@launch
+                if (requestId != revision) return@launch
                 val named = found.map { it.naming(from, to) }
                 journeys = JourneyVariety.merge(listOf(journeys, named), limit = 48)
             } finally {
-                isLoadingMore = false
+                if (requestId == revision) isLoadingMore = false
             }
         }
     }
@@ -327,6 +376,12 @@ class AppModel(val app: Application) {
                 lines.any { sameLine(it, status.line) } && avoidedLines.none { sameLine(it, status.line) }
             }
         }
+
+    fun planB(line: LineInfo) {
+        if (destination == null) return
+        resultsRequest++
+        avoid(line)
+    }
 
     fun avoid(line: LineInfo) {
         if (avoidedLines.none { sameLine(it, line) }) avoidedLines = avoidedLines + line
@@ -381,9 +436,19 @@ class AppModel(val app: Application) {
 
     // Guidage
 
-    fun startGuidance(journey: Journey) {
+    fun resumeIfNeeded() {
+        if (guidance != null || isDemo) return
+        val ride = store.load("guidage.enCours", com.anthoff.ligne.core.ActiveRide.serializer()) ?: return
+        if (!ride.resumable(Date.now())) {
+            store.setString("guidage.enCours", null)
+            return
+        }
+        startGuidance(ride.journey, ride)
+    }
+
+    fun startGuidance(journey: Journey, resume: com.anthoff.ligne.core.ActiveRide? = null) {
         guidance?.stop()
-        val session = GuidanceSession(journey, this)
+        val session = GuidanceSession(journey, this, resume)
         session.onEnded = {
             if (guidance === session) endGuidance(session)
         }

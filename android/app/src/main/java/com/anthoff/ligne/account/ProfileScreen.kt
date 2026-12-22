@@ -90,6 +90,7 @@ fun ProfileScreen(model: AppModel) {
             if (account.connected) {
                 ChipButton(t("Se déconnecter"), isOn = false) { if (!account.busy) account.logout() }
                 if (model.guidance != null) Text(t("Terminez le guidage avant de changer de compte."), color = Palette.muted)
+                AccountDetails(model)
             }
         }
     }

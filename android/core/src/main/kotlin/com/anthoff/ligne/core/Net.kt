@@ -25,12 +25,13 @@ object Net {
     /** Envoie la requête ; renvoie le code HTTP et le corps. Erreur réseau : `TransitError.Network`. */
     suspend fun send(
         url: HttpUrl, method: String = "GET", json: String? = null, token: String? = null,
-        timeoutSeconds: Long = 10, headers: Map<String, String> = emptyMap(),
+        timeoutSeconds: Long = 10, headers: Map<String, String> = emptyMap(), binary: ByteArray? = null,
     ): Pair<Int, String> = withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(url).header("Accept", "application/json")
         token?.takeIf { it.isNotEmpty() }?.let { builder.header("X-Ligne-Token", it) }
         for ((name, value) in headers) builder.header(name, value)
-        if (json != null) builder.method(method, json.toRequestBody(jsonType)) else if (method != "GET") {
+        if (binary != null) builder.method(method, binary.toRequestBody("application/octet-stream".toMediaType()))
+        else if (json != null) builder.method(method, json.toRequestBody(jsonType)) else if (method != "GET") {
             builder.method(method, ByteArray(0).toRequestBody(null))
         }
         val call = Http.client.newCall(builder.build())

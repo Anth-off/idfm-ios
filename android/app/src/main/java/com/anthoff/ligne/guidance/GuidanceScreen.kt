@@ -116,6 +116,7 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
             CircleButton(Icons.Rounded.Close, t("Arrêter le guidage"), size = 40.dp) { confirmStop = true }
         }
 
+        if (model.offline && !session.isDemo) com.anthoff.ligne.ui.SmallText(t("Hors connexion · Le guidage continue avec les dernières données reçues."))
         session.notice?.let { NoticeBanner(it, isInfo = true) { session.notice = null } }
 
         // L'étape en cours, en grand.
@@ -170,7 +171,14 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
         }
         if (model.config.mapboxToken != null) com.anthoff.ligne.map.RouteMap(session.journey, p)
         // Les boutons restent accessibles si la détection a raté un arrêt.
+        if (session.sharing.pending != null) {
+            com.anthoff.ligne.ui.ScrollingChips {
+                ChipButton(t("Prévenir mes proches")) { share = true }
+                ChipButton(t("Plus tard"), isOn = false) { session.sharing.acknowledge() }
+            }
+        }
         Actions(session)
+        RideTools(model, session)
         if (p.phase == Phase.riding && model.crowdClient != null && p.leg?.vehicleJourneyID != null) {
             var report by remember { mutableStateOf(false) }
             ChipButton(t("Signaler l’affluence à bord"), isOn = report) { report = !report }

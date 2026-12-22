@@ -34,7 +34,24 @@ class AndroidAccount(private val model: AppModel, private val session: AccountSe
         private set
     var remaining by mutableIntStateOf(0)
         private set
-    var validations by mutableStateOf<List<NavigoValidation>>(emptyList())
+    val validations: List<NavigoValidation> get() {
+        sync.revision
+        return sync.validations()
+    }
+
+    fun saveValidation(value: NavigoValidation, remove: Boolean = false) {
+        sync.saveValidation(value, remove)
+        if (connected) model.scope.launch {
+            while (busy) delay(300)
+            refresh()
+        }
+    }
+
+    var habits by mutableStateOf<JsonObject?>(null)
+        private set
+    var alerts by mutableStateOf<List<ServerAlert>>(emptyList())
+        private set
+    var synced by mutableStateOf<Date?>(null)
         private set
     val trips: List<TripRecord> get() = model.history.trips + Expenses.trips(validations, model.history.trips)
     private var pairingJob: Job? = null
@@ -42,10 +59,30 @@ class AndroidAccount(private val model: AppModel, private val session: AccountSe
     private val sync = ProfileSync(model)
     private class Refusal(val status: Int) : Exception()
 
-    private suspend fun call(path: String, body: String? = null): String {
-        val url = Net.url(model.config.accountURL ?: throw Refusal(503), path) ?: throw Refusal(503)
+    internal suspend fun recordings(deleteId: String? = null): List<JsonObject> {
+        val auth = session ?: throw Refusal(401)
+        val query = deleteId?.let { listOf("id" to it) }.orEmpty()
+        val url = Net.url(model.config.accountURL ?: throw Refusal(503), "v1/recordings", query) ?: throw Refusal(503)
+        val (status, data) = Net.send(url, if (deleteId == null) "GET" else "DELETE", token = model.config.proxyToken,
+            headers = mapOf("Authorization" to "Bearer " + auth.token))
+        if (status != 200) throw Refusal(status)
+        return Http.json.parseToJsonElement(data).jsonObject["recordings"]?.jsonArray.orEmpty().filterIsInstance<JsonObject>()
+    }
+
+    internal suspend fun sendRecording(id: String, part: Int, bytes: ByteArray) {
+        val auth = session ?: throw Refusal(401)
+        val query = listOf("id" to id, "part" to part.toString())
+        val url = Net.url(model.config.accountURL ?: throw Refusal(503), "v1/recordings", query) ?: throw Refusal(503)
+        val response = Net.send(url, "POST", token = model.config.proxyToken, timeoutSeconds = 30,
+            headers = mapOf("Authorization" to "Bearer " + auth.token), binary = bytes)
+        if (response.first != 201) throw Refusal(response.first)
+    }
+
+    internal suspend fun call(path: String, body: String? = null, query: List<Pair<String, String>> = emptyList(),
+                              method: String = if (body == null) "GET" else "POST"): String {
+        val url = Net.url(model.config.accountURL ?: throw Refusal(503), path, query) ?: throw Refusal(503)
         val headers = session?.let { mapOf("Authorization" to "Bearer " + it.token) } ?: emptyMap()
-        val (code, response) = Net.send(url, if (body == null) "GET" else "POST", body, headers = headers)
+        val (code, response) = Net.send(url, method, body, headers = headers)
         currentCoroutineContext().ensureActive()
         if (code !in 200..299) throw Refusal(code)
         return if (code == 202) "" else response
@@ -125,7 +162,7 @@ class AndroidAccount(private val model: AppModel, private val session: AccountSe
         observing = true
         refresh()
         model.scope.launch {
-            snapshotFlow { listOf(model.home, model.work, model.favorites, model.history.trips) }.collectLatest {
+            snapshotFlow { listOf(model.home, model.work, model.favorites, model.history.trips, model.preferences.values) }.collectLatest {
                 if (sync.track()) {
                     delay(1500)
                     while (busy) delay(500)
@@ -139,9 +176,46 @@ class AndroidAccount(private val model: AppModel, private val session: AccountSe
         if (!connected) return
         run {
             sync.exchange { call("v1/sync", it) }
-            validations = sync.validations()
+            synced = Date.now()
             status = Http.json.decodeFromString<PassStatus>(call("v1/pass"))
             message = "Compte synchronisé"
+            habits = Http.json.parseToJsonElement(call("v1/habits")).jsonObject
+            alerts = objects("v1/alerts", "alerts").mapNotNull(ServerAlert::from).filterNot { it.delivered }
+        }
+    }
+
+    internal suspend fun objects(path: String, key: String, query: List<Pair<String, String>> = emptyList()) =
+        Http.json.parseToJsonElement(call(path, query = query)).jsonObject[key]?.jsonArray?.mapNotNull { it as? JsonObject }.orEmpty()
+
+    fun markSeen() {
+        val ids = alerts.map { it.id }
+        if (ids.isEmpty()) return
+        run {
+            call("v1/alerts/seen", buildJsonObject { put("ids", JsonArray(ids.map(::JsonPrimitive))) }.toString())
+            alerts = alerts.filterNot { it.id in ids }
+        }
+    }
+
+    fun export(uri: android.net.Uri) {
+        run {
+            val text = call("v1/me/export")
+            withContext(Dispatchers.IO) {
+                checkNotNull(model.app.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(text) }
+            }
+            message = "Export enregistré"
+        }
+    }
+
+    fun deleteAccount() {
+        if (!connected || model.guidance != null) return
+        run {
+            call("v1/me", method = "DELETE")
+            SessionVault.save(model.app, null)
+            model.guidance?.diagnostics?.finish()
+            model.archive.clear()
+            model.store.prefs.edit().clear().commit()
+            model.history.clear()
+            LigneApplication.changeSession()
         }
     }
 

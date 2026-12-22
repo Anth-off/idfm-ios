@@ -80,6 +80,9 @@ android {
         buildConfig = true
     }
 
+    // Les trente modèles (jour, nuit et livrée) sont partagés avec la carte iPhone.
+    sourceSets["main"].assets.srcDir("../../Ligne/Map/Modeles")
+
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/versions/9/previous-compilation-data.bin")
     }

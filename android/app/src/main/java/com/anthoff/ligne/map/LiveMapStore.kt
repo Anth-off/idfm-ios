@@ -77,6 +77,10 @@ sealed interface LiveMapStatus {
  * d'un véhicule ouverte), et quand la zone change.
  */
 class LiveMapStore(private val store: Store, val client: VehicleClient?) {
+    var relief by mutableStateOf(store.bool("carte.relief", true))
+    var weather by mutableStateOf(store.bool("carte.meteo", true))
+    var light by mutableStateOf(store.string("carte.lumiere") ?: "auto")
+
     private data class Query(val box: LiveBox, val modes: Set<String>, val date: Date, val truncated: Boolean)
     private data class Flight(val box: LiveBox, val modes: Set<String>, val sequence: Int)
 

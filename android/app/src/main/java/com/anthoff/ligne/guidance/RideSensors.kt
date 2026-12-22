@@ -15,7 +15,7 @@ import com.anthoff.ligne.core.TripProgress.Phase
 import com.anthoff.ligne.location.Fix
 
 /** Une seule session, sur le fil principal comme le guidage. Aucune mesure n'est écrite sur disque. */
-internal class RideSensors(private val context: Context) : SensorEventListener {
+internal class RideSensors(private val context: Context, private val diagnostics: RideDiagnostics) : SensorEventListener {
     private val manager = context.getSystemService(SensorManager::class.java)
     private var detector = TrainMotionDetector()
     private var observer = RideObserver()
@@ -63,6 +63,7 @@ internal class RideSensors(private val context: Context) : SensorEventListener {
         if (age !in -100_000_000L..3_000_000_000L) return
         val at = Date.ofMillis(System.currentTimeMillis() - age / 1_000_000L)
         val v = event.values
+        if (diagnostics.active) diagnostics.sensor(event.sensor.type, v, event.timestamp)
         when (event.sensor.type) {
             Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> {
                 SensorManager.getRotationMatrixFromVector(matrix, v)
@@ -96,6 +97,13 @@ internal class RideSensors(private val context: Context) : SensorEventListener {
         movingFix = null
         lastStop = Date.distantPast
         legID = null
+    }
+
+    fun correct(leg: Leg, index: Int, now: Date) {
+        reset()
+        legID = leg.id
+        observer.sync(leg.id, index, null, now)
+        detector.assume(TrainMotionPhase.stopped, now)
     }
 
     fun boarded(leg: Leg, now: Date) {

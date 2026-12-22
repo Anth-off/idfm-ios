@@ -1,4 +1,14 @@
+@file:OptIn(com.mapbox.maps.MapboxExperimental::class)
+
 package com.anthoff.ligne.map
+
+import com.anthoff.ligne.core.LiveMap3D
+import com.anthoff.ligne.core.LiveVehicleModel
+import com.anthoff.ligne.core.smoothHeading
+import com.anthoff.ligne.core.smoothPosition
+import com.mapbox.maps.extension.style.layers.generated.modelLayer
+import com.mapbox.maps.extension.style.layers.properties.generated.ModelType
+import com.google.gson.JsonArray
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -127,7 +137,11 @@ fun LiveMapbox(
             if (disposed) return@loadStyle
             loaded.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(false))
             loaded.setStyleImportConfigProperty("basemap", "showTransitLabels", Value.valueOf(true))
-            applyLight(loaded)
+            applyLight(loaded, live)
+            for (model in LiveVehicleModel.all) for (suffix in listOf("", "-nuit", "-livree")) {
+                val name = model.name + suffix
+                loaded.addStyleModel(name, "asset://$name.glb")
+            }
             addVehicleLayers(loaded)
             style = loaded
             live.regionChanged(region(map))
@@ -192,15 +206,23 @@ fun LiveMapbox(
     }
 
     // Lumière du moment (jour, aube, crépuscule, nuit), revue au retour sur la carte.
-    LaunchedEffect(style, active) {
+    LaunchedEffect(style, active, live.light, live.relief) {
         val loaded = style ?: return@LaunchedEffect
-        if (active && loaded.isValid()) applyLight(loaded)
+        if (active && loaded.isValid()) {
+            applyLight(loaded, live)
+            mapView.gestures.pitchEnabled = live.relief
+            mapView.gestures.rotateEnabled = live.relief
+            if (!live.relief) mapView.mapboxMap.setCamera(CameraOptions.Builder().pitch(0.0).bearing(0.0).build())
+            for (layer in listOf("caisses", "livrees")) {
+                loaded.setStyleLayerProperty(layer, "visibility", Value.valueOf(if (live.relief) "visible" else "none"))
+            }
+        }
     }
 
     val selected by rememberUpdatedState(selectedID)
     val following by rememberUpdatedState(follow)
     // Les véhicules avancent : toutes les secondes de près (numéros visibles), toutes les 3 s de loin.
-    LaunchedEffect(style, live.generation, active) {
+    LaunchedEffect(style, live.generation, active, live.light, live.relief) {
         val loaded = style ?: return@LaunchedEffect
         if (!active) return@LaunchedEffect
         val response = live.response
@@ -210,11 +232,22 @@ fun LiveMapbox(
         }
         val alive = response.vehicles.mapTo(HashSet()) { it.id }
         shown.keys.retainAll(alive)
+        val dark = ambiance(live).isDark
+        var lastCamera = Date.distantPast
+        var lastModelMode: Boolean? = null
         while (loaded.isValid()) {
             val now = Date.now()
+            val zoom = mapView.mapboxMap.cameraState.zoom
+            val models = live.relief && zoom >= LiveMap3D.modelMinZoom
+            if (lastModelMode != models) {
+                lastModelMode = models
+                for (prop in listOf("circle-opacity", "circle-stroke-opacity"))
+                    loaded.setStyleLayerProperty(DOTS, prop, Value.valueOf(if (models) 0.06 else 1.0))
+                loaded.setStyleLayerProperty(LABELS, "visibility", Value.valueOf(if (models) "none" else "visible"))
+            }
             val features = ArrayList<Feature>(tracks.size)
             for ((vehicle, track) in tracks) {
-                val position = track.position(now) ?: continue
+                val position = (if (models) track.smoothPosition(now) else track.position(now)) ?: continue
                 shown[vehicle.id] = position
                 val line = response.lines[vehicle.line]
                 val isSelected = vehicle.id == selected
@@ -225,8 +258,17 @@ fun LiveMapbox(
                 feature.addStringProperty("label", line?.code ?: "")
                 feature.addNumberProperty("stroke", if (isSelected) 3.5 else 1.2)
                 feature.addNumberProperty("order", if (isSelected) 1 else 0)
+                if (models) {
+                    val model = line?.let { LiveVehicleModel.of(it) } ?: LiveVehicleModel.bus
+                    val scale = LiveMap3D.modelScale(zoom, model.length, position.latitude)
+                    feature.addStringProperty("modele", model.name + if (dark) "-nuit" else "")
+                    feature.addStringProperty("livree", model.name + "-livree")
+                    feature.addProperty("angle", JsonArray().apply { add(0); add(0); add(track.smoothHeading(now) ?: 0.0) })
+                    feature.addProperty("echelle", JsonArray().apply { repeat(3) { add(scale) } })
+                }
                 features.add(feature)
-                if (isSelected && following == LiveMapFollow.Vehicle(vehicle.id)) {
+                if (isSelected && following == LiveMapFollow.Vehicle(vehicle.id) && now - lastCamera >= 0.95) {
+                    lastCamera = now
                     mapView.mapboxMap.easeTo(
                         CameraOptions.Builder().center(Point.fromLngLat(position.longitude, position.latitude)).build(),
                         MapAnimationOptions.mapAnimationOptions { duration(900) },
@@ -235,7 +277,12 @@ fun LiveMapbox(
             }
             loaded.getSourceAs<GeoJsonSource>(SOURCE)?.featureCollection(FeatureCollection.fromFeatures(features))
             val span = live.region?.scaleSpan ?: 1.0
-            delay((LiveMapPolicy.tickInterval(badges = span <= LiveMapPolicy.badgeMaxSpan, reduced = false) * 1000).toLong())
+            delay(when {
+                models && tracks.size <= 120 -> 85L
+                models -> 250L
+                span <= LiveMapPolicy.badgeMaxSpan -> 600L
+                else -> 1500L
+            })
         }
     }
 
@@ -258,14 +305,21 @@ private fun region(map: MapboxMap): LiveMapRegion {
     )
 }
 
-private fun applyLight(style: Style) {
-    val ambiance = MapAmbiance.at(Date.now(), 48.8566, 2.3522)
+private fun ambiance(live: LiveMapStore): MapAmbiance {
+    val center = com.anthoff.ligne.core.PlaceSearch.parisCenter
+    return MapAmbiance.entries.firstOrNull { it.name == live.light } ?: MapAmbiance.at(Date.now(), center.latitude, center.longitude)
+}
+
+private fun applyLight(style: Style, live: LiveMapStore) {
+    val ambiance = ambiance(live)
+    style.setStyleImportConfigProperty("basemap", "show3dObjects", Value.valueOf(live.relief))
     style.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf(ambiance.name))
 }
 
 /** Un point coloré par véhicule (bordure blanche, plus épaisse pour celui de la fiche) et le numéro de sa ligne. */
 private fun addVehicleLayers(style: Style) {
     style.addSource(geoJsonSource(SOURCE) { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
+    addTrainModels(style, SOURCE)
     style.addLayer(
         circleLayer(DOTS, SOURCE) {
             circleRadius(
@@ -305,4 +359,21 @@ private fun addVehicleLayers(style: Style) {
             textEmissiveStrength(1.0)
         },
     )
+}
+
+internal fun addTrainModels(style: Style, source: String) {
+    for ((id, property) in listOf("caisses" to "modele", "livrees" to "livree")) {
+        style.addLayer(modelLayer(id, source) {
+            minZoom(LiveMap3D.modelMinZoom)
+            filter(Expression.has("modele"))
+            modelId(Expression.get(property))
+            modelType(ModelType.COMMON_3D)
+            modelRotation(Expression.get("angle"))
+            modelScale(Expression.get("echelle"))
+            if (property == "livree") {
+                modelColor(Expression.toColor(Expression.get("color")))
+                modelColorMixIntensity(1.0)
+            }
+        })
+    }
 }

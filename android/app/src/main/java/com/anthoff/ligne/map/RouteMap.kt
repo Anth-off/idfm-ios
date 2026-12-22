@@ -1,9 +1,18 @@
+@file:OptIn(com.mapbox.maps.MapboxExperimental::class)
+
 package com.anthoff.ligne.map
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.anthoff.ligne.core.LiveVehicleModel
+import com.anthoff.ligne.core.LiveMap3D
+import com.google.gson.JsonArray
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +46,22 @@ private fun Coordinate.point() = Point.fromLngLat(longitude, latitude)
 /** Les coordonnées de la rame viennent du même calcul que les consignes, même sans signal GPS. */
 @Composable
 fun RouteMap(journey: Journey, progress: TripProgress? = null) {
+    var expanded by remember(journey.id) { mutableStateOf(false) }
+    if (expanded) Dialog(onDismissRequest = { expanded = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        RouteCanvas(journey, progress, true) { expanded = false }
+    } else RouteCanvas(journey, progress, false) { expanded = true }
+}
+
+@Composable
+private fun RouteCanvas(journey: Journey, progress: TripProgress?, expanded: Boolean, toggle: () -> Unit) {
     val context = LocalContext.current
+    var follow by remember { mutableStateOf(progress != null) }
+    var relief by remember { mutableStateOf(expanded && progress != null) }
+    val shape = if (expanded) RoundedCornerShape(0.dp) else RoundedCornerShape(22.dp)
+    val size = if (expanded) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(222.dp)
+    val models = remember(journey.id) {
+        journey.lines.map { LiveVehicleModel.of(it.mode, it.code) }.distinct()
+    }
     val paths = remember(journey.id) {
         journey.legs.map { leg ->
             val route = leg.path.takeIf { it.size > 1 } ?: leg.stops.mapNotNull { it.coordinate }.takeIf { it.size > 1 }
@@ -81,6 +105,11 @@ fun RouteMap(journey: Journey, progress: TripProgress? = null) {
                 })
                 if (progress != null) {
                     loaded.addSource(geoJsonSource("position") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
+                    for (train in models) for (suffix in listOf("-nuit", "-livree")) {
+                        val name = train.name + suffix
+                        loaded.addStyleModel(name, "asset://$name.glb")
+                    }
+                    addTrainModels(loaded, "position")
                     loaded.addLayer(circleLayer("cible", "position") {
                         circleColor("#367BFF"); circleRadius(8.0); circleStrokeColor("#FFFFFF"); circleStrokeWidth(3.0)
                     })
@@ -89,14 +118,47 @@ fun RouteMap(journey: Journey, progress: TripProgress? = null) {
             }
             onDispose { disposed = true; map.onDestroy() }
         }
-        LaunchedEffect(style, progress?.position) {
+        LaunchedEffect(style, relief) {
+            if (style != null) map.mapboxMap.easeTo(CameraOptions.Builder()
+                .pitch(if (relief) 52.0 else 0.0).build(), MapAnimationOptions.mapAnimationOptions { duration(350) })
+        }
+        LaunchedEffect(style, progress?.position, follow, relief, progress?.leg?.id) {
             val point = progress?.position?.point() ?: return@LaunchedEffect
             val loaded = style ?: return@LaunchedEffect
-            loaded.getSourceAs<GeoJsonSource>("position")?.geometry(point)
-            map.mapboxMap.easeTo(CameraOptions.Builder().center(point).build(), MapAnimationOptions.mapAnimationOptions { duration(850) })
+            val pos = progress.position ?: return@LaunchedEffect
+            val feature = Feature.fromGeometry(point)
+            val line = progress.leg?.line
+            val riding = progress.phase == TripProgress.Phase.riding
+            val zoom = map.mapboxMap.cameraState.zoom
+            val bearing = progress.nextStop?.coordinate?.let { pos.bearing(it) }
+            if (line != null && relief && riding) {
+                val train = LiveVehicleModel.of(line.mode, line.code)
+                val scale = LiveMap3D.modelScale(zoom, train.length, pos.latitude)
+                feature.addStringProperty("modele", train.name + "-nuit")
+                feature.addStringProperty("livree", train.name + "-livree")
+                feature.addStringProperty("color", "#" + line.colorHex.removePrefix("#"))
+                feature.addProperty("angle", JsonArray().apply { add(0); add(0); add(bearing ?: 0.0) })
+                feature.addProperty("echelle", JsonArray().apply { repeat(3) { add(scale) } })
+            }
+            loaded.getSourceAs<GeoJsonSource>("position")?.feature(feature)
+            if (follow) {
+                val camera = CameraOptions.Builder().center(point)
+                if (riding && relief && bearing != null) camera.bearing(bearing)
+                if (!relief) camera.bearing(0.0)
+                map.mapboxMap.easeTo(camera.build(), MapAnimationOptions.mapAnimationOptions { duration(850) })
+            }
         }
-        Box(Modifier.fillMaxWidth().height(222.dp).clip(RoundedCornerShape(22.dp)).background(Palette.surface)) {
+        Box(size.clip(shape).background(Palette.surface)) {
             AndroidView(factory = { map }, modifier = Modifier.matchParentSize())
+            Column(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircleButton(if (expanded) Icons.Rounded.Close else Icons.Rounded.Fullscreen,
+                    t(if (expanded) "Fermer" else "Agrandir la carte"), size = 40.dp, onClick = toggle)
+                if (expanded) {
+                    CircleButton(Icons.Rounded.ViewInAr, t("Relief"), tint = if (relief) Palette.live else Palette.text) { relief = !relief }
+                    if (progress != null) CircleButton(Icons.Rounded.MyLocation, t("Suivre le trajet"),
+                        tint = if (follow) Palette.live else Palette.text) { follow = !follow }
+                }
+            }
             if (progress?.position != null) Text(t(if (progress.positionIsEstimated) "Position estimée" else "Position GPS"),
                 fontSize = 12.sp, color = Palette.text, modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                     .background(Palette.background.copy(alpha = 0.88f), RoundedCornerShape(20.dp)).padding(10.dp, 5.dp))

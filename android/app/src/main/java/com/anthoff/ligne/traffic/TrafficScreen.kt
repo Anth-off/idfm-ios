@@ -54,10 +54,17 @@ import com.anthoff.ligne.ui.t
 @Composable
 fun TrafficScreen(model: AppModel) {
     var query by remember { mutableStateOf("") }
-    var open by remember { mutableStateOf(setOf<String>()) }
+    var detail by remember { mutableStateOf<LineStatus?>(null) }
+    detail?.let { LineDetails(model, it.line) { detail = null } }
     LaunchedEffect(Unit) {
         val updated = model.trafficUpdated
         if (updated == null || Date.now().timeIntervalSince(updated) > 120) model.refreshTraffic()
+    }
+    LaunchedEffect(model) {
+        while (true) {
+            runCatching { model.community.refresh() }
+            kotlinx.coroutines.delay(60_000)
+        }
     }
     val statuses = model.shownStatuses
     val mine = model.myLines
@@ -100,9 +107,10 @@ fun TrafficScreen(model: AppModel) {
         }
         if (query.isNotBlank()) {
             if (searched.isEmpty()) item { EmptyState(title = t("Aucune ligne trouvée.")) }
-            items(searched, key = { "s-" + it.id }) { status -> StatusRow(status, model, open) { open = toggle(open, it) } }
+            items(searched, key = { "s-" + it.id }) { status -> StatusRow(status, model) { detail = status } }
             return@LazyColumn
         }
+        item { Reports(model) }
         if (statuses.isEmpty()) {
             item {
                 val failure = model.trafficLoad.errorMessage
@@ -117,7 +125,7 @@ fun TrafficScreen(model: AppModel) {
                 val status = statuses.firstOrNull { AppModel.sameLine(it.line, line) }
                     ?: model.trafficFeed?.line(line)?.status
                     ?: LineStatus(line, TrafficLevel.normal, emptyList())
-                StatusRow(status, model, open) { open = toggle(open, it) }
+                StatusRow(status, model) { detail = status }
             }
         }
         val groups = listOf(
@@ -130,12 +138,11 @@ fun TrafficScreen(model: AppModel) {
                 .sortedWith(compareByDescending<LineStatus> { it.level.raw }.thenBy { naturalKey(it.line) })
             if (lines.isEmpty()) continue
             item(key = "g-" + mode.name) { Eyebrow(title, modifier = Modifier.padding(top = 8.dp)) }
-            items(lines, key = { mode.name + "-" + it.id }) { status -> StatusRow(status, model, open) { open = toggle(open, it) } }
+            items(lines, key = { mode.name + "-" + it.id }) { status -> StatusRow(status, model) { detail = status } }
         }
     }
 }
 
-private fun toggle(set: Set<String>, id: String) = if (id in set) set - id else set + id
 
 /** « 2 » avant « 10 », « 3bis » après « 3 ». */
 private fun naturalKey(line: LineInfo): String {
@@ -144,9 +151,8 @@ private fun naturalKey(line: LineInfo): String {
 }
 
 @Composable
-private fun StatusRow(status: LineStatus, model: AppModel, open: Set<String>, onToggle: (String) -> Unit) {
+private fun StatusRow(status: LineStatus, model: AppModel, onToggle: () -> Unit) {
     val row = TrafficRow.describe(status.line, status, model.trafficFeed)
-    val expanded = status.id in open
     val color = when (row.tone) {
         TrafficRow.Tone.blocked -> Palette.blocked
         TrafficRow.Tone.warning -> Palette.warningTitle
@@ -157,17 +163,15 @@ private fun StatusRow(status: LineStatus, model: AppModel, open: Set<String>, on
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(Palette.surface)
-            .pressable(0.98f, enabled = row.details.isNotEmpty()) { onToggle(status.id) }
+            .pressable(0.98f) { onToggle() }
             .padding(14.dp)
             .animateContentSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             LineBadge(status.line, 28.dp)
-            Text(row.headline, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = if (expanded) 6 else 2)
+            Text(row.headline, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 2)
         }
-        if (expanded) {
-            for (detail in row.details) Text(detail, color = Palette.textSecondary, fontSize = 13.sp, lineHeight = 18.sp)
-        }
+
     }
 }

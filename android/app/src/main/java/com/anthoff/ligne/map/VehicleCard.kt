@@ -210,7 +210,10 @@ fun VehicleCard(
             }
         }
 
-        ChipButton(t("Arrêts"), icon = Icons.AutoMirrored.Rounded.FormatListBulleted, onClick = onStops)
+        com.anthoff.ligne.ui.ScrollingChips {
+            ChipButton(t("Arrêts"), icon = Icons.AutoMirrored.Rounded.FormatListBulleted, onClick = onStops)
+            if (client != null) WatchButton(selection)
+        }
     }
 }
 

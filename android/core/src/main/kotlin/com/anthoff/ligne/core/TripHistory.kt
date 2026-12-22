@@ -428,7 +428,7 @@ object Expenses {
                 exit = next.station
             }
             TripRecord(
-                id = "navigo-${validation.date.timeIntervalSince1970.toLong()}",
+                id = "navigo-${validation.id}",
                 start = validation.date,
                 end = validation.date,
                 origin = validation.station ?: "Validation Navigo",
