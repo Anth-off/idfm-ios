@@ -55,6 +55,7 @@ import com.anthoff.ligne.guidance.GuidanceScreen
 import com.anthoff.ligne.history.HistoryScreen
 import com.anthoff.ligne.home.HomeScreen
 import com.anthoff.ligne.home.PlaceSearchScreen
+import com.anthoff.ligne.settings.Usage
 import com.anthoff.ligne.journeys.JourneyDetailScreen
 import com.anthoff.ligne.journeys.JourneyListScreen
 import com.anthoff.ligne.map.MapScreen
@@ -171,6 +172,19 @@ fun LigneApp(model: AppModel) {
             model.showMap = false
         }
     }
+    com.anthoff.ligne.settings.ObserveUsage(model.usage, when {
+        model.showProfile -> Usage.Screen.account
+        model.showPass -> Usage.Screen.pass
+        model.guidance != null && model.isGuidanceExpanded -> Usage.Screen.guidance
+        picking != null -> Usage.Screen.search
+        tab == Tab.carte -> Usage.Screen.map
+        tab == Tab.reglages -> Usage.Screen.settings
+        tab == Tab.trafic -> Usage.Screen.traffic
+        tab == Tab.trajets -> Usage.Screen.history
+        screen is Screen.Detail -> Usage.Screen.route
+        screen == Screen.Results -> Usage.Screen.results
+        else -> Usage.Screen.home
+    })
     MonitorConnectivity(model, tab == Tab.trajet && screen == Screen.Results)
     val session = model.guidance
     Box(Modifier.fillMaxSize().background(Palette.background)) {
@@ -181,7 +195,8 @@ fun LigneApp(model: AppModel) {
                         screen,
                         transitionSpec = {
                             val forward = targetState !is Screen.Home && (initialState is Screen.Home || targetState is Screen.Detail)
-                            if (forward) slideInHorizontally { it / 3 } + fadeIn() togetherWith slideOutHorizontally { -it / 3 } + fadeOut()
+                            if (model.reducedEffects) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                            else if (forward) slideInHorizontally { it / 3 } + fadeIn() togetherWith slideOutHorizontally { -it / 3 } + fadeOut()
                             else slideInHorizontally { -it / 3 } + fadeIn() togetherWith slideOutHorizontally { it / 3 } + fadeOut()
                         },
                         label = "trajet",
@@ -224,8 +239,8 @@ fun LigneApp(model: AppModel) {
 
         AnimatedVisibility(
             visible = session != null && model.isGuidanceExpanded,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
+            enter = if (model.reducedEffects) androidx.compose.animation.EnterTransition.None else slideInVertically { it } + fadeIn(),
+            exit = if (model.reducedEffects) androidx.compose.animation.ExitTransition.None else slideOutVertically { it } + fadeOut(),
         ) {
             model.guidance?.let { GuidanceScreen(model, it) }
         }

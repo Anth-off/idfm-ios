@@ -32,7 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun MapOptions(model: AppModel, active: Boolean, change: () -> Unit) {
+internal fun MapOptions(model: AppModel, active: Boolean, camera: LiveMapCamera, change: () -> Unit) {
     val live = model.liveMap
     var menu by remember { mutableStateOf(false) }
     var weather by remember { mutableStateOf<MapWeather?>(null) }
@@ -53,6 +53,10 @@ internal fun MapOptions(model: AppModel, active: Boolean, change: () -> Unit) {
             Text(t(kind) + (current.temperature?.let { " · ${kotlin.math.round(it).toInt()} °C" } ?: ""),
                 fontSize = 12.sp, color = Palette.text,
                 modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Palette.surface).padding(10.dp, 6.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CircleButton(Icons.Rounded.Remove, t("Dézoomer"), size = 44.dp) { camera.zoom(-1.25, live.relief) }
+            CircleButton(Icons.Rounded.Add, t("Zoomer"), size = 44.dp) { camera.zoom(1.25, live.relief) }
         }
         Box {
             CircleButton(Icons.Rounded.Layers, t("Options de la carte"), size = 46.dp) { menu = true }

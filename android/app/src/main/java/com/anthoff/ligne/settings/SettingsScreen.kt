@@ -63,8 +63,8 @@ fun SettingsScreen(model: AppModel) {
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(top = 12.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),

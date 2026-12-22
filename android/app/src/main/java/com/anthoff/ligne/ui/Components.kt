@@ -108,7 +108,8 @@ fun Card(
 fun Modifier.pressable(scale: Float = 0.96f, enabled: Boolean = true, haptic: Boolean = false, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val factor by animateFloatAsState(if (pressed) scale else 1f, spring(dampingRatio = 0.7f, stiffness = 600f), label = "press")
+    val reduced = com.anthoff.ligne.LigneApplication.model.reducedEffects
+    val factor by animateFloatAsState(if (pressed && !reduced) scale else 1f, spring(dampingRatio = 0.7f, stiffness = 600f), label = "press")
     val feedback = LocalHapticFeedback.current
     return this
         .graphicsLayer { scaleX = factor; scaleY = factor }
@@ -249,6 +250,10 @@ fun LineBadge(line: LineInfo, size: Dp = 24.dp, modifier: Modifier = Modifier) {
 /** Point vert qui pulse : la donnée est en temps réel. */
 @Composable
 fun LiveDot(color: Color = Palette.live, size: Dp = 8.dp) {
+    if (com.anthoff.ligne.LigneApplication.model.reducedEffects) {
+        Canvas(Modifier.size(size)) { drawCircle(color) }
+        return
+    }
     val transition = rememberInfiniteTransition(label = "live")
     val progress by transition.animateFloat(
         0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "pulse",
@@ -425,8 +430,10 @@ fun EmptyState(
 /** Carte grise animée pendant le chargement. */
 @Composable
 fun SkeletonCard() {
-    val transition = rememberInfiniteTransition(label = "skeleton")
-    val alpha by transition.animateFloat(1f, 0.5f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dim")
+    val alpha = if (com.anthoff.ligne.LigneApplication.model.reducedEffects) 0.8f else {
+        val transition = rememberInfiniteTransition(label = "skeleton")
+        transition.animateFloat(1f, 0.5f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dim").value
+    }
     Card(Modifier.fillMaxWidth().graphicsLayer { this.alpha = alpha }, padding = 18.dp, radius = 24.dp) {
         Box(Modifier.width(110.dp).height(30.dp).clip(RoundedCornerShape(6.dp)).background(Palette.track))
         Spacer(Modifier.height(14.dp))

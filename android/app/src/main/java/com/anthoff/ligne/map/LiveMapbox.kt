@@ -76,8 +76,20 @@ class LiveMapCamera {
     }
 
     /** Le véhicule, là où la carte le montre maintenant. */
-    fun centerOnVehicle(id: String) {
-        shown(id)?.let { center(it, zoom = 14.0) }
+    fun centerOnVehicle(id: String, relief: Boolean) {
+        val map = map ?: return
+        val point = shown(id) ?: return
+        val camera = CameraOptions.Builder().center(Point.fromLngLat(point.longitude, point.latitude))
+            .zoom(max(if (relief) 16.8 else 14.5, map.cameraState.zoom))
+            .pitch(if (relief) 48.0 else 0.0).build()
+        map.easeTo(camera, MapAnimationOptions.mapAnimationOptions { duration(600) })
+    }
+
+    fun zoom(delta: Double, relief: Boolean) {
+        val map = map ?: return
+        val zoom = (map.cameraState.zoom + delta).coerceIn(8.0, 19.0)
+        map.easeTo(CameraOptions.Builder().zoom(zoom).pitch(if (relief && zoom >= 15) 48.0 else 0.0).build(),
+            MapAnimationOptions.mapAnimationOptions { duration(360) })
     }
 }
 
@@ -219,6 +231,7 @@ fun LiveMapbox(
         }
     }
 
+    val reduced by rememberUpdatedState(com.anthoff.ligne.LigneApplication.model.reducedEffects)
     val selected by rememberUpdatedState(selectedID)
     val following by rememberUpdatedState(follow)
     // Les véhicules avancent : toutes les secondes de près (numéros visibles), toutes les 3 s de loin.
@@ -233,7 +246,7 @@ fun LiveMapbox(
         val alive = response.vehicles.mapTo(HashSet()) { it.id }
         shown.keys.retainAll(alive)
         val dark = ambiance(live).isDark
-        var lastCamera = Date.distantPast
+        var lastCamera = Date.now()
         var lastModelMode: Boolean? = null
         while (loaded.isValid()) {
             val now = Date.now()
@@ -242,7 +255,7 @@ fun LiveMapbox(
             if (lastModelMode != models) {
                 lastModelMode = models
                 for (prop in listOf("circle-opacity", "circle-stroke-opacity"))
-                    loaded.setStyleLayerProperty(DOTS, prop, Value.valueOf(if (models) 0.06 else 1.0))
+                    loaded.setStyleLayerProperty(DOTS, prop, Value.valueOf(if (models) 0.30 else 1.0))
                 loaded.setStyleLayerProperty(LABELS, "visibility", Value.valueOf(if (models) "none" else "visible"))
             }
             val features = ArrayList<Feature>(tracks.size)
@@ -278,6 +291,7 @@ fun LiveMapbox(
             loaded.getSourceAs<GeoJsonSource>(SOURCE)?.featureCollection(FeatureCollection.fromFeatures(features))
             val span = live.region?.scaleSpan ?: 1.0
             delay(when {
+                reduced -> if (models) 600L else 1800L
                 models && tracks.size <= 120 -> 85L
                 models -> 250L
                 span <= LiveMapPolicy.badgeMaxSpan -> 600L

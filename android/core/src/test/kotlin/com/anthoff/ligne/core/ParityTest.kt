@@ -15,6 +15,31 @@ class ParityTest {
     private fun record(at: Date) = TripRecord(at.instant.toString(), at, at + 600, "Marché", "Jardin",
         listOf(line), TripRecord.Source.guidance)
 
+    @Test fun tunnelSavingsStopBeforeAlightingAndOnSignalRecovery() {
+        val power = TunnelPower()
+        fun test(t: Int, left: Int = 3, gps: Boolean = false) =
+            power.update(now + t, true, TransitMode.metro, null, left, gps)
+        assertFalse(test(0))
+        assertFalse(test(89))
+        assertTrue(test(90))
+        assertTrue(test(209))
+        assertFalse(test(210))
+        assertTrue(test(230))
+        assertFalse(test(231, left = 1))
+        assertFalse(test(232))
+        assertTrue(test(322))
+        assertFalse(test(323, gps = true))
+        assertFalse(test(324))
+    }
+
+    @Test fun noGpsSavingsOnTheStreetOrDuringTransfer() {
+        val power = TunnelPower()
+        for (elapsed in 0..250) {
+            assertFalse(power.update(now + elapsed, true, TransitMode.bus, null, 4, false))
+            assertFalse(power.update(now + elapsed, false, TransitMode.metro, null, 4, false))
+        }
+    }
+
     @Test fun activeRideRoundTrip() {
         val state = ActiveRide(route, route.arrival, setOf("leg"), now, listOf(leg))
         val data = Http.json.encodeToString(ActiveRide.serializer(), state)

@@ -92,9 +92,9 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
         Modifier
             .fillMaxSize()
             .background(Palette.background)
-            .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),

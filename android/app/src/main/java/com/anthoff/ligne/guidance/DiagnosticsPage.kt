@@ -47,6 +47,7 @@ internal fun DiagnosticsPage(model: AppModel, session: GuidanceSession, close: (
                 TrainMotionPhase.stopped -> "Immobilité détectée"
                 else -> "Mouvement indéterminé"
             }))
+            if (session.gpsSaving) SmallText(t("Tunnel · GPS en veille intermittente"))
             if (session.isConfirmed) SmallText(t("Montée confirmée"))
             session.progress.nextStop?.let { SmallText(t("Prochain arrêt") + " · " + it.name) }
         }

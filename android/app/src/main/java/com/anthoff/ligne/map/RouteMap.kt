@@ -80,7 +80,8 @@ private fun RouteCanvas(journey: Journey, progress: TripProgress?, expanded: Boo
             val center = Point.fromLngLat((left + right) / 2, (north + south) / 2)
             val extent = max(right - left, (north - south) * 2.8).coerceAtLeast(0.001)
             val start = CameraOptions.Builder().center(progress?.position?.point() ?: center)
-                .zoom(if (progress == null) log2(168.0 / extent).coerceIn(6.0, 16.0) else 15.0).build()
+                .zoom(if (progress == null) log2(168.0 / extent).coerceIn(6.0, 16.0) else if (expanded) 16.8 else 15.0)
+                .pitch(if (relief) 52.0 else 0.0).build()
             MapView(context, MapInitOptions(context, cameraOptions = start, styleUri = null))
         }
         var style by remember { mutableStateOf<Style?>(null) }
@@ -111,12 +112,18 @@ private fun RouteCanvas(journey: Journey, progress: TripProgress?, expanded: Boo
                     }
                     addTrainModels(loaded, "position")
                     loaded.addLayer(circleLayer("cible", "position") {
-                        circleColor("#367BFF"); circleRadius(8.0); circleStrokeColor("#FFFFFF"); circleStrokeWidth(3.0)
+                        circleColor("#367BFF"); circleRadius(if (expanded) 5.0 else 8.0)
+                        circleStrokeColor("#FFFFFF"); circleStrokeWidth(if (expanded) 1.5 else 3.0)
                     })
                 }
                 style = loaded
             }
             onDispose { disposed = true; map.onDestroy() }
+        }
+        fun zoom(delta: Double) {
+            val value = (map.mapboxMap.cameraState.zoom + delta).coerceIn(6.0, 19.0)
+            map.mapboxMap.easeTo(CameraOptions.Builder().zoom(value).build(),
+                MapAnimationOptions.mapAnimationOptions { duration(320) })
         }
         LaunchedEffect(style, relief) {
             if (style != null) map.mapboxMap.easeTo(CameraOptions.Builder()
@@ -142,7 +149,7 @@ private fun RouteCanvas(journey: Journey, progress: TripProgress?, expanded: Boo
             }
             loaded.getSourceAs<GeoJsonSource>("position")?.feature(feature)
             if (follow) {
-                val camera = CameraOptions.Builder().center(point)
+                val camera = CameraOptions.Builder().center(point).pitch(if (relief) 52.0 else 0.0)
                 if (riding && relief && bearing != null) camera.bearing(bearing)
                 if (!relief) camera.bearing(0.0)
                 map.mapboxMap.easeTo(camera.build(), MapAnimationOptions.mapAnimationOptions { duration(850) })
@@ -154,6 +161,8 @@ private fun RouteCanvas(journey: Journey, progress: TripProgress?, expanded: Boo
                 CircleButton(if (expanded) Icons.Rounded.Close else Icons.Rounded.Fullscreen,
                     t(if (expanded) "Fermer" else "Agrandir la carte"), size = 40.dp, onClick = toggle)
                 if (expanded) {
+                    CircleButton(Icons.Rounded.Add, t("Zoomer")) { zoom(1.0) }
+                    CircleButton(Icons.Rounded.Remove, t("Dézoomer")) { zoom(-1.0) }
                     CircleButton(Icons.Rounded.ViewInAr, t("Relief"), tint = if (relief) Palette.live else Palette.text) { relief = !relief }
                     if (progress != null) CircleButton(Icons.Rounded.MyLocation, t("Suivre le trajet"),
                         tint = if (follow) Palette.live else Palette.text) { follow = !follow }

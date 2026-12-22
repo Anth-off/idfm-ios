@@ -154,6 +154,16 @@ class VoiceGuide(context: Context) : TextToSpeech.OnInitListener {
      * Dit une phrase. `interrupt` : coupe l'annonce en cours (consigne urgente). Une phrase en plusieurs variantes
      * (français fun, séparées par « ‖ ») : l'une d'elles, au hasard.
      */
+    fun prepare(route: com.anthoff.ligne.core.Journey) {
+        val voice = networkVoice ?: return
+        if (!isEnabled) return
+        val phrases = route.transitLegs.flatMap { leg ->
+            listOfNotNull(com.anthoff.ligne.core.VoiceScript.trainArriving(leg),
+                leg.alightingStop?.let { com.anthoff.ligne.core.VoiceScript.nextIsAlighting(it) })
+        }
+        online.prepare(phrases.map { L10n.spokenVariant(com.anthoff.ligne.core.VoiceScript.spoken(it)) }, voice)
+    }
+
     fun say(text: String, interrupt: Boolean = false, force: Boolean = false) {
         if ((!isEnabled && !force) || text.isEmpty() || isOnCall || (!isReady && networkVoice == null)) return
         val now = Date.now()
@@ -187,7 +197,7 @@ class VoiceGuide(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun stop() {
-        online.stop()
+        online.reset()
         runCatching { tts.stop() }
         finished()
     }

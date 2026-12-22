@@ -62,6 +62,9 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
     internal val diagnostics = RideDiagnostics(model.archive)
     private val sensors = RideSensors(context, diagnostics)
     private val guard = BoardingGuard()
+    private val tunnel = com.anthoff.ligne.core.TunnelPower()
+    var gpsSaving by mutableStateOf(false)
+        private set
     private val dock = DockHold()
     var stopState by mutableStateOf<StopState>(StopState.Moving)
         private set
@@ -161,6 +164,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         val time = Date.now()
         say(VoiceScript.start(journey, time), force = true)
         GuidanceService.start(context)
+        if (!isDemo) model.voice.prepare(journey)
         if (!isDemo && !needsSensors) {
             TripAlerts.leaveNow(journey)?.let { alarm ->
                 if (alarm.date > time && Reminders.canNotify(context)) Reminders.schedule(context, alarm.copy(id = "guidage.depart"))
@@ -271,6 +275,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         alternatives.reset()
         journey = best
         sharing.check(rerouted = true)
+        if (!isDemo) model.voice.prepare(best)
         sensors.reset()
         guard.reset()
         dock.reset()
@@ -390,6 +395,14 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         progress = p
         sharing.check()
         saveActive()
+        if (runningSensors && !hasArrived && model.location.isAuthorized) {
+            val saving = tunnel.update(time, p.phase == Phase.riding, p.leg?.line?.mode, p.position,
+                p.stopsRemaining, fix != null && fix.accuracy <= 150 && fix.at >= time - 5)
+            if (saving != gpsSaving) {
+                gpsSaving = saving
+                model.location.start(precise = !saving, saving = saving)
+            }
+        }
         stopState = currentStop(p, time, fix)
         diagnostics.sample(p, fix, motion, stopState)
         texts = TripTexts.make(p, journey, time)
@@ -498,13 +511,34 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         }
         if (p.phase == Phase.riding) {
             val leg = p.leg ?: return
-            val next = p.nextStop ?: return
-            if (p.stopsRemaining == 1 && said.add("descente-${leg.id}")) say(VoiceScript.nextIsAlighting(next))
+            val arrival = leg.alightingStop ?: return
+            val state = stopState
+            val stop = state.stop
+            val index = if (stop == null) -1 else leg.stops.indexOfFirst { it.id == stop.id }
+            val left = leg.stops.lastIndex - index
+            if (state is StopState.Docked && stop != null && index >= 0 && said.add("quai-${leg.id}-$index")) {
+                VoiceScript.docked(stop, left, stop.id == arrival.id)?.let {
+                    model.voice.say(VoiceScript.spoken(it), interrupt = left == 0)
+                }
+            }
+            val departed = state is StopState.Departing && left == 1
+            val moving = state == StopState.Moving && p.stopsRemaining == 1 &&
+                (isDemo || motion == TrainMotionPhase.moving || (freshFix?.speed ?: 0.0) > 3.0)
+            if ((departed || moving) && said.add("descente-${leg.id}")) say(VoiceScript.nextIsAlighting(arrival))
         }
-        if ((p.phase == Phase.waiting || p.phase == Phase.transfer) && p.nextTransitLeg != null) {
-            val leg = p.nextTransitLeg ?: return
+        upcomingTransit?.let { leg ->
+            val quay = leg.boardingStop?.coordinate
+            val here = freshFix?.takeIf { !isDemo && it.accuracy <= 80 }?.coordinate
             val wait = leg.departure.timeIntervalSince(time)
-            if (wait in 0.0..60.0 && said.add("arrive-${leg.id}")) VoiceScript.trainArriving(leg)?.let { say(it) }
+            if (wait in 0.0..40.0 && said.add("arrive-${leg.id}")) {
+                VoiceScript.trainArriving(leg)?.let { model.voice.say(VoiceScript.spoken(it), interrupt = true) }
+            } else if (wait > 40 && here != null && quay != null &&
+                here.distance(quay) <= (leg.line?.mode?.atStopTolerance ?: 60.0) && said.add("attente-${leg.id}")) {
+                VoiceScript.onPlatform(leg, boarding, time)?.let { say(it) }
+            }
+        }
+        alternatives.proposal?.let { option ->
+            if (said.add("alternative-" + option.reason)) say(option.reason + ". " + t("Un nouvel itinéraire vous est proposé."))
         }
     }
 

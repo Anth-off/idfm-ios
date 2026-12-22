@@ -32,8 +32,21 @@ internal fun MonitorConnectivity(model: AppModel, results: Boolean) {
             override fun onLost(network: Network) = check()
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = check()
         }
+        val power = model.app.getSystemService(android.os.PowerManager::class.java)
+        val saver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+                model.batterySaver = power.isPowerSaveMode
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(model.app, saver,
+            android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        model.batterySaver = power.isPowerSaveMode
         manager.registerDefaultNetworkCallback(events)
         check()
-        onDispose { manager.unregisterNetworkCallback(events) }
+        onDispose {
+            model.app.unregisterReceiver(saver)
+            manager.unregisterNetworkCallback(events)
+        }
     }
 }

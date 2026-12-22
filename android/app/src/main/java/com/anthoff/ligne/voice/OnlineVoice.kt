@@ -18,6 +18,11 @@ import java.util.concurrent.TimeUnit
 internal class OnlineVoice {
     private val config = AppConfig.load()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Cache limité à ce guidage. Aucun enregistrement vocal n'est écrit sur disque.
+    private val cache = object : android.util.LruCache<String, ByteArray>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray) = value.size
+    }
+    private var preparing: Job? = null
     private var playback: Job? = null
     private var player: MediaPlayer? = null
 
@@ -27,6 +32,25 @@ internal class OnlineVoice {
             val (code, response) = Net.send(url, token = config.proxyToken, timeoutSeconds = 4)
             code == 200 && Http.json.parseToJsonElement(response).jsonObject["enabled"]?.jsonPrimitive?.boolean == true
         }.getOrDefault(false)
+    }
+
+    fun prepare(phrases: List<String>, voice: String) {
+        preparing?.cancel()
+        preparing = scope.launch {
+            for (phrase in phrases.distinct().take(12)) {
+                ensureActive()
+                if (runCatching { audio(phrase, voice) }.isFailure) break
+            }
+        }
+    }
+
+    private suspend fun audio(text: String, voice: String): ByteArray {
+        val key = listOf(voice, L10n.language, L10n.isFun.toString(), text).joinToString("|")
+        cache.get(key)?.let { return it }
+        val value = download(text, voice)
+        currentCoroutineContext().ensureActive()
+        cache.put(key, value)
+        return value
     }
 
     private suspend fun download(text: String, voice: String): ByteArray = withContext(Dispatchers.IO) {
@@ -53,7 +77,7 @@ internal class OnlineVoice {
         stop()
         playback = scope.launch {
             try {
-                val data = download(text, voice)
+                val data = audio(text, voice)
                 ensureActive()
                 val output = MediaPlayer()
                 player = output
@@ -88,6 +112,13 @@ internal class OnlineVoice {
                 local()
             }
         }
+    }
+
+    fun reset() {
+        preparing?.cancel()
+        preparing = null
+        stop()
+        cache.evictAll()
     }
 
     fun stop() {

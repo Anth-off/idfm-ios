@@ -163,7 +163,7 @@ fun MapScreen(model: AppModel) {
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (hasMap && selection == null) MapOptions(model, active) { showsInfo = false }
+            if (hasMap && selection == null) MapOptions(model, active, camera) { showsInfo = false }
             if (showsUser && hasMap) {
                 val following = follow == LiveMapFollow.User
                 CircleButton(
@@ -173,7 +173,7 @@ fun MapScreen(model: AppModel) {
                     tint = if (following) Palette.position else Palette.text, border = true,
                 ) {
                     follow = LiveMapFollow.User
-                    model.location.coordinate?.let { camera.center(it, zoom = 14.5) }
+                    model.location.coordinate?.let { camera.center(it, zoom = if (live.relief) 16.3 else 14.5) }
                 }
             }
             AnimatedVisibility(
@@ -188,7 +188,7 @@ fun MapScreen(model: AppModel) {
                         following = follow == LiveMapFollow.Vehicle(selected.id),
                         onCenter = {
                             follow = LiveMapFollow.Vehicle(selected.id)
-                            camera.centerOnVehicle(selected.id)
+                            camera.centerOnVehicle(selected.id, live.relief)
                         },
                         onStops = { stopsOf = selected },
                         onClose = { select(null) },
@@ -201,7 +201,7 @@ fun MapScreen(model: AppModel) {
     stopsOf?.let { selected ->
         VehicleStopsSheet(selected, live.client) {
             stopsOf = null
-            camera.centerOnVehicle(selected.id)
+            camera.centerOnVehicle(selected.id, live.relief)
         }
     }
 }

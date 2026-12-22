@@ -61,6 +61,7 @@ class LocationService(private val context: Context) {
     private var native: LocationListener? = null
     private var newest = -1L
     private var precise = false
+    private var saving = false
     private val listeners = mutableListOf<(Fix) -> Unit>()
 
     fun refreshPermission() {
@@ -75,12 +76,13 @@ class LocationService(private val context: Context) {
 
     /** Écouter la position : `precise` pendant un trajet (chaque seconde, GPS), sinon toutes les quelques secondes. */
     @SuppressLint("MissingPermission")
-    fun start(precise: Boolean) {
+    fun start(precise: Boolean, saving: Boolean = false) {
         refreshPermission()
         if (!isAuthorized) return stopUpdates()
-        if ((callback != null || native != null) && this.precise == precise) return
+        if ((callback != null || native != null) && this.precise == precise && this.saving == saving) return
         stopUpdates()
         this.precise = precise
+        this.saving = saving
         if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) {
             return startNative()
         }
@@ -115,7 +117,8 @@ class LocationService(private val context: Context) {
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
         }
         native = listener
-        val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+        val providers = if (!saving) listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+            else listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
         var active = false
         for (provider in providers) {
             if (provider == LocationManager.GPS_PROVIDER && !isPrecise) continue

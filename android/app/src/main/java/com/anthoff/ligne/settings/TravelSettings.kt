@@ -60,6 +60,7 @@ fun TravelSettings(model: AppModel) {
             }
         } else SettingRow(t("Alertes de mes lignes"), t("Jumeler avec un iPhone"), onClick = { model.showProfile = true })
     }
+    UsageSettings(model)
     SettingsGroup(t("Sécurité et partage"),
         footer = t("Le partage de la rame envoie des points GPS de la section confirmée au serveur, avec un identifiant aléatoire renouvelé à chaque montée. Il est désactivé par défaut.")) {
         SettingRow(t("Alerte 3117 et SMS au 31177"), onClick = { safety = true })

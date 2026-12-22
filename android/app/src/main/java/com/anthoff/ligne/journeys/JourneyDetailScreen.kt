@@ -91,8 +91,8 @@ fun JourneyDetailScreen(model: AppModel, journey: Journey, onBack: () -> Unit, o
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(top = 8.dp, bottom = 130.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),

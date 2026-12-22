@@ -81,6 +81,11 @@ class AppModel(val app: Application) {
         private set
     var introduction by mutableStateOf(!store.bool("accueil.vu") && session == null && store.prefs.all.isEmpty())
     var news by mutableStateOf(false)
+    val usage = com.anthoff.ligne.settings.Usage(store)
+    var effects by mutableStateOf(store.string("effets") ?: "auto")
+    var batterySaver by mutableStateOf(app.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode)
+    val reducedEffects get() = effects == "light" || (effects == "auto" && batterySaver) ||
+        !android.animation.ValueAnimator.areAnimatorsEnabled()
     var haptics by mutableStateOf(store.bool("vibrations", true))
     var shareRide by mutableStateOf(store.bool("partage.rame"))
     fun toggleDemo(demo: Boolean) {
