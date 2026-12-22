@@ -74,7 +74,7 @@ fun ProfileScreen(model: AppModel) {
                     color = Palette.muted)
             } else {
                 Text(account.name ?: t("Mon compte"), color = Palette.text, fontWeight = FontWeight.Bold, fontSize = 24.sp)
-                Text(t("Vos lieux, favoris et trajets sont synchronisés avec l’iPhone. Les validations Navigo proviennent de l’iPhone."),
+                Text(t("Vos lieux, favoris, trajets et validations Navigo sont synchronisés avec l’iPhone."),
                     color = Palette.textSecondary)
                 PrimaryButton(t("Synchroniser maintenant"), icon = Icons.Rounded.Sync, enabled = !account.busy) { account.refresh() }
             }

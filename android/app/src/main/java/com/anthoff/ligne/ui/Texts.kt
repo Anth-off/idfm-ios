@@ -71,9 +71,13 @@ object Texts {
         return "fr"
     }
 
-    private fun load(context: Context, code: String): Map<String, String>? = runCatching {
-        context.assets.open("lproj/$code/Localizable.strings").bufferedReader(Charsets.UTF_8).use { L10n.parseStrings(it.readText()) }
-    }.getOrNull()
+    private fun load(context: Context, code: String): Map<String, String> {
+        fun read(file: String) = runCatching {
+            context.assets.open("lproj/$code/$file.strings").bufferedReader(Charsets.UTF_8).use { L10n.parseStrings(it.readText()) }
+        }.getOrDefault(emptyMap())
+        // Les traductions partagées sont prioritaires dès qu’elles existent dans l’app iPhone.
+        return if (code == L10n.funIdentifier) read("Localizable") else read("Android") + read("Localizable")
+    }
 
     /** Pour les dates : les noms des jours et des mois dans la langue de l'app. */
     val locale: Locale get() = L10n.locale
