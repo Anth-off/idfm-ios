@@ -2,31 +2,23 @@ package com.anthoff.ligne.traffic
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.anthoff.ligne.AppModel
 import com.anthoff.ligne.core.*
 import com.anthoff.ligne.ui.*
-import kotlinx.coroutines.launch
-
-import kotlinx.serialization.json.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.*
 
 class Community(private val model: AppModel) {
     var reports by mutableStateOf<List<CommunityReport>>(emptyList())
@@ -114,7 +106,11 @@ fun LineDetails(model: AppModel, line: LineInfo, stop: String = "", close: () ->
         Card(Modifier.fillMaxWidth()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 LineBadge(line, 32.dp)
-                Text(row.headline, color = Palette.text, fontWeight = FontWeight.Bold)
+                Text(row.headline, color = when (row.tone) {
+                    TrafficRow.Tone.normal -> Palette.live
+                    TrafficRow.Tone.blocked -> Palette.blocked
+                    TrafficRow.Tone.warning -> Palette.warning
+                }, fontWeight = FontWeight.Bold)
             }
             row.details.forEach { SmallText(it) }
             detail?.updatedAt?.let { SmallText(t("Mis à jour %@", LigneFormat.time(it))) }
@@ -133,11 +129,11 @@ fun LineDetails(model: AppModel, line: LineInfo, stop: String = "", close: () ->
         }
         Reports(model, line)
         val info = detail
-        if (info == null && !failed) Spinner()
+        if (info == null && !failed && !model.isDemo && (line.id != null || model.trafficFeed?.line(line) != null)) Spinner()
         if (info != null) {
             val groups = listOf("En cours" to info.current, "À venir" to info.upcoming, "Informations" to info.information)
             for ((title, items) in groups) {
-                if (items.isNotEmpty()) Eyebrow(t(title))
+                if (items.isNotEmpty()) GroupTitle(t(title))
                 for (event in items) Card(Modifier.fillMaxWidth()) {
                     Text(event.title, color = if (event.isActive) Palette.warningTitle else Palette.text, fontWeight = FontWeight.Bold)
                     if (event.message.isNotBlank()) SmallText(event.message)

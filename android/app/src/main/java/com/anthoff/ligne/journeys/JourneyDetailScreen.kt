@@ -15,14 +15,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -46,7 +44,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anthoff.ligne.AppModel
@@ -99,7 +99,8 @@ fun JourneyDetailScreen(model: AppModel, journey: Journey, onBack: () -> Unit, o
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircleButton(Icons.AutoMirrored.Rounded.ArrowBack, t("Retour"), size = 40.dp, onClick = onBack)
-                Text(t("Détail du trajet"), color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(t("Détail du trajet"), color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                 journey.destination?.takeIf { place -> model.favorites.none { it.place.id == place.id } }?.let { place ->
                     CircleButton(Icons.Rounded.StarBorder, t("Ajouter aux favoris"), size = 40.dp) {
                         model.addFavorite(place)
@@ -135,7 +136,6 @@ fun JourneyDetailScreen(model: AppModel, journey: Journey, onBack: () -> Unit, o
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .background(Palette.background.copy(alpha = 0.96f))
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -154,7 +154,13 @@ private fun Summary(journey: Journey) {
     val riding = journey.transitLegs.sumOf { it.duration }
     Card(Modifier.fillMaxWidth(), padding = 18.dp, radius = 24.dp) {
         Text(t("Arrivée prévue à"), color = Palette.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Text(LigneFormat.time(journey.arrival), style = Fonts.display(52.sp), color = Palette.text)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(LigneFormat.time(journey.arrival), style = Fonts.display(44.sp), color = Palette.text)
+            journey.destination?.let { dest ->
+                Text(LigneFormat.shortName(dest.name), fontSize = 17.sp, color = Palette.text, fontWeight = FontWeight.Bold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
         Text(
             t("Départ %@%@", LigneFormat.time(journey.departure), journey.origin?.let { " · " + LigneFormat.shortName(it.name) } ?: ""),
             color = Palette.textSecondary, fontSize = 14.sp,

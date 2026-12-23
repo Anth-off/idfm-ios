@@ -2,17 +2,13 @@
 
 package com.anthoff.ligne.map
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.anthoff.ligne.core.LiveVehicleModel
-import com.anthoff.ligne.core.LiveMap3D
-import com.google.gson.JsonArray
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,10 +18,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.anthoff.ligne.core.Coordinate
 import com.anthoff.ligne.core.Journey
+import com.anthoff.ligne.core.LiveMap3D
+import com.anthoff.ligne.core.LiveVehicleModel
 import com.anthoff.ligne.core.TripProgress
 import com.anthoff.ligne.ui.*
+import com.google.gson.JsonArray
+import com.mapbox.bindgen.Value
 import com.mapbox.geojson.*
 import com.mapbox.maps.*
 import com.mapbox.maps.extension.style.layers.addLayer
@@ -37,7 +39,9 @@ import com.mapbox.maps.extension.style.sources.generated.geoJsonSource
 import com.mapbox.maps.extension.style.sources.getSourceAs
 import com.mapbox.maps.plugin.animation.MapAnimationOptions
 import com.mapbox.maps.plugin.animation.easeTo
+import com.mapbox.maps.plugin.attribution.attribution
 import com.mapbox.maps.plugin.compass.compass
+import com.mapbox.maps.plugin.logo.logo
 import com.mapbox.maps.plugin.scalebar.scalebar
 import kotlin.math.*
 
@@ -53,7 +57,10 @@ fun RouteMap(journey: Journey, progress: TripProgress? = null) {
 }
 
 @Composable
-private fun RouteCanvas(journey: Journey, progress: TripProgress?, expanded: Boolean, toggle: () -> Unit) {
+internal fun RouteCanvas(
+    journey: Journey, progress: TripProgress?, expanded: Boolean,
+    topInset: Int = 0, bottomInset: Int = 0, behindPanel: Boolean = false, toggle: () -> Unit,
+) {
     val context = LocalContext.current
     var follow by remember { mutableStateOf(progress != null) }
     var relief by remember { mutableStateOf(expanded && progress != null) }
@@ -85,12 +92,24 @@ private fun RouteCanvas(journey: Journey, progress: TripProgress?, expanded: Boo
             MapView(context, MapInitOptions(context, cameraOptions = start, styleUri = null))
         }
         var style by remember { mutableStateOf<Style?>(null) }
+        val spacing = with(LocalDensity.current) { 4.dp.toPx() }
+        LaunchedEffect(map, bottomInset, spacing) {
+            if (behindPanel) {
+                val margin = bottomInset + spacing
+                map.logo.marginBottom = margin
+                map.attribution.marginBottom = margin
+            }
+        }
         DisposableEffect(map) {
             var disposed = false
             map.scalebar.enabled = false
             map.compass.enabled = false
-            map.mapboxMap.loadStyle(Style.DARK) { loaded ->
+            map.mapboxMap.loadStyle(if (behindPanel) Style.STANDARD else Style.DARK) { loaded ->
                 if (disposed) return@loadStyle
+                if (behindPanel) {
+                    loaded.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf("night"))
+                    loaded.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(false))
+                }
                 paths.forEachIndexed { index, (line, color) ->
                     if (line.size < 2) return@forEachIndexed
                     val name = "trajet-$index"
@@ -129,7 +148,7 @@ private fun RouteCanvas(journey: Journey, progress: TripProgress?, expanded: Boo
             if (style != null) map.mapboxMap.easeTo(CameraOptions.Builder()
                 .pitch(if (relief) 52.0 else 0.0).build(), MapAnimationOptions.mapAnimationOptions { duration(350) })
         }
-        LaunchedEffect(style, progress?.position, follow, relief, progress?.leg?.id) {
+        LaunchedEffect(style, progress?.position, follow, relief, progress?.leg?.id, topInset, bottomInset) {
             val point = progress?.position?.point() ?: return@LaunchedEffect
             val loaded = style ?: return@LaunchedEffect
             val pos = progress.position ?: return@LaunchedEffect
@@ -150,6 +169,9 @@ private fun RouteCanvas(journey: Journey, progress: TripProgress?, expanded: Boo
             loaded.getSourceAs<GeoJsonSource>("position")?.feature(feature)
             if (follow) {
                 val camera = CameraOptions.Builder().center(point).pitch(if (relief) 52.0 else 0.0)
+                if (behindPanel && map.height > topInset + bottomInset) {
+                    camera.padding(EdgeInsets(topInset.toDouble(), 0.0, bottomInset.toDouble(), 0.0))
+                }
                 if (riding && relief && bearing != null) camera.bearing(bearing)
                 if (!relief) camera.bearing(0.0)
                 map.mapboxMap.easeTo(camera.build(), MapAnimationOptions.mapAnimationOptions { duration(850) })
@@ -157,7 +179,7 @@ private fun RouteCanvas(journey: Journey, progress: TripProgress?, expanded: Boo
         }
         Box(size.clip(shape).background(Palette.surface)) {
             AndroidView(factory = { map }, modifier = Modifier.matchParentSize())
-            Column(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!behindPanel) Column(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircleButton(if (expanded) Icons.Rounded.Close else Icons.Rounded.Fullscreen,
                     t(if (expanded) "Fermer" else "Agrandir la carte"), size = 40.dp, onClick = toggle)
                 if (expanded) {
@@ -168,7 +190,7 @@ private fun RouteCanvas(journey: Journey, progress: TripProgress?, expanded: Boo
                         tint = if (follow) Palette.live else Palette.text) { follow = !follow }
                 }
             }
-            if (progress?.position != null) Text(t(if (progress.positionIsEstimated) "Position estimée" else "Position GPS"),
+            if (!behindPanel && progress?.position != null) Text(t(if (progress.positionIsEstimated) "Position estimée" else "Position GPS"),
                 fontSize = 12.sp, color = Palette.text, modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                     .background(Palette.background.copy(alpha = 0.88f), RoundedCornerShape(20.dp)).padding(10.dp, 5.dp))
         }

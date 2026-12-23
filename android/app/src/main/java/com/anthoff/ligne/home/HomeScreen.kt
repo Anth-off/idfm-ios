@@ -9,11 +9,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,8 +24,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.rounded.Accessible
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -31,7 +35,6 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,11 +64,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anthoff.ligne.AppModel
 import com.anthoff.ligne.PlaceField
+import com.anthoff.ligne.core.Date
 import com.anthoff.ligne.core.JourneyRequest
 import com.anthoff.ligne.core.LigneFormat
 import com.anthoff.ligne.core.Place
 import com.anthoff.ligne.core.TrafficLevel
-import com.anthoff.ligne.core.TrafficRow
 import com.anthoff.ligne.data.FavoritePlace
 import com.anthoff.ligne.ui.Card
 import com.anthoff.ligne.ui.ChipButton
@@ -72,10 +76,12 @@ import com.anthoff.ligne.ui.DemoBadge
 import com.anthoff.ligne.ui.Eyebrow
 import com.anthoff.ligne.ui.Fonts
 import com.anthoff.ligne.ui.LineBadge
-import com.anthoff.ligne.ui.LiveDot
+import com.anthoff.ligne.ui.LocalBottomBar
 import com.anthoff.ligne.ui.Palette
 import com.anthoff.ligne.ui.PrimaryButton
+import com.anthoff.ligne.ui.SectionTitle
 import com.anthoff.ligne.ui.Texts
+import com.anthoff.ligne.ui.TrafficAlert
 import com.anthoff.ligne.ui.combinedPressable
 import com.anthoff.ligne.ui.pressable
 import com.anthoff.ligne.ui.t
@@ -114,7 +120,7 @@ fun HomeScreen(
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = 12.dp, bottom = 24.dp),
+            .padding(top = 12.dp, bottom = 24.dp + LocalBottomBar.current),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Header(model)
@@ -141,6 +147,7 @@ fun HomeScreen(
             model.search()
         }
         TravelCards(model, model::showRoute)
+        Spacer(Modifier.height(0.dp))
         Favorites(model, onOpen = ::open, onPick = onPick, onRename = { renaming = it })
         if (model.recents.isNotEmpty()) Recents(model) { open(it, PlaceField.destination) }
         TrafficSummary(model, onShowTraffic)
@@ -157,26 +164,25 @@ fun HomeScreen(
 
 @Composable
 private fun Header(model: AppModel) {
-    Row(verticalAlignment = Alignment.Bottom) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Eyebrow(t("Mon Réseau IDF"))
-            Text(t("Où va-t-on ?"), style = Fonts.display(46.sp), color = Palette.text, lineHeight = 46.sp)
+    val initials = model.account.name.orEmpty().split(' ').filter { it.isNotBlank() }.take(2)
+        .joinToString("") { it.take(1) }.uppercase(Texts.locale)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Eyebrow(if (model.isDemo || model.offline) t("Mon Réseau IDF") else t("%@ · Temps réel", "Mon Réseau IDF"))
+            Text(t("Où va-t-on ?"), style = Fonts.display(44.sp), lineHeight = 48.sp)
         }
-        com.anthoff.ligne.ui.CircleButton(Icons.Rounded.AccountCircle, t("Profil"), size = 40.dp) { model.showProfile = true }
-        if (model.isDemo) {
-            DemoBadge()
-        } else if (!model.offline) {
-            Row(
-                Modifier
-                    .clip(CircleShape)
-                    .background(Palette.liveBackground)
-                    .padding(horizontal = 11.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LiveDot()
-                Text(t("En direct"), color = Palette.live, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (initials.isEmpty()) {
+                com.anthoff.ligne.ui.CircleButton(Icons.Outlined.Person, t("Profil"), size = 40.dp,
+                    background = Palette.surfaceRaised, border = true) { model.showProfile = true }
+            } else {
+                Box(Modifier.size(40.dp).clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(Palette.position, Palette.violet)))
+                    .pressable { model.showProfile = true }, contentAlignment = Alignment.Center) {
+                    Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
             }
+            if (model.isDemo) DemoBadge()
         }
     }
 }
@@ -207,10 +213,10 @@ private fun SearchCard(model: AppModel, onPick: (PlaceField) -> Unit) {
             ) { onPick(PlaceField.destination) }
         }
         // Pointillés entre le départ et l'arrivée.
-        Canvas(Modifier.padding(start = 25.dp, top = 40.dp).size(2.dp, 38.dp)) {
+        Canvas(Modifier.align(Alignment.CenterStart).padding(start = 25.dp).size(2.dp, 40.dp)) {
             drawLine(
                 Color(0xFF5A6372), Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), strokeWidth = size.width,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f)),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
             )
         }
         Box(
@@ -253,8 +259,8 @@ private fun Field(label: String, value: String, isOrigin: Boolean, isPlaceholder
         Column(Modifier.weight(1f).padding(end = 50.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Eyebrow(label)
             Text(
-                value, color = if (isPlaceholder) Palette.muted else Palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                value, color = if (isPlaceholder) Palette.muted else Palette.text, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                maxLines = 2, lineHeight = 19.sp, overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -279,10 +285,10 @@ private fun Favorites(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FavoriteTile(t("Maison"), Icons.Rounded.Home, model.home, Modifier.weight(1f),
+            FavoriteTile(t("Maison"), Icons.Outlined.Home, model.home, Modifier.weight(1f),
                 onClick = { onOpen(model.home, PlaceField.home) }, onEdit = { onPick(PlaceField.home) },
                 onClear = { model.clearPlace(PlaceField.home) })
-            FavoriteTile(t("Travail"), Icons.Rounded.Work, model.work, Modifier.weight(1f),
+            FavoriteTile(t("Travail"), Icons.Outlined.WorkOutline, model.work, Modifier.weight(1f),
                 onClick = { onOpen(model.work, PlaceField.work) }, onEdit = { onPick(PlaceField.work) },
                 onClear = { model.clearPlace(PlaceField.work) })
         }
@@ -318,27 +324,19 @@ private fun FavoriteTile(
 ) {
     var menu by remember { mutableStateOf(false) }
     Box(modifier) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Palette.surface)
-                .combinedPressable(onClick = onClick, onLongClick = { menu = true })
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Palette.surface)
+                .combinedPressable(onClick = onClick, onLongClick = { menu = true }).padding(14.dp),
         ) {
-            Box(
-                Modifier.size(36.dp).clip(CircleShape).background(Palette.surfaceRaised),
-                contentAlignment = Alignment.Center,
-            ) { Icon(icon, null, tint = Palette.text, modifier = Modifier.size(18.dp)) }
-            Column(Modifier.weight(1f)) {
-                Text(title, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text(
-                    place?.let { LigneFormat.shortName(it.name) } ?: t("Définir"),
-                    color = Palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+            Box(Modifier.size(34.dp).background(Palette.surfaceRaised, RoundedCornerShape(11.dp)),
+                contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Palette.text, modifier = Modifier.size(20.dp))
             }
+            Spacer(Modifier.height(10.dp))
+            Text(title, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(3.dp))
+            Text(place?.let { LigneFormat.shortName(it.label) } ?: t("Ajouter"),
+                color = Palette.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text(t("Modifier")) }, onClick = { menu = false; onEdit() })
@@ -362,34 +360,33 @@ private fun Recents(model: AppModel, onOpen: (Place) -> Unit) {
 /** L'état du trafic sur l'accueil : les lignes perturbées en premier, sinon « Trafic normal ». */
 @Composable
 private fun TrafficSummary(model: AppModel, onShowTraffic: () -> Unit) {
-    val worst = model.worstStatuses.take(3)
-    Card(Modifier.fillMaxWidth().pressable(0.98f, onClick = onShowTraffic)) {
+    val statuses = model.shownStatuses
+    Column(Modifier.fillMaxWidth().pressable(0.99f, onClick = onShowTraffic),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Eyebrow(t("Trafic"), modifier = Modifier.weight(1f))
-            if (model.trafficLoad.isLoading && model.statuses.isEmpty()) {
-                com.anthoff.ligne.ui.Spinner(14.dp, Palette.muted)
+            SectionTitle(t("État du trafic"), Modifier.weight(1f))
+            model.trafficUpdated?.let { updated ->
+                val age = (Date.now().timeIntervalSince(updated) / 60).toInt().coerceAtLeast(0)
+                Text(if (age == 0) t("Maintenant") else t("il y a %lld min", age), color = Palette.muted, fontSize = 12.sp)
             }
         }
-        Spacer(Modifier.height(10.dp))
-        if (worst.isEmpty()) {
-            Text(
-                if (model.statuses.isEmpty() && model.trafficFeed == null) t("Info trafic indisponible pour l'instant.")
-                else t("Trafic normal"),
-                color = Palette.textSecondary, fontSize = 14.sp,
-            )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (status in worst) {
-                    val row = TrafficRow.describe(status.line, status, model.trafficFeed)
-                    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LineBadge(status.line, 26.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                row.headline, color = if (status.level == TrafficLevel.blocked) Palette.blocked else Palette.warningTitle,
-                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            )
+        when {
+            statuses.isEmpty() && model.trafficLoad.isLoading -> com.anthoff.ligne.ui.Spinner(16.dp, Palette.muted)
+            statuses.isEmpty() -> Text(t("Info trafic indisponible pour l'instant."), color = Palette.muted, fontSize = 13.sp)
+            else -> {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    statuses.forEach { status ->
+                        Box {
+                            LineBadge(status.line, 32.dp)
+                            if (status.level != TrafficLevel.normal) Box(
+                                Modifier.align(Alignment.TopEnd).offset(3.dp, (-3).dp).size(13.dp)
+                                    .background(if (status.level == TrafficLevel.blocked) Palette.blocked else Palette.warning, CircleShape)
+                                    .border(2.dp, Palette.background, CircleShape))
                         }
                     }
+                }
+                model.worstStatuses.firstOrNull()?.let { alert ->
+                    alert.messages.firstOrNull()?.let { TrafficAlert(alert.line.displayName, it) }
                 }
             }
         }

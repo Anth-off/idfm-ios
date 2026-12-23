@@ -6,17 +6,15 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -51,23 +49,21 @@ internal fun StationStrip(progress: TripProgress, state: StopState, color: Color
     val stops = progress.upcomingStops
     var expanded by remember(progress.leg?.id) { mutableStateOf(false) }
     val description = if (expanded) t("Masquer les arrêts") else t("Voir les arrêts")
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp))
-        .background(Palette.surfaceRaised)
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)
         .then(if (stops.isNotEmpty()) Modifier.semantics { stateDescription = description }
             .pressable { expanded = !expanded } else Modifier)
-        .padding(12.dp, 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            VehicleAtStop(state, bus, color)
-            Column(Modifier.weight(1f)) {
-                Text(label, color = Palette.textSecondary, fontSize = 12.sp)
-                Text(LigneFormat.shortName(stop.name), color = Palette.text, fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold)
-            }
-            if (stops.isNotEmpty()) Icon(Icons.Rounded.ExpandMore, null,
-                tint = Palette.textSecondary, modifier = Modifier.rotate(if (expanded) 180f else 0f))
+        .padding(vertical = 3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Rounded.KeyboardDoubleArrowRight, null, tint = color, modifier = Modifier.size(19.dp))
+            Text(label, color = Palette.muted, fontSize = 12.sp)
+            Text(LigneFormat.shortName(stop.name), color = Palette.text, fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (stops.isNotEmpty()) Icon(Icons.Rounded.ExpandMore, null, tint = Palette.muted,
+                modifier = Modifier.size(18.dp).rotate(if (expanded) 180f else 0f))
         }
         AnimatedVisibility(expanded) {
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                VehicleAtStop(state, bus, color)
                 for (s in stops) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(LigneFormat.time(s.arrival), color = Palette.textSecondary, fontSize = 13.sp)

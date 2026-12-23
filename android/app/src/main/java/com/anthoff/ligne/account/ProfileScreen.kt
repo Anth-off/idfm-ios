@@ -1,15 +1,18 @@
 package com.anthoff.ligne.account
 
-import androidx.activity.compose.LocalActivity
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -17,6 +20,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,12 +49,24 @@ fun ProfileScreen(model: AppModel) {
     Surface(Modifier.fillMaxSize(), color = Palette.background) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(t("Profil"), style = Fonts.display(40.sp), color = Palette.text, modifier = Modifier.weight(1f))
-                CircleButton(Icons.Rounded.Close, t("Fermer")) { close() }
+            PageTitle(t("Profil"), ::close)
+            Row(Modifier.fillMaxWidth().background(Palette.surface, androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                .padding(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                val initials = account.name.orEmpty().split(' ').filter { it.isNotBlank() }.take(2)
+                    .joinToString("") { it.take(1) }.uppercase(Texts.locale)
+                Box(Modifier.size(60.dp).background(Brush.linearGradient(listOf(Palette.position, Palette.violet)), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    if (initials.isEmpty()) Icon(Icons.Rounded.Person, null, tint = Color.White, modifier = Modifier.size(31.dp))
+                    else Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(account.name ?: t(if (account.connected) "Mon compte" else "Retrouver mon compte"),
+                        color = Palette.text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    Text(t(if (account.connected) "Lieux, favoris, trajets et habitudes sauvegardés" else "Jumeler avec un iPhone"),
+                        fontSize = 13.sp, color = Palette.muted)
+                }
             }
             if (!account.connected) {
-                Eyebrow(t("Retrouver mon compte"))
                 Text(t("Sur l’iPhone connecté, ouvrez Profil puis Jumeler un Android. Saisissez les huit chiffres et comparez les deux écrans."),
                     color = Palette.textSecondary)
                 val pair = account.pairing
@@ -73,7 +90,6 @@ fun ProfileScreen(model: AppModel) {
                 Text(t("Vos favoris et trajets locaux restent dans le profil invité. La connexion ouvre les données de l’iPhone dans un profil séparé."),
                     color = Palette.muted)
             } else {
-                Text(account.name ?: t("Mon compte"), color = Palette.text, fontWeight = FontWeight.Bold, fontSize = 24.sp)
                 Text(t("Vos lieux, favoris, trajets et validations Navigo sont synchronisés avec l’iPhone."),
                     color = Palette.textSecondary)
                 PrimaryButton(t("Synchroniser maintenant"), icon = Icons.Rounded.Sync, enabled = !account.busy) { account.refresh() }

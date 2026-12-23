@@ -18,7 +18,7 @@ class DemoService(
     override suspend fun places(matching: String, near: Coordinate?): List<Place> {
         val needle = matching.folded()
         if (needle.length < 2) return emptyList()
-        return catalog.filter { it.label.folded().contains(needle) }
+        return catalog.filter { it.name.folded().contains(needle) || it.label.folded().contains(needle) }
     }
 
     /** Renvoie toujours les itinéraires enregistrés, décalés pour partir dans 2 minutes. */
@@ -82,6 +82,8 @@ class DemoService(
         val laDefense = Place(
             "2.238400;48.892400", "La Défense · Grande Arche", "14 Place Carpeaux (Puteaux)", Place.Kind.address, Coordinate(48.8924, 2.2384),
         )
+
+        val suggestions: List<Place> get() = catalog.take(3)
 
         internal val catalog: List<Place> = listOf(
             oberkampf,

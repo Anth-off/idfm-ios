@@ -2,14 +2,6 @@
 
 package com.anthoff.ligne.map
 
-import com.anthoff.ligne.core.LiveMap3D
-import com.anthoff.ligne.core.LiveVehicleModel
-import com.anthoff.ligne.core.smoothHeading
-import com.anthoff.ligne.core.smoothPosition
-import com.mapbox.maps.extension.style.layers.generated.modelLayer
-import com.mapbox.maps.extension.style.layers.properties.generated.ModelType
-import com.google.gson.JsonArray
-
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,12 +12,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.anthoff.ligne.core.Coordinate
 import com.anthoff.ligne.core.Date
+import com.anthoff.ligne.core.LiveMap3D
 import com.anthoff.ligne.core.LiveMapPolicy
 import com.anthoff.ligne.core.LiveTrack
+import com.anthoff.ligne.core.LiveVehicleModel
 import com.anthoff.ligne.core.MapAmbiance
+import com.anthoff.ligne.core.smoothHeading
+import com.anthoff.ligne.core.smoothPosition
+import com.google.gson.JsonArray
 import com.mapbox.android.gestures.MoveGestureDetector
 import com.mapbox.bindgen.Value
 import com.mapbox.geojson.Feature
@@ -43,23 +43,27 @@ import com.mapbox.maps.Style
 import com.mapbox.maps.extension.style.expressions.generated.Expression
 import com.mapbox.maps.extension.style.layers.addLayer
 import com.mapbox.maps.extension.style.layers.generated.circleLayer
+import com.mapbox.maps.extension.style.layers.generated.modelLayer
 import com.mapbox.maps.extension.style.layers.generated.symbolLayer
+import com.mapbox.maps.extension.style.layers.properties.generated.ModelType
 import com.mapbox.maps.extension.style.sources.addSource
 import com.mapbox.maps.extension.style.sources.generated.GeoJsonSource
 import com.mapbox.maps.extension.style.sources.generated.geoJsonSource
 import com.mapbox.maps.extension.style.sources.getSourceAs
 import com.mapbox.maps.plugin.animation.MapAnimationOptions
 import com.mapbox.maps.plugin.animation.easeTo
+import com.mapbox.maps.plugin.attribution.attribution
 import com.mapbox.maps.plugin.compass.compass
 import com.mapbox.maps.plugin.gestures.OnMapClickListener
 import com.mapbox.maps.plugin.gestures.OnMoveListener
 import com.mapbox.maps.plugin.gestures.gestures
 import com.mapbox.maps.plugin.locationcomponent.createDefault2DPuck
 import com.mapbox.maps.plugin.locationcomponent.location
+import com.mapbox.maps.plugin.logo.logo
 import com.mapbox.maps.plugin.scalebar.scalebar
 import com.mapbox.maps.toCameraOptions
-import kotlinx.coroutines.delay
 import kotlin.math.max
+import kotlinx.coroutines.delay
 
 /** Ordres donnés à la carte par l'écran (boutons « Suivre ma position », « Centrer sur ce véhicule »). */
 class LiveMapCamera {
@@ -113,6 +117,7 @@ fun LiveMapbox(
     userPosition: Coordinate?,
     initialCenter: Coordinate?,
     camera: LiveMapCamera,
+    bottomInset: Dp,
     onSelect: (String?) -> Unit,
     onUserMoved: () -> Unit,
     modifier: Modifier = Modifier,
@@ -134,6 +139,14 @@ fun LiveMapbox(
             ),
         )
     }
+    // Les mentions de la carte restent lisibles au-dessus des onglets flottants.
+    val margin = with(LocalDensity.current) { (bottomInset + 4.dp).toPx() }
+    val compassMargin = with(LocalDensity.current) { 144.dp.toPx() }
+    LaunchedEffect(mapView, margin, compassMargin) {
+        mapView.compass.marginTop = compassMargin
+        mapView.logo.marginBottom = margin
+        mapView.attribution.marginBottom = margin
+    }
     var style by remember { mutableStateOf<Style?>(null) }
     /** Les positions montrées à l'écran : un véhicule ne recule pas quand une nouvelle réponse arrive. */
     val shown = remember { HashMap<String, Coordinate>() }
@@ -144,7 +157,7 @@ fun LiveMapbox(
         camera.map = map
         camera.shown = { id -> shown[id] }
         mapView.scalebar.enabled = false
-        mapView.compass.enabled = false
+        mapView.compass.enabled = true
         mapView.gestures.rotateEnabled = false
         mapView.gestures.pitchEnabled = false
         map.loadStyle(Style.STANDARD) { loaded ->
@@ -323,7 +336,7 @@ private fun region(map: MapboxMap): LiveMapRegion {
     )
 }
 
-private fun ambiance(live: LiveMapStore): MapAmbiance {
+internal fun ambiance(live: LiveMapStore): MapAmbiance {
     val center = com.anthoff.ligne.core.PlaceSearch.parisCenter
     return MapAmbiance.entries.firstOrNull { it.name == live.light } ?: MapAmbiance.at(Date.now(), center.latitude, center.longitude)
 }

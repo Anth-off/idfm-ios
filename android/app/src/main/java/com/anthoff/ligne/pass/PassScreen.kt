@@ -15,7 +15,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -23,6 +22,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anthoff.ligne.AppModel
@@ -37,37 +37,32 @@ val AppModel.hasPass: Boolean get() = BuildConfig.PASS_PREVIEW || account.status
 
 @Composable
 fun PassEntry(model: AppModel) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-        .background(Brush.linearGradient(listOf(Color(0xFF184ADC), Color(0xFF17317B))))
-        .clickable { model.showPass = true }.padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Icon(Icons.Rounded.ConfirmationNumber, null, tint = Color.White, modifier = Modifier.size(32.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Pass Réseau", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            Text(t("Bilans, comparaisons et style"), fontSize = 13.sp, color = Color(0xFFCEE0FF))
-        }
-        Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
-    }
+    NavigationRow("Pass Réseau", t(if (model.hasPass) "Mes bilans et mes couleurs" else "Bilans, comparaisons et style"),
+        Icons.Rounded.ConfirmationNumber, passInk, angled = true) { model.showPass = true }
 }
 
 @Composable
 fun PassScreen(model: AppModel) {
     BackHandler { model.showPass = false }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    Surface(Modifier.fillMaxSize(), color = Palette.background) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(18.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Pass Réseau", color = Palette.text, style = Fonts.display(32.sp), modifier = Modifier.weight(1f))
-                CircleButton(Icons.Rounded.Close, t("Fermer")) { model.showPass = false }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Bilan", "Style", "Accès").forEachIndexed { index, text ->
-                    ChipButton(t(text), isOn = tab == index) { tab = index }
-                }
+    val navy = Color(0xFF0B2053)
+    Surface(Modifier.fillMaxSize(), color = navy) {
+        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(navy, Color(0xFF091328), Palette.background)))
+            .safeDrawingPadding()) {
+            Row(Modifier.fillMaxWidth().background(navy).padding(18.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircleButton(Icons.Rounded.Close, t("Fermer"), background = Color.White.copy(alpha = 0.10f)) { model.showPass = false }
+                if (BuildConfig.PASS_PREVIEW) Text(t("Pass de test actif"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    color = Palette.warningText, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
             }
             key(tab) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    PassTicket()
+                    if (model.hasPass) {
+                        val icons = listOf(Icons.Rounded.BarChart, Icons.Rounded.Palette, Icons.Rounded.Person)
+                        SegmentedChoice(listOf("Bilan", "Style", "Accès").mapIndexed { i, label -> i to t(label) }, tab,
+                            icons = icons, highlight = passInk) { tab = it }
+                    }
                     when {
                         !model.hasPass || tab == 2 -> {
                             Card(Modifier.fillMaxWidth(), color = Color(0xFF16388A)) {
@@ -104,45 +99,38 @@ private fun Report(model: AppModel) {
     val report = remember(trips, days) { PassReport.make(trips, Date.now(), days) }
     val current = report.current
     val previous = report.previous
-    val format = DateTimeFormatter.ofPattern("d MMM", Locale.FRANCE)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(7, 30, 90).forEach { n -> ChipButton("$n " + t("jours"), isOn = n == days) { days = n } }
-    }
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(
-        listOf(if (Palette.live == accents.first()) Color(0xFF215DFF) else
-            androidx.compose.ui.graphics.lerp(Palette.live, Color(0xFF071451), 0.47f), Color(0xFF193DB4), Color(0xFF112772))))) {
-        Canvas(Modifier.matchParentSize()) {
-            val y = size.height - 66.dp.toPx()
-            drawCircle(Color.White.copy(alpha = 0.06f), size.width * 0.54f, Offset(size.width, 0f))
-            drawCircle(Color.White.copy(alpha = 0.05f), size.width * 0.37f, Offset(size.width, 0f))
-            for (i in 1 until 29) drawCircle(Color.White.copy(alpha = 0.44f), 1.1.dp.toPx(), Offset(size.width * i / 29f, y))
-            for (x in listOf(0f, size.width)) drawCircle(Palette.background, 9.dp.toPx(), Offset(x, y))
+    val format = DateTimeFormatter.ofPattern("d MMM", Texts.locale)
+    Text(t("Bilan de mes trajets"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.text)
+    SegmentedChoice(listOf(7, 30, 90).map { it to ("$it " + t("jours")) }, days, pill = true) { days = it }
+    Card(Modifier.fillMaxWidth(), radius = 20.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(current.count.toString(), style = Fonts.display(36.sp), color = Palette.accent)
+            Text(t(if (current.count == 1) "trajet" else "Trajets"), color = Palette.text, fontSize = 17.sp,
+                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            val delta = current.count - previous.count
+            Text((if (delta > 0) "+" else "") + delta, color = Palette.accent, fontWeight = FontWeight.Bold,
+                modifier = Modifier.background(Palette.accent.copy(alpha = 0.12f), CircleShape).padding(12.dp, 6.dp))
         }
-        Column(Modifier.padding(horizontal = 22.dp).padding(top = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(report.firstDay.format(format) + " – " + report.firstDay.plusDays(days - 1L).format(format),
-                    color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Icon(Icons.Rounded.ConfirmationNumber, null, tint = Color.White)
+        SmallText(t("Écart avec la période précédente"))
+        Spacer(Modifier.height(18.dp))
+        SectionTitle(report.firstDay.format(format) + " – " + report.firstDay.plusDays(days - 1L).format(format))
+        Row(Modifier.height(92.dp).fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.Bottom) {
+            val max = (report.bars.maxOrNull() ?: 0).coerceAtLeast(1)
+            report.bars.forEach { n ->
+                Box(Modifier.weight(1f).fillMaxHeight((n.toFloat() / max).coerceAtLeast(0.06f))
+                    .background(if (n == 0) Palette.track else Palette.accent, RoundedCornerShape(5.dp)))
             }
-            Text("${current.count} " + t(if (current.count == 1) "trajet" else "trajets"), style = Fonts.display(46.sp), color = Color.White)
-            Row(Modifier.height(86.dp).fillMaxWidth().padding(vertical = 13.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.Bottom) {
-                val max = (report.bars.maxOrNull() ?: 0).coerceAtLeast(1)
-                report.bars.forEach { n ->
-                    Box(Modifier.weight(1f).fillMaxHeight((n.toFloat() / max).coerceAtLeast(0.06f))
-                        .background(if (n == 0) Color(0x777FB4FF) else Color(0xFFBAEDFF), RoundedCornerShape(5.dp)))
-                }
-            }
-            Row(Modifier.height(66.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(duration(current.minutes), color = Color.White, fontWeight = FontWeight.Bold)
-                Text(decimal(current.carbon.kilometers) + " km", color = Color.White, fontWeight = FontWeight.Bold)
-            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(duration(current.minutes), color = Palette.text, fontWeight = FontWeight.Bold)
+            Text(decimal(current.carbon.kilometers) + " km", color = Palette.text, fontWeight = FontWeight.Bold)
         }
     }
     if (current.count == 0) Text(t("Vos prochains trajets guidés apparaîtront ici. Vous pouvez aussi jumeler votre iPhone pour retrouver votre historique."),
         color = Palette.textSecondary)
-    Eyebrow(t("Par rapport aux %@ jours précédents", days.toString()))
+    SectionTitle(t("Comparaison de deux périodes"))
+    SmallText(t("Par rapport aux %@ jours précédents", days.toString()))
     Card(Modifier.fillMaxWidth()) {
         val rows = listOf(
             Triple("Trajets", current.count.toString(), previous.count.toString()),
@@ -157,7 +145,7 @@ private fun Report(model: AppModel) {
         Row(Modifier.fillMaxWidth()) {
             Spacer(Modifier.weight(1.3f))
             Text(t("Avant"), color = Palette.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Text(t("Actuel"), color = Palette.live, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(t("Actuel"), color = Palette.accent, fontSize = 12.sp, modifier = Modifier.weight(1f))
         }
         rows.forEach { (label, a, b) ->
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -169,14 +157,14 @@ private fun Report(model: AppModel) {
         Text(t("Ponctualité calculée sur les arrivées mesurées avec au plus 5 min de retard."), color = Palette.muted, fontSize = 12.sp)
     }
     if (current.lines.isNotEmpty()) {
-        Eyebrow(t("Vos lignes"))
+        SectionTitle(t("Mes lignes les plus prises"))
         Card(Modifier.fillMaxWidth()) {
             current.lines.take(6).forEach {
                 Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LineBadge(it.first())
                     Text(it.first().displayName, modifier = Modifier.weight(1f), color = Palette.text)
-                    Text("× ${it.size}", color = Palette.live, fontWeight = FontWeight.Bold)
+                    Text("× ${it.size}", color = Palette.accent, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -195,15 +183,15 @@ private fun Style(model: AppModel) {
     fun select(icon: Launcher) {
         failed = runCatching { context.chooseIcon(icon); chosen = icon }.isFailure
     }
-    Eyebrow(t("Couleur de l’application"))
+    SectionTitle(t("Couleur de l’application"))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         accents.forEachIndexed { index, color ->
             val names = listOf("Menthe", "Bleu", "Violet", "Corail", "Soleil", "Rose")
-            Box(Modifier.size(42.dp).clip(CircleShape).background(color).clickable {
-                Palette.live = color
+            Box(Modifier.size(40.dp).clip(CircleShape).background(color).clickable {
+                Palette.accent = color
                 Store(context).setString("pass.couleur", index.toString())
             }.semantics { contentDescription = names[index] }, contentAlignment = Alignment.Center) {
-                if (Palette.live == color) Icon(Icons.Rounded.Check, null, tint = Palette.background)
+                if (Palette.accent == color) Icon(Icons.Rounded.Check, null, tint = Palette.background)
             }
         }
     }
@@ -212,7 +200,7 @@ private fun Style(model: AppModel) {
         model.voice.refresh()
         com.anthoff.ligne.guidance.GuidanceNotifications.createChannels(context)
     }
-    Eyebrow(t("Icône de l’application"))
+    SectionTitle(t("Icône de l’application"))
     Text(t("Touchez une icône pour l’appliquer sur l’écran d’accueil."), color = Palette.textSecondary)
     if (failed) Text(t("Ce lanceur n’a pas accepté le changement."), color = Palette.warning)
     launchers.drop(1).chunked(6).forEachIndexed { index, group ->
@@ -222,7 +210,7 @@ private fun Style(model: AppModel) {
                 val shape = RoundedCornerShape(14.dp)
                 Image(painterResource(icon.image), t(families[index]) + " · " + t(colorNames[tint]),
                     Modifier.weight(1f).aspectRatio(1f).border(if (chosen == icon) 3.dp else 0.dp,
-                        if (chosen == icon) Palette.live else Color.Transparent, shape).padding(3.dp)
+                        if (chosen == icon) Color.White else Color.Transparent, shape).padding(3.dp)
                         .clip(RoundedCornerShape(11.dp)).clickable { select(icon) })
             }
         }

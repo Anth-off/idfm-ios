@@ -8,6 +8,14 @@ class AndroidJourneyTest {
         TripRecord.Source.guidance, distance = 3200.0, plannedArrival = at + 1750, arrivalDelay = 50.0,
         stops = listOf(TripRecord.Stop("Jardin", at + 600, at + 590, 1500.0)), validations = listOf(at))
 
+    @Test fun demoFindsTheSamePlaceByNameAndAddress() = kotlinx.coroutines.test.runTest {
+        val service = DemoService()
+        val place = DemoService.catalog.first { !it.label.contains(it.name) }
+        for (text in listOf(place.name, place.label)) {
+            assertTrue(service.places(text, null).any { it.id == place.id })
+        }
+    }
+
     @Test fun demoUsesTheSameDecoderAsTheNetwork() {
         val records = DemoService.loadRecordedJourneys()
         assertTrue(records.any { it.isWorthShowing && it.transitLegs.isNotEmpty() })

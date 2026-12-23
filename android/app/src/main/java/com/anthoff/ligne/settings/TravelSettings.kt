@@ -1,35 +1,36 @@
 package com.anthoff.ligne.settings
 
+import android.Manifest
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import com.anthoff.ligne.AppModel
+import com.anthoff.ligne.BuildConfig
 import com.anthoff.ligne.core.*
 import com.anthoff.ligne.ui.*
 import kotlinx.coroutines.launch
-
-import android.Manifest
-import android.content.Intent
-import androidx.core.net.toUri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import com.anthoff.ligne.BuildConfig
 
 @Composable
 fun TravelSettings(model: AppModel) {
@@ -97,12 +98,6 @@ fun TravelSettings(model: AppModel) {
         SettingRow(t("Nouveautés"), onClick = { model.news = true })
         SettingRow(t("Licences"), onClick = { licenses = true })
         if (model.guidance != null) SettingRow(t("Arrêter le trajet en cours"), onClick = { model.stopGuidance(true) })
-        if (BuildConfig.PASS_PREVIEW && model.config.hasLiveData) {
-            SwitchRow(t("Forcer le mode démo"), model.isDemo) {
-                if (model.guidance == null) model.toggleDemo(it)
-                else Toasts.show(t("Arrête le guidage avant de changer de mode."))
-            }
-        }
     }
     if (recordings) com.anthoff.ligne.guidance.ArchivePage(model) { recordings = false }
     if (safety) SafetyPage(model) { safety = false }
@@ -161,8 +156,12 @@ fun Introduction(model: AppModel) {
         model.introduction = false
         model.news = false
     }
-    DetailPage(if (news) t("Nouveautés") else t("Bienvenue dans Mon Réseau IDF"), ::finish) {
-        Text(if (news) t("Sur Android") else t("De ton départ à ta descente"), color = Palette.live, style = Fonts.display(30.sp))
+    BackHandler { finish() }
+    Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        val colors = listOf(Color(0xFFE3E33A), Palette.live)
+        val leading = if (news) t("Nouveautés de la version\n") else t("Bienvenue dans\n")
+        val brand = if (news) BuildConfig.VERSION_NAME else "Mon Réseau IDF"
         val features = if (news) listOf(
             "Mes trajets" to "Choisis le mois, ajuste la descente et exporte ton relevé en PDF.",
             "Carte" to "Suis un véhicule et retrouve sa progression dans les notifications.",
@@ -173,10 +172,28 @@ fun Introduction(model: AppModel) {
             "Sur le quai" to "Vérifie la direction et la voie. Pendant le trajet, touche le prochain arrêt pour voir les suivants.",
             "Tes données" to "La position aide au guidage. Sans compte, tes trajets restent sur ce téléphone. Le calendrier et le partage sont facultatifs."
         )
-        for ((title, text) in features) Card(Modifier.fillMaxWidth()) {
-            Text(t(title), fontWeight = FontWeight.Bold, color = Palette.text)
-            SmallText(t(text), Modifier.padding(top = 6.dp))
+        val icons = if (news) listOf(Icons.Rounded.History, Icons.Rounded.Map, Icons.Rounded.Navigation, Icons.Rounded.Person)
+            else listOf(Icons.Rounded.Navigation, Icons.Rounded.Train, Icons.Rounded.Shield)
+        val highlights = listOf(Palette.position, colors.first(), Palette.live, Palette.violet)
+        Column(Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            AppMark(if (news) 84.dp else 92.dp)
+            Spacer(Modifier.height(24.dp))
+            Text(leading.trimEnd(), fontSize = 34.sp, color = Palette.text, fontWeight = FontWeight.Black,
+                letterSpacing = (-0.8).sp, textAlign = TextAlign.Center)
+            Text(brand, style = TextStyle(brush = Brush.horizontalGradient(colors), fontSize = 34.sp,
+                fontWeight = FontWeight.Black, letterSpacing = (-0.8).sp), textAlign = TextAlign.Center)
+            Spacer(Modifier.height(36.dp))
+            features.forEachIndexed { index, (title, text) ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Icon(icons[index], null, tint = highlights[index], modifier = Modifier.size(34.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(t(title), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Palette.text)
+                        Text(t(text), fontSize = 15.sp, color = Palette.muted, lineHeight = 20.sp)
+                    }
+                }
+            }
         }
-        PrimaryButton(t("Continuer")) { finish() }
+        PrimaryButton(t("Continuer"), Modifier.widthIn(max = 560.dp).padding(horizontal = 22.dp, vertical = 14.dp)) { finish() }
     }
 }

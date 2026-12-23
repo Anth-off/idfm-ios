@@ -1,19 +1,18 @@
 package com.anthoff.ligne.ui
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-
 import android.graphics.Typeface
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
@@ -33,7 +32,8 @@ object Palette {
     val faint = Color(0xFF7C8594)
     val walk = Color(0xFF8A93A3)
 
-    var live by mutableStateOf(Color(0xFF3DDC97))
+    val live = Color(0xFF3DDC97)
+    var accent by mutableStateOf(Color(0xFF5794FF))
     val liveBackground = Color(0xFF13261F)
     val yoursBackground = Color(0xFF12281F)
     val warning = Color(0xFFFFB547)
@@ -65,7 +65,8 @@ object Fonts {
         fontWeight = FontWeight.Black,
         fontSize = size,
         lineHeight = size * 1.05f,
-        letterSpacing = (-0.3).sp,
+        letterSpacing = (-0.6).sp,
+        textGeometricTransform = TextGeometricTransform(scaleX = 0.94f),
         color = Palette.text,
     )
 
@@ -75,7 +76,6 @@ object Fonts {
 @Composable
 fun LigneTheme(content: @Composable () -> Unit) {
     // Toujours sombre, comme l'app iPhone.
-    @Suppress("UNUSED_VARIABLE") val ignored = isSystemInDarkTheme()
     val colors = darkColorScheme(
         primary = Palette.text,
         onPrimary = Palette.background,
@@ -96,5 +96,7 @@ fun LigneTheme(content: @Composable () -> Unit) {
         outlineVariant = Palette.divider,
         error = Palette.blocked,
     )
-    MaterialTheme(colorScheme = colors, typography = Typography(), content = content)
+    // Éviter la hauteur de ligne Material de 24 sp même pour les légendes de 11 sp.
+    val body = TextStyle(fontSize = 16.sp, letterSpacing = 0.sp)
+    MaterialTheme(colorScheme = colors, typography = Typography(bodyLarge = body), content = content)
 }

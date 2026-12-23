@@ -2,9 +2,12 @@ package com.anthoff.ligne.map
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -12,18 +15,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -37,8 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,18 +59,19 @@ import com.anthoff.ligne.core.LiveProgressHold
 import com.anthoff.ligne.core.LiveVehicle
 import com.anthoff.ligne.core.LiveVehicleDetail
 import com.anthoff.ligne.core.LiveVehicleProgress
+import com.anthoff.ligne.core.TransitMode
 import com.anthoff.ligne.core.VehicleClient
-import com.anthoff.ligne.ui.ChipButton
 import com.anthoff.ligne.ui.CircleButton
 import com.anthoff.ligne.ui.Eyebrow
 import com.anthoff.ligne.ui.LineBadge
 import com.anthoff.ligne.ui.Palette
 import com.anthoff.ligne.ui.hex
+import com.anthoff.ligne.ui.pressable
 import com.anthoff.ligne.ui.t
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 /** Le véhicule touché sur la carte, pour sa fiche. */
 data class LiveMapSelection(val vehicle: LiveVehicle, val line: LiveLine) {
@@ -136,31 +147,22 @@ fun VehicleCard(
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Palette.surface)
-            .border(1.dp, Palette.stroke, RoundedCornerShape(22.dp))
+            .shadow(14.dp, RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xF32A2E36))
+            .border(1.dp, Palette.stroke, RoundedCornerShape(24.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LineBadge(selection.line.info, size = 32.dp)
+            LineBadge(selection.line.info, size = 34.dp)
             Column(Modifier.weight(1f)) {
+                Text(selection.line.info.displayName, color = Palette.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     destination(detail?.dest ?: selection.vehicle.dest),
                     color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    delay?.let {
-                        val style = punctuality(it)
-                        Text(style.text, color = style.color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("·", color = Palette.faint, fontSize = 13.sp)
-                    }
-                    Text(
-                        if (observed != null) t("Position réelle") else t("Position estimée"),
-                        color = if (observed != null) Palette.text else Palette.muted, fontSize = 13.sp,
-                    )
-                }
             }
             CircleButton(
                 Icons.Rounded.MyLocation,
@@ -172,46 +174,65 @@ fun VehicleCard(
             CircleButton(Icons.Rounded.Close, t("Fermer la fiche"), size = 38.dp, background = Palette.surfaceRaised, onClick = onClose)
         }
 
-        // D'où il vient, la barre jusqu'au prochain arrêt, et ce prochain arrêt.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            delay?.let {
+                val style = punctuality(it)
+                Text(style.text, color = style.color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.background(style.color.copy(alpha = 0.13f), CircleShape).padding(10.dp, 5.dp))
+            }
+            Text(if (observed != null) t("Position réelle") else t("Position estimée"), color = Palette.textSecondary,
+                fontSize = 12.sp, modifier = Modifier.background(Palette.text.copy(alpha = 0.08f), CircleShape).padding(10.dp, 5.dp))
+        }
         val next = progress.upcoming.firstOrNull()
-        progress.previous?.let { previous ->
-            Text(
-                previous.name + " · " + t("parti à %@", LigneFormat.time(previous.at)),
-                color = Palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(progress.previous?.name.orEmpty(), color = Palette.muted, fontSize = 13.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(next?.name ?: t("Prochain arrêt inconnu"), color = Palette.text, fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.2f))
         }
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Palette.track)) {
-            val fraction = (progress.fraction ?: 0.0).toFloat().coerceIn(0f, 1f)
-            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).clip(CircleShape).background(color))
+        val fraction = (progress.fraction ?: 0.0).toFloat().coerceIn(0f, 1f)
+        BoxWithConstraints(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.CenterStart) {
+            val position = (maxWidth - 24.dp) * fraction
+            Box(Modifier.fillMaxWidth().height(6.dp).background(Palette.faint.copy(alpha = 0.24f), CircleShape)) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(color, CircleShape))
+            }
+            val icon = if (selection.line.info.mode == TransitMode.bus) Icons.Rounded.DirectionsBus else Icons.Rounded.Train
+            Icon(icon, null, tint = hex(selection.line.info.textColorHex),
+                modifier = Modifier.offset(x = position).size(24.dp).background(color, CircleShape)
+                    .border(2.dp, Color.White, CircleShape).padding(4.dp))
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                next?.name ?: t("Prochain arrêt inconnu"),
-                color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val previous = progress.previous
+            Text(if (previous != null) t("parti à %@", LigneFormat.time(previous.at)) else "",
+                color = Palette.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
             if (next != null) {
-                val eta = if (progress.docked) t("départ %@", LigneFormat.time(next.at)) else progress.nextETA(now) ?: LigneFormat.time(next.arrivesAt)
-                Spacer(Modifier.width(8.dp))
-                Text(eta, color = if (progress.docked) Palette.live else Palette.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                val eta = if (progress.docked) t("départ %@", LigneFormat.time(next.at))
+                    else progress.nextETA(now) ?: LigneFormat.time(next.arrivesAt)
+                if (progress.docked) Text(t("À quai") + " · ", color = Palette.live, fontSize = 13.sp)
+                Text(eta, color = Palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-
         val later = progress.upcoming.drop(1).take(2)
         if (later.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Eyebrow(t("Puis"))
-                later.forEach { stop ->
-                    Row {
-                        Text(stop.name, color = Palette.textSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(LigneFormat.time(stop.arrivesAt), color = Palette.muted, fontSize = 14.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(t("Puis"), color = Palette.muted, fontSize = 12.sp)
+                for (stop in later) {
+                    Row(Modifier.background(Palette.surfaceRaised, CircleShape).padding(8.dp, 5.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.size(8.dp).border(2.dp, color, CircleShape))
+                        Text(stop.name + " " + LigneFormat.time(stop.arrivesAt), color = Palette.textSecondary, fontSize = 12.sp)
                     }
                 }
             }
         }
-
-        com.anthoff.ligne.ui.ScrollingChips {
-            ChipButton(t("Arrêts"), icon = Icons.AutoMirrored.Rounded.FormatListBulleted, onClick = onStops)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).clip(CircleShape).background(Palette.surfaceRaised).pressable(onClick = onStops)
+                .padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, null, tint = Palette.text, modifier = Modifier.size(18.dp))
+                Text(" " + t("Arrêts"), color = Palette.text, fontSize = 14.sp)
+            }
             if (client != null) WatchButton(selection)
         }
     }

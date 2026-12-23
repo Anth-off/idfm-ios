@@ -1,34 +1,26 @@
 package com.anthoff.ligne.history
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.AlertDialog
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.anthoff.ligne.AppModel
-import com.anthoff.ligne.core.*
-import com.anthoff.ligne.ui.*
-import kotlinx.coroutines.launch
-
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.anthoff.ligne.AppModel
+import com.anthoff.ligne.core.*
+import com.anthoff.ligne.ui.*
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -46,8 +38,10 @@ internal fun ValidationPage(model: AppModel, close: () -> Unit) {
         SmallText(t("Note ton passage dans l’historique à l’heure actuelle. Cette saisie ne valide aucun titre de transport."))
         OutlinedTextField(station, { station = it.take(100) }, label = { Text(t("Gare ou arrêt")) }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
-        SwitchRow(t("Passage en sortie"), isExit) { isExit = it }
-        if (!isExit) SwitchRow(t("Bus ou tram"), bus) { bus = it }
+        SettingsGroup {
+            SwitchRow(t("Passage en sortie"), isExit) { isExit = it }
+            if (!isExit) SwitchRow(t("Bus ou tram"), bus) { bus = it }
+        }
         PrimaryButton(t("Enregistrer"), enabled = station.isNotBlank()) {
             val label = station.trim()
             val entry = NavigoValidation(date = Date.now(), station = label, isExit = isExit,
@@ -90,7 +84,7 @@ internal fun TripTools(model: AppModel, trip: TripRecord, trips: List<TripRecord
         SmallText(LigneFormat.time(trip.start) + " · " + LigneFormat.duration(trip.duration) +
             (trip.distance?.let { " · " + number(it / 1000) + " km" } ?: ""))
         Card(Modifier.fillMaxWidth()) {
-            Eyebrow(t("Justificatif de retard"))
+            SectionTitle(t("Justificatif de retard"))
             SmallText(summary)
             SmallText(t("Seul le transporteur peut délivrer le justificatif officiel."))
             ScrollingChips {
@@ -100,15 +94,18 @@ internal fun TripTools(model: AppModel, trip: TripRecord, trips: List<TripRecord
                 }
             }
         }
-        Eyebrow(t("Où es-tu descendu ?"))
+        SectionTitle(t("Où es-tu descendu ?"))
         trip.likelyExit(trips)?.let { (suggestion, _) ->
             ChipButton(suggestion, icon = Icons.Rounded.Place) { setExit(suggestion) }
         }
         trip.stops.orEmpty().forEachIndexed { index, stop ->
-            Row(Modifier.fillMaxWidth().pressable { setExit(stop.name, index) }.padding(vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(stop.name, color = if (trip.alightedAt == index) Palette.live else Palette.text, modifier = Modifier.weight(1f))
-                stop.arrival?.let { SmallText(LigneFormat.time(it)) }
+            Card(Modifier.fillMaxWidth().pressable { setExit(stop.name, index) }, padding = 12.dp, radius = 16.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(if (trip.alightedAt == index) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                        null, tint = if (trip.alightedAt == index) Palette.live else Palette.faint, modifier = Modifier.size(19.dp))
+                    Text(stop.name, color = Palette.text, modifier = Modifier.weight(1f))
+                    stop.arrival?.let { SmallText(LigneFormat.time(it)) }
+                }
             }
         }
         OutlinedTextField(name, { name = it.take(100) }, label = { Text(t("Gare ou arrêt")) }, singleLine = true, modifier = Modifier.fillMaxWidth())

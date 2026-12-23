@@ -14,16 +14,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,7 +66,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -145,7 +152,8 @@ fun PrimaryButton(
             Icon(icon, null, tint = Palette.background, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
         }
-        Text(text, color = Palette.background, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(text, color = Palette.background, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false).padding(vertical = 8.dp))
         if (icon != null && trailingIcon) {
             Spacer(Modifier.width(10.dp))
             Icon(icon, null, tint = Palette.background, modifier = Modifier.size(20.dp))
@@ -304,7 +312,7 @@ fun SegmentBar(journey: Journey, modifier: Modifier = Modifier, height: Dp = 8.d
 fun LegChain(journey: Journey, modifier: Modifier = Modifier) {
     val legs = journey.meaningfulLegs.filter { it.kind != Leg.Kind.wait }
     Row(
-        modifier.semantics { contentDescription = journey.lines.joinToString(t(", puis ")) { it.displayName } },
+        modifier.horizontalScroll(rememberScrollState()).semantics { contentDescription = journey.lines.joinToString(t(", puis ")) { it.displayName } },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -417,6 +425,7 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        PositionMascot(sad = actions != null)
         Text(title, color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         if (message != null) {
             Text(message, color = Palette.muted, fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 19.sp)
@@ -452,7 +461,7 @@ fun Spinner(size: Dp = 18.dp, color: Color = Palette.text) {
 /** Trait de séparation. */
 @Composable
 fun Divider(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(1.dp).background(Palette.divider))
+    Box(modifier.fillMaxWidth().height(0.7.dp).background(Palette.stroke))
 }
 
 /** Titre d'une section (« Récents », « Mes lignes »). */
@@ -485,12 +494,14 @@ fun SettingRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = Palette.text, fontSize = 16.sp)
             if (subtitle != null) Text(subtitle, color = Palette.muted, fontSize = 13.sp, lineHeight = 17.sp)
         }
         if (trailing != null) {
             Spacer(Modifier.width(12.dp))
             trailing()
+        } else if (onClick != null) {
+            Icon(Icons.Rounded.ChevronRight, null, tint = Palette.faint, modifier = Modifier.size(19.dp))
         }
     }
 }
@@ -499,8 +510,8 @@ fun SettingRow(
 @Composable
 fun SettingsGroup(title: String? = null, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        if (title != null) Eyebrow(title, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Palette.surface), content = content)
+        if (title != null) GroupTitle(title)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Palette.surface), content = content)
         if (footer != null) {
             Text(footer, color = Palette.faint, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
@@ -510,29 +521,36 @@ fun SettingsGroup(title: String? = null, footer: String? = null, content: @Compo
 
 /** Choix exclusif en pastilles côte à côte (« Partir à » / « Arriver à », tri des itinéraires). */
 @Composable
-fun <T> SegmentedChoice(options: List<Pair<T, String>>, selected: T, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
+fun <T> SegmentedChoice(
+    options: List<Pair<T, String>>, selected: T, modifier: Modifier = Modifier,
+    pill: Boolean = false, icons: List<ImageVector> = emptyList(), highlight: Color = Palette.track,
+    onSelect: (T) -> Unit,
+) {
+    val frame = if (pill) CircleShape else RoundedCornerShape(13.dp)
     Row(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Palette.chip)
-            .padding(3.dp),
+        modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(frame)
+            .background(if (pill) Color(0xFF282B32) else Palette.surface).padding(3.dp),
     ) {
-        for ((value, label) in options) {
+        for ((index, option) in options.withIndex()) {
+            val (value, label) = option
             val on = value == selected
             Box(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (on) Palette.surfaceRaised else Color.Transparent)
+                Modifier.weight(1f).fillMaxHeight().heightIn(min = if (pill) 30.dp else 36.dp)
+                    .clip(if (pill) CircleShape else RoundedCornerShape(10.dp))
+                    .background(if (!on) Color.Transparent else if (pill) Color(0xFF63646A) else highlight)
                     .pressable(0.97f) { onSelect(value) }
-                    .padding(vertical = 9.dp, horizontal = 6.dp),
+                    .semantics { this.selected = on; role = Role.Tab }
+                    .padding(vertical = 5.dp, horizontal = 3.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    label, color = if (on) Palette.text else Palette.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    icons.getOrNull(index)?.let { icon ->
+                        Icon(icon, null, modifier = Modifier.size(16.dp), tint = if (on) Palette.text else Palette.muted)
+                    }
+                    Text(label, color = if (on || pill) Palette.text else Palette.muted,
+                        fontSize = if (icons.isEmpty()) 12.sp else 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                        textAlign = TextAlign.Center, lineHeight = 16.sp)
+                }
             }
         }
     }

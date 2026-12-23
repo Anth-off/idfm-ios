@@ -20,20 +20,31 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -43,9 +54,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -55,13 +78,14 @@ import com.anthoff.ligne.guidance.GuidanceScreen
 import com.anthoff.ligne.history.HistoryScreen
 import com.anthoff.ligne.home.HomeScreen
 import com.anthoff.ligne.home.PlaceSearchScreen
-import com.anthoff.ligne.settings.Usage
 import com.anthoff.ligne.journeys.JourneyDetailScreen
 import com.anthoff.ligne.journeys.JourneyListScreen
 import com.anthoff.ligne.map.MapScreen
 import com.anthoff.ligne.settings.SettingsScreen
+import com.anthoff.ligne.settings.Usage
 import com.anthoff.ligne.traffic.TrafficScreen
 import com.anthoff.ligne.ui.LigneTheme
+import com.anthoff.ligne.ui.LocalBottomBar
 import com.anthoff.ligne.ui.Palette
 import com.anthoff.ligne.ui.Texts
 import com.anthoff.ligne.ui.ToastHost
@@ -190,53 +214,63 @@ fun LigneApp(model: AppModel) {
     MonitorConnectivity(model, tab == Tab.trajet && screen == Screen.Results)
     val session = model.guidance
     Box(Modifier.fillMaxSize().background(Palette.background)) {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (tab) {
-                    Tab.trajet -> AnimatedContent(
-                        screen,
-                        transitionSpec = {
-                            val forward = targetState !is Screen.Home && (initialState is Screen.Home || targetState is Screen.Detail)
-                            if (model.reducedEffects) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
-                            else if (forward) slideInHorizontally { it / 3 } + fadeIn() togetherWith slideOutHorizontally { -it / 3 } + fadeOut()
-                            else slideInHorizontally { -it / 3 } + fadeIn() togetherWith slideOutHorizontally { it / 3 } + fadeOut()
-                        },
-                        label = "trajet",
-                    ) { current ->
-                        when (current) {
-                            Screen.Home -> HomeScreen(
-                                model,
-                                onPick = { picking = it },
-                                onShowResults = { screen = Screen.Results },
-                                onShowTraffic = { tab = Tab.trafic },
-                            )
-                            Screen.Results -> JourneyListScreen(
-                                model,
-                                onBack = { screen = Screen.Home },
-                                onDetail = { screen = Screen.Detail(it) },
-                                onStartGuidance = ::startGuidance,
-                            )
-                            is Screen.Detail -> JourneyDetailScreen(
-                                model, current.journey,
-                                onBack = { screen = Screen.Results },
-                                onStartGuidance = ::startGuidance,
-                            )
+        var bottom by remember { mutableStateOf(80.dp) }
+        val density = LocalDensity.current
+        val inset = if (tab == Tab.trajet && screen != Screen.Home) bottom else 0.dp
+        CompositionLocalProvider(LocalBottomBar provides bottom) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
+                Box(Modifier.fillMaxSize().padding(bottom = inset)) {
+                    when (tab) {
+                        Tab.trajet -> AnimatedContent(
+                            screen,
+                            transitionSpec = {
+                                val forward = targetState !is Screen.Home && (initialState is Screen.Home || targetState is Screen.Detail)
+                                if (model.reducedEffects) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                                else if (forward) slideInHorizontally { it / 3 } + fadeIn() togetherWith slideOutHorizontally { -it / 3 } + fadeOut()
+                                else slideInHorizontally { -it / 3 } + fadeIn() togetherWith slideOutHorizontally { it / 3 } + fadeOut()
+                            },
+                            label = "trajet",
+                        ) { current ->
+                            when (current) {
+                                Screen.Home -> HomeScreen(
+                                    model,
+                                    onPick = { picking = it },
+                                    onShowResults = { screen = Screen.Results },
+                                    onShowTraffic = { tab = Tab.trafic },
+                                )
+                                Screen.Results -> JourneyListScreen(
+                                    model,
+                                    onBack = { screen = Screen.Home },
+                                    onDetail = { screen = Screen.Detail(it) },
+                                    onStartGuidance = ::startGuidance,
+                                )
+                                is Screen.Detail -> JourneyDetailScreen(
+                                    model, current.journey,
+                                    onBack = { screen = Screen.Results },
+                                    onStartGuidance = ::startGuidance,
+                                )
+                            }
                         }
+                        Tab.carte -> MapScreen(model, bottom)
+                        Tab.trajets -> HistoryScreen(model, onRepeat = { name -> model.searchTo(name) })
+                        Tab.trafic -> TrafficScreen(model)
+                        Tab.reglages -> SettingsScreen(model)
                     }
-                    Tab.carte -> MapScreen(model)
-                    Tab.trajets -> HistoryScreen(model, onRepeat = { name -> model.searchTo(name) })
-                    Tab.trafic -> TrafficScreen(model)
-                    Tab.reglages -> SettingsScreen(model)
+                    ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = bottom - inset))
                 }
-                ToastHost(Modifier.align(Alignment.BottomCenter))
-            }
-            if (session != null && !model.isGuidanceExpanded) GuidanceBar(model, session)
-            TabBar(tab) { selected ->
-                if (selected == tab && tab == Tab.trajet) screen = Screen.Home
-                tab = selected
+                if (inset == 0.dp && tab != Tab.carte) {
+                    Box(Modifier.fillMaxWidth().height(bottom + 16.dp).align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Palette.background.copy(alpha = 0.94f)))))
+                }
+                Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { bottom = with(density) { it.height.toDp() } }) {
+                    if (session != null && !model.isGuidanceExpanded) GuidanceBar(model, session)
+                    TabBar(tab, model.worstStatuses.size) { selected ->
+                        if (selected == tab && tab == Tab.trajet) screen = Screen.Home
+                        tab = selected
+                    }
+                }
             }
         }
-
         picking?.let { field -> PlaceSearchScreen(model, field) { picking = null } }
 
         AnimatedVisibility(
@@ -258,31 +292,43 @@ fun LigneApp(model: AppModel) {
 }
 
 @Composable
-private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Palette.surface)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.divider))
+private fun TabBar(current: Tab, incidents: Int, onSelect: (Tab) -> Unit) {
+    val lightMap = current == Tab.carte && com.anthoff.ligne.map.ambiance(LigneApplication.model.liveMap) == com.anthoff.ligne.core.MapAmbiance.day
+    val background = if (lightMap) Color(0xEEF9F9F9) else Color(0xEB1B2028)
+    val inactive = if (lightMap) Palette.background else Palette.text
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(top = 6.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            Modifier.widthIn(max = 540.dp).fillMaxWidth()
+                .shadow(12.dp, CircleShape).clip(CircleShape)
+                .background(background).border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             for (tab in Tab.entries) {
-                val on = tab == selected
+                val on = tab == current
+                val color = if (!on) inactive else if (lightMap) com.anthoff.ligne.pass.passInk else Palette.accent
                 Column(
-                    Modifier
-                        .weight(1f)
-                        .pressable(0.9f, haptic = true) { onSelect(tab) }
-                        .padding(vertical = 4.dp),
+                    Modifier.weight(1f).clip(CircleShape)
+                        .background(if (on) inactive.copy(alpha = 0.15f) else Color.Transparent)
+                        .pressable(0.94f, haptic = true) { onSelect(tab) }
+                        .semantics(mergeDescendants = true) { selected = on; role = Role.Tab }
+                        .heightIn(min = 52.dp).padding(vertical = 3.dp),
+                    verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(
-                        painterResource(if (on) tab.iconOn else tab.icon), t(tab.key),
-                        tint = if (on) Palette.live else Palette.faint, modifier = Modifier.size(24.dp),
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(painterResource(if (on) tab.iconOn else tab.icon), null, tint = color, modifier = Modifier.size(22.dp))
+                        if (tab == Tab.trafic && incidents > 0) {
+                            Text(if (incidents > 99) "99+" else incidents.toString(),
+                                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, textAlign = TextAlign.Center,
+                                modifier = Modifier.align(Alignment.TopEnd).offset(11.dp, (-4).dp)
+                                    .background(Color(0xFFFF424A), CircleShape).widthIn(min = 17.dp).padding(2.dp))
+                        }
+                    }
                     Spacer(Modifier.height(3.dp))
-                    Text(t(tab.key), color = if (on) Palette.live else Palette.faint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(t(tab.key), color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
                 }
             }
         }

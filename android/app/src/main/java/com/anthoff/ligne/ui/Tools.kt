@@ -1,35 +1,24 @@
 package com.anthoff.ligne.ui
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.anthoff.ligne.AppModel
-import com.anthoff.ligne.core.*
-import kotlinx.coroutines.launch
-
-import android.content.Context
-import android.content.Intent
-import androidx.core.net.toUri
-import androidx.activity.compose.BackHandler
-import androidx.compose.material3.Surface
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.net.toUri
+import com.anthoff.ligne.core.*
 
 /** Fenêtre de détail commune. La barre de fermeture reste visible avec le clavier. */
 @Composable
@@ -38,10 +27,7 @@ fun DetailPage(title: String, close: () -> Unit, secure: Boolean = false, conten
         securePolicy = if (secure) androidx.compose.ui.window.SecureFlagPolicy.SecureOn else androidx.compose.ui.window.SecureFlagPolicy.Inherit)) {
         Surface(modifier = Modifier.fillMaxSize(), color = Palette.background, contentColor = Palette.text) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 10.dp)) {
-                    Text(title, color = Palette.text, style = Fonts.display(30.sp), modifier = Modifier.weight(1f))
-                    CircleButton(Icons.Rounded.Close, t("Fermer"), size = 40.dp) { close() }
-                }
+                PageTitle(title, close)
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 30.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
             }
@@ -62,9 +48,11 @@ fun ScrollingChips(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 fun SwitchRow(label: String, enabled: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Palette.text, modifier = Modifier.weight(1f).padding(end = 8.dp))
-        Switch(checked = enabled, onCheckedChange = change)
+        Switch(checked = enabled, onCheckedChange = change, colors = SwitchDefaults.colors(
+            checkedTrackColor = Palette.live, checkedThumbColor = Color.White, uncheckedThumbColor = Color.White,
+            uncheckedTrackColor = Palette.stroke, uncheckedBorderColor = Palette.stroke))
     }
 }
 

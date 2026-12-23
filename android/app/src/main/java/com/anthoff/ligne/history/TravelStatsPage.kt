@@ -1,5 +1,6 @@
 package com.anthoff.ligne.history
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -7,23 +8,25 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anthoff.ligne.AppModel
 import com.anthoff.ligne.core.*
 import com.anthoff.ligne.ui.*
-import kotlinx.coroutines.launch
-
+import com.anthoff.ligne.ui.LocalBottomBar
 import java.time.format.DateTimeFormatter
 
 @Composable
@@ -32,42 +35,96 @@ internal fun TravelStatsPage(model: AppModel, close: () -> Unit) {
     val records = model.account.trips
     val prefs = model.preferences
     val stats = remember(records, period, prefs.values) { TravelStats(records, Date.now(), period, prefs.pass, prefs.reduced) }
-    DetailPage(t("Mes statistiques"), close) {
-        ScrollingChips {
-            TravelStats.Period.entries.zip(listOf("Ce mois", "Cette année", "Depuis le début")).forEach { (item, label) ->
-                ChipButton(t(label), isOn = item == period) { period = item }
+    BackHandler(onBack = close)
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp)) {
+        PageTitle(t("Statistiques"), close, back = true)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 28.dp + LocalBottomBar.current),
+            verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            SegmentedChoice(TravelStats.Period.entries.zip(listOf(t("Ce mois"), t("Cette année"), t("Depuis le début"))),
+                period, pill = true) { period = it }
+            if (stats.count == 0) {
+                EmptyState(t("Aucun trajet sur cette période."), t("Vos statistiques se remplissent à chaque trajet guidé ou validation Navigo."))
+            } else {
+                StatCards(stats)
+                Collection(stats)
+                Records(stats)
             }
         }
-        if (stats.count == 0) {
-            SmallText(t("Aucun trajet sur cette période."))
-            return@DetailPage
+    }
+}
+
+private data class Metric(val icon: ImageVector, val color: Color, val value: String, val label: String)
+
+@Composable
+private fun StatCards(stats: TravelStats) {
+    val days = stats.days.size
+    val values = listOf(
+        Metric(Icons.Rounded.DirectionsTransit, Palette.position, stats.count.toString(), t(if (stats.count > 1) "trajets" else "trajet")),
+        Metric(Icons.Rounded.Route, Palette.live, number(stats.footprint.kilometers), t("km en transport")),
+        Metric(Icons.Rounded.Schedule, Palette.violet, LigneFormat.duration(stats.transit), t("à bord")),
+        Metric(Icons.Rounded.Euro, Palette.warning, euros(stats.spent), t("dépensés")),
+        Metric(Icons.Rounded.Eco, Palette.live, number(stats.footprint.avoided) + " kg", t("de CO₂ évités")),
+        Metric(Icons.Rounded.CalendarMonth, Palette.position, days.toString(), t(if (days == 1) "jour en transport" else "jours en transport")),
+    )
+    val columns = if (LocalDensity.current.fontScale > 1.35f) 1 else 2
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        values.chunked(columns).forEach { metrics ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (metric in metrics) {
+                    Card(Modifier.weight(1f).fillMaxHeight(), padding = 15.dp) {
+                        Icon(metric.icon, null, tint = metric.color, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text(metric.value, style = Fonts.display(if (metric.value.length > 8) 25.sp else 30.sp))
+                        Spacer(Modifier.height(6.dp))
+                        Text(metric.label, color = Palette.muted, fontSize = 12.sp)
+                    }
+                }
+            }
         }
-        Card(Modifier.fillMaxWidth()) {
-            Eyebrow(t("Trajets"))
-            Text(stats.count.toString(), style = Fonts.display(46.sp), color = Palette.live)
-            Text(LigneFormat.duration(stats.transit) + " · " + number(stats.footprint.kilometers) + " km", color = Palette.text)
-            SmallText(t("CO₂ évité") + " · " + number(stats.footprint.avoided) + " kg")
-            SmallText(t("Dépense estimée") + " · " + euros(stats.spent))
-            SmallText(t("Jours actifs") + " · " + stats.days.size + "  /  " + t("Série record") + " · " + stats.streak)
-        }
-        for ((mode, label) in listOf(TransitMode.metro to "Métro", TransitMode.rer to "RER", TransitMode.tram to "Tram")) {
+    }
+}
+
+@Composable
+private fun Collection(stats: TravelStats) {
+    val modes = listOf(TransitMode.metro to "Métro", TransitMode.rer to "RER", TransitMode.tram to "Tram")
+    val lines = remember(stats) { stats.lines.map { it.first() } }
+    Card(Modifier.fillMaxWidth()) {
+        SectionTitle(t("Votre collection de lignes"))
+        for ((mode, label) in modes) {
             val collection = stats.collection(mode)
-            Card(Modifier.fillMaxWidth()) {
-                Eyebrow(label + " · " + collection.values.count { it > 0 } + " / " + collection.size)
-                collection.entries.chunked(5).forEach { group ->
-                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        group.forEach { (code, count) ->
-                            Text(code, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                color = if (count > 0) Palette.background else Palette.muted,
-                                modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                                    .background(if (count > 0) Palette.live else Palette.track).padding(10.dp, 7.dp))
+            Row(Modifier.padding(top = 16.dp, bottom = 7.dp)) {
+                Text(t(label), color = Palette.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("${collection.values.count { it > 0 }}/${collection.size}", fontSize = 13.sp, color = Palette.muted)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                collection.forEach { (code, count) ->
+                    val used = if (count > 0) lines.find {
+                        it.mode == mode && it.code.uppercase().replace(" ", "").replace("BIS", "B") == code
+                    } else null
+                    if (used != null) LineBadge(used, 29.dp) else {
+                        val stroke = Palette.stroke
+                        Box(Modifier.size(29.dp).semantics { contentDescription = code }, contentAlignment = Alignment.Center) {
+                            Canvas(Modifier.matchParentSize().padding(1.dp)) {
+                                val dash = Stroke(1.6.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+                                if (mode == TransitMode.metro) drawCircle(stroke, style = dash)
+                                else drawRoundRect(stroke, cornerRadius = CornerRadius(8.dp.toPx()), style = dash)
+                            }
+                            Text(code, fontSize = with(LocalDensity.current) { 10.dp.toSp() }, fontWeight = FontWeight.Bold,
+                                color = Palette.faint, fontFamily = Fonts.condensed)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Records(stats: TravelStats) {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Card(Modifier.fillMaxWidth()) {
-            Eyebrow(t("Mes records"))
+            SectionTitle(t("Mes records"))
+            SmallText(t("Série record") + " · " + stats.streak)
             stats.best?.let { SmallText(it.key.format(DateTimeFormatter.ofPattern("d MMMM", Texts.locale)) + " · " + it.value + " " + t("trajets")) }
             listOf(t("Le plus long") to stats.longest, t("Le plus loin") to stats.farthest,
                 t("Le plus tôt") to stats.earliest, t("Le plus tard") to stats.latest).forEachIndexed { index, (label, trip) ->

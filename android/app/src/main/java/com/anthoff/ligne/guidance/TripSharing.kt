@@ -1,21 +1,23 @@
 package com.anthoff.ligne.guidance
 
-import android.content.Context
+import androidx.compose.ui.Modifier
 import android.content.Intent
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
-import com.anthoff.ligne.AppModel
-import com.anthoff.ligne.core.*
-import com.anthoff.ligne.ui.*
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.anthoff.ligne.AppModel
+import com.anthoff.ligne.core.*
+import com.anthoff.ligne.core.LigneFormat
+import com.anthoff.ligne.ui.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
@@ -160,34 +162,41 @@ fun ShareDialog(session: GuidanceSession, dismiss: () -> Unit) {
         Contacts(session, dismiss)
         return
     }
-    AlertDialog(onDismissRequest = dismiss, title = { Text(t("Partager le trajet")) },
-        text = {
-            androidx.compose.foundation.layout.Column {
-                Text(t("Le résumé contient la destination et l’heure d’arrivée."))
-                if (!session.isDemo) {
-                    Text(t("Toute personne disposant du lien peut suivre la position et les étapes du trajet."))
-                    TextButton(onClick = { contacts = true }) { Text(t("Prévenir mes proches par SMS")) }
-                    if (sharing.link != null) {
-                        TextButton(onClick = {
-                            val clip = android.content.ClipData.newPlainText(t("Suivi du trajet"), sharing.link)
-                            if (android.os.Build.VERSION.SDK_INT >= 33) clip.description.extras = android.os.PersistableBundle().apply {
-                                putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
-                            }
-                            context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
-                            Toasts.show(t("Lien copié"))
-                        }) { Text(t("Copier le lien")) }
-                        TextButton(onClick = { sharing.remove(); dismiss() }) { Text(t("Supprimer le lien")) }
-                    }
-                }
-                TextButton(onClick = { send(null) }) { Text(t("Envoyer le résumé seul")) }
-            }
-        }, confirmButton = {
-            if (!session.isDemo) TextButton(onClick = {
+    DetailPage(t("Partager le trajet"), dismiss) {
+        Card(Modifier.fillMaxWidth()) {
+            SectionTitle(session.journey.destination?.let { LigneFormat.shortName(it.name) } ?: t("Votre trajet"))
+            SmallText(t("Arrivée prévue à") + " " + LigneFormat.time(session.journey.arrival))
+            LegChain(session.journey, Modifier.padding(top = 12.dp))
+        }
+        if (!session.isDemo) {
+            SectionTitle(t("Suivi du trajet"))
+            SmallText(t("Toute personne disposant du lien peut suivre la position et les étapes du trajet."))
+            PrimaryButton(t(if (sharing.creating) "Création…" else if (sharing.link == null) "Créer le lien en direct" else "Envoyer le lien"),
+                enabled = !sharing.creating) {
                 sharing.link?.let { send(it) } ?: sharing.create()
-            }, enabled = !sharing.creating) {
-                Text(t(if (sharing.creating) "Création…" else if (sharing.link == null) "Créer le lien en direct" else "Envoyer le lien"))
             }
-        }, dismissButton = { TextButton(onClick = dismiss) { Text(t("Fermer")) } })
+            SettingsGroup {
+                SettingRow(t("Prévenir mes proches par SMS"), onClick = { contacts = true })
+                if (sharing.link != null) {
+                    Divider()
+                    SettingRow(t("Copier le lien"), onClick = {
+                        val clip = android.content.ClipData.newPlainText(t("Suivi du trajet"), sharing.link)
+                        if (android.os.Build.VERSION.SDK_INT >= 33) clip.description.extras = android.os.PersistableBundle().apply {
+                            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                        }
+                        context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
+                        dismiss()
+                        Toasts.show(t("Lien copié"))
+                    })
+                    Divider()
+                    SettingRow(t("Supprimer le lien"), onClick = { sharing.remove(); dismiss() })
+                }
+            }
+        }
+        SettingsGroup(footer = t("Le résumé contient la destination et l’heure d’arrivée.")) {
+            SettingRow(t("Envoyer le résumé seul"), onClick = { send(null) })
+        }
+    }
 }
 
 @Composable

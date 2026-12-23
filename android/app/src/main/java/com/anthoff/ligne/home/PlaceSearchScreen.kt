@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -19,24 +20,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +49,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -65,10 +60,13 @@ import com.anthoff.ligne.core.LigneFormat
 import com.anthoff.ligne.core.Place
 import com.anthoff.ligne.core.PlaceResults
 import com.anthoff.ligne.core.PlaceSearch
-import com.anthoff.ligne.ui.CircleButton
+import com.anthoff.ligne.ui.ChipButton
+import com.anthoff.ligne.ui.EmptyState
 import com.anthoff.ligne.ui.Eyebrow
+import com.anthoff.ligne.ui.GroupTitle
+import com.anthoff.ligne.ui.PageTitle
 import com.anthoff.ligne.ui.Palette
-import com.anthoff.ligne.ui.Spinner
+import com.anthoff.ligne.ui.SearchBar
 import com.anthoff.ligne.ui.pressable
 import com.anthoff.ligne.ui.t
 import kotlinx.coroutines.Dispatchers
@@ -199,59 +197,23 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(Palette.background)
-            .statusBarsPadding()
+            .statusBarsPadding().navigationBarsPadding()
             .imePadding(),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            CircleButton(Icons.Rounded.Close, t("Fermer"), size = 40.dp, onClick = onClose)
+        Column(Modifier.padding(horizontal = 18.dp)) {
+            PageTitle(title, {
+                if (chooseArea) { query = previousQuery; chooseArea = false } else onClose()
+            }, back = chooseArea)
+            SearchBar(query, { query = it }, t("Gare, adresse, lieu…"), Modifier.focusRequester(focus), loading) {
+                results.places.firstOrNull()?.let(::choose)
+            }
         }
-        TextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
-            placeholder = { Text(t("Gare, adresse, lieu…"), color = Palette.faint) },
-            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Palette.muted) },
-            trailingIcon = {
-                if (loading) Spinner(16.dp, Palette.muted)
-                else if (query.isNotEmpty()) Icon(
-                    Icons.Rounded.Close, t("Effacer"), tint = Palette.muted,
-                    modifier = Modifier.pressable { query = "" },
-                )
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { results.places.firstOrNull()?.let(::choose) }),
-            shape = RoundedCornerShape(16.dp),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Palette.surface,
-                unfocusedContainerColor = Palette.surface,
-                focusedIndicatorColor = Palette.surface,
-                unfocusedIndicatorColor = Palette.surface,
-                cursorColor = Palette.text,
-                focusedTextColor = Palette.text,
-                unfocusedTextColor = Palette.text,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .focusRequester(focus),
-        )
         com.anthoff.ligne.ui.ScrollingChips {
             androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
-            if (model.config.mapboxToken != null) com.anthoff.ligne.ui.ChipButton(t("Carte"), icon = Icons.Rounded.Place) {
-                keyboard?.hide()
-                showMap = true
-            }
-            com.anthoff.ligne.ui.ChipButton(if (chooseArea) t("Annuler") else area?.let { it.name + " ×" } ?: t("Près de…"), isOn = chooseArea || area != null) {
+            if (!model.isDemo) ChipButton(if (chooseArea) t("Annuler") else area?.let { it.name + " ×" } ?: t("Près de…"), isOn = chooseArea || area != null) {
                 if (area != null) area = null
                 else if (chooseArea) { query = previousQuery; chooseArea = false }
                 else { previousQuery = query; query = ""; chooseArea = true; focus.requestFocus() }
-            }
-            if (!chooseArea) for (category in listOf("Gare", "Restaurant", "Pharmacie", "Hôpital", "Café", "Musée", "Parc")) {
-                com.anthoff.ligne.ui.ChipButton(t(category), isOn = query == category) { query = category }
             }
         }
         LazyColumn(
@@ -266,6 +228,31 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
                             model.origin = null
                             onClose()
                         }
+                    }
+                }
+                if (model.config.mapboxToken != null && !model.isDemo) {
+                    item {
+                        PlaceRow(Icons.Rounded.Map, t("Choisir sur la carte"), t("Commerces, monuments, adresses…"), "") {
+                            keyboard?.hide()
+                            showMap = true
+                        }
+                    }
+                }
+                if (!model.isDemo && !chooseArea && field in listOf(PlaceField.origin, PlaceField.destination)) {
+                    item {
+                        GroupTitle(area?.let { t("À proximité de %@", it.name) } ?: t("À proximité"))
+                        com.anthoff.ligne.ui.ScrollingChips {
+                            for ((category, icon) in listOf("Gare" to Icons.Rounded.Train, "Restaurants" to Icons.Rounded.Restaurant,
+                                "Pharmacies" to Icons.Rounded.LocalPharmacy, "Hôpitaux" to Icons.Rounded.LocalHospital,
+                                "Café" to Icons.Rounded.LocalCafe, "Musées" to Icons.Rounded.Museum, "Parcs" to Icons.Rounded.Park)) {
+                                ChipButton(t(category), icon = icon) { query = t(category) }
+                            }
+                        }
+                    }
+                }
+                if (model.isDemo) {
+                    items(com.anthoff.ligne.core.DemoService.suggestions) { place ->
+                        PlaceRow(PlaceIcons.of(place), place.name, place.label, "") { choose(place) }
                     }
                 }
                 val shortcuts = listOfNotNull(
@@ -286,10 +273,10 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
                 }
             } else if (results.isEmpty && !loading) {
                 item {
-                    Text(
-                        if (failed) com.anthoff.ligne.core.tr("Pas de connexion. Vérifiez le réseau et réessayez.") else t("Aucun lieu trouvé."),
-                        color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(16.dp),
-                    )
+                    if (failed) Text(com.anthoff.ligne.core.tr("Pas de connexion. Vérifiez le réseau et réessayez."),
+                        color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+                    else EmptyState(t("Aucun résultat pour « %@ »", query),
+                        t("Vérifiez l'orthographe, ou essayez une gare, une adresse ou un commerce proche."))
                 }
             } else {
                 for (section in results.sections) {

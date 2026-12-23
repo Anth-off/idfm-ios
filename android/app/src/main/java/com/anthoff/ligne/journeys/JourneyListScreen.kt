@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,10 +24,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -36,11 +35,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +70,7 @@ import com.anthoff.ligne.ui.LiveDot
 import com.anthoff.ligne.ui.Palette
 import com.anthoff.ligne.ui.PrimaryButton
 import com.anthoff.ligne.ui.SegmentBar
+import com.anthoff.ligne.ui.SegmentedChoice
 import com.anthoff.ligne.ui.SkeletonCard
 import com.anthoff.ligne.ui.Spinner
 import com.anthoff.ligne.ui.Toasts
@@ -106,8 +103,8 @@ fun JourneyListScreen(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
         ) {
             item { Header(model, onBack) }
+            if (model.disruptedLinesInResults.isNotEmpty() || model.avoidedLines.isNotEmpty()) item { PlanB(model) }
             item { SortBar(model) }
-            item { PlanB(model) }
             when (val load = model.journeyLoad) {
                 LoadState.Loading -> items(3) { SkeletonCard() }
                 is LoadState.Failed -> item { Failure(model, load.message) }
@@ -147,8 +144,7 @@ fun JourneyListScreen(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .background(Palette.background.copy(alpha = 0.96f))
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -166,11 +162,11 @@ fun JourneyListScreen(
 @Composable
 private fun Header(model: AppModel, onBack: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        CircleButton(Icons.AutoMirrored.Rounded.ArrowBack, t("Retour"), size = 40.dp, onClick = onBack)
+        CircleButton(Icons.Rounded.ChevronLeft, t("Retour"), size = 44.dp, onClick = onBack)
         Column(Modifier.weight(1f)) {
             Text(
                 "${LigneFormat.shortName(model.resolvedOrigin?.name ?: t("Départ"))} → ${LigneFormat.shortName(model.destination?.name ?: "")}",
-                color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             Text(whenLabel(model), color = Palette.muted, fontSize = 13.sp)
         }
@@ -185,13 +181,9 @@ private fun whenLabel(model: AppModel): String {
 
 @Composable
 private fun SortBar(model: AppModel) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (sort in JourneySort.entries) {
-            ChipButton(sort.title, isOn = model.sort == sort) {
-                model.sort = sort
-                model.selectedJourneyID = model.sortedJourneys.firstOrNull()?.id
-            }
-        }
+    SegmentedChoice(JourneySort.entries.map { it to it.title }, model.sort) {
+        model.sort = it
+        model.selectedJourneyID = model.sortedJourneys.firstOrNull()?.id
     }
 }
 
@@ -216,10 +208,13 @@ private fun PlanB(model: AppModel) {
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    if (blocked) t("%@ interrompu", status.line.displayName) else t("%@ perturbé", status.line.displayName),
-                    color = Palette.warningTitle, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    com.anthoff.ligne.ui.LineBadge(status.line, 28.dp)
+                    Text(
+                        if (blocked) t("%@ interrompu", status.line.displayName) else t("%@ perturbé", status.line.displayName),
+                        color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    )
+                }
                 status.messages.firstOrNull()?.let {
                     Text(it, color = Palette.warningText, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }

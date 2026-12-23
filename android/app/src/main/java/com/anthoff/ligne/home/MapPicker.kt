@@ -2,33 +2,23 @@ package com.anthoff.ligne.home
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.anthoff.ligne.AppModel
+import androidx.compose.ui.viewinterop.AndroidView
 import com.anthoff.ligne.core.*
 import com.anthoff.ligne.ui.*
-import kotlinx.coroutines.launch
-
-import androidx.compose.ui.viewinterop.AndroidView
 import com.mapbox.geojson.Point
 import com.mapbox.maps.*
-import com.mapbox.maps.plugin.scalebar.scalebar
 import com.mapbox.maps.plugin.compass.compass
+import com.mapbox.maps.plugin.scalebar.scalebar
 
 /** Le centre de la carte est le point retenu. Aucun nom de lieu n’est transmis au service de cartographie. */
 @Composable
@@ -50,9 +40,8 @@ internal fun MapPicker(initial: Coordinate?, close: () -> Unit, select: (Place) 
     androidx.compose.ui.window.Dialog(onDismissRequest = close,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(t("Choisir sur la carte"), color = Palette.text, style = Fonts.display(25.sp), modifier = Modifier.weight(1f))
-                CircleButton(Icons.Rounded.Close, t("Fermer")) { close() }
+            Box(Modifier.padding(horizontal = 18.dp)) {
+                com.anthoff.ligne.ui.PageTitle(t("Choisir sur la carte"), close, back = true)
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 AndroidView(factory = { map }, modifier = Modifier.fillMaxSize())

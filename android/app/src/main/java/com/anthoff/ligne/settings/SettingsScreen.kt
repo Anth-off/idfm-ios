@@ -1,16 +1,14 @@
 package com.anthoff.ligne.settings
 
 import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.*
-import androidx.core.content.ContextCompat
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,29 +19,36 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.anthoff.ligne.AppModel
-import com.anthoff.ligne.pass.hasPass
 import com.anthoff.ligne.BuildConfig
 import com.anthoff.ligne.core.Date
 import com.anthoff.ligne.core.VoiceScript
 import com.anthoff.ligne.core.trSpoken
 import com.anthoff.ligne.guidance.GuidanceNotifications
+import com.anthoff.ligne.pass.hasPass
 import com.anthoff.ligne.ui.Divider
-import com.anthoff.ligne.ui.Eyebrow
-import com.anthoff.ligne.ui.Fonts
+import com.anthoff.ligne.ui.GroupTitle
+import com.anthoff.ligne.ui.LargeTitle
+import com.anthoff.ligne.ui.LocalBottomBar
+import com.anthoff.ligne.ui.NavigationRow
 import com.anthoff.ligne.ui.Palette
 import com.anthoff.ligne.ui.SettingRow
 import com.anthoff.ligne.ui.SettingsGroup
+import com.anthoff.ligne.ui.SwitchRow
 import com.anthoff.ligne.ui.Texts
+import com.anthoff.ligne.ui.Toasts
 import com.anthoff.ligne.ui.t
 
 /** Réglages : la langue (français fun compris), le guidage vocal et sa voix, les itinéraires, les autorisations, l'app. */
@@ -66,26 +71,47 @@ fun SettingsScreen(model: AppModel) {
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = 12.dp, bottom = 32.dp),
+            .padding(top = 12.dp, bottom = 32.dp + LocalBottomBar.current),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
+        LargeTitle(t("Réglages"), Modifier.padding(top = 16.dp))
         Column {
-            Eyebrow(t("Mon Réseau IDF"))
-            Text(t("Réglages"), style = Fonts.display(40.sp), color = Palette.text)
+            GroupTitle(t("Compte"))
+            NavigationRow(
+                model.account.name ?: t(if (model.account.connected) "Mon profil" else "Jumeler avec un iPhone"),
+                t(if (model.account.connected) "Lieux, favoris, trajets et habitudes sauvegardés" else "Retrouvez vos lieux, favoris et trajets partout"),
+                Icons.Rounded.AccountCircle, if (model.account.connected) Palette.live else Palette.text,
+            ) { model.showProfile = true }
+        }
+        com.anthoff.ligne.pass.PassEntry(model)
+        if (BuildConfig.PASS_PREVIEW) SettingsGroup(t("Données")) {
+            SettingRow(t("Source")) {
+                Text(t(if (model.isDemo) "Démo hors ligne" else if (model.offline) "Hors connexion" else "PRIM · temps réel"),
+                    color = if (model.isDemo || model.offline) Palette.warning else Palette.live, fontSize = 14.sp)
+            }
+            if (model.config.hasLiveData) {
+                Divider(Modifier.padding(start = 16.dp))
+                SwitchRow(t("Forcer le mode démo"), model.isDemo) {
+                    if (model.guidance == null) model.toggleDemo(it)
+                    else Toasts.show(t("Arrête le guidage avant de changer de mode."))
+                }
+            }
         }
 
-        com.anthoff.ligne.pass.PassEntry(model)
-        SettingsGroup(t("Profil")) {
-            SettingRow(t("Mon compte"), if (model.account.connected) t("Synchroniser maintenant") else t("Jumeler avec un iPhone"),
-                onClick = { model.showProfile = true })
-        }
+        var languages by remember { mutableStateOf(false) }
         SettingsGroup(t("Langue"), footer = t("Le français fun parle comme un vrai Parisien : textes et annonces vocales pleins d'humour, parfois un peu piquants.")) {
-            LanguageRow(t("Langue du téléphone"), Texts.chosen.isEmpty()) { choose(model, context, "") }
-            for (choice in Texts.choices) {
-                Divider()
-                LanguageRow(choice.name, Texts.chosen == choice.id) {
-                    if (choice.id == com.anthoff.ligne.core.L10n.funIdentifier && !model.hasPass) model.showPass = true
-                    else choose(model, context, choice.id)
+            val current = Texts.choices.firstOrNull { it.id == Texts.chosen }?.name ?: t("Langue du téléphone")
+            SettingRow(t("Langue de l'app"), current, onClick = { languages = !languages })
+            if (languages) {
+                Divider(Modifier.padding(start = 16.dp))
+                LanguageRow(t("Langue du téléphone"), Texts.chosen.isEmpty()) { languages = false; choose(model, context, "") }
+                for (choice in Texts.choices) {
+                    Divider(Modifier.padding(start = 16.dp))
+                    LanguageRow(choice.name, Texts.chosen == choice.id) {
+                        languages = false
+                        if (choice.id == com.anthoff.ligne.core.L10n.funIdentifier && !model.hasPass) model.showPass = true
+                        else choose(model, context, choice.id)
+                    }
                 }
             }
         }
@@ -98,13 +124,13 @@ fun SettingsScreen(model: AppModel) {
             SettingRow(t("Annonces vocales"), t("La ligne à prendre, le quai, les arrêts avant la descente, les retards.")) {
                 Switch(model.voice.isEnabled, { model.voice.setVoiceEnabled(it) }, colors = switchColors())
             }
-            Divider()
+            Divider(Modifier.padding(start = 16.dp))
             SettingRow(t("Écouter un exemple"), onClick = { sample(model) }) {
                 Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Palette.text, modifier = Modifier.size(20.dp))
             }
             if (model.voice.onlineReady || model.voice.networkVoice != null) {
                 for ((id, title) in listOf("femme" to "Naturelle · féminine", "homme" to "Naturelle · masculine")) {
-                    Divider()
+                    Divider(Modifier.padding(start = 16.dp))
                     SettingRow(t(title), t("En ligne · le texte de l’annonce est envoyé au service vocal"), onClick = {
                         model.voice.chooseNetwork(id)
                         sample(model)
@@ -112,13 +138,13 @@ fun SettingsScreen(model: AppModel) {
                         if (model.voice.networkVoice == id) Icon(Icons.Rounded.Check, null, tint = Palette.live)
                     }
                 }
-                Divider()
+                Divider(Modifier.padding(start = 16.dp))
                 SettingRow(t("Utiliser la voix du téléphone"), onClick = { model.voice.chooseNetwork(null) })
             }
             val voices = model.voice.voices
             val chosen = model.voice.voice
             for (voice in voices.take(8)) {
-                Divider()
+                Divider(Modifier.padding(start = 16.dp))
                 SettingRow(model.voice.describe(voice, withRegion = true), onClick = {
                     model.voice.choose(voice.name)
                     sample(model)
@@ -126,7 +152,7 @@ fun SettingsScreen(model: AppModel) {
                     if (model.voice.networkVoice == null && voice.name == chosen?.name) Icon(Icons.Rounded.Check, null, tint = Palette.live, modifier = Modifier.size(20.dp))
                 }
             }
-            Divider()
+            Divider(Modifier.padding(start = 16.dp))
             SettingRow(t("Voix d'Android"), t("Synthèse vocale : installer d'autres voix"), onClick = { open(Intent("com.android.settings.TTS_SETTINGS")) })
         }
 
@@ -149,14 +175,14 @@ fun SettingsScreen(model: AppModel) {
                 SettingRow(t("Détection de la marche"),
                     if (granted) t("Activée pendant le guidage") else t("Aide à repérer la descente de la rame au prochain trajet."),
                     onClick = { if (granted) open(appSettings) else request.launch(permission) })
-                Divider()
+                Divider(Modifier.padding(start = 16.dp))
             }
             SettingRow(
                 t("Localisation"),
                 if (model.location.isAuthorized) (if (model.location.isPrecise) t("Position exacte") else t("Position approximative")) else t("Refusée"),
                 onClick = { open(appSettings) },
             )
-            Divider()
+            Divider(Modifier.padding(start = 16.dp))
             SettingRow(
                 t("Notifications"),
                 if (GuidanceNotifications.canPost(context)) t("Autorisées") else t("Refusées"),
@@ -166,12 +192,7 @@ fun SettingsScreen(model: AppModel) {
 
         SettingsGroup(t("À propos"), footer = t("Données : Île-de-France Mobilités (PRIM). Icônes des onglets : Heroicons (licence MIT).")) {
             SettingRow(t("Version %@", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"))
-            Divider()
-            SettingRow(t("Données"), when {
-                model.isDemo -> t("Mode démo")
-                model.offline -> t("Hors connexion")
-                else -> t("Temps réel")
-            })
+            if (!BuildConfig.PASS_PREVIEW) SettingRow(t("Données"), t(if (model.isDemo) "Mode démo" else if (model.offline) "Hors connexion" else "Temps réel"))
         }
     }
 }
@@ -185,9 +206,9 @@ private fun LanguageRow(name: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun switchColors() = SwitchDefaults.colors(
-    checkedThumbColor = Palette.background,
+    checkedThumbColor = androidx.compose.ui.graphics.Color.White,
     checkedTrackColor = Palette.live,
-    uncheckedThumbColor = Palette.muted,
+    uncheckedThumbColor = androidx.compose.ui.graphics.Color.White,
     uncheckedTrackColor = Palette.chip,
     uncheckedBorderColor = Palette.stroke,
 )

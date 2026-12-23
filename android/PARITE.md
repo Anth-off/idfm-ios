@@ -15,6 +15,28 @@ Comparaison de l’application iPhone 1.4.1 avec l’APK privé Android. La colo
 | Pass Réseau | Comparaisons par période, thèmes, français fun, 30 icônes | Nouveaux bilans et historique enrichi accessibles dans cette version privée |
 | Réglages et diagnostic | Langues, voix, permissions | Mode démo, statistiques d’utilisation locales facultatives, réduction des effets et économie d’énergie, options d’alertes et de partage, calendrier, licences, état du GPS et des capteurs, repères, enregistrements locaux, export et gestion des copies du compte |
 
+## Comparatif visuel depuis le build 216
+
+La référence est l’interface SwiftUI du dépôt. Les huit [captures de l’iPhone](../store/captures) et le [visuel du Pass](../store/pass-reseau/mensuel.png) servent de repères supplémentaires. Certaines captures datent d’avant l’ajout du Pass. Dans ce cas, l’organisation actuelle de la vue SwiftUI prévaut.
+
+| Écran ou parcours | Différence observée sur Android | Présentation retenue |
+| --- | --- | --- |
+| Navigation | Barre pleine largeur, témoin de trafic absent | Barre flottante avec les icônes du projet, fond de sélection et compteur de perturbations. La couleur du Pass est indépendante des états vert, orange et rouge. |
+| Bienvenue, nouveautés et pages vides | Titres et cartes de texte | Logo, titre en dégradé, liste illustrée et bouton fixe. La mascotte accompagne les écrans vides. |
+| Accueil, favoris et récents | Profil et statut côte à côte, favoris horizontaux, trafic en texte | Titre condensé, profil rond, favoris verticaux et grille des lignes avec pastilles d’alerte. |
+| Lieux, point sur la carte et heure | Recherche haute, catégories permanentes et horloge étendue | Titre centré, champ arrondi, choix sur carte, catégories illustrées et date et heure compactes. |
+| Itinéraires et détail | Options défilantes, alerte après le tri, marge sous les actions | Alerte avec ligne avant le sélecteur, titre sur deux lignes si besoin, arrivée avec destination et actions au-dessus des onglets. |
+| Guidage, correspondances et arrêts | Carte dans une page verticale, arrêt du guidage par la croix | Carte en fond, consigne en haut, prochain arrêt dépliable, panneau inférieur pour les détails. La croix réduit le guidage. La fin du trajet se commande dans le panneau. |
+| Partage, sécurité, corrections et diagnostic | Boîtes de dialogue ou grands titres à gauche | Pages secondaires à titre centré et boutons de fermeture. Les confirmations sensibles restent explicites. |
+| Carte, fiche véhicule et arrêts | Barre inférieure opaque et commandes dispersées | Carte de bord à bord, menu 2D ou 3D avec zoom et éclairage, fiche de ligne avec ponctualité, estimation, progression et arrêts. |
+| Trafic, détails et signalements | Cartes séparées, couleur neutre, recherche parfois absente | Groupes de lignes, état coloré et précisions. Recherche conservée sur les lignes déjà chargées si le flux détaillé est absent. |
+| Historique, validation, relevé et descente | Plusieurs boutons défilants, mois décentré, comparaison masquée | Boutons document et titre de transport en haut, mois centré, coût par trajet pour les forfaits, comparaison et bilan carbone. Un appui sur le trajet ouvre sa fiche. |
+| Statistiques | Résumé unique et codes de ligne uniformes | Sélecteur de période, six indicateurs, couleurs des lignes empruntées, emplacements en pointillé, records et rythme. Les indicateurs passent sur une colonne avec les grandes polices. |
+| Pass, bilan, style, accès et cadeaux | Grande bannière et boutons séparés | Entrée compacte, ticket avec talon perforé, dégradé et trois onglets. Le compte conserve la gestion des cadeaux. Le Pass privé garde ses six couleurs et ses trente icônes. |
+| Profil, jumelage, réglages, alertes et licences | Listes de réglages et choix de langues ouverts en permanence | Avatar, groupes, sélecteur de langue repliable et accès direct aux options de test. |
+
+Les polices et pictogrammes système, les autorisations, les calendriers, le sélecteur d’heure, la feuille de partage et les confirmations utilisent les composants Android. Le jumelage, le clavier et la taille de texte peuvent modifier la hauteur des vues. L’éclairage et les véhicules de la carte dépendent des données du moment.
+
 ## Utilisation et confidentialité
 
 - Dans **Guidage**, faites défiler horizontalement les actions pour trouver **Diagnostic**. Démarrez un enregistrement pendant un trajet réel. Les données restent dans le profil local jusqu’à un envoi ou un export demandé. Elles contiennent des informations privées. Les fichiers sont consultables depuis **Réglages › Enregistrements de diagnostic**.

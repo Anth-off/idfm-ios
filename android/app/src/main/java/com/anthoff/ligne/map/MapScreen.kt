@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.Info
@@ -40,9 +41,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -63,7 +66,7 @@ import com.anthoff.ligne.ui.t
  * de l'écran : ni requêtes, ni animation, ni localisation.
  */
 @Composable
-fun MapScreen(model: AppModel) {
+fun MapScreen(model: AppModel, bottomInset: Dp) {
     val live = model.liveMap
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
@@ -114,6 +117,7 @@ fun MapScreen(model: AppModel) {
                 userPosition = if (follow == LiveMapFollow.User) model.location.coordinate else null,
                 initialCenter = marker ?: model.location.coordinate?.takeIf { com.anthoff.ligne.core.PlaceSearch.isInIleDeFrance(it) },
                 camera = camera,
+                bottomInset = bottomInset,
                 onSelect = { select(it) },
                 onUserMoved = { follow = null; marker = null },
                 modifier = Modifier.fillMaxSize(),
@@ -133,7 +137,7 @@ fun MapScreen(model: AppModel) {
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))),
         )
 
-        Column(Modifier.statusBarsPadding().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.statusBarsPadding().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -159,12 +163,12 @@ fun MapScreen(model: AppModel) {
         }
 
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = bottomInset + 10.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (hasMap && selection == null) MapOptions(model, active, camera) { showsInfo = false }
-            if (showsUser && hasMap) {
+            if (showsUser && hasMap && selection == null) {
                 val following = follow == LiveMapFollow.User
                 CircleButton(
                     if (following) Icons.Rounded.NearMe else Icons.Rounded.MyLocation,
@@ -183,6 +187,7 @@ fun MapScreen(model: AppModel) {
             ) {
                 selection?.let { selected ->
                     VehicleCard(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
                         selection = selected,
                         client = live.client,
                         following = follow == LiveMapFollow.Vehicle(selected.id),
@@ -210,8 +215,8 @@ fun MapScreen(model: AppModel) {
 private fun FilterChip(filter: LiveMapFilter, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
-            .clip(CircleShape)
-            .background(if (on) Palette.text else Palette.surface.copy(alpha = 0.96f))
+            .shadow(5.dp, CircleShape).clip(CircleShape)
+            .background(if (on) Palette.text.copy(alpha = 0.95f) else Palette.surface.copy(alpha = 0.96f))
             .border(1.dp, if (on) Color.Transparent else Palette.stroke, CircleShape)
             .pressable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
