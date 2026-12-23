@@ -56,3 +56,5 @@ Les polices et pictogrammes système, les autorisations, les calendriers, le sé
 ## Vérification
 
 Depuis le répertoire `android`, exécuter `./gradlew :core:test :app:lintDebug :app:assembleDebug`. La variante privée connectée est construite et transférée suivant le [guide du dépôt](../README.md#android). Pour tester une mise à jour, installer le nouvel APK signé par-dessus le précédent sans désinstaller l’application.
+
+Pour vérifier le changement de langue, refuser la localisation à la première ouverture, puis ouvrir **Réglages › Pass Réseau › Style**. Activer et désactiver **Français fun**. Les textes doivent changer sur place, sans relancer la demande de localisation. Fermer le Pass doit ramener aux réglages.

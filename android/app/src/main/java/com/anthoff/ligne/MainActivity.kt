@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +68,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,9 +88,9 @@ import com.anthoff.ligne.settings.SettingsScreen
 import com.anthoff.ligne.settings.Usage
 import com.anthoff.ligne.traffic.TrafficScreen
 import com.anthoff.ligne.ui.LigneTheme
+import com.anthoff.ligne.ui.Fonts
 import com.anthoff.ligne.ui.LocalBottomBar
 import com.anthoff.ligne.ui.Palette
-import com.anthoff.ligne.ui.Texts
 import com.anthoff.ligne.ui.ToastHost
 import com.anthoff.ligne.ui.pressable
 import com.anthoff.ligne.ui.t
@@ -103,8 +106,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         setContent {
             LigneTheme {
-                // Une autre langue choisie : toute l'app se redessine dans la nouvelle.
-                key(model, Texts.revision) { LigneApp(model) }
+                // Seul un changement de profil réinitialise la navigation et les effets de démarrage.
+                key(model) { LigneApp(model) }
             }
         }
     }
@@ -166,7 +169,7 @@ fun LigneApp(model: AppModel) {
         if (model.introduction) return@LaunchedEffect
         model.location.refreshPermission()
         if (model.location.isAuthorized && model.guidance == null) model.location.start(precise = false)
-        if (!model.location.isAuthorized) {
+        if (!model.location.isAuthorized && !model.location.isDenied) {
             locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     }
@@ -309,8 +312,8 @@ private fun TabBar(current: Tab, incidents: Int, onSelect: (Tab) -> Unit) {
                 val on = tab == current
                 val color = if (!on) inactive else if (lightMap) com.anthoff.ligne.pass.passInk else Palette.accent
                 Column(
-                    Modifier.weight(1f).clip(CircleShape)
-                        .background(if (on) inactive.copy(alpha = 0.15f) else Color.Transparent)
+                    Modifier.weight(1f)
+                        .background(if (on) inactive.copy(alpha = 0.15f) else Color.Transparent, CircleShape)
                         .pressable(0.94f, haptic = true) { onSelect(tab) }
                         .semantics(mergeDescendants = true) { selected = on; role = Role.Tab }
                         .heightIn(min = 52.dp).padding(vertical = 3.dp),
@@ -327,8 +330,13 @@ private fun TabBar(current: Tab, incidents: Int, onSelect: (Tab) -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(3.dp))
-                    Text(t(tab.key), color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
+                    // Les libellés longs restent lisibles même au bord de la capsule.
+                    val label = t(tab.key)
+                    BasicText(label, modifier = Modifier.padding(horizontal = 4.dp),
+                        style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                            fontFamily = if (label.length > 9) Fonts.condensed else null),
+                        autoSize = TextAutoSize.StepBased(8.sp, 10.sp, 0.5.sp),
+                        maxLines = if (LocalDensity.current.fontScale > 1.15f) 2 else 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

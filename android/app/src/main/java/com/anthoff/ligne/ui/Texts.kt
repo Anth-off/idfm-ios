@@ -3,7 +3,6 @@ package com.anthoff.ligne.ui
 import android.content.Context
 import android.os.LocaleList
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.anthoff.ligne.core.FunFrench
@@ -31,12 +30,11 @@ object Texts {
     private const val KEY = "app.language"
     private val spoken = setOf("fr", "en", "es", "de", "it")
 
-    @Volatile private var table: Map<String, String>? = null
-    @Volatile private var code: String = "fr"
-
-    /** Change à chaque changement de langue : l'app se redessine dans la nouvelle (sans redémarrer, contrairement à iOS). */
-    var revision by mutableIntStateOf(0)
-        private set
+    // Compose actualise les lecteurs du catalogue sans recréer l'écran, ses onglets ou ses demandes d'accès.
+    private class Catalog(val code: String, val locale: Locale, val table: Map<String, String>?) {
+        fun format(key: String) = table?.get(key) ?: AndroidTexts.get(code, key) ?: key
+    }
+    private var catalog by mutableStateOf(Catalog("fr", Locale.FRANCE, null))
 
     /** La langue choisie dans les réglages ; vide : celle de l'Android. */
     var chosen by mutableStateOf("")
@@ -56,9 +54,7 @@ object Texts {
     private fun apply(context: Context) {
         L10n.use(chosen.ifEmpty { system() })
         val code = if (L10n.isFun) L10n.funIdentifier else L10n.language
-        this.code = code
-        table = if (code == "fr") null else load(context, code)
-        revision++
+        catalog = Catalog(code, L10n.locale, if (code == "fr") null else load(context, code))
     }
 
     /** La première langue de l'Android que l'app parle ; aucune : le français (la langue de référence, comme sur iPhone). */
@@ -80,17 +76,17 @@ object Texts {
     }
 
     /** Pour les dates : les noms des jours et des mois dans la langue de l'app. */
-    val locale: Locale get() = L10n.locale
+    val locale: Locale get() = catalog.locale
 
     /** Le texte d'une clé, valeurs insérées ; à l'écran, la première variante d'un texte fun. */
     fun text(key: String, values: List<String>): String {
-        val format = table?.get(key) ?: AndroidTexts.get(code, key) ?: key
+        val format = catalog.format(key)
         return fill(format.substringBefore(FunFrench.separator), values)
     }
 
     /** Une phrase dite à voix haute : en français fun, une de ses variantes au hasard. */
     fun spokenText(key: String, values: List<String>): String {
-        val format = table?.get(key) ?: AndroidTexts.get(code, key) ?: key
+        val format = catalog.format(key)
         return fill(L10n.spokenVariant(format), values)
     }
 
