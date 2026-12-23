@@ -15,7 +15,7 @@ val passInk: Color get() = when (Palette.accent) {
     accents[5] -> Color(0xFFA02274)
     else -> Color(0xFF074AE6)
 }
-val colorNames = listOf("Bleu", "Menthe", "Violet", "Corail", "Soleil", "Rose")
+val colorNames = listOf("Bleu électrique", "Menthe", "Violet", "Corail", "Soleil", "Rose")
 val families = listOf("Mascotte", "Rame", "Ticket", "Bus", "Métro")
 
 fun loadAccent(context: Context) {

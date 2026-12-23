@@ -19,13 +19,25 @@ data class PassReport(
                 end = group.maxOf { it.end }, destination = group.last().destination)
         }
         val carbon = CarbonFootprint.summary(trips)
-        val minutes = (rides.sumOf { it.end - it.start } / 60).toInt()
+        // Additionner les secondes avant l'arrondi. Une validation seule ne mesure pas une durée.
+        val duration = rides.takeIf { it.isNotEmpty() }?.sumOf { it.duration }
+        val minutes = duration?.let(LigneFormat::minutes)
+        val averageDuration = duration?.div(rides.size)
         val stops = trips.sumOf { trip -> trip.stops?.let { ((trip.alightedAt ?: it.lastIndex) + 1).coerceIn(0, it.size) } ?: 0 }
         val lines = groups.flatMap { group -> group.flatMap { it.lines }.filter { it.code.isNotBlank() }
             .distinctBy { it.mode to it.code } }.groupBy { it.mode to it.code }.values.sortedByDescending { it.size }
         val delays = groups.mapNotNull { it.last().arrivalDelay }.filter { it.isFinite() }
-        val onTime = if (delays.isEmpty()) null else 100 * delays.count { it <= 300 } / delays.size
-        val activeDays = groups.map { it.first().start.instant.atZone(PARIS).toLocalDate() }.distinct().size
+        val withinFiveMinutes = delays.count { it <= 300 }
+        val onTime = if (delays.isEmpty()) null else 100 * withinFiveMinutes / delays.size
+        private val departures = groups.map { it.first().start.instant.atZone(PARIS) }
+        val byHour = IntArray(24).apply { departures.forEach { this[it.hour]++ } }.toList()
+        val byWeekday = IntArray(7).apply { departures.forEach { this[it.dayOfWeek.value - 1]++ } }.toList()
+        private val dates = departures.map { it.toLocalDate() }.distinct().sorted()
+        val activeDays = dates.size
+        val longestStreak = dates.foldIndexed(0 to 0) { i, (best, streak), day ->
+            val length = if (i > 0 && dates[i - 1].plusDays(1) == day) streak + 1 else 1
+            maxOf(best, length) to length
+        }.first
         val longest = rides.maxByOrNull { it.end - it.start }
     }
 

@@ -25,12 +25,14 @@ import com.anthoff.ligne.core.Journey
 import com.anthoff.ligne.core.LiveMap3D
 import com.anthoff.ligne.core.LiveVehicleModel
 import com.anthoff.ligne.core.TripProgress
+import com.anthoff.ligne.core.cssColorOf
 import com.anthoff.ligne.ui.*
 import com.google.gson.JsonArray
 import com.mapbox.bindgen.Value
 import com.mapbox.geojson.*
 import com.mapbox.maps.*
 import com.mapbox.maps.extension.style.layers.addLayer
+import com.mapbox.maps.extension.style.expressions.generated.Expression
 import com.mapbox.maps.extension.style.layers.generated.circleLayer
 import com.mapbox.maps.extension.style.layers.generated.lineLayer
 import com.mapbox.maps.extension.style.sources.addSource
@@ -114,26 +116,36 @@ internal fun RouteCanvas(
                     if (line.size < 2) return@forEachIndexed
                     val name = "trajet-$index"
                     loaded.addSource(geoJsonSource(name) { geometry(LineString.fromLngLats(line)) })
-                    loaded.addLayer(lineLayer("contour-$index", name) { lineColor(Palette.background.toArgb()); lineWidth(8.0) })
-                    loaded.addLayer(lineLayer("voie-$index", name) { lineColor(color.toArgb()); lineWidth(5.0) })
+                    if (behindPanel) loaded.addGuidancePath(name, color.toArgb(), journey.legs[index].line == null)
+                    else {
+                        loaded.addLayer(lineLayer("contour-$index", name) { lineColor(Palette.background.toArgb()); lineWidth(8.0) })
+                        loaded.addLayer(lineLayer("voie-$index", name) { lineColor(color.toArgb()); lineWidth(5.0) })
+                    }
                 }
-                val stops = journey.legs.flatMap { leg -> leg.stops.mapNotNull { it.coordinate?.point() } }
-                    .plus(listOf(points.first(), points.last())).map { Feature.fromGeometry(it) }
-                loaded.addSource(geoJsonSource("arrets") { featureCollection(FeatureCollection.fromFeatures(stops)) })
-                loaded.addLayer(circleLayer("stations", "arrets") {
-                    circleColor("#FFFFFF"); circleStrokeColor("#0B112A"); circleStrokeWidth(1.5); circleRadius(4.0)
-                })
+                if (behindPanel) loaded.addGuidanceStops(journey)
+                else {
+                    val stops = journey.legs.flatMap { leg -> leg.stops.mapNotNull { it.coordinate?.point() } }
+                        .plus(listOf(points.first(), points.last())).map { Feature.fromGeometry(it) }
+                    loaded.addSource(geoJsonSource("arrets") { featureCollection(FeatureCollection.fromFeatures(stops)) })
+                    loaded.addLayer(circleLayer("stations", "arrets") {
+                        circleColor("#FFFFFF"); circleStrokeColor("#0B112A"); circleStrokeWidth(1.5); circleRadius(4.0)
+                    })
+                }
                 if (progress != null) {
                     loaded.addSource(geoJsonSource("position") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
                     for (train in models) for (suffix in listOf("-nuit", "-livree")) {
                         val name = train.name + suffix
                         loaded.addStyleModel(name, "asset://$name.glb")
                     }
-                    addTrainModels(loaded, "position")
+                    if (behindPanel) loaded.addVehicleHalo()
+                    addTrainModels(loaded, "position", nightGuidance = behindPanel)
                     loaded.addLayer(circleLayer("cible", "position") {
-                        circleColor("#367BFF"); circleRadius(if (expanded) 5.0 else 8.0)
-                        circleStrokeColor("#FFFFFF"); circleStrokeWidth(if (expanded) 1.5 else 3.0)
+                        if (behindPanel) filter(Expression.not(Expression.has("pastille")))
+                        circleColor("#367BFF"); circleRadius(if (expanded && !behindPanel) 5.0 else 8.0)
+                        circleStrokeColor("#FFFFFF"); circleStrokeWidth(if (expanded && !behindPanel) 1.5 else 3.0)
+                        circleEmissiveStrength(1.0)
                     })
+                    if (behindPanel) loaded.addVehicleBadge()
                 }
                 style = loaded
             }
@@ -148,7 +160,7 @@ internal fun RouteCanvas(
             if (style != null) map.mapboxMap.easeTo(CameraOptions.Builder()
                 .pitch(if (relief) 52.0 else 0.0).build(), MapAnimationOptions.mapAnimationOptions { duration(350) })
         }
-        LaunchedEffect(style, progress?.position, follow, relief, progress?.leg?.id, topInset, bottomInset) {
+        LaunchedEffect(style, progress?.position, progress?.phase, follow, relief, progress?.leg?.id, progress?.nextStop?.id, topInset, bottomInset) {
             val point = progress?.position?.point() ?: return@LaunchedEffect
             val loaded = style ?: return@LaunchedEffect
             val pos = progress.position ?: return@LaunchedEffect
@@ -162,7 +174,12 @@ internal fun RouteCanvas(
                 val scale = LiveMap3D.modelScale(zoom, train.length, pos.latitude)
                 feature.addStringProperty("modele", train.name + "-nuit")
                 feature.addStringProperty("livree", train.name + "-livree")
-                feature.addStringProperty("color", "#" + line.colorHex.removePrefix("#"))
+                feature.addStringProperty("color", cssColorOf(line.colorHex))
+                if (behindPanel) {
+                    val length = train.length * scale / LiveMap3D.metersPerPoint(zoom, pos.latitude)
+                    feature.addNumberProperty("halo", (0.3 * length + 10).coerceIn(18.0, 34.0))
+                    if (line.code.isNotBlank()) feature.addStringProperty("pastille", loaded.badgeFor(line))
+                }
                 feature.addProperty("angle", JsonArray().apply { add(0); add(0); add(bearing ?: 0.0) })
                 feature.addProperty("echelle", JsonArray().apply { repeat(3) { add(scale) } })
             }

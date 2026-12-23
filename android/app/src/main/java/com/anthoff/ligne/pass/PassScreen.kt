@@ -9,6 +9,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -30,8 +33,6 @@ import com.anthoff.ligne.BuildConfig
 import com.anthoff.ligne.core.*
 import com.anthoff.ligne.data.Store
 import com.anthoff.ligne.ui.*
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 val AppModel.hasPass: Boolean get() = BuildConfig.PASS_PREVIEW || account.status?.active == true
 
@@ -89,92 +90,6 @@ fun PassScreen(model: AppModel) {
     }
 }
 
-private fun decimal(value: Double) = String.format(Locale.FRANCE, "%.1f", value)
-private fun duration(minutes: Int) = if (minutes < 60) "$minutes min" else "${minutes / 60} h " + (minutes % 60).toString().padStart(2, '0')
-
-@Composable
-private fun Report(model: AppModel) {
-    var days by rememberSaveable { mutableIntStateOf(30) }
-    val trips = model.account.trips
-    val report = remember(trips, days) { PassReport.make(trips, Date.now(), days) }
-    val current = report.current
-    val previous = report.previous
-    val format = DateTimeFormatter.ofPattern("d MMM", Texts.locale)
-    Text(t("Bilan de mes trajets"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.text)
-    SegmentedChoice(listOf(7, 30, 90).map { it to ("$it " + t("jours")) }, days, pill = true) { days = it }
-    Card(Modifier.fillMaxWidth(), radius = 20.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(current.count.toString(), style = Fonts.display(36.sp), color = Palette.accent)
-            Text(t(if (current.count == 1) "trajet" else "Trajets"), color = Palette.text, fontSize = 17.sp,
-                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            val delta = current.count - previous.count
-            Text((if (delta > 0) "+" else "") + delta, color = Palette.accent, fontWeight = FontWeight.Bold,
-                modifier = Modifier.background(Palette.accent.copy(alpha = 0.12f), CircleShape).padding(12.dp, 6.dp))
-        }
-        SmallText(t("Écart avec la période précédente"))
-        Spacer(Modifier.height(18.dp))
-        SectionTitle(report.firstDay.format(format) + " – " + report.firstDay.plusDays(days - 1L).format(format))
-        Row(Modifier.height(92.dp).fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.Bottom) {
-            val max = (report.bars.maxOrNull() ?: 0).coerceAtLeast(1)
-            report.bars.forEach { n ->
-                Box(Modifier.weight(1f).fillMaxHeight((n.toFloat() / max).coerceAtLeast(0.06f))
-                    .background(if (n == 0) Palette.track else Palette.accent, RoundedCornerShape(5.dp)))
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(duration(current.minutes), color = Palette.text, fontWeight = FontWeight.Bold)
-            Text(decimal(current.carbon.kilometers) + " km", color = Palette.text, fontWeight = FontWeight.Bold)
-        }
-    }
-    if (current.count == 0) Text(t("Vos prochains trajets guidés apparaîtront ici. Vous pouvez aussi jumeler votre iPhone pour retrouver votre historique."),
-        color = Palette.textSecondary)
-    SectionTitle(t("Comparaison de deux périodes"))
-    SmallText(t("Par rapport aux %@ jours précédents", days.toString()))
-    Card(Modifier.fillMaxWidth()) {
-        val rows = listOf(
-            Triple("Trajets", current.count.toString(), previous.count.toString()),
-            Triple("Jours actifs", current.activeDays.toString(), previous.activeDays.toString()),
-            Triple("Avec correspondance", current.connections.toString(), previous.connections.toString()),
-            Triple("Temps de trajet", duration(current.minutes), duration(previous.minutes)),
-            Triple("Distance", decimal(current.carbon.kilometers) + " km", decimal(previous.carbon.kilometers) + " km"),
-            Triple("Arrêts parcourus", current.stops.toString(), previous.stops.toString()),
-            Triple("CO₂ évité", decimal(current.carbon.avoided) + " kg", decimal(previous.carbon.avoided) + " kg"),
-            Triple("À l’heure", current.onTime?.let { "$it %" } ?: "—", previous.onTime?.let { "$it %" } ?: "—"),
-        )
-        Row(Modifier.fillMaxWidth()) {
-            Spacer(Modifier.weight(1.3f))
-            Text(t("Avant"), color = Palette.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Text(t("Actuel"), color = Palette.accent, fontSize = 12.sp, modifier = Modifier.weight(1f))
-        }
-        rows.forEach { (label, a, b) ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(t(label), color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(1.3f))
-                Text(b, color = Palette.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                Text(a, color = Palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            }
-        }
-        Text(t("Ponctualité calculée sur les arrivées mesurées avec au plus 5 min de retard."), color = Palette.muted, fontSize = 12.sp)
-    }
-    if (current.lines.isNotEmpty()) {
-        SectionTitle(t("Mes lignes les plus prises"))
-        Card(Modifier.fillMaxWidth()) {
-            current.lines.take(6).forEach {
-                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LineBadge(it.first())
-                    Text(it.first().displayName, modifier = Modifier.weight(1f), color = Palette.text)
-                    Text("× ${it.size}", color = Palette.accent, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-    current.longest?.let {
-        Eyebrow(t("Le plus long trajet"))
-        Text(it.origin + " → " + it.destination + " · " + duration(((it.end - it.start) / 60).toInt().coerceAtLeast(0)), color = Palette.text)
-    }
-}
-
 @Composable
 private fun Style(model: AppModel) {
     val context = LocalContext.current
@@ -183,37 +98,66 @@ private fun Style(model: AppModel) {
     fun select(icon: Launcher) {
         failed = runCatching { context.chooseIcon(icon); chosen = icon }.isFailure
     }
-    SectionTitle(t("Couleur de l’application"))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        accents.forEachIndexed { index, color ->
-            val names = listOf("Menthe", "Bleu", "Violet", "Corail", "Soleil", "Rose")
-            Box(Modifier.size(40.dp).clip(CircleShape).background(color).clickable {
-                Palette.accent = color
-                Store(context).setString("pass.couleur", index.toString())
-            }.semantics { contentDescription = names[index] }, contentAlignment = Alignment.Center) {
-                if (Palette.accent == color) Icon(Icons.Rounded.Check, null, tint = Palette.background)
+    Card(Modifier.fillMaxWidth()) {
+        SectionTitle(t("Couleur des onglets et du Pass"))
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            // Le bleu est proposé en premier, sans déplacer les indices enregistrés sur le téléphone.
+            listOf(1, 0, 2, 3, 4, 5).forEachIndexed { order, index ->
+                val color = accents[index]
+                val label = t(colorNames[order])
+                val active = Palette.accent == color
+                Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).clickable {
+                    Palette.accent = color
+                    Store(context).setString("pass.couleur", index.toString())
+                }.semantics { contentDescription = label; selected = active }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(34.dp).background(color, CircleShape))
+                    if (active) Icon(Icons.Rounded.Check, null, tint = Palette.background)
+                }
             }
         }
     }
-    ChipButton(t("Français fun"), isOn = L10n.isFun, icon = Icons.Rounded.Celebration) {
-        Texts.choose(context, if (L10n.isFun) "fr" else L10n.funIdentifier)
-        model.voice.refresh()
-        com.anthoff.ligne.guidance.GuidanceNotifications.createChannels(context)
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.SentimentSatisfied, null, tint = Palette.text)
+            val title = t("Français fun")
+            SectionTitle(title, Modifier.weight(1f))
+            Switch(L10n.isFun, { enable ->
+                Texts.choose(context, if (enable) L10n.funIdentifier else "fr")
+                model.voice.refresh()
+                com.anthoff.ligne.guidance.GuidanceNotifications.createChannels(context)
+            }, colors = SwitchDefaults.colors(checkedTrackColor = passInk, checkedThumbColor = Color.White,
+                uncheckedTrackColor = Palette.chip, uncheckedThumbColor = Color.White, uncheckedBorderColor = Palette.stroke),
+                modifier = Modifier.semantics { contentDescription = title })
+        }
+        SmallText(t("Tutoiement, vannes et annonces vocales qui chambrent."))
     }
-    SectionTitle(t("Icône de l’application"))
-    Text(t("Touchez une icône pour l’appliquer sur l’écran d’accueil."), color = Palette.textSecondary)
-    if (failed) Text(t("Ce lanceur n’a pas accepté le changement."), color = Palette.warning)
-    launchers.drop(1).chunked(6).forEachIndexed { index, group ->
-        Text(t(families[index]), color = Palette.text, fontWeight = FontWeight.Bold)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            group.forEachIndexed { tint, icon ->
-                val shape = RoundedCornerShape(14.dp)
-                Image(painterResource(icon.image), t(families[index]) + " · " + t(colorNames[tint]),
-                    Modifier.weight(1f).aspectRatio(1f).border(if (chosen == icon) 3.dp else 0.dp,
-                        if (chosen == icon) Color.White else Color.Transparent, shape).padding(3.dp)
-                        .clip(RoundedCornerShape(11.dp)).clickable { select(icon) })
+    Card(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Icon(Icons.Rounded.Apps, null, tint = Palette.text)
+            SectionTitle(t("Icône de l’app"))
+        }
+        fun label(family: Int, tint: Int) = t(families[family]) + " · " + t(colorNames[tint])
+        val selectedIndex = launchers.indexOf(chosen) - 1
+        val colors = colorNames.size
+        SmallText(if (selectedIndex < 0) t("Icône d’origine") else label(selectedIndex / colors, selectedIndex % colors),
+            Modifier.padding(vertical = 10.dp))
+        if (failed) Text(t("Ce lanceur n’a pas accepté le changement."), color = Palette.warning)
+        // Sur l’iPhone, une rangée réunit les cinq motifs d’une même couleur.
+        repeat(colors) { tint ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(families.size) { family ->
+                    val icon = launchers[1 + family * colors + tint]
+                    val active = chosen == icon
+                    Box(Modifier.weight(1f).aspectRatio(1f).semantics { selected = active }) {
+                        Image(painterResource(icon.image), label(family, tint), Modifier.matchParentSize()
+                            .clip(RoundedCornerShape(13.dp)).clickable { select(icon) })
+                        if (active) Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF0739AA),
+                            modifier = Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(20.dp)
+                                .background(Color.White, CircleShape))
+                    }
+                }
             }
         }
+        if (selectedIndex >= 0) ChipButton(t("Revenir à l’icône d’origine")) { select(launchers.first()) }
     }
-    ChipButton(t("Rétablir l’icône d’origine"), isOn = chosen == launchers.first()) { select(launchers.first()) }
 }

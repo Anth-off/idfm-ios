@@ -43,6 +43,34 @@ class AndroidJourneyTest {
         assertEquals(0, report.bars.sum())
     }
 
+    @Test fun reportRoundsOnceAndSkipsUnknownDurations() {
+        val first = trip(now - 600).copy(end = now - 495)
+        val second = trip(now - 300).copy(end = now - 195)
+        val validation = trip(now).copy(end = now, distance = null, arrivalDelay = null)
+        val period = PassReport.make(listOf(first, second, validation), now, 7).current
+        assertEquals(4, period.minutes)
+        assertEquals(105.0, period.averageDuration)
+        assertEquals(210.0, period.duration)
+        assertEquals(2, period.withinFiveMinutes)
+        val unknown = PassReport.make(listOf(validation), now, 7).current
+        assertNull(unknown.duration)
+        assertNull(unknown.averageDuration)
+        assertNull(unknown.minutes)
+        assertEquals(0, unknown.carbon.trips)
+    }
+
+    @Test fun reportCountsOneDeparturePerJourneyOnLocalDays() {
+        val today = now.instant.atZone(PARIS).toLocalDate()
+        val first = today.minusDays(3).atStartOfDay(PARIS).plusMinutes(15)
+        val series = listOf(0L, 1L, 3L).map { trip(Date.of(first.plusDays(it).toInstant())) }
+        val report = PassReport.make(series.reversed(), now, 7).current
+        assertEquals(2, report.longestStreak)
+        assertEquals(3, report.activeDays)
+        assertEquals(3, report.byHour.first())
+        assertEquals(1, report.byWeekday[today.dayOfWeek.value - 1])
+        assertEquals(report.count, report.byWeekday.sum())
+    }
+
     @Test fun connectionCountsOnceWithFinalArrivalOnly() {
         val first = trip(now - 5000).copy(journey = "correspondance", arrivalDelay = 600.0)
         val last = trip(now - 2800).copy(journey = first.journey, arrivalDelay = 300.0)
@@ -50,6 +78,9 @@ class AndroidJourneyTest {
         assertEquals(1, period.count)
         assertEquals(1, period.connections)
         assertEquals(100, period.onTime)
+        assertEquals(1, period.byHour.sum())
+        assertEquals(1, period.byWeekday.sum())
+        assertEquals(4000.0, period.duration)
     }
 
     @Test fun iphoneSyncDatesIncludeNestedObjects() {
