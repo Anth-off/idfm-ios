@@ -40,6 +40,8 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -110,7 +112,7 @@ import com.anthoff.ligne.ui.t
 fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
     val hasMap = model.config.mapboxToken != null
     var expanded by remember(session) { mutableStateOf(model.store.bool("guidage.panneau")) }
-    var confirmStop by remember { mutableStateOf(false) }
+    var confirmStop by remember(session) { mutableStateOf(false) }
     var setup by remember(session) { mutableStateOf(false) }
     val recording = session.diagnostics.active
     var markerHeight by remember(session) { mutableIntStateOf(0) }
@@ -175,8 +177,23 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
 
         Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(if (landscape) 0.51f else 1f),
             horizontalAlignment = Alignment.End) {
-            Row(Modifier.padding(end = 14.dp, bottom = 10.dp).heightIn(max = 46.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp, bottom = 10.dp).heightIn(max = 46.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Hors du panneau défilant, y compris pendant le calibrage.
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    val showStopLabel = maxWidth >= 92.dp && LocalDensity.current.fontScale <= 1.3f
+                    val stopLabel = t(if (session.hasArrived) "Terminer le guidage" else "Arrêter le guidage")
+                    Row(Modifier.clip(CircleShape).background(Palette.surfaceRaised)
+                        .pressable(haptic = true) { confirmStop = true }
+                        .height(44.dp).padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Rounded.Stop, stopLabel, tint = Palette.blocked, modifier = Modifier.size(22.dp))
+                        if (showStopLabel) {
+                            Text(t("Arrêter"), color = Palette.blocked, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
                 if (hasMap) CircleButton(Icons.Rounded.Fullscreen, t("Agrandir la carte"), size = 42.dp) { wholeMap = true }
                 if (BuildConfig.PASS_PREVIEW && !recording && !session.hasArrived && session.journey.transitLegs.isNotEmpty()) {
                     CircleButton(Icons.Rounded.RadioButtonChecked, t("Enregistrer le trajet"), size = 44.dp,
@@ -220,20 +237,33 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
     if (transfer) ConnectionScreen(session) { transfer = false }
     if (stations) StationChoices(session) { stations = false }
     signals?.let { com.anthoff.ligne.traffic.LineDetails(model, it) { signals = null } }
-    if (confirmStop) {
-        AlertDialog(
-            onDismissRequest = { confirmStop = false },
-            title = { Text(t("Arrêter le guidage ?")) },
-            confirmButton = {
-                TextButton({
-                    confirmStop = false
-                    model.stopGuidance(undoable = true)
-                }) { Text(t("Arrêter le guidage")) }
-            },
-            dismissButton = { TextButton({ confirmStop = false }) { Text(t("Annuler")) } },
-            containerColor = Palette.surfaceRaised,
-        )
-    }
+    if (confirmStop) StopGuidanceDialog(model, session) { confirmStop = false }
+}
+
+/** Même confirmation depuis la carte et depuis le bandeau réduit. */
+@Composable
+private fun StopGuidanceDialog(model: AppModel, session: GuidanceSession, dismiss: () -> Unit) {
+    val action = t(if (session.hasArrived) "Terminer le guidage" else "Arrêter le guidage")
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(t("Arrêter le guidage ?")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(t("Le suivi sur l'écran verrouillé et le partage s'arrêteront aussi."))
+                if (session.diagnostics.active) Text(t("L’enregistrement de calibrage sera arrêté et conservé."))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                dismiss()
+                if (model.guidance === session) model.stopGuidance(undoable = true)
+            }) { Text(action, color = Palette.blocked, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text(t("Continuer"), color = Palette.text) } },
+        containerColor = Palette.surfaceRaised,
+        titleContentColor = Palette.text,
+        textContentColor = Palette.textSecondary,
+    )
 }
 
 @Composable
@@ -272,7 +302,7 @@ private fun Instruction(model: AppModel, session: GuidanceSession, compact: Bool
                         color = Palette.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            CircleButton(Icons.Rounded.Close, t("Réduire le guidage"), modifier = Modifier.align(Alignment.Top),
+            CircleButton(Icons.Rounded.KeyboardArrowDown, t("Réduire le guidage"), modifier = Modifier.align(Alignment.Top),
                 size = 36.dp, background = Palette.track, tint = Palette.muted) { model.minimizeGuidance() }
         }
         if (p.phase == Phase.riding) StationStrip(p, session.stopState, accent)
@@ -518,25 +548,46 @@ internal fun DepartureRow(departure: Departure, session: GuidanceSession) {
 /** Le guidage réduit : une barre en bas de l'app pour y revenir, avec l'étape en cours. */
 @Composable
 fun GuidanceBar(model: AppModel, session: GuidanceSession, modifier: Modifier = Modifier) {
+    var confirmStop by remember(session) { mutableStateOf(false) }
     val texts = session.texts
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Palette.surfaceRaised)
-            .pressable(0.98f) { model.expandGuidance() }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        PhaseIcon(session.progress.phase, texts.line)
-        Column(Modifier.weight(1f)) {
-            Text(texts.caption, color = Palette.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(texts.headline, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val progress = session.progress
+    Box(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+        .clip(RoundedCornerShape(22.dp)).background(Palette.surfaceRaised)) {
+        // Deux zones indépendantes : la croix ne doit jamais rouvrir le guidage.
+        Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).pressable(0.98f) { model.expandGuidance() }
+                .semantics { contentDescription = t("Trajet en cours : %@ %@. Revenir au guidage", texts.caption, texts.headline) }
+                .heightIn(min = 56.dp).padding(start = 12.dp, top = 7.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PhaseIcon(progress.phase, texts.line)
+                Column(Modifier.weight(1f)) {
+                    Text(texts.caption, color = Palette.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(texts.headline, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (!session.hasArrived && texts.bigValue.isNotEmpty()) {
+                    Row(Modifier.widthIn(max = 92.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(texts.bigValue, color = Palette.text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.alignByBaseline(), maxLines = 1)
+                        if (texts.bigUnit.isNotEmpty()) Text(texts.bigUnit, color = Palette.muted, fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.alignByBaseline(),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Icon(Icons.Rounded.KeyboardArrowUp, null, tint = Palette.muted, modifier = Modifier.size(18.dp))
+            }
+            Box(Modifier.size(48.dp).clip(CircleShape).pressable(haptic = true) { confirmStop = true },
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Close, t(if (session.hasArrived) "Terminer le guidage" else "Arrêter le guidage"),
+                    tint = Palette.text, modifier = Modifier.size(32.dp).background(Palette.track, CircleShape).padding(7.dp))
+            }
         }
-        if (texts.bigValue.isNotEmpty()) {
-            Text("${texts.bigValue} ${texts.bigUnit}".trim(), color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 18.dp)
+            .height(3.dp).clip(CircleShape).background(Palette.track)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(progress.journeyFraction.toFloat().coerceIn(0f, 1f))
+                .background(texts.line?.let { hex(it.colorHex) } ?: Palette.position, CircleShape))
         }
     }
+    if (confirmStop) StopGuidanceDialog(model, session) { confirmStop = false }
 }
