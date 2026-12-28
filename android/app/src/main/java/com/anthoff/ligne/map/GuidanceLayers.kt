@@ -9,7 +9,6 @@ import android.graphics.Typeface
 import androidx.compose.ui.graphics.toArgb
 import com.anthoff.ligne.core.Journey
 import com.anthoff.ligne.core.LineInfo
-import com.anthoff.ligne.core.TransitMode
 import com.anthoff.ligne.core.cssColorOf
 import com.anthoff.ligne.ui.hex
 import com.anthoff.ligne.ui.t
@@ -124,48 +123,6 @@ internal fun Style.addVehicleHalo() {
         circlePitchAlignment(CirclePitchAlignment.MAP)
         circleEmissiveStrength(1.0)
     })
-}
-
-internal fun Style.addVehicleBadge() {
-    addLayer(symbolLayer("pastille-rame", "position") {
-        filter(Expression.has("pastille"))
-        iconImage(Expression.get("pastille"))
-        iconAnchor(IconAnchor.BOTTOM)
-        iconOffset(listOf(0.0, -18.0))
-        iconAllowOverlap(true)
-        iconIgnorePlacement(true)
-        iconEmissiveStrength(1.0)
-        iconOcclusionOpacity(1.0)
-    })
-}
-
-/** Une seule image par ligne dans le style, même si la position change plusieurs fois par seconde. */
-internal fun Style.badgeFor(line: LineInfo): String {
-    val code = line.code.take(12)
-    val key = "guidage-${line.mode}-$code-${line.colorHex}-${line.textColorHex}"
-    if (hasStyleImage(key)) return key
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-        textSize = if (code.length > 2) 10f else 12f
-        textAlign = Paint.Align.CENTER
-        color = hex(line.colorHex).toArgb()
-    }
-    val width = maxOf(22, ceil(paint.measureText(code)).toInt() + 10)
-    val radius = if (line.mode == TransitMode.metro) 11f else 6f
-    val bitmap = createBitmap((width + 4) * 3, 78)
-    Canvas(bitmap).apply {
-        scale(3f, 3f)
-        drawRoundRect(2f, 2f, width + 2f, 24f, radius, radius, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.5f
-        paint.color = 0xB3000000.toInt()
-        drawRoundRect(2f, 2f, width + 2f, 24f, radius, radius, paint)
-        paint.style = Paint.Style.FILL
-        paint.color = hex(line.textColorHex).toArgb()
-        drawText(code, width / 2f + 2f, 13f - (paint.ascent() + paint.descent()) / 2f, paint)
-    }
-    addImage(image(key, bitmap) { scale(3f) })
-    return key
 }
 
 /** Le point du quai est distinct de la position du voyageur, même quand les deux se superposent. */

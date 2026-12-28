@@ -147,15 +147,12 @@ internal fun RouteCanvas(
                     if (behindPanel) loaded.addVehicleHalo()
                     addTrainModels(loaded, "position", nightGuidance = behindPanel)
                     loaded.addLayer(circleLayer("cible", "position") {
-                        if (behindPanel) filter(Expression.not(Expression.has("pastille")))
+                        if (behindPanel) filter(Expression.not(Expression.has("modele")))
                         circleColor("#367BFF"); circleRadius(if (expanded && !behindPanel) 5.0 else 8.0)
                         circleStrokeColor("#FFFFFF"); circleStrokeWidth(if (expanded && !behindPanel) 1.5 else 3.0)
                         circleEmissiveStrength(1.0)
                     })
-                    if (behindPanel) {
-                        loaded.addVehicleBadge()
-                        loaded.addBoardingMarker()
-                    }
+                    if (behindPanel) loaded.addBoardingMarker()
                 }
                 style = loaded
             }
@@ -204,7 +201,6 @@ internal fun RouteCanvas(
                 if (behindPanel) {
                     val length = train.length * scale / LiveMap3D.metersPerPoint(zoom, pos.latitude)
                     feature.addNumberProperty("halo", (0.3 * length + 10).coerceIn(18.0, 34.0))
-                    if (line.code.isNotBlank()) feature.addStringProperty("pastille", loaded.badgeFor(line))
                 }
                 feature.addProperty("angle", JsonArray().apply { add(0); add(0); add(bearing ?: 0.0) })
                 feature.addProperty("echelle", JsonArray().apply { repeat(3) { add(scale) } })
@@ -249,6 +245,16 @@ internal fun RouteCanvas(
         }
         Box(size.clip(shape).background(Palette.surface)) {
             AndroidView(factory = { map }, modifier = Modifier.matchParentSize())
+            if (behindPanel && style != null && progress?.phase == TripProgress.Phase.riding) {
+                val leg = progress.leg
+                val line = leg?.line
+                val position = progress.position
+                if (line != null && position != null) {
+                    val stop = leg.alightingStop?.takeIf { rideView == RideMapPolicy.View.approach }
+                    GuidancePins(map.mapboxMap, position.point(), stop?.coordinate?.point(), line,
+                        stopState, previousHeading, reduced)
+                }
+            }
             if (!behindPanel) Column(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircleButton(if (expanded) Icons.Rounded.Close else Icons.Rounded.Fullscreen,
                     t(if (expanded) "Fermer" else "Agrandir la carte"), size = 40.dp, onClick = toggle)

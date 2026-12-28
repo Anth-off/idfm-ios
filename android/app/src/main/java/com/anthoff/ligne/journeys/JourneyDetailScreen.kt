@@ -249,7 +249,11 @@ private fun StepRow(step: RouteStep, leg: Leg?, isLast: Boolean, status: LegStat
             if (leg != null && step.kind == RouteStep.Kind.ride && leg.intermediateStops.isNotEmpty()) {
                 val count = leg.intermediateStops.size
                 Disclosure(
-                    if (isExpanded) t("Masquer les %lld arrêts intermédiaires", count) else t("Voir les %lld arrêts intermédiaires", count),
+                    when {
+                        count == 1 -> t(if (isExpanded) "Masquer l’arrêt intermédiaire" else "Voir l’arrêt intermédiaire")
+                        isExpanded -> t("Masquer les %lld arrêts intermédiaires", count)
+                        else -> t("Voir les %lld arrêts intermédiaires", count)
+                    },
                     isExpanded, onToggle,
                 )
                 if (isExpanded) {
