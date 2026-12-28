@@ -14,7 +14,7 @@ import com.anthoff.ligne.core.*
 import com.anthoff.ligne.core.TripProgress.Phase
 import com.anthoff.ligne.location.Fix
 
-/** Une seule session, sur le fil principal comme le guidage. Aucune mesure n'est écrite sur disque. */
+/** Une seule session, sur le fil principal comme le guidage. Les mesures brutes restent en mémoire hors enregistrement explicite. */
 internal class RideSensors(private val context: Context, private val diagnostics: RideDiagnostics) : SensorEventListener {
     private val manager = context.getSystemService(SensorManager::class.java)
     private var detector = TrainMotionDetector()
@@ -31,18 +31,30 @@ internal class RideSensors(private val context: Context, private val diagnostics
     private var walkingSince = Date.distantPast
     private var legID: String? = null
 
+    val stepsAllowed get() = Build.VERSION.SDK_INT < 29 ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+
+    fun recording(enabled: Boolean) {
+        manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)?.let {
+            if (enabled) manager.registerListener(this, it, 20_000)
+            else manager.unregisterListener(this, it)
+        }
+        if (enabled && stepsAllowed) manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.let {
+            runCatching { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        }
+    }
+
     fun start() {
         val attitude = manager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
-            ?: manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: return
-        val acceleration = manager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) ?: return
+            ?: manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val acceleration = manager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
         fun listen(sensor: Sensor?, period: Int = 20_000): Boolean =
             sensor != null && manager.registerListener(this, sensor, period)
-        if (!listen(attitude) || !listen(acceleration)) return stop()
+        listen(attitude)
+        listen(acceleration)
         listen(manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE))
         listen(manager.getDefaultSensor(Sensor.TYPE_PRESSURE), 100_000)
-        if (Build.VERSION.SDK_INT < 29 ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
-        ) runCatching { listen(manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)) }
+        if (stepsAllowed) runCatching { listen(manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)) }
     }
 
     fun stop() = manager.unregisterListener(this)

@@ -4,6 +4,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -65,7 +67,7 @@ internal fun RideTools(model: AppModel, session: GuidanceSession) {
     ScrollingChips {
         if (riding) ChipButton(t("Corriger ma position"), icon = Icons.Rounded.EditLocationAlt) { page = "arrêt" }
         if (session.canUndo && !session.hasArrived) ChipButton(t("Annuler la correction")) { session.undoCorrection() }
-        ChipButton(t("Étapes"), icon = Icons.Rounded.FormatListBulleted, isOn = false) { page = "détail" }
+        ChipButton(t("Étapes"), icon = Icons.AutoMirrored.Rounded.FormatListBulleted, isOn = false) { page = "détail" }
         if (!session.isDemo && line != null) {
             ChipButton(t("Signaler"), icon = Icons.Rounded.Flag, isOn = false) { page = "ligne" }
             if (line.mode in setOf(TransitMode.metro, TransitMode.rer, TransitMode.train, TransitMode.tram) && leg.alightingStop != null)
@@ -79,25 +81,8 @@ internal fun RideTools(model: AppModel, session: GuidanceSession) {
         "aide" -> SafetyPage(model, close)
         "ligne" -> if (line != null) LineDetails(model, line, station?.name.orEmpty(), close) else SideEffect(close)
         "diagnostic" -> DiagnosticsPage(model, session, close)
-        "détail" -> DetailPage(t("Étapes"), close) {
-            for (step in RouteSteps.make(session.journey)) {
-                Card {
-                    step.line?.let { LineBadge(it) }
-                    SectionTitle(step.title)
-                    step.details.forEach { SmallText(it) }
-                }
-            }
-        }
-        "arrêt" -> if (riding && leg != null) DetailPage(t("Corriger ma position"), close) {
-            ChipButton(t("Je ne suis pas à bord"), icon = Icons.Rounded.Undo) { session.denyRide(); close() }
-            SmallText(t("Indiquez l’arrêt où vous vous trouvez pour recaler le guidage."))
-            leg.stops.forEachIndexed { index, stop ->
-                ChipButton(stop.name + " · " + LigneFormat.time(stop.arrival), isOn = stop.id == p.nextStop?.id) {
-                    session.correctStation(index)
-                    close()
-                }
-            }
-        } else SideEffect(close)
+        "détail" -> com.anthoff.ligne.journeys.JourneyDetailScreen(model, session.journey, close, session)
+        "arrêt" -> StationChoices(session, close)
         "conseil" -> if (leg != null && line != null && leg.alightingStop != null)
             key(leg.id) { BoardingAdvice(model, session.journey, leg, line, close) }
         else SideEffect(close)
@@ -154,5 +139,34 @@ private fun BoardingAdvice(model: AppModel, journey: Journey, leg: Leg, line: Li
             }
             if (message.isNotBlank()) SmallText(message)
         } else SmallText(t("Jumelez votre compte pour ajouter un conseil."))
+    }
+}
+
+@Composable
+internal fun StationChoices(session: GuidanceSession, close: () -> Unit) {
+    val p = session.progress
+    val leg = p.leg
+    if (leg == null || p.phase != TripProgress.Phase.riding) {
+        SideEffect(close)
+        return
+    }
+    JourneySheet(t("Je suis à…"), close) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            SmallText(t("Indiquez l’arrêt où vous vous trouvez pour recaler le guidage."))
+            SettingsGroup {
+                leg.stops.forEachIndexed { index, stop ->
+                    if (index > 0) Divider(Modifier.padding(start = 16.dp))
+                    SettingRow(LigneFormat.shortName(stop.name), onClick = {
+                        session.correctStation(index)
+                        close()
+                    }) {
+                        Text(LigneFormat.time(stop.arrival), color = if (stop.id == p.nextStop?.id) Palette.live else Palette.muted,
+                            fontSize = 14.sp)
+                    }
+                }
+            }
+            ChipButton(t("Je ne suis pas à bord"), icon = Icons.AutoMirrored.Rounded.Undo) { session.denyRide(); close() }
+        }
     }
 }

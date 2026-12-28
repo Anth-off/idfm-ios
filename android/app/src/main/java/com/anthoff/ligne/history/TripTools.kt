@@ -1,6 +1,11 @@
 package com.anthoff.ligne.history
 
 import android.content.Context
+import android.content.ComponentName
+import android.content.Intent
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
@@ -31,29 +36,67 @@ internal fun euros(amount: Double) = String.format(Locale.FRANCE, "%.2f €", am
 
 @Composable
 internal fun ValidationPage(model: AppModel, close: () -> Unit) {
+    val context = LocalContext.current
+    var access by remember { mutableStateOf(false) }
+    var optIn by remember(model) { mutableStateOf(model.store.bool(NAVIGO_OPT_IN)) }
+    LifecycleResumeEffect(Unit) {
+        access = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+        onPauseOrDispose { }
+    }
+    fun openPermission() {
+        val generic = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        val intent = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                ComponentName(context, NavigoListener::class.java).flattenToString())
+        } else generic
+        if (runCatching { context.startActivity(intent) }.isFailure) runCatching { context.startActivity(generic) }
+    }
     var station by remember { mutableStateOf("") }
     var isExit by remember { mutableStateOf(false) }
     var bus by remember { mutableStateOf(false) }
     DetailPage(t("Validation Navigo"), close, secure = true) {
-        SmallText(t("Note ton passage dans l’historique à l’heure actuelle. Cette saisie ne valide aucun titre de transport."))
+        SettingsGroup(t("Détection sur ce téléphone")) {
+            SwitchRow(t("Confirmations Navigo"), optIn) {
+                optIn = it
+                model.store.setBool(NAVIGO_OPT_IN, it)
+                if (it && !access) openPermission()
+            }
+            if (optIn || access) SettingRow(t(if (access) "Gérer l’accès aux notifications" else "Autoriser dans Android"),
+                onClick = ::openPermission)
+        }
+        SmallText(t("Android donne accès aux notifications. Seules les confirmations explicites de validation des applis de transport et de Google Wallet sont recherchées sur ce téléphone. Le texte n’est ni conservé ni transmis."))
+        SmallText(t("L’heure et le trajet sont enregistrés et synchronisés si votre compte est jumelé. La position reste sur ce téléphone."))
+        if (optIn && !access) SmallText(t("Détection en pause. L’autorisation Android est nécessaire."))
+        if (optIn && model.isDemo) SmallText(t("La détection est désactivée en démo."))
+        GroupTitle(t("Noter un passage"))
+        SmallText(t("Carte physique ou téléphone sans confirmation ? Indiquez ici un passage déjà validé. Cette saisie ne valide aucun titre de transport."))
         OutlinedTextField(station, { station = it.take(100) }, label = { Text(t("Gare ou arrêt")) }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
         SettingsGroup {
             SwitchRow(t("Passage en sortie"), isExit) { isExit = it }
             if (!isExit) SwitchRow(t("Bus ou tram"), bus) { bus = it }
         }
-        PrimaryButton(t("Enregistrer"), enabled = station.isNotBlank()) {
-            val label = station.trim()
-            val entry = NavigoValidation(date = Date.now(), station = label, isExit = isExit,
-                merchant = if (bus && !isExit) "Bus" else null)
-            model.account.saveValidation(entry)
+        PrimaryButton(t("Enregistrer")) {
+            val kind = when {
+                isExit -> NavigoSignals.Kind.exit
+                bus -> NavigoSignals.Kind.surface
+                else -> NavigoSignals.Kind.gate
+            }
+            val entry = model.notePassage(kind, station = station)
+            if (entry == null) {
+                close()
+                Toasts.show(t("Passage déjà enregistré"))
+                return@PrimaryButton
+            }
             close()
             Toasts.show(t("Validation enregistrée"), action = t("Annuler")) { model.account.saveValidation(entry, true) }
         }
+        if (model.account.validations.isNotEmpty()) GroupTitle(t("Derniers passages"))
         model.account.validations.sortedByDescending { it.date }.take(30).forEach { entry ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val stamp = entry.date.instant.atZone(PARIS).format(DateTimeFormatter.ofPattern("dd/MM HH:mm"))
-                SmallText(stamp + " · " + (entry.station ?: "Navigo") + if (entry.isExit == true) " · " + t("Sortie") else "", Modifier.weight(1f))
+                SmallText(stamp + " · " + (entry.station ?: if (entry.looksLikeBus) t("Bus ou tram") else "Navigo") + if (entry.isExit == true) " · " + t("Sortie") else "", Modifier.weight(1f))
                 CircleButton(Icons.Rounded.Delete, t("Supprimer"), size = 40.dp) {
                     model.account.saveValidation(entry, true)
                     close()
@@ -81,9 +124,9 @@ internal fun TripTools(model: AppModel, trip: TripRecord, trips: List<TripRecord
     }
     DetailPage(t("Détails du trajet"), close, secure = true) {
         Text(trip.origin + " → " + trip.destination.ifBlank { "…" }, style = Fonts.display(25.sp))
-        SmallText(LigneFormat.time(trip.start) + " · " + LigneFormat.duration(trip.duration) +
+        SmallText(LigneFormat.time(trip.start) + (if (trip.duration >= 60) " · " + LigneFormat.duration(trip.duration) else "") +
             (trip.distance?.let { " · " + number(it / 1000) + " km" } ?: ""))
-        Card(Modifier.fillMaxWidth()) {
+        if (trip.source == TripRecord.Source.guidance) Card(Modifier.fillMaxWidth()) {
             SectionTitle(t("Justificatif de retard"))
             SmallText(summary)
             SmallText(t("Seul le transporteur peut délivrer le justificatif officiel."))

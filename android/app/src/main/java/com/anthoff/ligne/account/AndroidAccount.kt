@@ -39,6 +39,17 @@ class AndroidAccount(private val model: AppModel, private val session: AccountSe
         return sync.validations()
     }
 
+    internal val validationRevision get() = sync.revision
+
+    /** Seuls les changements du profil sont nécessaires pendant le guidage. */
+    internal fun syncOnTrip() {
+        if (!connected || busy || model.offline) return
+        run {
+            sync.exchange { call("v1/sync", it) }
+            synced = Date.now()
+        }
+    }
+
     fun saveValidation(value: NavigoValidation, remove: Boolean = false) {
         sync.saveValidation(value, remove)
         if (connected) model.scope.launch {

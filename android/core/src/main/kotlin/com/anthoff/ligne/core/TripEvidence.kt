@@ -70,7 +70,10 @@ data class RidePasses(val entries: Map<String, Date> = emptyMap(), val exits: Ma
             val notBefore = if (index > 0) transit[index - 1].arrival - 120.0 else Date.distantPast
             val from = maxOf2(notBefore, leg.departure - 30 * 60.0)
             val to = leg.departure + 10 * 60.0
-            val candidates = free.filter { it.date >= from && it.date <= to && validation(it, boarding, leg.departure) }
+            val candidates = free.filter {
+                it.date >= from && it.date <= to && (!it.looksLikeBus || leg.line?.mode?.sharesTheRoad == true) &&
+                    validation(it, boarding, leg.departure)
+            }
             val match = candidates.minByOrNull { abs(it.date.timeIntervalSince(leg.departure)) } ?: continue
             result[leg.id] = match.date
             free.removeAll { abs(it.date.timeIntervalSince(match.date)) < 1 }

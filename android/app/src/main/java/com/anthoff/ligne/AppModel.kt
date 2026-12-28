@@ -296,11 +296,12 @@ class AppModel(val app: Application) {
     var offline by mutableStateOf(false)
     private var revision = 0
 
-    fun search() {
-        scope.launch { searchJourneys() }
+    fun search(keepSelection: Boolean = false) {
+        scope.launch { searchJourneys(keepSelection) }
     }
 
-    suspend fun searchJourneys() {
+    suspend fun searchJourneys(keepSelection: Boolean = false) {
+        val previous = selectedJourney.takeIf { keepSelection }
         val requestId = ++revision
         isLoadingMore = false
         journeyError = null
@@ -332,9 +333,14 @@ class AppModel(val app: Application) {
             if (Date.now().timeIntervalSince(trafficUpdated ?: Date.distantPast) > 600) scope.launch { refreshTraffic() }
             val found = service.journeys(request).map { it.naming(from, to) }
             if (requestId != revision) return
+            if (found.isEmpty()) throw TransitError.NoSolution
             journeys = found
             lastSearchOrigin = from
-            selectedJourneyID = sortedJourneys.firstOrNull()?.id
+            selectedJourneyID = previous?.let { route ->
+                found.firstOrNull { it.id == route.id } ?: found.filter { candidate ->
+                    candidate.lines.map { it.id ?: it.code } == route.lines.map { it.id ?: it.code }
+                }.minByOrNull { kotlin.math.abs(it.departure - route.departure) }
+            }?.id ?: sortedJourneys.firstOrNull()?.id
             journeyLoad = LoadState.Loaded
             remember(to)
         } catch (error: Exception) {

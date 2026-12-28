@@ -260,3 +260,26 @@ object RouteSteps {
         return parts.joinToString(tr(", puis "))
     }
 }
+
+/** Le prochain quai, y compris pendant le trajet précédent. Une marche d'avant la rame
+ * actuelle ne doit pas se retrouver dans la correspondance qui suit. */
+data class Connection(val target: Leg, val walk: Leg?, val previous: Leg?) {
+    companion object {
+        fun next(journey: Journey, progress: TripProgress): Connection? {
+            val legs = journey.legs
+            val index = when (progress.phase) {
+                TripProgress.Phase.arrived -> return null
+                TripProgress.Phase.riding -> {
+                    val current = progress.legIndex ?: return null
+                    (current + 1 until legs.size).firstOrNull { legs[it].kind == Leg.Kind.transit } ?: return null
+                }
+                else -> legs.indexOfFirst { it.id == progress.nextTransitLeg?.id }.takeIf { it >= 0 } ?: return null
+            }
+            val previous = legs.take(index).indexOfLast { it.kind == Leg.Kind.transit }
+            val walk = legs.subList(previous + 1, index).lastOrNull {
+                it.kind == Leg.Kind.transfer || (it.kind == Leg.Kind.walk && it.duration > 0)
+            }
+            return Connection(legs[index], walk, legs.getOrNull(previous))
+        }
+    }
+}

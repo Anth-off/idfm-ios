@@ -35,7 +35,8 @@ internal class ProfileSync(private val model: AppModel) {
 
     fun saveValidation(value: NavigoValidation, remove: Boolean) {
         val key = passes.entries.firstOrNull { it.value.date == value.date }?.key ?: value.id
-        if (remove) passes.remove(key) else passes[key] = value
+        if (remove) passes.entries.removeAll { kotlin.math.abs(it.value.date - value.date) < 5 }
+        else passes[key] = value
         savePasses()
         if (model.account.connected) track()
     }
@@ -73,7 +74,9 @@ internal class ProfileSync(private val model: AppModel) {
         return true
     }
 
-    fun validations() = passes.values.toList()
+    // Les deux appareils peuvent enregistrer le même passage avec quelques secondes d'écart.
+    // Conserver les clés de synchronisation d'origine, réunir uniquement la lecture du journal.
+    fun validations() = NavigoSignals.distinct(passes.values)
 
     suspend fun exchange(send: suspend (String) -> String) {
         track()
@@ -118,7 +121,11 @@ internal class ProfileSync(private val model: AppModel) {
                         val value = AccountWire.trip(data)
                         if (value.id == row.id) trips[row.id] = value
                     }
-                    "validation" -> if (data == null) passes.remove(row.id) else passes[row.id] = AccountWire.validation(data)
+                    "validation" -> if (data == null) passes.remove(row.id) else {
+                        val remote = AccountWire.validation(data)
+                        val local = passes[row.id]
+                        passes[row.id] = remote.copy(coordinate = local?.coordinate, accuracy = local?.accuracy)
+                    }
                     "setting" -> model.preferences.receive(row.id, data)
                     else -> Unit
                 }

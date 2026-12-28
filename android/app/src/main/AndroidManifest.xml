@@ -255,6 +255,13 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Seul le système peut lier ce service, après autorisation dans les réglages. -->
+        <service android:name=".history.NavigoListener" android:label="Mon Réseau IDF · Navigo"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="false">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <service android:name=".account.AccountAlertsJob" android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="true" />
         <service android:name=".map.VehicleWatch" android:exported="false" android:foregroundServiceType="dataSync" />

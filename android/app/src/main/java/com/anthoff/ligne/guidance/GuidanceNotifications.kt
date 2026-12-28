@@ -21,6 +21,8 @@ import com.anthoff.ligne.LigneApplication
 import com.anthoff.ligne.MainActivity
 import com.anthoff.ligne.R
 import com.anthoff.ligne.core.PlannedAlert
+import com.anthoff.ligne.core.NavigoSignals
+import com.anthoff.ligne.history.notePassage
 import com.anthoff.ligne.core.TripProgress
 import com.anthoff.ligne.ui.hex
 import com.anthoff.ligne.ui.t
@@ -72,6 +74,13 @@ object GuidanceNotifications {
             .setContentIntent(openApp(context))
             .addAction(0, t("Arrêter le guidage"), stopIntent(context))
         if (session == null) return builder.setContentTitle(t("Trajet en cours")).build()
+        session.suggestedPass?.let { kind ->
+            val action = Intent(context, AlertReceiver::class.java).setAction(AlertReceiver.ACTION_PASS)
+                .putExtra("kind", kind.name).putExtra("session", session.journey.id)
+                .putExtra("section", session.progress.legIndex ?: -1)
+            val button = PendingIntent.getBroadcast(context, 901, action, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            builder.addAction(0, passTitle(kind), button)
+        }
         val texts = session.texts
         val title = listOf(texts.caption, texts.headline).filter { it.isNotBlank() }.joinToString(" · ")
         val value = if (texts.bigUnit.isEmpty()) texts.bigValue else "${texts.bigValue} ${texts.bigUnit}"
@@ -175,12 +184,23 @@ class AlertReceiver : BroadcastReceiver() {
                 intent.getStringExtra(EXTRA_TITLE) ?: return,
                 intent.getStringExtra(EXTRA_BODY) ?: "",
             )
+            ACTION_PASS -> {
+                val model = LigneApplication.model
+                val session = model.guidance ?: return
+                val kind = session.suggestedPass ?: return
+                if (intent.getStringExtra("session") != session.journey.id ||
+                    intent.getStringExtra("kind") != kind.name ||
+                    intent.getIntExtra("section", -1) != (session.progress.legIndex ?: -1)) return
+                model.notePassage(kind)
+                GuidanceNotifications.update(context, session)
+            }
             ACTION_STOP -> LigneApplication.model.stopGuidance()
         }
     }
 
     companion object {
         const val ACTION_ALERT = "com.anthoff.ligne.RAPPEL"
+        const val ACTION_PASS = "com.anthoff.ligne.PASSAGE"
         const val ACTION_STOP = "com.anthoff.ligne.ARRETER_GUIDAGE"
         const val EXTRA_ID = "id"
         const val EXTRA_TITLE = "titre"
@@ -234,3 +254,9 @@ class GuidanceService : Service() {
         }
     }
 }
+
+internal fun passTitle(kind: NavigoSignals.Kind): String = t(when (kind) {
+    NavigoSignals.Kind.surface -> "J’ai validé à la montée"
+    NavigoSignals.Kind.exit -> "J’ai validé en sortie"
+    else -> "J’ai validé au portique"
+})

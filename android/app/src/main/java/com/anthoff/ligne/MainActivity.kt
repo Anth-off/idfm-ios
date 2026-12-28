@@ -122,6 +122,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         model.account.refresh()
+        model.guidance?.diagnostics?.lifecycle("premier-plan")
+        model.archive.retry(model.account)
         model.location.refreshPermission()
         model.resumeIfNeeded()
         if (model.guidance == null && model.location.isAuthorized) model.location.start(precise = false)
@@ -130,6 +132,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         // Sans trajet en cours, plus de position en arrière-plan.
+        model.guidance?.diagnostics?.lifecycle("arriere-plan")
         model.guidance?.saveActive(true)
         if (model.guidance == null) model.location.stop()
     }
@@ -148,7 +151,6 @@ enum class Tab(val key: String, val icon: Int, val iconOn: Int) {
 private sealed class Screen {
     object Home : Screen()
     object Results : Screen()
-    data class Detail(val journey: Journey) : Screen()
 }
 
 @Composable
@@ -156,6 +158,7 @@ fun LigneApp(model: AppModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var tab by rememberSaveable { mutableStateOf(Tab.trajet) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+    var detail by remember { mutableStateOf<Journey?>(null) }
     var picking by remember { mutableStateOf<PlaceField?>(null) }
 
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -190,7 +193,8 @@ fun LigneApp(model: AppModel) {
     LaunchedEffect(model.detailRequest) {
         model.detailRequest?.let {
             tab = Tab.trajet
-            screen = Screen.Detail(it)
+            screen = Screen.Results
+            detail = it
             model.detailRequest = null
         }
     }
@@ -210,7 +214,7 @@ fun LigneApp(model: AppModel) {
         tab == Tab.reglages -> Usage.Screen.settings
         tab == Tab.trafic -> Usage.Screen.traffic
         tab == Tab.trajets -> Usage.Screen.history
-        screen is Screen.Detail -> Usage.Screen.route
+        detail != null -> Usage.Screen.route
         screen == Screen.Results -> Usage.Screen.results
         else -> Usage.Screen.home
     })
@@ -227,7 +231,7 @@ fun LigneApp(model: AppModel) {
                         Tab.trajet -> AnimatedContent(
                             screen,
                             transitionSpec = {
-                                val forward = targetState !is Screen.Home && (initialState is Screen.Home || targetState is Screen.Detail)
+                                val forward = targetState !is Screen.Home && initialState is Screen.Home
                                 if (model.reducedEffects) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
                                 else if (forward) slideInHorizontally { it / 3 } + fadeIn() togetherWith slideOutHorizontally { -it / 3 } + fadeOut()
                                 else slideInHorizontally { -it / 3 } + fadeIn() togetherWith slideOutHorizontally { it / 3 } + fadeOut()
@@ -244,12 +248,7 @@ fun LigneApp(model: AppModel) {
                                 Screen.Results -> JourneyListScreen(
                                     model,
                                     onBack = { screen = Screen.Home },
-                                    onDetail = { screen = Screen.Detail(it) },
-                                    onStartGuidance = ::startGuidance,
-                                )
-                                is Screen.Detail -> JourneyDetailScreen(
-                                    model, current.journey,
-                                    onBack = { screen = Screen.Results },
+                                    onDetail = { detail = it },
                                     onStartGuidance = ::startGuidance,
                                 )
                             }
@@ -273,6 +272,12 @@ fun LigneApp(model: AppModel) {
                     }
                 }
             }
+        }
+        detail?.let { route ->
+            JourneyDetailScreen(model, route, onBack = { detail = null }, onStartGuidance = {
+                detail = null
+                startGuidance(it)
+            })
         }
         picking?.let { field -> PlaceSearchScreen(model, field) { picking = null } }
 

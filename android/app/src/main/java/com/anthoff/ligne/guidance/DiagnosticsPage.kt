@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.anthoff.ligne.BuildConfig
 import com.anthoff.ligne.AppModel
 import com.anthoff.ligne.core.*
 import com.anthoff.ligne.ui.*
@@ -31,6 +32,7 @@ import kotlinx.serialization.json.*
 @Composable
 internal fun DiagnosticsPage(model: AppModel, session: GuidanceSession, close: () -> Unit) {
     val recording = session.diagnostics
+    var setup by remember { mutableStateOf(false) }
     var library by remember { mutableStateOf(false) }
     DetailPage(t("Diagnostic du trajet"), close, secure = true) {
         Card {
@@ -51,31 +53,21 @@ internal fun DiagnosticsPage(model: AppModel, session: GuidanceSession, close: (
             if (session.isConfirmed) SmallText(t("Montée confirmée"))
             session.progress.nextStop?.let { SmallText(t("Prochain arrêt") + " · " + it.name) }
         }
-        if (!session.isDemo && !session.hasArrived) {
+        if (BuildConfig.PASS_PREVIEW && !session.hasArrived) {
             SectionTitle(t("Enregistrement technique"))
-            SmallText(t("Les positions GPS, arrêts, horaires et mesures des capteurs restent dans ce profil sur le téléphone. L’envoi et l’export sont facultatifs."))
             if (!recording.active) {
-                ChipButton(t("Commencer l’enregistrement"), icon = Icons.Rounded.FiberManualRecord) {
-                    recording.begin(session.journey)
-                }
+                ChipButton(t("Commencer l’enregistrement"), icon = Icons.Rounded.FiberManualRecord) { setup = true }
             } else {
-                ChipButton(t("Arrêter et conserver"), icon = Icons.Rounded.Stop) { recording.finish() }
-                SmallText(t("Ajoutez des repères sans modifier le guidage."))
-                for ((code, name) in listOf("montee" to "Montée", "depart" to "Départ", "arret-voie" to "Arrêt en pleine voie",
-                    "repart-voie" to "Redémarrage", "descente" to "Descente", "erreur" to "Erreur du guidage")) {
-                    ChipButton(t(name), isOn = false) { recording.label(code); Toasts.show(t("Repère ajouté")) }
-                }
-                session.progress.leg?.stops?.takeIf { it.isNotEmpty() }?.let { stations ->
-                    SectionTitle(t("Arrêt observé"))
-                    for (station in stations) ChipButton(station.name, isOn = false) {
-                        recording.label("gare", station)
-                        Toasts.show(t("Repère ajouté"))
-                    }
-                }
+                SmallText(t("Les repères se trouvent sous la carte du guidage."))
+                PrimaryButton(t("Retour au guidage"), onClick = close)
             }
         }
         if (model.archive.failure) SmallText(t("Une partie de l’enregistrement n’a pas pu être sauvegardée."))
         ChipButton(t("Mes enregistrements"), isOn = false) { library = true }
+    }
+    if (setup) RecordingSetupSheet(model, session, false, { setup = false }) {
+        setup = false
+        close()
     }
     if (library) ArchivePage(model) { library = false }
 }
@@ -105,18 +97,36 @@ internal fun ArchivePage(model: AppModel, close: () -> Unit) {
         val item = selected
         if (uri != null && item != null) perform("Archive exportée") { archive.export(item, context, uri) }
     }
-    DetailPage(t("Enregistrements de diagnostic"), close, secure = true) {
-        SmallText(t("Lancez un enregistrement pendant le guidage depuis Diagnostic. Les fichiers contiennent des données de localisation privées."))
+    DetailPage(t("Enregistrements de trajets"), close, secure = true) {
+        SmallText(t("Pendant le guidage, touchez le bouton rouge au-dessus du panneau du bas. Les fichiers contiennent des données de localisation privées."))
         if (model.account.connected) ChipButton(t("Fichiers sur le serveur"), isOn = false) { remote = true }
         if (current != null) SmallText(t("Enregistrement en cours"))
+        if (archive.uploading) SmallText(t("Envoi en cours…"))
+        if (archive.deferred) ChipButton(t("Réessayer l’envoi")) { archive.retry(model.account) }
         if (files?.isEmpty() == true) SmallText(t("Aucun enregistrement local terminé"))
         if (message.isNotEmpty()) SmallText(message)
         files?.forEach { file ->
             Card {
                 val format = DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm")
-                SectionTitle(format.format(file.date.instant.atZone(PARIS)))
-                SmallText(android.text.format.Formatter.formatFileSize(context, file.size))
-                if (!busy) ScrollingChips {
+                var summary by remember(file.id) { mutableStateOf<RideArchive.Summary?>(null) }
+                var details by remember(file.id) { mutableStateOf(false) }
+                LaunchedEffect(file.id, file.size) { summary = runCatching { archive.summary(file) }.getOrNull() }
+                val report = summary
+                SectionTitle(report?.title?.takeIf { it.isNotBlank() } ?: t("Trajet"))
+                SmallText(format.format((report?.date ?: file.date).instant.atZone(PARIS)) + " · " +
+                    android.text.format.Formatter.formatFileSize(context, file.size))
+                if (report != null) {
+                    SmallText(elapsedLabel(report.duration) + " · " + t(if (report.labels.size == 1) "%lld repère" else "%lld repères", report.labels.size))
+                    SmallText(report.reason ?: t("Enregistrement interrompu"))
+                    ChipButton(t(if (details) "Masquer les repères" else "Voir les repères"), isOn = details) { details = !details }
+                    if (details) for ((at, label) in report.labels) SmallText(elapsedLabel(at) + " · " + label)
+                }
+                SmallText(when {
+                    file.sent >= file.parts.size -> t("Envoyé")
+                    file.automatic -> t("En attente d’envoi")
+                    else -> t("Sur ce téléphone")
+                })
+                if (!busy && !archive.uploading) ScrollingChips {
                     if (model.account.connected) ChipButton(t("Envoyer")) { selected = file; action = "envoyer" }
                     ChipButton(t("Exporter"), isOn = false) { selected = file; export.launch("diagnostic-prive.zip") }
                     ChipButton(t("Supprimer"), isOn = false) { selected = file; action = "supprimer" }

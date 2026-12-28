@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -57,7 +59,6 @@ import com.anthoff.ligne.ui.Palette
 import com.anthoff.ligne.ui.Texts
 import com.anthoff.ligne.ui.Toasts
 import com.anthoff.ligne.ui.combinedPressable
-import com.anthoff.ligne.ui.pressable
 import com.anthoff.ligne.ui.t
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -138,11 +139,16 @@ fun HistoryScreen(model: AppModel, onRepeat: (String) -> Unit) {
             }
         }
         item { ExpenseCard(model, expenses) { tickets = true } }
-        if (trips.isNotEmpty()) item {
-            NavigationRow(t("Vos statistiques"), t("Collection de lignes, records, rythme…"), Icons.Rounded.BarChart,
-                Palette.live) { stats = true }
+        item {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Palette.surface)) {
+                if (trips.isNotEmpty()) {
+                    NavigationRow(t("Vos statistiques"), t("Collection de lignes, records, rythme…"), Icons.Rounded.BarChart,
+                        Palette.live) { stats = true }
+                    com.anthoff.ligne.ui.Divider(Modifier.padding(start = 65.dp))
+                }
+                com.anthoff.ligne.pass.PassEntry(model)
+            }
         }
-        item { com.anthoff.ligne.pass.PassEntry(model) }
         if (monthTrips.isEmpty()) {
             item {
                 EmptyState(t("Aucun trajet ce mois-ci"), t("Les trajets faits avec le guidage s'ajoutent ici tout seuls.")) {
@@ -175,7 +181,8 @@ fun HistoryScreen(model: AppModel, onRepeat: (String) -> Unit) {
                 GroupTitle(dayTitle(day, today))
             }
             items(list, key = { it.id }) { trip ->
-                TripRow(trip, prices[trip.id]?.amount?.let(::euros) ?: t("Inclus"), onDetail = { selected = trip }, onDelete = {
+                TripRow(trip, prices[trip.id]?.amount?.let(::euros) ?: t("Inclus"), prices[trip.id]?.isFree != false,
+                    onDetail = { selected = trip }, onDelete = {
                     val validation = if (trip.source == TripRecord.Source.navigo)
                         model.account.validations.firstOrNull { it.date == trip.start } else null
                     if (validation != null) model.account.saveValidation(validation, remove = true)
@@ -201,44 +208,43 @@ private fun dayTitle(day: LocalDate, today: LocalDate): String = when (day) {
 }
 
 @Composable
-private fun TripRow(trip: TripRecord, price: String, onDetail: () -> Unit, onDelete: () -> Unit, onRepeat: () -> Unit) {
+private fun TripRow(trip: TripRecord, price: String, included: Boolean, onDetail: () -> Unit, onDelete: () -> Unit, onRepeat: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val needsExit = trip.source == TripRecord.Source.navigo && trip.destination.isBlank()
     Box {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Palette.surface)
-                .combinedPressable(onClick = onDetail, onLongClick = { menu = true })
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    LigneFormat.shortName(trip.origin) + " → " + (trip.destination.takeIf { it.isNotBlank() }?.let { LigneFormat.shortName(it) } ?: t("Préciser la descente")),
-                    color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(LigneFormat.time(trip.start), color = Palette.muted, fontSize = 13.sp)
-                Icon(Icons.Rounded.MoreHoriz, t("Détails et descente"), tint = Palette.muted,
-                    modifier = Modifier.size(32.dp).pressable { menu = true })
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Palette.surface)
+            .combinedPressable(onClick = onDetail, onLongClick = { menu = true }).padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.width(54.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(LigneFormat.time(trip.start), color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                if (trip.duration >= 60) Text(LigneFormat.duration(trip.duration), color = Palette.muted, fontSize = 12.sp)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (line in trip.lines.distinctBy { it.id ?: it.code }.take(4)) LineBadge(line, 22.dp)
-                Text(price, color = Palette.text, fontSize = 13.sp)
-                Text(
-                    LigneFormat.duration(trip.duration) + (trip.arrivalDelay?.takeIf { it >= 60 }?.let { " · " + t("Retard de %lld min", LigneFormat.minutes(it)) } ?: ""),
-                    color = if ((trip.arrivalDelay ?: 0.0) >= 300) Palette.warning else Palette.muted, fontSize = 13.sp,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val title = when {
+                    needsExit && trip.origin == "Validation Navigo" -> t("Validation Navigo")
+                    needsExit -> t("Entrée à %@", LigneFormat.shortName(trip.origin))
+                    else -> LigneFormat.shortName(trip.origin) + " → " + LigneFormat.shortName(trip.destination)
+                }
+                Text(title, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (trip.lines.isEmpty()) Text(t(if (trip.isBusOnly) "Validation en bus ou tram" else "Validation au portique"),
+                        color = Palette.muted, fontSize = 12.sp)
+                    else trip.lines.forEach { LineBadge(it, 20.dp) }
+                    if (needsExit) Text(t("Sortie ?"), fontSize = 11.sp, color = Palette.textSecondary,
+                        modifier = Modifier.background(Palette.chip, CircleShape).padding(7.dp, 2.dp))
+                }
+                trip.arrivalDelay?.takeIf { it >= 60 }?.let {
+                    Text(t("Retard de %lld min", LigneFormat.minutes(it)), fontSize = 12.sp, color = Palette.warning)
+                }
             }
+            Text(price, color = if (included) Palette.faint else Palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text(t("Détails et descente")) }, onClick = { menu = false; onDetail() })
             if (trip.destination.isNotBlank()) DropdownMenuItem(text = { Text(t("Refaire ce trajet")) }, onClick = { menu = false; onRepeat() })
-            if (trip.source != TripRecord.Source.navigo) {
-                DropdownMenuItem(text = { Text(t("Supprimer")) }, onClick = { menu = false; onDelete() })
-            }
+            DropdownMenuItem(text = { Text(t("Supprimer")) }, onClick = { menu = false; onDelete() })
         }
     }
 }

@@ -10,6 +10,8 @@ data class ActiveRide(
     val boarded: Set<String>,
     val saved: Date,
     val past: List<Leg> = emptyList(),
+    val entries: Map<String, Date> = emptyMap(),
+    val exits: Map<String, Date> = emptyMap(),
 ) {
     fun resumable(at: Date): Boolean = at >= saved - 60 && at - saved < 6 * 3600 &&
         journey.arrival > at && journey.legs.isNotEmpty()

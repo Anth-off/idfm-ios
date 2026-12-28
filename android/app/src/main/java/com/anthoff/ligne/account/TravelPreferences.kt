@@ -27,7 +27,7 @@ class TravelPreferences(private val store: Store) {
         store.setString("tarif.$key", data)
     }
 
-    val pass get() = TransportPass.entries.firstOrNull { it.name == values["pass"]?.trim('"') } ?: TransportPass.tickets
+    val pass get() = TransportPass.entries.firstOrNull { it.name == values["pass"]?.trim('"') } ?: TransportPass.libertePlus
     val reduced get() = flag("reduced", false)
     val sender get() = values["senderName"]?.let { Json.parseToJsonElement(it).jsonPrimitive.content }.orEmpty()
     fun flag(key: String, default: Boolean) = values[key]?.toBooleanStrictOrNull() ?: default

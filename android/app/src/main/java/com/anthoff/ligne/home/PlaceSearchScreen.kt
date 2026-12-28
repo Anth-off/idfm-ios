@@ -2,7 +2,10 @@ package com.anthoff.ligne.home
 
 import android.content.Context
 import android.location.Geocoder
-import androidx.activity.compose.BackHandler
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.anthoff.ligne.core.distance
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,11 +14,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -122,6 +122,7 @@ object AndroidPlaces {
 }
 
 /** Choisir un lieu : départ, arrivée, maison, travail ou favori. Les gares de PRIM et les adresses d'Android, classées ensemble. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -135,13 +136,11 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
     var previousQuery by remember { mutableStateOf("") }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
-    BackHandler(onBack = onClose)
 
     val saved = remember(model.favorites, model.recents, model.home, model.work) {
         listOfNotNull(model.home, model.work) + model.favorites.map { it.place } + model.recents
     }
 
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     LaunchedEffect(query, area) {
         val text = query.trim()
         if (text.length < 2) {
@@ -149,8 +148,9 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
             loading = false
             return@LaunchedEffect
         }
-        delay(250)
         loading = true
+        results = PlaceResults()
+        delay(250)
         failed = false
         val around = area?.coordinate ?: model.location.coordinate ?: model.location.approximateCoordinate
         val (transit, nearby) = coroutineScope {
@@ -181,11 +181,7 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
         onClose()
     }
 
-    if (showMap) MapPicker(area?.coordinate ?: model.location.coordinate, { showMap = false }) {
-        showMap = false
-        choose(it)
-    }
-    val title = if (chooseArea) t("Zone de recherche") else when (field) {
+    val title = if (chooseArea) t("Autour de…") else when (field) {
         PlaceField.origin -> t("Départ")
         PlaceField.destination -> t("Arrivée")
         PlaceField.home -> t("Maison")
@@ -193,105 +189,116 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
         PlaceField.favorite -> t("Ajouter un lieu favori")
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Palette.background)
-            .statusBarsPadding().navigationBarsPadding()
-            .imePadding(),
-    ) {
-        Column(Modifier.padding(horizontal = 18.dp)) {
-            PageTitle(title, {
-                if (chooseArea) { query = previousQuery; chooseArea = false } else onClose()
-            }, back = chooseArea)
-            SearchBar(query, { query = it }, t("Gare, adresse, lieu…"), Modifier.focusRequester(focus), loading) {
-                results.places.firstOrNull()?.let(::choose)
+    fun close() {
+        if (chooseArea) { query = previousQuery; chooseArea = false } else onClose()
+    }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Palette.background, dragHandle = null, shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)) {
+        if (showMap) MapPicker(area?.coordinate ?: model.location.coordinate, { showMap = false }) {
+            showMap = false
+            choose(it)
+        }
+        LaunchedEffect(showMap) {
+            if (!showMap) {
+                androidx.compose.runtime.withFrameNanos { }
+                focus.requestFocus()
             }
         }
-        com.anthoff.ligne.ui.ScrollingChips {
-            androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
-            if (!model.isDemo) ChipButton(if (chooseArea) t("Annuler") else area?.let { it.name + " ×" } ?: t("Près de…"), isOn = chooseArea || area != null) {
-                if (area != null) area = null
-                else if (chooseArea) { query = previousQuery; chooseArea = false }
-                else { previousQuery = query; query = ""; chooseArea = true; focus.requestFocus() }
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f)) {
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 7.dp).size(38.dp, 5.dp)
+                .background(Palette.faint.copy(alpha = 0.6f), CircleShape))
+            Column(Modifier.padding(horizontal = 18.dp)) {
+                PageTitle(title, ::close, back = chooseArea)
+                SearchBar(query, { query = it }, t("Gare, adresse, lieu…"), Modifier.focusRequester(focus), loading) {
+                    results.places.firstOrNull()?.let(::choose)
+                }
             }
-        }
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            if (query.trim().length < 2) {
-                if (field == PlaceField.origin && !chooseArea) {
-                    item {
-                        PlaceRow(Icons.Rounded.MyLocation, t("Ma position"), null, "") {
-                            model.origin = null
-                            onClose()
-                        }
-                    }
+            com.anthoff.ligne.ui.ScrollingChips {
+                androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+                if (!model.isDemo) ChipButton(if (chooseArea) t("Annuler") else area?.let { it.name + " ×" } ?: t("Près de…"), isOn = chooseArea || area != null) {
+                    if (area != null) area = null
+                    else if (chooseArea) { query = previousQuery; chooseArea = false }
+                    else { previousQuery = query; query = ""; chooseArea = true; focus.requestFocus() }
                 }
-                if (model.config.mapboxToken != null && !model.isDemo) {
-                    item {
-                        PlaceRow(Icons.Rounded.Map, t("Choisir sur la carte"), t("Commerces, monuments, adresses…"), "") {
-                            keyboard?.hide()
-                            showMap = true
-                        }
-                    }
-                }
-                if (!model.isDemo && !chooseArea && field in listOf(PlaceField.origin, PlaceField.destination)) {
-                    item {
-                        GroupTitle(area?.let { t("À proximité de %@", it.name) } ?: t("À proximité"))
-                        com.anthoff.ligne.ui.ScrollingChips {
-                            for ((category, icon) in listOf("Gare" to Icons.Rounded.Train, "Restaurants" to Icons.Rounded.Restaurant,
-                                "Pharmacies" to Icons.Rounded.LocalPharmacy, "Hôpitaux" to Icons.Rounded.LocalHospital,
-                                "Café" to Icons.Rounded.LocalCafe, "Musées" to Icons.Rounded.Museum, "Parcs" to Icons.Rounded.Park)) {
-                                ChipButton(t(category), icon = icon) { query = t(category) }
+            }
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (query.trim().length < 2) {
+                    if (field == PlaceField.origin && !chooseArea) {
+                        item {
+                            PlaceRow(Icons.Rounded.MyLocation, t("Ma position"), null, "") {
+                                model.origin = null
+                                onClose()
                             }
                         }
                     }
-                }
-                if (model.isDemo) {
-                    items(com.anthoff.ligne.core.DemoService.suggestions) { place ->
-                        PlaceRow(PlaceIcons.of(place), place.name, place.label, "") { choose(place) }
+                    if (model.config.mapboxToken != null && !model.isDemo) {
+                        item {
+                            PlaceRow(Icons.Rounded.Map, t("Choisir sur la carte"), t("Commerces, monuments, adresses…"), "") {
+                                keyboard?.hide()
+                                showMap = true
+                            }
+                        }
                     }
-                }
-                val shortcuts = listOfNotNull(
-                    model.home?.let { Triple(Icons.Rounded.Home, t("Maison"), it) },
-                    model.work?.let { Triple(Icons.Rounded.Work, t("Travail"), it) },
-                ) + model.favorites.map { Triple(Icons.Rounded.Star, it.name, it.place) }
-                if (shortcuts.isNotEmpty() && field != PlaceField.home && field != PlaceField.work) {
-                    item { Eyebrow(t("Favoris"), modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp)) }
-                    items(shortcuts, key = { "fav-" + it.third.id + it.second }) { (icon, name, place) ->
-                        PlaceRow(icon, name, LigneFormat.shortName(place.label), "") { choose(place) }
+                    if (!model.isDemo && !chooseArea && field in listOf(PlaceField.origin, PlaceField.destination)) {
+                        item {
+                            GroupTitle(area?.let { t("À proximité de %@", it.name) } ?: t("À proximité"))
+                            com.anthoff.ligne.ui.ScrollingChips {
+                                for ((category, icon) in listOf("Gare" to Icons.Rounded.Train, "Restaurants" to Icons.Rounded.Restaurant,
+                                    "Pharmacies" to Icons.Rounded.LocalPharmacy, "Hôpitaux" to Icons.Rounded.LocalHospital,
+                                    "Café" to Icons.Rounded.LocalCafe, "Musées" to Icons.Rounded.Museum, "Parcs" to Icons.Rounded.Park)) {
+                                    ChipButton(t(category), icon = icon) { query = t(category) }
+                                }
+                            }
+                        }
                     }
-                }
-                if (model.recents.isNotEmpty()) {
-                    item { Eyebrow(t("Récents"), modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp)) }
-                    items(model.recents, key = { "recent-" + it.id }) { place ->
-                        PlaceRow(PlaceIcons.of(place), LigneFormat.shortName(place.name), place.label.takeIf { it != place.name }, "") { choose(place) }
+                    if (model.isDemo) {
+                        items(com.anthoff.ligne.core.DemoService.suggestions) { place ->
+                            PlaceRow(PlaceIcons.of(place), place.name, place.label, "") { choose(place) }
+                        }
                     }
-                }
-            } else if (results.isEmpty && !loading) {
-                item {
-                    if (failed) Text(com.anthoff.ligne.core.tr("Pas de connexion. Vérifiez le réseau et réessayez."),
-                        color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
-                    else EmptyState(t("Aucun résultat pour « %@ »", query),
-                        t("Vérifiez l'orthographe, ou essayez une gare, une adresse ou un commerce proche."))
-                }
-            } else {
-                for (section in results.sections) {
-                    val heading = when (section.group) {
-                        PlaceResults.Group.best -> t("Meilleur résultat")
-                        PlaceResults.Group.nearest -> section.near?.let { t("Les plus proches de %@", LigneFormat.shortName(it.name)) } ?: t("Les plus proches")
-                        PlaceResults.Group.results -> null
-                        PlaceResults.Group.others -> t("Autres résultats")
-                        PlaceResults.Group.approximate -> t("Résultats approchants")
+                    val shortcuts = listOfNotNull(
+                        model.home?.let { Triple(Icons.Rounded.Home, t("Maison"), it) },
+                        model.work?.let { Triple(Icons.Rounded.Work, t("Travail"), it) },
+                    ) + model.favorites.map { Triple(Icons.Rounded.Star, it.name, it.place) }
+                    if (shortcuts.isNotEmpty() && field != PlaceField.home && field != PlaceField.work) {
+                        item { Eyebrow(t("Favoris"), modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp)) }
+                        items(shortcuts, key = { "fav-" + it.third.id + it.second }) { (icon, name, place) ->
+                            PlaceRow(icon, name, LigneFormat.shortName(place.label), "") { choose(place) }
+                        }
                     }
-                    if (heading != null) {
-                        item(key = "h-" + section.id) { Eyebrow(heading, modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp)) }
+                    if (model.recents.isNotEmpty()) {
+                        item { Eyebrow(t("Récents"), modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp)) }
+                        items(model.recents, key = { "recent-" + it.id }) { place ->
+                            PlaceRow(PlaceIcons.of(place), LigneFormat.shortName(place.name), place.label.takeIf { it != place.name }, "") { choose(place) }
+                        }
                     }
-                    items(section.places, key = { section.id + "-" + it.id }) { place ->
-                        PlaceRow(PlaceIcons.of(place), place.name, place.label.takeIf { it != place.name }, query) { choose(place) }
+                } else if (results.isEmpty && !loading) {
+                    item {
+                        if (failed) Text(com.anthoff.ligne.core.tr("Pas de connexion. Vérifiez le réseau et réessayez."),
+                            color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+                        else EmptyState(t("Aucun résultat pour « %@ »", query),
+                            t("Vérifiez l'orthographe, ou essayez une gare, une adresse ou un commerce proche."))
+                    }
+                } else {
+                    for (section in results.sections) {
+                        val heading = when (section.group) {
+                            PlaceResults.Group.best -> t("Meilleur résultat")
+                            PlaceResults.Group.nearest -> section.near?.let { t("Les plus proches de %@", LigneFormat.shortName(it.name)) } ?: t("Les plus proches")
+                            PlaceResults.Group.results -> null
+                            PlaceResults.Group.others -> t("Autres résultats")
+                            PlaceResults.Group.approximate -> t("Résultats approchants")
+                        }
+                        if (heading != null) {
+                            item(key = "h-" + section.id) { Eyebrow(heading, modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp)) }
+                        }
+                        items(section.places, key = { section.id + "-" + it.id }) { place ->
+                            PlaceRow(PlaceIcons.of(place), place.name, place.label.takeIf { it != place.name }, query,
+                                PlaceSearch.distance(place, area?.coordinate ?: model.location.coordinate)) { choose(place) }
+                        }
                     }
                 }
             }
@@ -300,7 +307,7 @@ fun PlaceSearchScreen(model: AppModel, field: PlaceField, onClose: () -> Unit) {
 }
 
 @Composable
-private fun PlaceRow(icon: ImageVector, title: String, subtitle: String?, query: String, onClick: () -> Unit) {
+private fun PlaceRow(icon: ImageVector, title: String, subtitle: String?, query: String, distance: Double? = null, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -317,6 +324,7 @@ private fun PlaceRow(icon: ImageVector, title: String, subtitle: String?, query:
             Text(highlighted(title, query), color = Palette.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, color = Palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (distance != null) Text(LigneFormat.distance(distance), color = Palette.muted, fontSize = 12.sp)
     }
 }
 

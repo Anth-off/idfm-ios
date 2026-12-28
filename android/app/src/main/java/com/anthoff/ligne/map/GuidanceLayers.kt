@@ -12,6 +12,7 @@ import com.anthoff.ligne.core.LineInfo
 import com.anthoff.ligne.core.TransitMode
 import com.anthoff.ligne.core.cssColorOf
 import com.anthoff.ligne.ui.hex
+import com.anthoff.ligne.ui.t
 import com.mapbox.geojson.Feature
 import com.mapbox.geojson.FeatureCollection
 import com.mapbox.geojson.Point
@@ -162,6 +163,57 @@ internal fun Style.badgeFor(line: LineInfo): String {
         paint.style = Paint.Style.FILL
         paint.color = hex(line.textColorHex).toArgb()
         drawText(code, width / 2f + 2f, 13f - (paint.ascent() + paint.descent()) / 2f, paint)
+    }
+    addImage(image(key, bitmap) { scale(3f) })
+    return key
+}
+
+/** Le point du quai est distinct de la position du voyageur, même quand les deux se superposent. */
+internal fun Style.addBoardingMarker() {
+    addSource(geoJsonSource("quai") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
+    addLayer(circleLayer("depart-quai", "quai") {
+        circleRadius(5.5)
+        circleColor("#FFFFFF")
+        circleStrokeWidth(3.0)
+        circleStrokeColor(Expression.toColor(Expression.get("color")))
+        circleEmissiveStrength(1.0)
+    })
+    addLayer(symbolLayer("nom-quai", "quai") {
+        iconImage(Expression.get("badge"))
+        iconAnchor(IconAnchor.BOTTOM)
+        iconOffset(listOf(0.0, -9.0))
+        iconAllowOverlap(true)
+        iconIgnorePlacement(true)
+        iconEmissiveStrength(1.0)
+        iconOcclusionOpacity(1.0)
+    })
+}
+
+internal fun Style.boardingBadge(line: LineInfo): String {
+    val label = t(if (line.mode.sharesTheRoad) "Arrêt" else "Quai")
+    val key = "quai-${line.colorHex}-${line.textColorHex}-$label"
+    if (hasStyleImage(key)) return key
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        textSize = 12f
+    }
+    val width = ceil(paint.measureText(label)).toInt() + 34
+    val bitmap = createBitmap(width * 3, 84)
+    Canvas(bitmap).apply {
+        scale(3f, 3f)
+        paint.color = 0xD0000000.toInt()
+        drawRoundRect(0f, 1f, width.toFloat(), 27f, 13f, 13f, paint)
+        paint.color = hex(line.colorHex).toArgb()
+        drawRoundRect(1.5f, 2.5f, width - 1.5f, 25.5f, 12f, 12f, paint)
+        paint.color = hex(line.textColorHex).toArgb()
+        drawText(label, 24f, 14f - (paint.ascent() + paint.descent()) / 2f, paint)
+        drawRoundRect(8f, 7f, 19f, 19f, 3f, 3f, paint)
+        drawLine(11f, 18f, 9f, 21f, paint)
+        drawLine(16f, 18f, 18f, 21f, paint)
+        paint.color = hex(line.colorHex).toArgb()
+        drawRoundRect(9.5f, 9f, 17.5f, 14f, 1f, 1f, paint)
+        drawCircle(11f, 16.5f, 1f, paint)
+        drawCircle(16f, 16.5f, 1f, paint)
     }
     addImage(image(key, bitmap) { scale(3f) })
     return key

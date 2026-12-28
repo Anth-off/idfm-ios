@@ -21,6 +21,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.anthoff.ligne.core.Coordinate
+import com.anthoff.ligne.core.Date
+import com.anthoff.ligne.core.StopState
+import com.anthoff.ligne.core.RideMapPolicy
 import com.anthoff.ligne.core.Journey
 import com.anthoff.ligne.core.LiveMap3D
 import com.anthoff.ligne.core.LiveVehicleModel
@@ -61,7 +64,8 @@ fun RouteMap(journey: Journey, progress: TripProgress? = null) {
 @Composable
 internal fun RouteCanvas(
     journey: Journey, progress: TripProgress?, expanded: Boolean,
-    topInset: Int = 0, bottomInset: Int = 0, behindPanel: Boolean = false, toggle: () -> Unit,
+    topInset: Int = 0, bottomInset: Int = 0, behindPanel: Boolean = false,
+    stopState: StopState = StopState.Moving, now: Date = Date.now(), reduced: Boolean = false, toggle: () -> Unit,
 ) {
     val context = LocalContext.current
     var follow by remember { mutableStateOf(progress != null) }
@@ -94,6 +98,9 @@ internal fun RouteCanvas(
             MapView(context, MapInitOptions(context, cameraOptions = start, styleUri = null))
         }
         var style by remember { mutableStateOf<Style?>(null) }
+        val density = LocalDensity.current.density
+        var rideView by remember { mutableStateOf<RideMapPolicy.View?>(null) }
+        var previousHeading by remember { mutableStateOf<Double?>(null) }
         val spacing = with(LocalDensity.current) { 4.dp.toPx() }
         LaunchedEffect(map, bottomInset, spacing) {
             if (behindPanel) {
@@ -145,7 +152,10 @@ internal fun RouteCanvas(
                         circleStrokeColor("#FFFFFF"); circleStrokeWidth(if (expanded && !behindPanel) 1.5 else 3.0)
                         circleEmissiveStrength(1.0)
                     })
-                    if (behindPanel) loaded.addVehicleBadge()
+                    if (behindPanel) {
+                        loaded.addVehicleBadge()
+                        loaded.addBoardingMarker()
+                    }
                 }
                 style = loaded
             }
@@ -157,10 +167,11 @@ internal fun RouteCanvas(
                 MapAnimationOptions.mapAnimationOptions { duration(320) })
         }
         LaunchedEffect(style, relief) {
-            if (style != null) map.mapboxMap.easeTo(CameraOptions.Builder()
+            if (style != null && !behindPanel) map.mapboxMap.easeTo(CameraOptions.Builder()
                 .pitch(if (relief) 52.0 else 0.0).build(), MapAnimationOptions.mapAnimationOptions { duration(350) })
         }
-        LaunchedEffect(style, progress?.position, progress?.phase, follow, relief, progress?.leg?.id, progress?.nextStop?.id, topInset, bottomInset) {
+        LaunchedEffect(style, progress?.position, progress?.phase, follow, relief, progress?.leg?.id, progress?.nextStop?.id, topInset, bottomInset,
+            stopState.key, progress?.stopsRemaining, progress?.positionIsEstimated, reduced) {
             val point = progress?.position?.point() ?: return@LaunchedEffect
             val loaded = style ?: return@LaunchedEffect
             val pos = progress.position ?: return@LaunchedEffect
@@ -168,7 +179,22 @@ internal fun RouteCanvas(
             val line = progress.leg?.line
             val riding = progress.phase == TripProgress.Phase.riding
             val zoom = map.mapboxMap.cameraState.zoom
-            val bearing = progress.nextStop?.coordinate?.let { pos.bearing(it) }
+            val bearing = progress.nextStop?.coordinate?.takeIf { pos.distance(it) > 2 }?.let { pos.bearing(it) }
+                ?: previousHeading
+            if (riding && bearing != null) previousHeading = bearing else if (!riding) previousHeading = null
+            val target = if (riding || progress.phase == TripProgress.Phase.arrived) null else progress.nextTransitLeg
+            val platform = target?.boardingStop?.coordinate
+            if (behindPanel) {
+                val marker = platform?.let { coordinate ->
+                    target.line?.let { route ->
+                        Feature.fromGeometry(coordinate.point()).apply {
+                            addStringProperty("badge", loaded.boardingBadge(route))
+                            addStringProperty("color", cssColorOf(route.colorHex))
+                        }
+                    }
+                }
+                loaded.getSourceAs<GeoJsonSource>("quai")?.featureCollection(FeatureCollection.fromFeatures(listOfNotNull(marker)))
+            }
             if (line != null && relief && riding) {
                 val train = LiveVehicleModel.of(line.mode, line.code)
                 val scale = LiveMap3D.modelScale(zoom, train.length, pos.latitude)
@@ -189,9 +215,36 @@ internal fun RouteCanvas(
                 if (behindPanel && map.height > topInset + bottomInset) {
                     camera.padding(EdgeInsets(topInset.toDouble(), 0.0, bottomInset.toDouble(), 0.0))
                 }
-                if (riding && relief && bearing != null) camera.bearing(bearing)
-                if (!relief) camera.bearing(0.0)
-                map.mapboxMap.easeTo(camera.build(), MapAnimationOptions.mapAnimationOptions { duration(850) })
+                if (behindPanel) {
+                    val view = RideMapPolicy.view(progress, stopState, pos, progress.positionIsEstimated, now, rideView)
+                    val heading = bearing ?: map.mapboxMap.cameraState.bearing
+                    val width = map.width / density.toDouble()
+                    val height = (map.height - topInset - bottomInset).coerceAtLeast(1) / density.toDouble()
+                    val landing = progress.leg?.alightingStop?.coordinate
+                    when {
+                        view == RideMapPolicy.View.relief && line != null -> {
+                            val angle = RideMapPolicy.sideBearing(heading)
+                            camera.pitch(RideMapPolicy.reliefPitch).zoom(RideMapPolicy.reliefZoom(line.mode))
+                                .bearing(if (rideView != view || reduced) angle else
+                                    RideMapPolicy.smoothedBearing(map.mapboxMap.cameraState.bearing, angle, 1.0))
+                        }
+                        view == RideMapPolicy.View.approach && landing != null -> {
+                            val frame = RideMapPolicy.approachFrame(pos, landing, heading, width, height)
+                            camera.center(frame.first.point()).bearing(heading).pitch(0.0).zoom(frame.second)
+                        }
+                        platform != null && pos.distance(platform) < 1200 -> {
+                            val frame = RideMapPolicy.approachFrame(pos, platform, 0.0, width, height)
+                            camera.center(frame.first.point()).bearing(0.0).pitch(0.0).zoom(frame.second.coerceAtMost(17.0))
+                        }
+                        else -> camera.pitch(0.0).bearing(0.0).zoom(16.0)
+                    }
+                    rideView = view
+                } else {
+                    if (riding && relief && bearing != null) camera.bearing(bearing)
+                    if (!relief) camera.bearing(0.0)
+                }
+                if (reduced) map.mapboxMap.setCamera(camera.build())
+                else map.mapboxMap.easeTo(camera.build(), MapAnimationOptions.mapAnimationOptions { duration(850) })
             }
         }
         Box(size.clip(shape).background(Palette.surface)) {

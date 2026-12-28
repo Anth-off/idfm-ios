@@ -34,6 +34,14 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun TravelSettings(model: AppModel) {
+    var navigo by remember { mutableStateOf(false) }
+    var journal by remember { mutableStateOf(model.store.bool("mesures.journal")) }
+    val journalExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) model.scope.launch {
+            val result = runCatching { model.archive.exportJournal(model.app, uri) }
+            Toasts.show(t(if (result.isSuccess) "Journal exporté" else "Impossible d’enregistrer le journal."))
+        }
+    }
     var recordings by remember { mutableStateOf(false) }
     var safety by remember { mutableStateOf(false) }
     var licenses by remember { mutableStateOf(false) }
@@ -94,11 +102,28 @@ fun TravelSettings(model: AppModel) {
     }
     SettingsGroup(t("Découvrir l’application")) {
         SettingRow(t("Revoir la présentation"), onClick = { model.introduction = true })
-        if (BuildConfig.PASS_PREVIEW) SettingRow(t("Enregistrements de diagnostic"), onClick = { recordings = true })
+        SettingRow(t("Validation Navigo"), t("Portiques, bus et tram"), onClick = { navigo = true })
         SettingRow(t("Nouveautés"), onClick = { model.news = true })
         SettingRow(t("Licences"), onClick = { licenses = true })
         if (model.guidance != null) SettingRow(t("Arrêter le trajet en cours"), onClick = { model.stopGuidance(true) })
     }
+    if (BuildConfig.PASS_PREVIEW) {
+        SettingsGroup(t("Calibrage"), t("Le journal contient les positions GPS et les décisions du guidage. Il reste sur ce téléphone. Le trajet suivant le remplace.")) {
+            SettingRow(t("Enregistrements de trajets"), t("Repères, capteurs et envois"), onClick = { recordings = true })
+            Divider()
+            SwitchRow(t("Journal du dernier trajet"), journal) {
+                journal = it
+                model.store.setBool("mesures.journal", it)
+            }
+            if (model.archive.hasJournal) {
+                SettingRow(t("Exporter le journal du dernier trajet"), onClick = { journalExport.launch("journal-trajet.txt") })
+                if (!journal) SettingRow(t("Effacer le journal"), onClick = {
+                    model.scope.launch { runCatching { model.archive.clearJournal() }.onFailure { Toasts.show(t("Suppression impossible")) } }
+                })
+            }
+        }
+    }
+    if (navigo) com.anthoff.ligne.history.ValidationPage(model) { navigo = false }
     if (recordings) com.anthoff.ligne.guidance.ArchivePage(model) { recordings = false }
     if (safety) SafetyPage(model) { safety = false }
     if (sender) {

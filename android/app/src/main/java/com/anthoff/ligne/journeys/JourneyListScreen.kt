@@ -20,17 +20,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
-import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.core.animateFloatAsState
+import com.anthoff.ligne.home.TimeSheet
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -73,12 +81,12 @@ import com.anthoff.ligne.ui.SegmentBar
 import com.anthoff.ligne.ui.SegmentedChoice
 import com.anthoff.ligne.ui.SkeletonCard
 import com.anthoff.ligne.ui.Spinner
-import com.anthoff.ligne.ui.Toasts
 import com.anthoff.ligne.ui.pressable
 import com.anthoff.ligne.ui.t
 import kotlinx.coroutines.delay
 
 /** Les itinéraires trouvés : tri, plan B si une ligne est perturbée, « Plus tard », rappel et guidage. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun JourneyListScreen(
     model: AppModel,
@@ -96,40 +104,51 @@ fun JourneyListScreen(
     val journeys = model.sortedJourneys
     val selected = model.selectedJourney
 
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 130.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxSize().statusBarsPadding(),
-        ) {
-            item { Header(model, onBack) }
-            if (model.disruptedLinesInResults.isNotEmpty() || model.avoidedLines.isNotEmpty()) item { PlanB(model) }
-            item { SortBar(model) }
-            when (val load = model.journeyLoad) {
-                LoadState.Loading -> items(3) { SkeletonCard() }
-                is LoadState.Failed -> item { Failure(model, load.message) }
-                else -> {
-                    items(journeys, key = { it.id }) { journey ->
-                        val index = journeys.indexOf(journey)
-                        JourneyCard(
-                            journey = journey,
-                            badge = if (index == 0) sortBadge(model.sort) else null,
-                            isSelected = journey.id == selected?.id,
-                            now = now,
-                            onClick = { model.selectedJourneyID = journey.id },
-                            onShowDetail = { onDetail(journey) },
-                        )
-                    }
-                    if (journeys.isNotEmpty()) {
-                        item {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                if (model.isLoadingMore) {
-                                    Spinner(20.dp, Palette.muted)
-                                } else {
-                                    ChipButton(
-                                        if (model.timeMode == JourneyRequest.TimeMode.arrival) t("Plus tôt") else t("Plus tard"),
-                                        isOn = false,
-                                    ) { model.searchMore() }
+    val position = rememberLazyListState()
+    var reminder by remember(selected?.id) { mutableStateOf<String?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(model.journeyLoad, refreshing) { if (model.journeyLoad != LoadState.Loading) refreshing = false }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp)) { Header(model, onBack) }
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = {
+            if (model.journeyLoad != LoadState.Loading) {
+                refreshing = true
+                model.search(keepSelection = true)
+            }
+        }, modifier = Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(
+                state = position,
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (model.disruptedLinesInResults.isNotEmpty() || model.avoidedLines.isNotEmpty()) item { PlanB(model) }
+                item { SortBar(model) }
+                when (val load = model.journeyLoad) {
+                    LoadState.Loading -> items(3) { SkeletonCard() }
+                    is LoadState.Failed -> item { Failure(model, load.message) }
+                    else -> {
+                        itemsIndexed(journeys, key = { _, journey -> journey.id }) { index, journey ->
+                            JourneyCard(
+                                journey = journey,
+                                badge = if (index == 0) sortBadge(model.sort) else null,
+                                isSelected = journey.id == selected?.id,
+                                now = now,
+                                onClick = { model.selectedJourneyID = journey.id },
+                                onShowDetail = { onDetail(journey) },
+                            )
+                        }
+                        if (journeys.isNotEmpty()) {
+                            item {
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    if (model.isLoadingMore) {
+                                        Spinner(20.dp, Palette.muted)
+                                    } else {
+                                        ChipButton(
+                                            if (model.timeMode == JourneyRequest.TimeMode.arrival) t("Plus tôt") else t("Plus tard"),
+                                            isOn = false,
+                                        ) { model.searchMore() }
+                                    }
                                 }
                             }
                         }
@@ -139,17 +158,19 @@ fun JourneyListScreen(
         }
         val chosen = selected
         if (chosen != null && model.journeyLoad == LoadState.Loaded) {
+            reminder?.let {
+                Text(it, color = Palette.live, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            }
             Row(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(Palette.background.copy(alpha = 0.96f))
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircleButton(Icons.Rounded.NotificationsActive, t("Me prévenir quand partir"), size = 56.dp, border = true) {
-                    Toasts.show(model.scheduleLeaveReminder(chosen))
+                Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(Palette.surfaceRaised)
+                    .pressable(haptic = true) { reminder = model.scheduleLeaveReminder(chosen) }, contentAlignment = Alignment.Center) {
+                    Icon(if (reminder == null) Icons.Outlined.Notifications else Icons.Rounded.NotificationsActive,
+                        t("Me prévenir quand partir"), tint = Palette.text, modifier = Modifier.size(22.dp))
                 }
                 PrimaryButton(t("Démarrer le guidage"), Modifier.weight(1f), icon = Icons.Rounded.Navigation) {
                     onStartGuidance(chosen)
@@ -161,9 +182,17 @@ fun JourneyListScreen(
 
 @Composable
 private fun Header(model: AppModel, onBack: () -> Unit) {
+    var date by remember { mutableStateOf(false) }
+    if (date) {
+        val original = remember { model.date to model.timeMode }
+        TimeSheet(model) {
+            date = false
+            if (original != (model.date to model.timeMode)) model.search()
+        }
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         CircleButton(Icons.Rounded.ChevronLeft, t("Retour"), size = 44.dp, onClick = onBack)
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).pressable { date = true }) {
             Text(
                 "${LigneFormat.shortName(model.resolvedOrigin?.name ?: t("Départ"))} → ${LigneFormat.shortName(model.destination?.name ?: "")}",
                 color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -200,25 +229,25 @@ private fun PlanB(model: AppModel) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.animateContentSize()) {
         for (status in disrupted.take(2)) {
             val blocked = status.level == TrafficLevel.blocked
-            Column(
+            Row(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
                     .background(Palette.warningBackground)
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    com.anthoff.ligne.ui.LineBadge(status.line, 28.dp)
+                com.anthoff.ligne.ui.LineBadge(status.line, 28.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         if (blocked) t("%@ interrompu", status.line.displayName) else t("%@ perturbé", status.line.displayName),
                         color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                     )
+                    status.messages.firstOrNull()?.let {
+                        Text(it, color = Palette.warningText, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                    ChipButton(t("Plan B : éviter %@", status.line.displayName), icon = Icons.AutoMirrored.Rounded.AltRoute) { model.avoid(status.line) }
                 }
-                status.messages.firstOrNull()?.let {
-                    Text(it, color = Palette.warningText, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                }
-                ChipButton(t("Plan B : éviter %@", status.line.displayName), icon = Icons.Rounded.AltRoute) { model.avoid(status.line) }
             }
         }
         if (model.avoidedLines.isNotEmpty()) {
@@ -250,8 +279,27 @@ private fun Failure(model: AppModel, message: String) {
                 model.avoidedLines.isNotEmpty() -> t("En évitant cette ligne, il n'y a pas de chemin possible. Essayez sans, ou à une autre heure.")
                 else -> t("Le service est peut-être fini pour aujourd'hui. Essayez une autre heure, ou un arrêt proche.")
             },
-        )
-        null -> EmptyState(title = message, message = "")
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (model.wheelchair) ChipButton(t("Autoriser les escaliers")) {
+                    model.wheelchair = false
+                    model.search()
+                }
+                if (model.avoidedLines.isNotEmpty()) ChipButton(t("Ne plus éviter de ligne")) {
+                    model.avoidedLines = emptyList()
+                    model.search()
+                }
+                val scheduled = model.date != null
+                ChipButton(t(if (scheduled) "Partir maintenant" else "Partir dans 30 min")) {
+                    model.timeMode = JourneyRequest.TimeMode.departure
+                    model.date = if (scheduled) null else Date.now() + 1800
+                    model.search()
+                }
+            }
+        }
+        null -> EmptyState(title = message, message = "") {
+            ChipButton(t("Réessayer"), icon = Icons.Rounded.Refresh) { model.search() }
+        }
         else -> EmptyState(title = t("Le service ne répond pas"), message = message) {
             ChipButton(t("Réessayer"), icon = Icons.Rounded.Refresh) { model.search() }
         }
@@ -268,10 +316,11 @@ fun JourneyCard(
     onClick: () -> Unit,
     onShowDetail: (() -> Unit)?,
 ) {
+    val scale by animateFloatAsState(if (isSelected) 1f else 0.985f, label = "sélection")
     Column(
         Modifier
             .fillMaxWidth()
-            .scale(if (isSelected) 1f else 0.985f)
+            .scale(scale)
             .clip(RoundedCornerShape(24.dp))
             .background(Palette.surface)
             .border(1.5.dp, if (isSelected) Palette.text else Color.Transparent, RoundedCornerShape(24.dp))

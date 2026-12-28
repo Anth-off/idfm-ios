@@ -38,7 +38,7 @@ val AppModel.hasPass: Boolean get() = BuildConfig.PASS_PREVIEW || account.status
 
 @Composable
 fun PassEntry(model: AppModel) {
-    NavigationRow("Pass Réseau", t(if (model.hasPass) "Mes bilans et mes couleurs" else "Bilans, comparaisons et style"),
+    NavigationRow("Pass Réseau", t("Comparer mes trajets et personnaliser l’app"),
         Icons.Rounded.ConfirmationNumber, passInk, angled = true) { model.showPass = true }
 }
 

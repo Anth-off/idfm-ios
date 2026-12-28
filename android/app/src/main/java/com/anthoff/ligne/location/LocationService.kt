@@ -37,6 +37,9 @@ data class Fix(
     val course: Double?,
     val at: Date,
     val speedAccuracy: Double? = null,
+    val courseAccuracy: Double? = null,
+    val altitude: Double? = null,
+    val verticalAccuracy: Double? = null,
 )
 
 /**
@@ -162,6 +165,9 @@ class LocationService(private val context: Context) {
             speed = if (location.hasSpeed()) location.speed.toDouble() else null,
             course = if (location.hasBearing()) location.bearing.toDouble() else null,
             at = Date.ofMillis(System.currentTimeMillis() - age.coerceAtLeast(0) / 1_000_000L),
+            altitude = if (location.hasAltitude()) location.altitude else null,
+            verticalAccuracy = if (location.hasVerticalAccuracy()) location.verticalAccuracyMeters.toDouble() else null,
+            courseAccuracy = if (location.hasBearingAccuracy()) location.bearingAccuracyDegrees.toDouble() else null,
             speedAccuracy = if (location.hasSpeedAccuracy()) location.speedAccuracyMetersPerSecond.toDouble() else null,
         )
         fix = f

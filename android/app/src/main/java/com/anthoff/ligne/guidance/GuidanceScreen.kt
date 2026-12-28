@@ -2,7 +2,11 @@ package com.anthoff.ligne.guidance
 
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -36,8 +40,15 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.automirrored.rounded.ListAlt
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import com.anthoff.ligne.BuildConfig
+import com.anthoff.ligne.history.notePassage
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
@@ -46,7 +57,6 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,7 +70,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -102,6 +111,13 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
     val hasMap = model.config.mapboxToken != null
     var expanded by remember(session) { mutableStateOf(model.store.bool("guidage.panneau")) }
     var confirmStop by remember { mutableStateOf(false) }
+    var setup by remember(session) { mutableStateOf(false) }
+    val recording = session.diagnostics.active
+    var markerHeight by remember(session) { mutableIntStateOf(0) }
+    var detail by remember(session) { mutableStateOf(false) }
+    var transfer by remember(session) { mutableStateOf(false) }
+    var stations by remember(session) { mutableStateOf(false) }
+    var signals by remember(session) { mutableStateOf<com.anthoff.ligne.core.LineInfo?>(null) }
     var share by remember { mutableStateOf(false) }
     var safety by remember { mutableStateOf(false) }
     var wholeMap by remember { mutableStateOf(false) }
@@ -128,18 +144,24 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
         val compact = landscape || maxHeight < 610.dp
         // Réserver la hauteur des commandes même lorsque l'utilisateur agrandit la police.
         val controls = 60.dp
-        val reserved = if (landscape) 0 else bottom + with(LocalDensity.current) { controls.roundToPx() }
+        val markerLimit = if (recording) maxHeight * (if (expanded) 0.25f else 0.38f) else 0.dp
+        val reserved = if (landscape) 0 else bottom + (if (recording) markerHeight else 0) + with(LocalDensity.current) { controls.roundToPx() }
         if (hasMap) {
-            RouteCanvas(session.journey, p, true, top, reserved, behindPanel = true) { wholeMap = true }
+            RouteCanvas(session.journey, p, true, top, reserved, behindPanel = true,
+                stopState = session.stopState, now = session.now, reduced = model.reducedEffects) { wholeMap = true }
         } else {
             RouteDiagram(session.journey, p, top, reserved)
         }
         val panelHeight = when {
-            landscape -> maxHeight - controls
+            landscape -> maxHeight - controls - markerLimit
+            recording && expanded -> maxHeight * 0.43f - controls
+            recording -> maxHeight * 0.31f
             expanded -> maxHeight * 0.66f - controls
             else -> maxHeight * 0.42f
         }
-        val limit = if (landscape) maxHeight else maxHeight - panelHeight - controls
+        // Le contenu du panneau varie avec la situation et la taille de police.
+        // Seule la hauteur réellement occupée doit réduire la consigne du haut.
+        val limit = if (landscape) maxHeight else (maxHeight - with(LocalDensity.current) { reserved.toDp() }).coerceAtLeast(70.dp)
         Column(Modifier.align(Alignment.TopStart).fillMaxWidth(if (landscape) 0.48f else 1f)
             .heightIn(max = limit).onSizeChanged { top = if (landscape) 0 else it.height }
             .statusBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp, 8.dp),
@@ -156,20 +178,27 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
             Row(Modifier.padding(end = 14.dp, bottom = 10.dp).heightIn(max = 46.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (hasMap) CircleButton(Icons.Rounded.Fullscreen, t("Agrandir la carte"), size = 42.dp) { wholeMap = true }
-                else if (session.isDemo) DemoBadge()
+                if (BuildConfig.PASS_PREVIEW && !recording && !session.hasArrived && session.journey.transitLegs.isNotEmpty()) {
+                    CircleButton(Icons.Rounded.RadioButtonChecked, t("Enregistrer le trajet"), size = 44.dp,
+                        tint = Palette.blocked) { setup = true }
+                }
                 CircleButton(Icons.Rounded.Shield, t("Sécurité"), size = 42.dp, tint = Palette.warning) { safety = true }
                 CircleButton(if (model.voice.isEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
                     t("Guidage vocal"), size = 42.dp) { model.voice.setVoiceEnabled(!model.voice.isEnabled) }
             }
-            Column(Modifier.fillMaxWidth().heightIn(max = panelHeight)
+            if (recording) RecordingPanel(model, session, Modifier.heightIn(max = markerLimit)
+                .onSizeChanged { markerHeight = it.height }.padding(horizontal = 12.dp).padding(bottom = 6.dp))
+            Column(Modifier.fillMaxWidth().heightIn(max = panelHeight.coerceAtLeast(96.dp))
                 .onSizeChanged { bottom = if (landscape) 0 else it.height }
                 .shadow(14.dp, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(Palette.surface)
                 .navigationBarsPadding().padding(horizontal = 18.dp)) {
-                PanelHandle(expanded, ::panel, { share = true })
+                PanelHandle(session, expanded, ::panel, { share = true }, { signals = it })
                 Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.runtime.key(expanded) { rememberScrollState() }).padding(bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    RideSummary(session, expanded) { panel(!expanded) }
+                    RideSummary(session, expanded, { panel(!expanded) }, { detail = true })
+                    if (!expanded && !recording) QuickCorrection(model, session) { stations = true }
                     if (expanded) {
+                        GuidanceContents(model, session, { share = true }, { transfer = true })
                         if (session.hasArrived) PrimaryButton(t("Terminer le guidage"), icon = Icons.Rounded.Flag) { model.stopGuidance() }
                         else {
                             com.anthoff.ligne.ui.ScrollingChips {
@@ -177,13 +206,20 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
                                 ChipButton(t("Réduire le guidage"), isOn = false) { model.minimizeGuidance() }
                             }
                         }
-                        GuidanceContents(model, session) { share = true }
                     }
                 }
             }
         }
     }
 
+    if (setup) RecordingSetupSheet(model, session, false, { setup = false }) {
+        setup = false
+        expanded = false
+    }
+    if (detail) com.anthoff.ligne.journeys.JourneyDetailScreen(model, session.journey, { detail = false }, session)
+    if (transfer) ConnectionScreen(session) { transfer = false }
+    if (stations) StationChoices(session) { stations = false }
+    signals?.let { com.anthoff.ligne.traffic.LineDetails(model, it) { signals = null } }
     if (confirmStop) {
         AlertDialog(
             onDismissRequest = { confirmStop = false },
@@ -207,17 +243,27 @@ private fun Instruction(model: AppModel, session: GuidanceSession, compact: Bool
     val line = texts.line
     val accent = line?.let { hex(it.colorHex) } ?: Palette.text
     val small = compact || LocalDensity.current.fontScale > 1.15f
-    Card(Modifier.fillMaxWidth().shadow(12.dp, RoundedCornerShape(26.dp)), padding = if (small) 12.dp else 16.dp,
+    val last = p.phase == Phase.riding && p.stopsRemaining == 1
+    val pulse = if (!last || model.reducedEffects) 1f else {
+        val transition = rememberInfiniteTransition(label = "descente")
+        transition.animateFloat(1f, 0.35f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "approche").value
+    }
+    val shape = RoundedCornerShape(26.dp)
+    Card(Modifier.fillMaxWidth().shadow(14.dp, shape)
+        .then(if (last) Modifier.border(2.dp, accent.copy(alpha = pulse), shape) else Modifier),
+        padding = if (small) 12.dp else 16.dp,
         radius = 26.dp, color = Color(0xF6252A33)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (texts.bigValue.isNotBlank()) {
-                Column(Modifier.widthIn(max = if (small) 82.dp else 108.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(texts.bigValue, style = Fonts.display(if (small || texts.bigValue.length > 2) 44.sp else 60.sp))
-                    Text(texts.bigUnit, color = Palette.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Row(Modifier.widthIn(max = if (small) 108.dp else 128.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(texts.bigValue, style = Fonts.display(if (small || texts.bigValue.length > 2) 42.sp else 60.sp),
+                        modifier = Modifier.alignByBaseline())
+                    Text(texts.bigUnit, color = Palette.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.alignByBaseline(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else PhaseIcon(p.phase, line)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(texts.caption, color = Palette.muted, fontSize = 13.sp)
+                Text(texts.caption, color = Palette.muted, fontSize = 12.sp)
                 Text(texts.headline, color = Palette.text, fontSize = if (small) 17.sp else 19.sp,
                     fontWeight = FontWeight.Bold, lineHeight = 22.sp)
                 if (line != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -237,63 +283,109 @@ private fun Instruction(model: AppModel, session: GuidanceSession, compact: Bool
 }
 
 @Composable
-private fun PanelHandle(expanded: Boolean, change: (Boolean) -> Unit, share: () -> Unit) {
+private fun PanelHandle(session: GuidanceSession, expanded: Boolean, change: (Boolean) -> Unit, share: () -> Unit,
+                        report: (com.anthoff.ligne.core.LineInfo) -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = 46.dp).pointerInput(expanded) {
         var distance = 0f
         detectVerticalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
             if (kotlin.math.abs(distance) > 18.dp.toPx()) change(distance < 0)
         }) { event, dy -> event.consume(); distance += dy }
     }, contentAlignment = Alignment.Center) {
-        val label = t(if (expanded) "Réduire le panneau" else "Détail du trajet")
+        val label = t(if (expanded) "Réduire le panneau" else "Afficher les prochains arrêts")
         Box(Modifier.fillMaxWidth().height(46.dp).semantics { contentDescription = label }
             .pressable { change(!expanded) }, contentAlignment = Alignment.Center) {
             Box(Modifier.size(40.dp, 5.dp).background(Palette.faint.copy(alpha = 0.42f), CircleShape))
+        }
+        if (!session.isDemo && !session.hasArrived) {
+            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (session.isReplanning) Spinner(20.dp, Palette.muted)
+                else CircleButton(Icons.Rounded.Refresh, t("Recalculer"), size = 38.dp,
+                    background = Palette.surfaceRaised) { session.replan() }
+                val line = if (session.progress.phase == Phase.riding) session.progress.leg?.line else session.upcomingTransit?.line
+                if (line != null) CircleButton(Icons.Rounded.Flag, t("Signaler"), size = 38.dp,
+                    background = Palette.surfaceRaised) { report(line) }
+            }
         }
         Row(Modifier.align(Alignment.CenterEnd).clip(CircleShape).background(Palette.surfaceRaised)
             .pressable(onClick = share).padding(10.dp, 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Icon(Icons.Rounded.Share, null, tint = Palette.text, modifier = Modifier.size(15.dp))
-            Text(t("Partager"), color = Palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(t(if (session.sharing.link != null) "En direct" else "Partager"), color = if (session.sharing.link != null) Palette.live else Palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 @Composable
-private fun RideSummary(session: GuidanceSession, expanded: Boolean, toggle: () -> Unit) {
+private fun RideSummary(session: GuidanceSession, expanded: Boolean, toggle: () -> Unit, detail: () -> Unit) {
     val p = session.progress
     val late = session.journey.arrival.timeIntervalSince(session.plannedArrival)
-    Row(Modifier.fillMaxWidth().pressable(onClick = toggle), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth().pointerInput(expanded) {
+        var distance = 0f
+        detectVerticalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
+            if (if (expanded) distance > 30.dp.toPx() else distance < -30.dp.toPx()) toggle()
+        }) { event, dy -> event.consume(); distance += dy }
+    }.pressable(onClick = toggle), verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(LigneFormat.time(p.arrival), style = Fonts.display(32.sp))
+            Text(LigneFormat.time(p.arrival), style = Fonts.display(if (expanded) 44.sp else 34.sp),
+                color = if (late >= 90) Palette.warning else Palette.text)
             val dest = session.journey.destination?.let { LigneFormat.shortName(it.name) }
             Text(listOfNotNull(t("Arrivée"), dest).joinToString(" · "), fontSize = 13.sp, color = Palette.muted,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(t(if (expanded) "Réduire le panneau" else "Détail du trajet"), fontSize = 13.sp,
+            Row(Modifier.pressable(onClick = detail).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.ListAlt, null, tint = Palette.text, modifier = Modifier.size(15.dp))
+                Text(t(if (session.hasArrived) "Bilan du trajet" else "Détail du trajet"), fontSize = 13.sp,
                     color = Palette.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
-                Icon(if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight, null,
+                Icon(Icons.Rounded.ChevronRight, null,
                     tint = Palette.text, modifier = Modifier.size(18.dp))
             }
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(LigneFormat.duration(p.remaining.coerceAtLeast(0.0)), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            if (kotlin.math.abs(late) >= 60) Text((if (late > 0) "+" else "−") +
-                LigneFormat.minutes(kotlin.math.abs(late)) + " min", color = if (late > 0) Palette.warning else Palette.live, fontSize = 13.sp)
-            if (p.position != null) Text(t(if (p.positionIsEstimated) "Position estimée" else "Position GPS"),
-                fontSize = 11.sp, color = Palette.muted)
+            Text(if (session.hasArrived) t("Terminé") else LigneFormat.duration(p.remaining.coerceAtLeast(0.0)),
+                color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            val actual = session.departures.any { it.observedAt != null } || p.leg?.observedAt != null
+            val live = session.journey.legs.any { it.isRealtime }
+            when {
+                late >= 90 -> Text("+" + LigneFormat.minutes(late) + " min", color = Palette.warning, fontSize = 12.sp)
+                session.isDemo -> DemoBadge()
+                actual -> Text(t("Position réelle"), color = Palette.live, fontSize = 12.sp)
+                live -> com.anthoff.ligne.ui.LiveBadge()
+                else -> Text(t("Horaires prévus"), fontSize = 12.sp, color = Palette.muted)
+            }
         }
     }
 }
 
 @Composable
-private fun GuidanceContents(model: AppModel, session: GuidanceSession, share: () -> Unit) {
+private fun GuidanceContents(model: AppModel, session: GuidanceSession, share: () -> Unit, showTransfer: () -> Unit) {
     val p = session.progress
     val accent = session.texts.line?.let { hex(it.colorHex) } ?: Palette.text
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        LinearProgressIndicator(progress = { p.journeyFraction.toFloat().coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape), color = accent,
-            trackColor = Palette.track, strokeCap = StrokeCap.Round, drawStopIndicator = {})
+        JourneyRail(session)
+        when (p.phase) {
+            Phase.riding -> StopTimeline(session, accent)
+            Phase.arrived -> Text(t("Bonne journée ! Le suivi s’arrête tout seul dans quelques minutes."),
+                color = Palette.textSecondary, fontSize = 14.sp)
+            else -> session.upcomingTransit?.let { target ->
+                target.line?.let { line ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LineBadge(line, 34.dp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(line.displayName + " · " + t("dir. %@", line.shortDirection), color = Palette.text,
+                                fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(t("Départ de %@ à %@", LigneFormat.shortName(target.boardingStop?.name.orEmpty()),
+                                LigneFormat.time(target.departure)), color = Palette.muted, fontSize = 13.sp)
+                            session.boarding?.let { info ->
+                                val hints = listOfNotNull(info.platform?.let { t("Voie %@", it) }, info.mission, info.stopCode)
+                                if (hints.isNotEmpty()) Text(hints.joinToString(" · "), color = Palette.live, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (session.sharing.link != null) {
             ChipButton(t(if (session.sharing.stale) "Partage interrompu" else "Partage en direct actif")) { share() }
         }
@@ -305,6 +397,8 @@ private fun GuidanceContents(model: AppModel, session: GuidanceSession, share: (
             }
         }
         Actions(session)
+        PassageAction(model, session)
+        ConnectionLink(session, showTransfer)
         RideTools(model, session)
         if (p.phase == Phase.riding && model.crowdClient != null && p.leg?.vehicleJourneyID != null) {
             var report by remember { mutableStateOf(false) }
@@ -318,50 +412,53 @@ private fun GuidanceContents(model: AppModel, session: GuidanceSession, share: (
             }
         }
 
-        // Prochains passages au quai de la prochaine ligne.
-        val upcoming = session.upcomingTransit
-        val upcomingLine = upcoming?.line
-        if (upcoming != null && upcomingLine != null) {
-            Card(Modifier.fillMaxWidth().animateContentSize(), color = Palette.surfaceRaised) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LineBadge(upcomingLine, 26.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            session.boarding?.title ?: tr("direction %@", upcomingLine.shortDirection).replaceFirstChar { it.uppercase() },
-                            color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            LigneFormat.shortName(upcoming.boardingStop?.name ?: ""),
-                            color = Palette.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+    }
+}
+
+@Composable
+private fun StopTimeline(session: GuidanceSession, color: Color) {
+    val p = session.progress
+    val stops = p.upcomingStops.take(3)
+    Column {
+        stops.forEachIndexed { index, stop ->
+            val end = p.leg?.alightingStop?.id == stop.id
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.width(20.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    if (index > 0) Box(Modifier.align(Alignment.TopCenter).width(4.dp).fillMaxHeight(0.5f).background(color))
+                    if (index < stops.lastIndex) Box(Modifier.align(Alignment.BottomCenter).width(4.dp).fillMaxHeight(0.5f).background(color))
+                    Box(Modifier.size(if (end || index == 0) 16.dp else 12.dp).background(if (end) Palette.text else Palette.surface, CircleShape)
+                        .border(3.dp, color, CircleShape))
                 }
-                Spacer(Modifier.height(12.dp))
-                if (session.departures.isEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Spinner(14.dp, Palette.muted)
-                        Text(t("Recherche des prochains passages…"), color = Palette.muted, fontSize = 13.sp)
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (departure in session.departures.take(4)) DepartureRow(departure, session)
-                    }
-                }
+                Text(LigneFormat.shortName(stop.name), color = if (index == 0 || end) Palette.text else Palette.textSecondary,
+                    modifier = Modifier.weight(1f).padding(vertical = 8.dp), fontSize = 15.sp,
+                    fontWeight = if (index == 0 || end) FontWeight.Bold else FontWeight.Normal)
+                Text(if (end) t("Descente") else LigneFormat.countdown(stop.arrival, session.now),
+                    color = if (end) Palette.live else Palette.muted, fontSize = 13.sp)
             }
         }
+    }
+}
 
-        // Le trajet entier.
-        Card(Modifier.fillMaxWidth(), color = Palette.surfaceRaised) {
-            Eyebrow(t("Votre trajet"))
-            Spacer(Modifier.height(10.dp))
-            LegChain(session.journey)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "${LigneFormat.time(session.journey.departure)} → ${LigneFormat.time(session.journey.arrival)} · ${LigneFormat.duration(session.journey.duration)}",
-                color = Palette.textSecondary, fontSize = 14.sp,
-            )
+@Composable
+private fun PassageAction(model: AppModel, session: GuidanceSession) {
+    val kind = session.suggestedPass ?: return
+    ChipButton(passTitle(kind), icon = Icons.Rounded.CreditCard, isOn = false) {
+        if (model.notePassage(kind) == null) session.notice = t("Passage déjà enregistré")
+    }
+}
+
+@Composable
+private fun QuickCorrection(model: AppModel, session: GuidanceSession, station: () -> Unit) {
+    com.anthoff.ligne.ui.ScrollingChips {
+        PassageAction(model, session)
+        when {
+            session.canDenyBoarding -> ChipButton(t("Je ne suis pas à bord"), isOn = false) { session.denyRide() }
+            session.canCorrectStation -> ChipButton(t("Je suis à…"), isOn = false, onClick = station)
+            session.canConfirmBoarding -> session.upcomingTransit?.line?.let { line ->
+                ChipButton(t("Je suis dans le %@", line.displayName), icon = Icons.Rounded.Train) { session.boarded() }
+            }
         }
-
     }
 }
 
@@ -385,19 +482,15 @@ private fun Actions(session: GuidanceSession) {
         val line = if (p.phase == Phase.riding) p.leg?.line else session.upcomingTransit?.line
         if (p.phase == Phase.riding) {
             ChipButton(t("Je suis descendu"), icon = Icons.Rounded.Stop) { session.alighted() }
-        } else if (line != null) {
+        } else if (line != null && session.canConfirmBoarding) {
             ChipButton(t("Je suis dans le %@", line.displayName), icon = Icons.Rounded.Train) { session.boarded() }
         }
-        if (session.isReplanning) {
-            Spinner(16.dp, Palette.muted)
-        } else {
-            ChipButton(t("Recalculer"), icon = Icons.Rounded.Refresh, isOn = false) { session.replan() }
-        }
+        if (session.canDenyBoarding) ChipButton(t("Je ne suis pas à bord"), isOn = false) { session.denyRide() }
     }
 }
 
 @Composable
-private fun DepartureRow(departure: Departure, session: GuidanceSession) {
+internal fun DepartureRow(departure: Departure, session: GuidanceSession) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.width(64.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

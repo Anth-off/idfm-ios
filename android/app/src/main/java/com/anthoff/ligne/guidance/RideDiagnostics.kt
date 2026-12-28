@@ -1,15 +1,15 @@
 package com.anthoff.ligne.guidance
 
 import android.content.Context
-import android.hardware.Sensor
-import android.os.SystemClock
 import androidx.compose.runtime.*
-import com.anthoff.ligne.BuildConfig
-import com.anthoff.ligne.location.Fix
 import com.anthoff.ligne.core.*
 import com.anthoff.ligne.account.AndroidAccount
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.zip.Inflater
+import java.util.zip.InflaterInputStream
 import java.io.File
 import java.util.UUID
 import java.util.zip.Deflater
@@ -27,19 +27,66 @@ internal class RideArchive(context: Context, suffix: String) {
     var failure by mutableStateOf(false)
         private set
 
-    data class Saved(val id: String, val date: Date, val size: Long, val parts: List<File>)
+    private val journal = File(dir, "dernier-trajet.txt")
+    var hasJournal by mutableStateOf(journal.exists())
+        private set
 
-    fun save(id: String, part: Int, lines: String) {
+    fun log(line: String, reset: Boolean = false) {
+        writer.launch {
+            val result = runCatching {
+                check(dir.isDirectory || dir.mkdirs())
+                if (reset) journal.writeText("")
+                journal.appendText(line + "\n")
+            }
+            if (result.isSuccess && !hasJournal) withContext(Dispatchers.Main) { hasJournal = true }
+        }
+    }
+
+    suspend fun exportJournal(context: Context, uri: android.net.Uri) = withContext(serial) {
+        checkNotNull(context.contentResolver.openOutputStream(uri)).use { output ->
+            journal.inputStream().use { it.copyTo(output) }
+        }
+    }
+
+    suspend fun clearJournal() = withContext(serial) {
+        check(journal.delete() || !journal.exists())
+        withContext(Dispatchers.Main) { hasJournal = false }
+    }
+
+    private val transfer = Mutex()
+    var uploading by mutableStateOf(false)
+        private set
+    var deferred by mutableStateOf(false)
+        private set
+    data class Saved(val id: String, val date: Date, val size: Long, val parts: List<File>,
+                     val sent: Int, val automatic: Boolean)
+
+    init {
+        // La dernière sauvegarde intermédiaire devient une tranche lisible après une interruption.
+        writer.launch {
+            for (folder in dir.listFiles().orEmpty()) {
+                for (file in folder.listFiles().orEmpty().filter { it.extension == "part" }) {
+                    val target = File(folder, file.nameWithoutExtension + ".z")
+                    if (!target.exists()) file.renameTo(target) else file.delete()
+                }
+            }
+        }
+    }
+
+    fun save(id: String, part: Int, lines: String, checkpoint: Boolean, automatic: AndroidAccount?) {
         writer.launch {
             val written = runCatching {
                 val folder = File(dir, id)
                 check(folder.isDirectory || folder.mkdirs())
-                val target = File(folder, part.toString().padStart(4, '0') + ".z")
+                val stem = part.toString().padStart(4, '0')
+                val target = File(folder, stem + if (checkpoint) ".part" else ".z")
                 val temp = File(folder, "nouveau")
                 val deflater = Deflater(Deflater.DEFAULT_COMPRESSION, true)
                 try {
                     DeflaterOutputStream(temp.outputStream().buffered(), deflater).use { it.write(lines.toByteArray()) }
+                    if (automatic != null) File(folder, "automatique").createNewFile()
                     check(temp.renameTo(target))
+                    if (!checkpoint) File(folder, stem + ".part").delete()
                 } finally {
                     deflater.end()
                     temp.delete()
@@ -47,7 +94,8 @@ internal class RideArchive(context: Context, suffix: String) {
             }
             withContext(Dispatchers.Main) {
                 if (written.isFailure) failure = true
-                revision++
+                if (!checkpoint) revision++
+                if (written.isSuccess && !checkpoint && automatic != null) retry(automatic)
             }
         }
     }
@@ -57,15 +105,75 @@ internal class RideArchive(context: Context, suffix: String) {
             if (!folder.isDirectory || runCatching { UUID.fromString(folder.name) }.isFailure) return@mapNotNull null
             val parts = folder.listFiles().orEmpty().filter { it.extension == "z" }.sortedBy { it.name }
             val first = parts.firstOrNull() ?: return@mapNotNull null
-            Saved(folder.name, Date.ofMillis(first.lastModified()), parts.sumOf { it.length() }, parts)
+            Saved(folder.name, Date.ofMillis(first.lastModified()), parts.sumOf { it.length() }, parts,
+                sentCount(folder), File(folder, "automatique").exists())
         }.sortedByDescending { it.date }
     }
 
-    suspend fun clear(item: Saved? = null) = withContext(serial) {
-        val folders = if (item == null) dir.listFiles().orEmpty().toList() else listOf(File(dir, item.id))
-        for (folder in folders) {
-            folder.listFiles().orEmpty().forEach { check(it.delete() || !it.exists()) }
-            check(folder.delete() || !folder.exists())
+    private fun sentCount(folder: File): Int =
+        runCatching { File(folder, "envoye").readText().toInt() }.getOrDefault(0)
+
+    fun retry(account: AndroidAccount) {
+        if (!account.connected) return
+        writer.launch {
+            transfer.withLock {
+                val pending = list().filter { it.automatic && it.sent < it.parts.size }
+                if (pending.isEmpty()) return@withLock
+                withContext(Dispatchers.Main) { uploading = true }
+                val success = runCatching {
+                    for (item in pending) sendParts(item, account)
+                }.isSuccess
+                withContext(Dispatchers.Main) { uploading = false; deferred = !success; revision++ }
+            }
+        }
+    }
+
+    /** Le bilan relit uniquement les en-têtes et repères, sans charger tous les échantillons. */
+    data class Summary(val title: String, val date: Date, val duration: Int, val labels: List<Pair<Int, String>>, val reason: String?)
+    suspend fun summary(item: Saved) = withContext(serial) {
+        var title = ""
+        var start = item.date
+        var duration = 0
+        var reason: String? = null
+        val marks = linkedMapOf<Int, Pair<Int, String>>()
+        for (file in item.parts) {
+            val inflater = Inflater(true)
+            try {
+                InflaterInputStream(file.inputStream().buffered(), inflater).bufferedReader().useLines { rows ->
+                    for (row in rows) {
+                        if (row.startsWith("h ")) {
+                            val h = Http.json.parseToJsonElement(row.drop(2)).jsonObject
+                            title = h["titre"]?.jsonPrimitive?.content.orEmpty()
+                            h["debutEpoch"]?.jsonPrimitive?.doubleOrNull?.let { start = Date(it) }
+                        }
+                        if (!row.startsWith("l ") && !row.startsWith("e ")) continue
+                        duration = row.substringAfter(' ').substringBefore(' ').toDoubleOrNull()?.toInt() ?: duration
+                        if (!row.startsWith("l ")) continue
+                        val label = Http.json.parseToJsonElement(row.substringAfter(' ').substringAfter(' ')).jsonObject
+                        val code = label["k"]?.jsonPrimitive?.content ?: continue
+                        val index = label["i"]?.jsonPrimitive?.intOrNull ?: continue
+                        if (code == "fin") reason = label["raison"]?.jsonPrimitive?.content
+                        if (code == "annule") label["annule"]?.jsonPrimitive?.intOrNull?.let { marks.remove(it) }
+                        else {
+                            val station = label["gare"]?.jsonObject?.get("nom")?.jsonPrimitive?.content
+                            val text = label["texte"]?.jsonPrimitive?.content ?: listOfNotNull(code, station).joinToString(" · ")
+                            marks[index] = duration to text
+                        }
+                    }
+                }
+            } finally { inflater.end() }
+        }
+        Summary(title, start, duration, marks.values.toList(), reason)
+    }
+
+    suspend fun clear(item: Saved? = null) = transfer.withLock {
+        withContext(serial) {
+            if (item == null) clearJournal()
+            val folders = if (item == null) dir.listFiles().orEmpty().toList() else listOf(File(dir, item.id))
+            for (folder in folders.filter { it.isDirectory }) {
+                folder.listFiles().orEmpty().forEach { check(it.delete() || !it.exists()) }
+                check(folder.delete() || !folder.exists())
+            }
         }
     }
 
@@ -79,149 +187,21 @@ internal class RideArchive(context: Context, suffix: String) {
         }
     }
 
-    suspend fun send(item: Saved, account: AndroidAccount) = withContext(Dispatchers.IO) {
+    suspend fun send(item: Saved, account: AndroidAccount) = transfer.withLock {
+        withContext(Dispatchers.IO) { sendParts(item, account, force = true) }
+        revision++
+    }
+
+    private suspend fun sendParts(item: Saved, account: AndroidAccount, force: Boolean = false) {
+        val folder = File(dir, item.id)
+        val sent = if (force) 0 else sentCount(folder)
         for ((i, file) in item.parts.withIndex()) {
-            ensureActive()
+            currentCoroutineContext().ensureActive()
             check(file.nameWithoutExtension.toInt() == i)
+            if (i < sent) continue
+            if (withContext(Dispatchers.Main) { com.anthoff.ligne.LigneApplication.model.account !== account }) return
             account.sendRecording(item.id, i, file.readBytes())
+            File(folder, "envoye").writeText((i + 1).toString())
         }
-    }
-}
-
-/** Format des outils d'analyse iPhone. Les mesures ne quittent pas l'app sans action distincte. */
-internal class RideDiagnostics(private val archive: RideArchive) {
-    var id by mutableStateOf<String?>(null)
-        private set
-    val active get() = id != null
-    private var start = 0L
-    private var part = 0
-    private var last = 0.0
-    private val buffer = StringBuilder()
-    private var gyro = FloatArray(3)
-    private var previousFix: Date? = null
-    private var labels = 0
-    private var pressure: Float? = null
-    private fun elapsed(at: Long = SystemClock.elapsedRealtimeNanos()) = (at - start) / 1e9
-
-    private fun stop(value: StopTime) = buildJsonObject {
-        put("id", value.id)
-        put("nom", value.name)
-        value.coordinate?.let { put("lat", it.latitude); put("lon", it.longitude) }
-    }
-
-    fun begin(journey: Journey) {
-        if (active || !BuildConfig.PASS_PREVIEW) return
-        val now = Date.now()
-        id = UUID.randomUUID().toString()
-        start = SystemClock.elapsedRealtimeNanos()
-        part = 0
-        labels = 0
-        last = 0.0
-        previousFix = null
-        pressure = null
-        val header = buildJsonObject {
-            put("id", id)
-            put("v", 1)
-            put("debut", now.instant.toString())
-            put("appareil", "Android")
-            put("app", BuildConfig.VERSION_NAME)
-            putJsonArray("trajet") {
-                for (leg in journey.legs) addJsonObject {
-                    put("type", leg.kind.name)
-                    leg.line?.let { line ->
-                        putJsonObject("ligne") {
-                            put("code", line.code)
-                            put("mode", line.mode.name)
-                            put("nom", line.displayName)
-                            put("direction", line.direction)
-                        }
-                    }
-                    putJsonArray("arrets") {
-                        leg.stops.forEach { station ->
-                            addJsonObject {
-                                stop(station).forEach { (name, value) -> put(name, value) }
-                                put("arrivee", station.arrival - now)
-                                put("depart", station.departure - now)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        buffer.appendLine("h $header")
-        label("debut")
-    }
-
-    fun sensor(type: Int, v: FloatArray, at: Long) {
-        val time = elapsed(at)
-        if (time < 0 || !active) return
-        when (type) {
-            Sensor.TYPE_GYROSCOPE -> v.copyInto(gyro, endIndex = 3)
-            Sensor.TYPE_LINEAR_ACCELERATION -> {
-                buffer.append("m ").append(time)
-                for (i in 0..2) buffer.append(' ').append(v[i] / 9.80665f)
-                for (n in gyro) buffer.append(' ').append(n)
-                buffer.appendLine()
-            }
-            Sensor.TYPE_PRESSURE -> {
-                val origin = pressure ?: v[0].also { pressure = it }
-                val altitude = android.hardware.SensorManager.getAltitude(origin, v[0])
-                buffer.appendLine("p $time ${v[0]} $altitude")
-            }
-            Sensor.TYPE_STEP_DETECTOR -> buffer.appendLine("a $time marche 2")
-        }
-        if (buffer.length >= 1_000_000) flush()
-    }
-
-    fun sample(p: TripProgress, fix: Fix?, motion: TrainMotionPhase, stop: StopState) {
-        if (!active) return
-        val time = elapsed()
-        if (fix != null && previousFix != fix.at) {
-            previousFix = fix.at
-            val point = fix.coordinate
-            buffer.appendLine("g $time ${point.latitude} ${point.longitude} ${fix.accuracy} ${fix.speed ?: -1} ${fix.speedAccuracy ?: -1} ${fix.course ?: -1} -1 - -1")
-        }
-        val state = buildJsonObject {
-            put("phase", p.phase.name)
-            put("quai", stop.key)
-            put("frac", p.legFraction)
-            put("fracTrajet", p.journeyFraction)
-            put("reste", p.remaining)
-            put("posEst", p.positionIsEstimated)
-            put("capteurs", motion.name)
-            put("gpsPerdu", fix == null)
-            p.legIndex?.let { put("section", it) }
-            p.leg?.line?.let { put("ligne", it.code) }
-            p.nextStop?.let { put("prochain", it.id); put("prochainNom", it.name) }
-            p.stopsRemaining?.let { put("arretsRestants", it) }
-            p.position?.let { point -> putJsonArray("pos") { add(point.latitude); add(point.longitude) } }
-        }
-        buffer.appendLine("e $time $state")
-        if (time - last >= 60) flush()
-    }
-
-    fun label(kind: String, station: StopTime? = null) {
-        if (!active) return
-        val event = buildJsonObject {
-            put("i", ++labels)
-            put("k", kind)
-            if (station != null) put("gare", stop(station))
-        }
-        buffer.appendLine("l ${elapsed()} $event")
-    }
-
-    private fun flush() {
-        val key = id ?: return
-        if (buffer.isNotEmpty()) archive.save(key, part++, buffer.toString())
-        buffer.clear()
-        last = elapsed()
-        if (part >= 999) id = null
-    }
-
-    fun finish() {
-        if (!active) return
-        label("fin")
-        flush()
-        id = null
     }
 }
