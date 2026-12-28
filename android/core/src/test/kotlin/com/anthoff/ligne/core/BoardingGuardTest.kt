@@ -31,6 +31,46 @@ class BoardingGuardTest {
         }
     }
 
+    @Test fun aWalkOverlappingDepartureEndsOnlyWithEvidenceOfWaiting() {
+        val walk = Leg("walk", Leg.Kind.walk, now - 60, now + 90, null, null)
+        val base = route(TransitMode.rer)
+        val trip = base.copy(departure = walk.departure, legs = listOf(walk) + base.legs)
+        for (elapsed in 0..15) {
+            val at = now + elapsed
+            val adjusted = tick(trip, at, motion = TrainMotionPhase.stopped)
+            assertEquals(if (elapsed < 15) TripProgress.Phase.walking else TripProgress.Phase.waiting,
+                TripTracker.progress(adjusted, at).phase)
+        }
+    }
+
+    @Test fun aNoisyFixAtZeroDoesNotHideTheShuttleDepartureAfterTransfer() {
+        fun checkRide(mode: TransitMode, noisy: Boolean, walked: Boolean, stopped: Boolean): Boolean {
+            guard.reset()
+            val earlier = route(TransitMode.rer).legs.first().copy(id = "before", departure = now - 700, arrival = now - 200)
+            val base = route(mode)
+            val trip = base.copy(departure = earlier.departure, legs = listOf(earlier) + base.legs)
+            var confirmed = false
+            for (elapsed in 0..16) {
+                val at = now - 60 + elapsed
+                val phase = if (stopped && elapsed < 10) TrainMotionPhase.stopped else TrainMotionPhase.moving
+                val fix = if (noisy && elapsed in 8..12) null else Stillness.Fix(quay, 8.0, at)
+                val result = guard.adjust(trip, TripTracker.progress(trip, at), at, emptySet(), fix, 0.0,
+                    if (walked && elapsed == 12) 2.0 else 0.0, phase) { confirmed = true }
+                if (confirmed) {
+                    assertEquals(16, elapsed)
+                    assertEquals(TripProgress.Phase.riding, TripTracker.progress(result, at).phase)
+                    assertEquals(earlier, result.legs.first())
+                }
+            }
+            return confirmed
+        }
+        assertTrue(checkRide(TransitMode.other, noisy = true, walked = false, stopped = true))
+        assertFalse(checkRide(TransitMode.other, noisy = false, walked = false, stopped = true))
+        assertFalse(checkRide(TransitMode.metro, noisy = true, walked = true, stopped = true))
+        assertFalse(checkRide(TransitMode.metro, noisy = true, walked = false, stopped = false))
+        assertFalse(checkRide(TransitMode.bus, noisy = true, walked = false, stopped = true))
+    }
+
     @Test fun manualBoardingAndMotionWinOverTimetable() {
         val route = route(TransitMode.bus)
         assertSame(route, tick(route, now, boarded = true))

@@ -8,12 +8,10 @@ import com.anthoff.ligne.AppModel
 import com.anthoff.ligne.core.*
 import com.anthoff.ligne.core.BoardingInfo
 import com.anthoff.ligne.core.BoardingGuard
-import com.anthoff.ligne.core.DockHold
 import com.anthoff.ligne.core.OnBoard
 import com.anthoff.ligne.core.Stillness
 import com.anthoff.ligne.core.StopState
 import com.anthoff.ligne.core.departed
-import com.anthoff.ligne.core.stopState
 import com.anthoff.ligne.core.Continuation
 import com.anthoff.ligne.core.Date
 import com.anthoff.ligne.core.Departure
@@ -87,7 +85,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         }
     }
 
-    private val dock = DockHold()
+    private val dock = StationGuidance()
     var stopState by mutableStateOf<StopState>(StopState.Moving)
         private set
     val sharing = TripSharing(model, this)
@@ -132,7 +130,6 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
     private val handled = mutableSetOf<Date>()
     private val past = resume?.past.orEmpty().toMutableList()
     internal val alternatives = Alternatives(model, this)
-    private var passed: PassedStop? = null
     private var persisted = Date.distantPast
     private val clock = if (model.isDemo) TripClock(tripStart = initial.departure, speed = 8.0) else null
     private var recorder = CrowdRecorder()
@@ -142,6 +139,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
     private var runningSensors = false
     val needsSensors get() = !isDemo && !hasArrived && GuidanceLifetime.sensorsNeeded(Date.now(), journey.departure)
     val motion get() = sensors.motion(now)
+    internal fun hasVehicleFix(fix: Fix) = now - fix.at in 0.0..14.0 && sensors.measuredSpeed(fix) != null
     val isConfirmed get() = progress.leg?.id in boardedLegs
     private var undo: Pair<Journey, Set<String>>? = null
     var canUndo by mutableStateOf(false)
@@ -253,13 +251,12 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         if (progress.phase != Phase.riding || index !in leg.stops.indices) return
         undo = journey to boardedLegs.toSet()
         canUndo = true
-        passed = if (index == 0) null else PassedStop(leg.id, leg.stops[index].id)
         boardedLegs += leg.id
-        val time = now
+        val time = Date.now()
         apply(journey.confirmedStation(section, index, time))
         diagnostics.lifecycle("correction-guidage")
         sensors.correct(journey.legs[section], index, time)
-        dock.reset()
+        dock.confirm(journey.legs[section], index, time)
         notice = t("Position recalée") + " · " + leg.stops[index].name
         tick()
         saveActive(true)
@@ -272,7 +269,6 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         undo = journey to boardedLegs.toSet()
         canUndo = true
         boardedLegs.remove(leg.id)
-        passed = null
         sensors.reset()
         dock.reset()
         guard.reset()
@@ -294,7 +290,6 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         sensors.reset()
         guard.reset()
         dock.reset()
-        passed = null
         apply(route)
         tick()
         saveActive(true)
@@ -318,7 +313,6 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         sensors.reset()
         guard.reset()
         dock.reset()
-        passed = null
         stepKey = null
         canUndo = false
         undo = null
@@ -427,11 +421,14 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
                 p = TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy)
             }
         }
-        if (!isDemo) {
-            if (passed?.legID != p.leg?.id) passed = null
-            passed = TripTracker.passedStop(p, fix?.coordinate, fix?.accuracy, passed) ?: passed
-            TripTracker.keepPassed(p, passed)
+        // Les positions réseau restent enregistrées et utilisables pour repérer les gares.
+        // Seul un GPS récent avec vitesse mesurée peut déplacer la rame sur le tracé.
+        val live = fix?.takeIf(::hasVehicleFix)
+        if (p.phase == Phase.riding && live == null && !p.positionIsEstimated) {
+            p = TripTracker.progress(journey, time)
         }
+        stopState = dock.update(p, time, fix?.coordinate, fix?.accuracy, live?.speed, live?.speedAccuracy,
+            fix?.at, sensors.motion(time), sensors.motionSince, p.leg?.let { sensors.dockedStop(it, time) })
         progress = p
         sharing.check()
         saveActive()
@@ -443,7 +440,6 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
                 model.location.start(precise = !saving, saving = saving)
             }
         }
-        stopState = currentStop(p, time, fix)
         diagnostics.sample(p, fix, motion, stopState)
         writeJournal(p, fix, time)
         texts = TripTexts.make(p, journey, time)
@@ -548,20 +544,10 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         val key = "${leg.boardingStop?.id}|${leg.line?.id ?: ""}"
         return guard.adjust(journey, p, time, boardedLegs,
             recent?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, speed, walking,
-            sensors.motion(time), if (key == departuresKey) departures else emptyList())
-    }
-
-    private fun currentStop(p: TripProgress, time: Date, fix: Fix?): StopState {
-        val leg = p.leg
-        if (p.phase != Phase.riding || leg == null) {
-            dock.reset()
-            return StopState.Moving
+            sensors.motion(time), if (key == departuresKey) departures else emptyList(), recent?.speedAccuracy) {
+            boardedLegs += it
+            missedInARow = 0
         }
-        val fresh = fix?.takeIf { !isDemo && time - it.at in 0.0..14.0 && it.accuracy <= 50 }
-        val speed = sensors.measuredSpeed(fresh)
-        return dock.apply(TripTracker.stopState(p, time, fresh?.coordinate, speed, fresh?.speedAccuracy),
-            leg, time, fresh?.coordinate, fresh?.accuracy, speed, fresh?.speedAccuracy,
-            sensors.motion(time), sensors.motionSince)
     }
 
     private fun announce(p: TripProgress, time: Date) {

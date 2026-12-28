@@ -213,7 +213,7 @@ internal class RideDiagnostics(private val model: AppModel, private val session:
             put("reste", p.remaining)
             put("posEst", p.positionIsEstimated)
             put("capteurs", motion.name)
-            put("gpsPerdu", fix == null)
+            put("gpsPerdu", fix == null || (p.phase == TripProgress.Phase.riding && !session.hasVehicleFix(fix)))
             put("aBord", session.isConfirmed)
             put("economie", session.gpsSaving)
             p.legIndex?.let { put("section", it) }

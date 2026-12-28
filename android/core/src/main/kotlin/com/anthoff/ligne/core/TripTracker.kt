@@ -46,14 +46,13 @@ object TripTracker {
     const val gpsOnTrackTolerance = 150.0
 
     /**
-     * `userAccuracy` : précision du GPS en mètres. Dans une rame, un GPS imprécis (jusqu'à ~150 m) reste utile une fois
-     * recalé sur la voie.
+     * La précision du téléphone et l'écart de la voie au tracé sont deux incertitudes distinctes.
      */
     fun progress(journey: Journey, now: Date, userLocation: Coordinate? = null, userAccuracy: Double? = null): TripProgress {
         val legs = journey.legs
         val useful = legs.indices.filter { legs[it].kind == Leg.Kind.transit || legs[it].duration >= 1 }
-        // À pied, seul un GPS précis vaut mieux que l'estimation ; dans une rame, on le recale sur la voie.
-        val riderLocation = userLocation
+        // Une position réseau très imprécise ne doit pas sauter d'une gare à l'autre sur la carte.
+        val riderLocation = userLocation?.takeIf { (userAccuracy ?: 0.0) in 0.0..65.0 }
         val location = if ((userAccuracy ?: 0.0) <= 60) userLocation else null
         val firstTransit = legs.firstOrNull { it.kind == Leg.Kind.transit }
 
@@ -123,8 +122,7 @@ object TripTracker {
                 // En surface (RER, train, tram), le vrai GPS est plus juste que l'horaire, s'il est sur le tracé.
                 if (riderLocation != null) {
                     val track = if (leg.path.size >= 2) leg.path else leg.stops.mapNotNull { it.coordinate }
-                    val accuracy = userAccuracy ?: 0.0
-                    val tolerance = maxOf(gpsOnTrackTolerance, accuracy * 1.5)
+                    val tolerance = gpsOnTrackTolerance
                     if (track.size >= 2) {
                         val cum = PolylineMath.cumulative(track)
                         val fit = PolylineMath.fit(riderLocation, track, cum)
@@ -134,8 +132,8 @@ object TripTracker {
                                 progress.position = PolylineMath.point(track, cum, fit.along)
                                 progress.positionIsEstimated = false
                                 // Bon GPS : les arrêts restants se comptent là où est vraiment la rame.
-                                if (accuracy <= 65) alignStops(progress, leg, fit.along, track, cum)
-                            } else if (accuracy <= 65 && fit.fits(tolerance)) {
+                                alignStops(progress, leg, fit.along, track, cum)
+                            } else if (fit.fits(tolerance)) {
                                 // Tracé grossier (ligne droite d'une gare à l'autre) : c'est le tracé qui est faux.
                                 progress.position = riderLocation
                                 progress.positionIsEstimated = false

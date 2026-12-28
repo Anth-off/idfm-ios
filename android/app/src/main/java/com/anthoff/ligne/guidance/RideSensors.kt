@@ -26,6 +26,7 @@ internal class RideSensors(private val context: Context, private val diagnostics
     private var sampleAt = Date.distantPast
     private var previous: Fix? = null
     private var movingFix: Fix? = null
+    private var correctedAt = Date.distantPast
     private var lastStop = Date.distantPast
     private var lastStep = Date.distantPast
     private var walkingSince = Date.distantPast
@@ -68,6 +69,12 @@ internal class RideSensors(private val context: Context, private val diagnostics
         it.at == movingFix?.at && (it.speedAccuracy ?: 0.0) <= 5.0
     }?.speed
 
+    fun dockedStop(leg: Leg, now: Date): StopTime? {
+        val since = observer.dockedSince ?: return null
+        if (now - since !in 0.0..<180.0) return null
+        return observer.dockedStop(leg)
+    }
+
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -107,6 +114,7 @@ internal class RideSensors(private val context: Context, private val diagnostics
         sampleAt = Date.distantPast
         previous = null
         movingFix = null
+        correctedAt = Date.distantPast
         lastStop = Date.distantPast
         legID = null
     }
@@ -114,6 +122,8 @@ internal class RideSensors(private val context: Context, private val diagnostics
     fun correct(leg: Leg, index: Int, now: Date) {
         reset()
         legID = leg.id
+        correctedAt = now
+        stations.set(index, leg.id, now)
         observer.sync(leg.id, index, null, now)
         detector.assume(TrainMotionPhase.stopped, now)
     }
@@ -134,7 +144,11 @@ internal class RideSensors(private val context: Context, private val diagnostics
         if (legID != null && legID != leg.id) reset()
         legID = leg.id
         detector.settings = TrainMotionDetector.Settings.forMode(leg.line?.mode)
-        val fresh = fix?.takeIf { now - it.at < 15 && it.accuracy <= 65 }
+        // Ne pas effacer un recalage avec la dernière mesure reçue avant le geste.
+        val fresh = fix?.takeIf {
+            now - it.at in 0.0..14.0 && it.accuracy in 0.0..65.0 &&
+                StationGuidance.afterCorrection(it.at, it.accuracy, it.speedAccuracy, correctedAt)
+        }
         if (fresh != null && fresh.at != previous?.at) {
             val speed = fresh.speed
             val last = previous

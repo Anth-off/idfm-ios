@@ -639,8 +639,8 @@ object Alighting {
         val alight = leg.alightingStop ?: return false
         val mode = leg.line?.mode ?: return false
         if (leg.kind != Leg.Kind.transit || (speed ?: 0.0) >= 3 || now < alight.arrival - 600.0) return false
-        // Bus, tram : arrêté pour de bon (portes ouvertes), pas au pas derrière un feu.
-        val stopped = !mode.sharesTheRoad || (speed ?: 0.0) < 1
+        // Pendant le freinage final la rame est déjà dans le rayon du quai.
+        val stopped = speed != null && speed < 1
         val stop = alight.coordinate
         if (stopped && stop != null && position.distance(stop) <= mode.atStopTolerance + 30) return true
         if (next == null || next.kind == Leg.Kind.transit || next.path.size < 2 || stop == null || position.distance(stop) > 800) return false
