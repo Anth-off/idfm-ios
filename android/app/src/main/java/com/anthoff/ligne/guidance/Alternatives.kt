@@ -15,6 +15,7 @@ internal class Alternatives(private val model: AppModel, private val session: Gu
     private var ignored: String? = null
     private var last = Date.distantPast
     private var job: Job? = null
+    private var step: Pair<TripProgress.Phase, String?>? = null
 
     fun dismiss() {
         ignored = proposal?.reason
@@ -31,6 +32,11 @@ internal class Alternatives(private val model: AppModel, private val session: Gu
     }
 
     fun check(p: TripProgress, time: Date) {
+        val currentStep = p.phase to p.leg?.id
+        if (currentStep != step) {
+            reset()
+            step = currentStep
+        }
         if (proposal?.valid(p, time) == false) proposal = null
         if (session.isDemo || time - last < 90 || session.isReplanning || job?.isActive == true || p.phase == TripProgress.Phase.arrived) return
         last = time
@@ -54,6 +60,7 @@ internal class Alternatives(private val model: AppModel, private val session: Gu
             val traffic = runCatching { model.currentTrafficFeed() }.getOrNull()
             runCatching { model.community.refresh() }
             ensureActive()
+            if (session.progress.phase != p.phase || session.progress.leg?.id != p.leg?.id) return@launch
             val lines = route.legs.drop(current).mapNotNull { it.line }
             val blocked = lines.firstOrNull { traffic?.line(it)?.level == TrafficLevel.blocked }
             val report = model.community.reports.firstOrNull { item ->

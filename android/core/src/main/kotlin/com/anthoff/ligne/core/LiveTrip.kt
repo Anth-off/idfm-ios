@@ -320,7 +320,13 @@ data class TripTexts(
                 TripProgress.Phase.waiting -> {
                     texts.caption = tr("Prochain départ · %@", line?.displayName ?: "")
                     val departure = p.nextTransitLeg?.departure ?: p.legEnd
-                    texts.bigValue = "${LigneFormat.minutes(departure.timeIntervalSince(now))}"
+                    val remaining = departure - now
+                    texts.bigValue = when {
+                        remaining <= 0 -> "—"
+                        remaining < 60 -> "<1"
+                        else -> LigneFormat.minutes(remaining).toString()
+                    }
+                    if (remaining <= 0) texts.bigUnit = ""
                 }
                 TripProgress.Phase.notStarted -> {
                     texts.caption = tr("Départ dans")
@@ -341,7 +347,8 @@ data class TripTexts(
                 texts.headline = approach.headline
                 texts.bigValue = "${approach.minutes}"
                 texts.next = approach.departure
-            } else if (nextLeg != null && p.phase != TripProgress.Phase.arrived) {
+            } else if (nextLeg != null && p.phase != TripProgress.Phase.arrived &&
+                !(p.phase == TripProgress.Phase.waiting && p.nextTransitLeg?.id == nextLeg.id)) {
                 val nextLine = nextLeg.line
                 texts.next = if (nextLine != null) {
                     val stop = nextLeg.boardingStop?.let { " · ${LigneFormat.shortName(it.name)}" } ?: ""
@@ -360,6 +367,20 @@ data class TripTexts(
 data class PlannedAlert(val id: String, val date: Date, val title: String, val body: String)
 
 object TripAlerts {
+    /** Même déclencheur pour la voix, la vibration et le bandeau. La rame doit avoir quitté le quai. */
+    fun approachingExit(p: TripProgress, state: StopState, moving: Boolean): Boolean {
+        val leg = p.leg ?: return false
+        if (p.phase != TripProgress.Phase.riding || p.stopsRemaining != 1 || leg.stops.size < 2) return false
+        val end = leg.stops.last()
+        if (p.nextStop?.id != end.id) return false
+        return when (state) {
+            is StopState.Docked -> false
+            is StopState.Arriving -> state.s.id == end.id
+            is StopState.Departing -> state.s.id == leg.stops[leg.stops.lastIndex - 1].id && moving
+            StopState.Moving -> moving
+        }
+    }
+
     const val alightPrefix = "ligne.alight."
     const val leavePrefix = "ligne.leave."
 

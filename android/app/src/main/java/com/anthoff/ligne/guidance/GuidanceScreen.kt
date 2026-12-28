@@ -276,7 +276,7 @@ private fun Instruction(model: AppModel, session: GuidanceSession, compact: Bool
     val line = texts.line
     val accent = line?.let { hex(it.colorHex) } ?: Palette.text
     val small = compact || LocalDensity.current.fontScale > 1.15f
-    val last = p.phase == Phase.riding && p.stopsRemaining == 1
+    val last = session.approachingExit
     val pulse = if (!last || model.reducedEffects) 1f else {
         val transition = rememberInfiniteTransition(label = "descente")
         transition.animateFloat(1f, 0.35f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "approche").value
@@ -308,8 +308,8 @@ private fun Instruction(model: AppModel, session: GuidanceSession, compact: Bool
             CircleButton(Icons.Rounded.KeyboardArrowDown, t("Réduire le guidage"), modifier = Modifier.align(Alignment.Top),
                 size = 36.dp, background = Palette.track, tint = Palette.muted) { model.minimizeGuidance() }
         }
-        if (p.phase == Phase.riding) StationStrip(p, session.stopState, accent)
-        else texts.next?.let {
+        if (p.phase == Phase.riding) StationStrip(p, session.stopState, accent, session.now)
+        else (p.currentInstruction?.takeIf { it.isNotBlank() } ?: texts.next)?.let {
             Text(it, color = Palette.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
@@ -378,12 +378,12 @@ private fun RideSummary(session: GuidanceSession, expanded: Boolean, toggle: () 
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(if (session.hasArrived) t("Terminé") else LigneFormat.duration(p.remaining.coerceAtLeast(0.0)),
                 color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            val actual = session.departures.any { it.observedAt != null } || p.leg?.observedAt != null
-            val live = session.journey.legs.any { it.isRealtime }
+            val live = (if (p.phase == Phase.riding) p.leg else p.nextTransitLeg)?.isRealtime == true
             when {
                 late >= 90 -> Text("+" + LigneFormat.minutes(late) + " min", color = Palette.warning, fontSize = 12.sp)
                 session.isDemo -> DemoBadge()
-                actual -> Text(t("Position réelle"), color = Palette.live, fontSize = 12.sp)
+                p.phase == Phase.riding -> Text(t(if (p.positionIsEstimated) "Position estimée" else "Position GPS"),
+                    color = if (p.positionIsEstimated) Palette.muted else Palette.live, fontSize = 12.sp)
                 live -> com.anthoff.ligne.ui.LiveBadge()
                 else -> Text(t("Horaires prévus"), fontSize = 12.sp, color = Palette.muted)
             }
@@ -466,7 +466,7 @@ private fun StopTimeline(session: GuidanceSession, color: Color) {
                 Text(LigneFormat.shortName(stop.name), color = if (index == 0 || end) Palette.text else Palette.textSecondary,
                     modifier = Modifier.weight(1f).padding(vertical = 8.dp), fontSize = 15.sp,
                     fontWeight = if (index == 0 || end) FontWeight.Bold else FontWeight.Normal)
-                Text(if (end) t("Descente") else LigneFormat.countdown(stop.arrival, session.now),
+                Text(if (end) t("Descente") else LigneFormat.upcomingTime(stop.arrival, session.now),
                     color = if (end) Palette.live else Palette.muted, fontSize = 13.sp)
             }
         }
@@ -485,13 +485,14 @@ private fun PassageAction(model: AppModel, session: GuidanceSession) {
 private fun QuickCorrection(model: AppModel, session: GuidanceSession, station: () -> Unit) {
     com.anthoff.ligne.ui.ScrollingChips {
         PassageAction(model, session)
-        when {
-            session.canDenyBoarding -> ChipButton(t("Je ne suis pas à bord"), isOn = false) { session.denyRide() }
-            session.canCorrectStation -> ChipButton(t("Je suis à…"), isOn = false, onClick = station)
-            session.canConfirmBoarding -> session.upcomingTransit?.line?.let { line ->
+        if (session.canConfirmBoarding) {
+            val target = if (session.progress.phase == Phase.riding) session.progress.leg else session.upcomingTransit
+            target?.line?.let { line ->
                 ChipButton(t("Je suis dans le %@", line.displayName), icon = Icons.Rounded.Train) { session.boarded() }
             }
         }
+        if (session.canDenyBoarding) ChipButton(t("Je ne suis pas à bord"), isOn = false) { session.denyRide() }
+        if (session.canCorrectStation) ChipButton(t("Je suis à…"), isOn = false, onClick = station)
     }
 }
 
@@ -515,7 +516,8 @@ private fun Actions(session: GuidanceSession) {
         val line = if (p.phase == Phase.riding) p.leg?.line else session.upcomingTransit?.line
         if (p.phase == Phase.riding) {
             ChipButton(t("Je suis descendu"), icon = Icons.Rounded.Stop) { session.alighted() }
-        } else if (line != null && session.canConfirmBoarding) {
+        }
+        if (line != null && session.canConfirmBoarding) {
             ChipButton(t("Je suis dans le %@", line.displayName), icon = Icons.Rounded.Train) { session.boarded() }
         }
         if (session.canDenyBoarding) ChipButton(t("Je ne suis pas à bord"), isOn = false) { session.denyRide() }
@@ -529,7 +531,7 @@ internal fun DepartureRow(departure: Departure, session: GuidanceSession) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (departure.isRealtime) LiveDot(size = 6.dp)
                 Text(
-                    LigneFormat.countdown(departure.time, session.now),
+                    LigneFormat.upcomingTime(departure.time, session.now),
                     color = if (departure.isRealtime) Palette.live else Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                 )
             }

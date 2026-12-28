@@ -2,6 +2,42 @@ package com.anthoff.ligne.core
 
 import kotlin.math.abs
 
+/** Sortie sous abri. Une position sans vitesse isolée ne suffit jamais à terminer la section. */
+class PlatformArrival {
+    private var legID: String? = null
+    private val fixes = mutableListOf<Stillness.Fix>()
+
+    fun reset() {
+        legID = null
+        fixes.clear()
+    }
+
+    fun reached(p: TripProgress, now: Date, fix: Stillness.Fix?, speed: Double?, motion: TrainMotionPhase): Boolean {
+        val leg = p.leg
+        if (leg?.id != legID) reset()
+        val end = leg?.alightingStop?.coordinate
+        val mode = leg?.line?.mode
+        if (leg == null || end == null || mode == null || mode.sharesTheRoad ||
+            p.phase != TripProgress.Phase.riding || p.stopsRemaining != 1 || leg.arrival > now + 90 ||
+            speed != null && speed >= 1.0
+        ) {
+            reset()
+            return false
+        }
+        legID = leg.id
+        fixes.removeAll { now - it.at > 35 }
+        if (fix == null || fix.accuracy !in 0.0..45.0 || now - fix.at !in 0.0..10.0) return false
+        if (fix.coordinate.distance(end) > mode.atStopTolerance + 20) {
+            fixes.clear()
+            return false
+        }
+        if (fixes.lastOrNull()?.at != fix.at) fixes += fix
+        val first = fixes.first()
+        return fixes.size >= 3 && fix.at - first.at >= 12 && fixes.all { it.coordinate.distance(first.coordinate) < 20 } &&
+            (motion != TrainMotionPhase.moving || fix.at - first.at >= 20)
+    }
+}
+
 /**
  * Avant de choisir la section par l'heure, reporter le retard mesuré sur les arrêts à venir.
  * La section précédente ne fait plus foi après une descente manuelle ou un changement de trajet.

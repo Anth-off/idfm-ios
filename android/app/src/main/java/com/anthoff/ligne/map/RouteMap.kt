@@ -21,6 +21,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.anthoff.ligne.core.Coordinate
+import com.anthoff.ligne.core.PolylineMath
 import com.anthoff.ligne.core.Date
 import com.anthoff.ligne.core.StopState
 import com.anthoff.ligne.core.RideMapPolicy
@@ -176,7 +177,10 @@ internal fun RouteCanvas(
             val line = progress.leg?.line
             val riding = progress.phase == TripProgress.Phase.riding
             val zoom = map.mapboxMap.cameraState.zoom
-            val bearing = progress.nextStop?.coordinate?.takeIf { pos.distance(it) > 2 }?.let { pos.bearing(it) }
+            // Suivre la tangente de la voie dans les courbes, même quand le prochain quai est derrière le virage.
+            val direction = if (riding) progress.leg?.let { PolylineMath.direction(pos, it.path) } else null
+            val bearing = direction?.let { (a, b) -> a.bearing(b) }
+                ?: progress.nextStop?.coordinate?.takeIf { pos.distance(it) > 2 }?.let { pos.bearing(it) }
                 ?: previousHeading
             if (riding && bearing != null) previousHeading = bearing else if (!riding) previousHeading = null
             val target = if (riding || progress.phase == TripProgress.Phase.arrived) null else progress.nextTransitLeg

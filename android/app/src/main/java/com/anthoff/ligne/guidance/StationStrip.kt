@@ -37,7 +37,7 @@ import com.anthoff.ligne.ui.t
 
 /** Le prochain arrêt reste visible à côté du nombre d'arrêts avant la descente. */
 @Composable
-internal fun StationStrip(progress: TripProgress, state: StopState, color: Color) {
+internal fun StationStrip(progress: TripProgress, state: StopState, color: Color, now: com.anthoff.ligne.core.Date) {
     val stop = state.stop ?: progress.nextStop ?: return
     val bus = progress.leg?.line?.mode == TransitMode.bus
     val label = when (state) {
@@ -66,7 +66,7 @@ internal fun StationStrip(progress: TripProgress, state: StopState, color: Color
                 VehicleAtStop(state, bus, color)
                 for (s in stops) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(LigneFormat.time(s.arrival), color = Palette.textSecondary, fontSize = 13.sp)
+                        Text(if (s.arrival > now) LigneFormat.time(s.arrival) else "—", color = Palette.textSecondary, fontSize = 13.sp)
                         Text(LigneFormat.shortName(s.name), color = Palette.text, fontSize = 13.sp)
                     }
                 }

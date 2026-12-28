@@ -14,6 +14,7 @@ class BoardingGuard {
     private var nearAt = Date.distantPast
     private var platformFix: Stillness.Fix? = null
     private var underway: Stillness.Fix? = null
+    private var railMoving: Date? = null
 
     fun reset() {
         legID = null
@@ -23,6 +24,7 @@ class BoardingGuard {
         fixes.clear()
         platformFix = null
         underway = null
+        railMoving = null
         clearPlatform()
     }
 
@@ -101,17 +103,35 @@ class BoardingGuard {
                 onBoarding(leg.id)
                 return journey.departed(index, 0, departure)
             }
+            // À la sortie d'un quai couvert, la dernière vitesse GPS peut rester à zéro.
+            // Exiger une attente localisée, un mouvement durable et une perte effective de précision.
+            val platform = platformFix
+            if ((mode == TransitMode.rer || mode == TransitMode.train) && platform != null &&
+                now - platform.at <= 35 && walkingSeconds == 0.0 && motion == TrainMotionPhase.moving &&
+                now - planned in -45.0..180.0
+            ) {
+                val since = railMoving ?: now
+                railMoving = since
+                val wasStill = fixes.count { it.at <= since && since - it.at <= 35 &&
+                    it.coordinate.distance(platform.coordinate) < 30 } >= 3
+                if (now - since >= 10 && wasStill && fix != null && fix.accuracy > 50 &&
+                    now - fix.at <= 12 && fix.at > since && fix.coordinate.distance(platform.coordinate) <= 150
+                ) {
+                    onBoarding(leg.id)
+                    return journey.departed(index, 0, since)
+                }
+            } else railMoving = null
         }
         // Une marche d'accès peut chevaucher un départ avancé. Une attente immobile et localisée
         // sur le quai met fin à la marche, sans présumer que le voyageur est monté.
         if (progress.phase == TripProgress.Phase.walking && !progress.afterTransit && !mode.sharesTheRoad &&
-            leg.departure <= now && progress.legEnd <= now + 120 && distance != null && distance <= mode.atStopTolerance &&
+            progress.legEnd <= now + 120 && distance != null && distance <= mode.atStopTolerance &&
             motion == TrainMotionPhase.stopped && walkingSeconds == 0.0 && (speed ?: 0.0) < 1 &&
             Stillness.isStill(fixes, now, window = 15.0)
         ) {
             heldSince = now
             lastHold = now
-            return journey.departed(index, 0, now + 15).pullEarlierLegs(index, now)
+            return journey.departed(index, 0, maxOf(leg.departure, now + 15)).pullEarlierLegs(index, now)
         }
 
         // À la correspondance, un GPS qui se dégrade peut rester figé à zéro pendant le démarrage.

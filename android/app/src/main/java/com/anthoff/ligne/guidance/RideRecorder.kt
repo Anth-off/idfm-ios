@@ -211,6 +211,10 @@ internal class RideDiagnostics(private val model: AppModel, private val session:
             put("frac", p.legFraction)
             put("fracTrajet", p.journeyFraction)
             put("reste", p.remaining)
+            put("finEtape", p.legEnd - wall)
+            p.nextStop?.let { put("arriveeProchain", it.arrival - wall) }
+            p.nextTransitLeg?.let { put("departLigne", it.departure - wall) }
+            put("alerteDescente", session.approachingExit)
             put("posEst", p.positionIsEstimated)
             put("capteurs", motion.name)
             put("gpsPerdu", fix == null || (p.phase == TripProgress.Phase.riding && !session.hasVehicleFix(fix)))

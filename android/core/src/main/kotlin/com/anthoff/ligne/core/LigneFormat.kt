@@ -27,6 +27,14 @@ object LigneFormat {
         return tr("%@ min", max(1, minutes(seconds)))
     }
 
+    /** Un temps restant court ou dépassé ne confirme jamais une présence à quai. */
+    fun upcomingTime(to: Date, from: Date): String {
+        val seconds = to - from
+        if (seconds <= 0) return "—"
+        if (seconds < 60) return tr("%@ min", "< 1")
+        return tr("%@ min", minutes(seconds))
+    }
+
     /** "2,55 €" (« €2.55 » en anglais). */
     fun fare(cents: Int): String {
         if (L10n.language == "en") return posix("€%d.%02d", cents / 100, cents % 100)

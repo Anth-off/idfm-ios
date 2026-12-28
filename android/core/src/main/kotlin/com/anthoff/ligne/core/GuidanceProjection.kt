@@ -1,0 +1,191 @@
+package com.anthoff.ligne.core
+
+import kotlin.math.abs
+
+/**
+ * Position rendue par la carte, le bandeau, les notifications et le partage.
+ * La perte d'une mesure ne doit pas téléporter la rame à sa position théorique.
+ */
+class GuidanceProjection {
+    private var reference: Journey? = null
+    private var legID: String? = null
+    private var lastTime = Date.distantPast
+    private var lastAlong = 0.0
+    private var lastPassed = 0
+    private var lastSpeed = 0.0
+    private var cruise = 0.0
+    private var lastMeasured = Date.distantPast
+    private var uncertainAt = Date.distantPast
+    private var lastFraction = 0.0
+    private var lastPosition: Coordinate? = null
+    private var track = emptyList<Coordinate>()
+    private var cumulative = emptyList<Double>()
+    private var marks = emptyList<Double>()
+
+    fun reset() {
+        reference = null
+        lastFraction = 0.0
+        legID = null
+        lastPosition = null
+        lastMeasured = Date.distantPast
+        lastTime = Date.distantPast
+    }
+
+    private fun startLeg(leg: Leg) {
+        legID = leg.id
+        uncertainAt = Date.distantPast
+        lastMeasured = Date.distantPast
+        lastPosition = null
+        lastTime = Date.distantPast
+        lastAlong = 0.0
+        lastPassed = 0
+        lastSpeed = 0.0
+        cruise = 0.0
+        track = if (leg.path.size >= 2) leg.path else leg.stops.mapNotNull { it.coordinate }
+        cumulative = PolylineMath.cumulative(track)
+        marks = leg.stops.mapNotNull { it.coordinate?.let { point -> PolylineMath.project(point, track, cumulative) } }
+            .takeIf { it.size == leg.stops.size && it.zipWithNext().all { (a, b) -> b > a } }.orEmpty()
+    }
+
+    fun update(
+        journey: Journey, p: TripProgress, state: StopState, now: Date, fix: Stillness.Fix?, speed: Double?,
+    ) {
+        if (reference?.id != journey.id) reset()
+        val plan = reference ?: journey.also { reference = it }
+        val index = p.legIndex ?: return
+        val leg = p.leg ?: return
+        if (legID != leg.id) startLeg(leg)
+        val elapsed = now - lastTime
+        val fresh = fix?.takeIf { now - it.at in 0.0..14.0 && it.accuracy in 0.0..125.0 }
+        if (p.phase == TripProgress.Phase.riding) {
+            ride(p, leg, state, now, elapsed, fresh, speed)
+        } else {
+            // En marchant ou en attendant, une mesure réseau imprécise ne renvoie pas au début de la marche.
+            val previous = lastPosition
+            if (previous != null && elapsed in 0.0..5.0 && p.positionIsEstimated && now - lastMeasured <= 30) {
+                p.position = previous
+            }
+            val target = p.position
+            if (previous != null && elapsed in 0.0..5.0 && target != null) {
+                val distance = previous.distance(target)
+                if (distance > 4 * elapsed) {
+                    p.position = PolylineMath.interpolate(emptyList(), previous, target, 4 * elapsed / distance)
+                    if (distance > 25) p.positionIsEstimated = true
+                }
+            }
+            if (!p.positionIsEstimated && fresh != null) lastMeasured = fresh.at
+            if (p.phase == TripProgress.Phase.waiting && leg.kind == Leg.Kind.transit) p.legFraction = 0.0
+        }
+        // Garder les poids initiaux des étapes, même quand les horaires changent pendant l'attente.
+        val section = plan.legs.getOrNull(index)?.takeIf { it.id == leg.id }
+        if (section != null) {
+            val instant = section.departure + section.duration * p.legFraction
+            val fraction = TripTracker.fraction(instant, plan.departure, plan.arrival)
+            lastFraction = maxOf(lastFraction, fraction.coerceAtMost(0.999))
+            p.journeyFraction = lastFraction
+        }
+        lastPosition = p.position
+        lastTime = now
+    }
+
+    private fun ride(
+        p: TripProgress, leg: Leg, state: StopState, now: Date, dt: Double, fix: Stillness.Fix?, speed: Double?,
+    ) {
+        val mode = leg.line?.mode ?: TransitMode.other
+        val limit = SensorStopCheck.highestSpeed(mode)
+        val docked = state is StopState.Docked
+        val measured = speed?.takeIf { fix != null && !p.positionIsEstimated && it in 0.0..limit }
+        p.speed = if (docked) 0.0 else measured ?: p.speed?.coerceIn(0.0, limit)
+        val target = p.position ?: return
+        val length = cumulative.lastOrNull() ?: return
+        if (length <= 0 || mode.sharesTheRoad) return
+        val proposed = PolylineMath.project(target, track, cumulative)
+        val anchor = (state as? StopState.Docked)?.s?.coordinate
+        var along = if (anchor != null) PolylineMath.project(anchor, track, cumulative) else proposed
+        if (measured != null && fix != null && !docked) {
+            along += measured * (now - fix.at).coerceIn(0.0, 7.0)
+            lastMeasured = fix.at
+            cruise = measured
+        }
+        val requested = along
+        val continuous = lastPosition != null && dt in 0.0..12.0
+        if (continuous) {
+            if (p.positionIsEstimated && !docked) {
+                // Sans vitesse mesurée, utiliser une position réseau seulement si elle suit réellement la ligne.
+                val nearby = fix?.let { PolylineMath.fit(it.coordinate, track, cumulative) }
+                val estimate = lastAlong + lastSpeed * dt
+                val weight = ((now - lastMeasured - 15) / 45).coerceIn(0.0, 1.0)
+                // Entre deux quais, la dernière vitesse de croisière mesurée vaut mieux que
+                // l'horaire seul. L'influence disparaît à l'approche ou après deux minutes.
+                val toNext = (marks.getOrNull(lastPassed + 1) ?: length) - lastAlong
+                val inertia = if (cruise >= 8 && toNext > 800 && state !is StopState.Arriving)
+                    ((135 - (now - lastMeasured)) / 120).coerceIn(0.0, 0.9) else 0.0
+                val model = ((p.speed ?: lastSpeed) * (1 - inertia) + cruise * inertia).coerceIn(0.0, limit)
+                val catchup = ((proposed - estimate) / 90.0).coerceIn(-model * 0.08, limit * 0.12)
+                val velocity = lastSpeed + (model + catchup - lastSpeed) * weight * 0.2
+                along = when {
+                    nearby != null && nearby.offset <= 100 && nearby.along > lastAlong + 10 ->
+                        if (fix.accuracy <= 70 && state is StopState.Arriving) nearby.along
+                        else minOf(nearby.along, lastAlong + (velocity + 3.0).coerceIn(4.0, limit) * dt)
+                    nearby != null && nearby.offset <= 100 && nearby.along < lastAlong - 100 &&
+                        fix.accuracy <= 60 && nearby.along > (marks.getOrNull(lastPassed) ?: 0.0) + 150 ->
+                        lastAlong + velocity * dt * 0.6
+                    else -> lastAlong + velocity * dt
+                }
+                // Ne pas dépasser le prochain quai sur la seule inertie de la rame en tunnel.
+                val next = (state as? StopState.Arriving)?.s ?: p.nextStop
+                val k = leg.stops.indexOfFirst { it.id == next?.id }
+                marks.getOrNull(k)?.let { along = minOf(along, it - 6.0) }
+            }
+            // Une correction explicite remet le filtre à zéro. Un point isolé ne peut pas faire reculer la rame.
+            along = along.coerceIn(lastAlong, lastAlong + limit * dt)
+            if (abs(requested - along) > maxOf(20.0, fix?.accuracy ?: 0.0)) p.positionIsEstimated = true
+            if (docked && lastSpeed == 0.0 && abs(along - lastAlong) < 3) along = lastAlong
+            if (!docked && measured == null && dt > 0) {
+                // Le rattrapage de la position sur la carte n'est pas une accélération du véhicule.
+                val next = (state as? StopState.Arriving)?.s
+                val remaining = next?.let { s -> marks.getOrNull(leg.stops.indexOfFirst { it.id == s.id }) }?.minus(along)
+                val braking = remaining?.let { kotlin.math.sqrt(2 * maxOf(0.0, it)) } ?: limit
+                p.speed = ((along - lastAlong) / dt).coerceIn(0.0, minOf(limit, braking, lastSpeed + 2.0 * dt))
+            }
+        }
+        along = along.coerceIn(0.0, length)
+        if (p.positionIsEstimated) uncertainAt = now
+        if (!docked && now - uncertainAt < 4) p.positionIsEstimated = true
+        if (docked) {
+            lastMeasured = now
+            cruise = 0.0
+        }
+        lastSpeed = p.speed ?: 0.0
+        lastAlong = along
+        p.position = PolylineMath.point(track, cumulative, along)
+        p.legFraction = along / length
+        if (state is StopState.Docked) {
+            lastPassed = maxOf(lastPassed, leg.stops.indexOfFirst { it.id == state.s.id })
+        }
+        if (!docked && marks.size >= 2) {
+            // Franchir le milieu du quai en freinant ne doit ni décrémenter le compteur
+            // ni déclencher l'alerte de la station suivante.
+            val passed = marks.indexOfLast { it + mode.atStopTolerance < along }
+                .coerceIn(0, marks.lastIndex - 1).coerceAtLeast(lastPassed.coerceAtMost(marks.lastIndex - 1))
+            lastPassed = passed
+            p.upcomingStops = leg.stops.drop(passed + 1)
+            // Une heure de passage dépassée reste une prévision, jamais une preuve d'arrivée.
+            // Recaler le décompte local entre deux quais sans déplacer les correspondances.
+            val distance = (marks[passed + 1] - along).coerceAtLeast(0.0)
+            val forecast = p.upcomingStops.first().arrival - now
+            val earliest = maxOf(1.0, distance / limit)
+            val predicted = if (measured != null && measured >= 5 && !p.positionIsEstimated && distance <= 1500) {
+                (distance / measured + measured / 2).coerceIn(earliest, maxOf(earliest, 180.0))
+            } else null
+            val delay = when {
+                predicted != null && abs(predicted - forecast) > 30 -> predicted - forecast
+                forecast < earliest -> earliest - forecast
+                else -> 0.0
+            }
+            if (delay != 0.0) p.upcomingStops = p.upcomingStops.map { it.retimed(delay) }
+            p.stopsRemaining = p.upcomingStops.size
+            p.nextStop = p.upcomingStops.first()
+        }
+    }
+}

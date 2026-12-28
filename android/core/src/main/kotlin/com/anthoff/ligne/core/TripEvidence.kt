@@ -159,7 +159,9 @@ data class TripPrice(
  * passage au portique, avec la ou les lignes prises depuis. Sans validation : un trajet avec les lignes où la montée a
  * été constatée. Rien de prouvé : aucun trajet.
  */
-fun TripRecord.Companion.records(journey: Journey, endedAt: Date, passes: RidePasses, boarded: Set<String>): List<TripRecord> {
+fun TripRecord.Companion.records(
+    journey: Journey, endedAt: Date, passes: RidePasses, boarded: Set<String>, progress: TripProgress? = null,
+): List<TripRecord> {
     val taken = RideEvidence.taken(journey, passes, boarded, endedAt)
     if (taken.isEmpty()) return emptyList()
     val transit = journey.legs.filter { it.kind == Leg.Kind.transit }
@@ -176,7 +178,23 @@ fun TripRecord.Companion.records(journey: Journey, endedAt: Date, passes: RidePa
     val lastTransit = transit.lastOrNull()?.id
     return groups.mapIndexed { index, legs ->
         val isLast = index == groups.size - 1
-        segment(legs, journey, endedAt, passes, isLast, !withPasses && isLast && legs.lastOrNull()?.id == lastTransit)
+        val record = segment(legs, journey, endedAt, passes, isLast, !withPasses && isLast && legs.lastOrNull()?.id == lastTransit)
+        val current = legs.last()
+        val remaining = progress?.stopsRemaining
+        // À l'arrêt manuel du guidage, ignorer la partie encore à parcourir, même après l'horaire prévu.
+        if (isLast && progress?.phase == TripProgress.Phase.riding && progress.leg?.id == current.id &&
+            current.id !in passes.exits && remaining != null && remaining in 1..current.stops.lastIndex
+        ) {
+            val passed = current.stops.lastIndex - remaining
+            val partial = if (passed > 0) record.alighting(passed - 1) else {
+                val mode = (current.line?.mode ?: TransitMode.other).name
+                val byMode = record.distanceByMode?.toMutableMap()
+                if (byMode != null) byMode[mode] = maxOf(0.0, (byMode[mode] ?: 0.0) - current.rideDistance)
+                record.copy(destination = current.boardingStop?.name ?: record.origin,
+                    distance = byMode?.values?.sum(), distanceByMode = byMode, stops = null)
+            }
+            partial.copy(end = maxOf(record.start, endedAt), exitChosen = null, plannedArrival = null, arrivalDelay = null)
+        } else record
     }
 }
 

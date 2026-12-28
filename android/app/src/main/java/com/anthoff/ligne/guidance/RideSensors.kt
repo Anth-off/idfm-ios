@@ -18,6 +18,7 @@ import com.anthoff.ligne.location.Fix
 internal class RideSensors(private val context: Context, private val diagnostics: RideDiagnostics) : SensorEventListener {
     private val manager = context.getSystemService(SensorManager::class.java)
     private var detector = TrainMotionDetector()
+    private val platformArrival = PlatformArrival()
     private var observer = RideObserver()
     private var stations = StationFixTracker()
     private val matrix = FloatArray(9)
@@ -108,6 +109,7 @@ internal class RideSensors(private val context: Context, private val diagnostics
     private fun FloatArray.vector() = Vector3(this[0].toDouble(), this[1].toDouble(), this[2].toDouble())
 
     fun reset() {
+        platformArrival.reset()
         detector = TrainMotionDetector()
         observer = RideObserver()
         stations = StationFixTracker()
@@ -160,6 +162,11 @@ internal class RideSensors(private val context: Context, private val diagnostics
             }
         }
         val events = detector.drainEvents()
+        if (platformArrival.reached(progress, now, fresh?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) },
+                fresh?.speed, motion(now))) {
+            boarded += leg.id
+            return route.alightedManually(index, now)
+        }
         if (fresh != null && movingFix?.at == fresh.at && (fresh.speedAccuracy ?: 0.0) <= 5.0) {
             if (observer.legID != null) observer = RideObserver()
             if (riding && Alighting.byGPS(leg, route.legs.getOrNull(index + 1), fresh.coordinate, fresh.speed, now)) {

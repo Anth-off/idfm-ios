@@ -20,6 +20,13 @@ class StationGuidanceTest {
         progress: TripProgress = TripTracker.progress(route, time),
     ) = guidance.update(progress, time, stops[1].coordinate, 8.0, speed, null, fixAt, motion, since, observed)
 
+    @Test fun oneSpeedSpikeWithoutDisplacementIsNotADeparture() {
+        assertIs<StopState.Docked>(read(at, speed = 0.0, fixAt = at))
+        assertIs<StopState.Docked>(read(at + 1, TrainMotionPhase.stopped, at, speed = 5.0, fixAt = at + 1))
+        assertIs<StopState.Docked>(read(at + 2, TrainMotionPhase.stopped, at, speed = 0.0, fixAt = at + 2))
+        assertFalse(read(at + 8, TrainMotionPhase.moving, at + 5, speed = 8.0, fixAt = at + 8) is StopState.Docked)
+    }
+
     @Test fun poorLocationDoesNotMoveTheTrainAcrossStations() {
         val p = TripTracker.progress(route, at, stops[2].coordinate, 900.0)
         assertTrue(p.positionIsEstimated)

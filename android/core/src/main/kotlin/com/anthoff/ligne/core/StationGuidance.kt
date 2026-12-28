@@ -8,6 +8,7 @@ class StationGuidance {
     private var lastDocked: String? = null
     private var dockedSince = Date.distantPast
     private var lastDockedAt = Date.distantPast
+    private var lastSensedAt = Date.distantPast
     private var platformFix: Stillness.Fix? = null
     private var passed: PassedStop? = null
     private val hold = DockHold()
@@ -24,6 +25,7 @@ class StationGuidance {
         manual = null
         legID = null
         lastDocked = null
+        lastSensedAt = Date.distantPast
         platformFix = null
         passed = null
     }
@@ -52,7 +54,10 @@ class StationGuidance {
             (motion != TrainMotionPhase.moving || motionSince == null || now - motionSince < 8)
         val radius = if (prolonged) (anchor.accuracy + (accuracy ?: 0.0)).coerceIn(35.0, 45.0) else 15.0
         if (point.distance(anchor.coordinate) > radius) return false
-        if (prolonged) return true
+        // Une seule vitesse aberrante avec une position inchangée ne fait pas quitter le quai.
+        val threshold = if (motion == TrainMotionPhase.stopped) 6.0 else 4.0
+        if (now - anchor.at <= 3 && (velocity ?: 0.0) < threshold && point.distance(anchor.coordinate) < 10) return true
+        if (prolonged) return (velocity ?: 0.0) < 3 || now - anchor.at <= 6 || point.distance(anchor.coordinate) < 15
         return (velocity ?: 0.0) < 3 && (motion != TrainMotionPhase.moving || motionSince == null || now - motionSince < 5)
     }
 
@@ -109,7 +114,9 @@ class StationGuidance {
                 index > 0 && index >= floor && (nearby == null || nearby == index)
             }
         } else null
-        val stable = if (stillOnPlatform(now, point, accuracy, velocity, motion, motionSince)) {
+        val sameObservation = velocity == null && motion == TrainMotionPhase.unknown &&
+            now - lastSensedAt in 0.0..7.0 && (observed == null || observed.id == lastDocked)
+        val stable = if (sameObservation || stillOnPlatform(now, point, accuracy, velocity, motion, motionSince)) {
             leg.stops.firstOrNull { it.id == lastDocked }
         } else null
         val state = when {
@@ -135,9 +142,13 @@ class StationGuidance {
                     platformFix = Stillness.Fix(point, accuracy, fixAt)
                 }
             }
-            if (sensed != null && held.s == sensed && point != null) passed = PassedStop(leg.id, held.s.id)
+            if (sensed != null && held.s == sensed) {
+                lastSensedAt = now
+                if (point != null) passed = PassedStop(leg.id, held.s.id)
+            }
             return held
         }
+        lastSensedAt = Date.distantPast
         platformFix = null
         // Au redémarrage, l'horaire peut encore annoncer l'arrivée à la gare que l'on quitte.
         val previous = lastDocked

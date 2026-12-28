@@ -21,6 +21,8 @@ import com.anthoff.ligne.LigneApplication
 import com.anthoff.ligne.MainActivity
 import com.anthoff.ligne.R
 import com.anthoff.ligne.core.PlannedAlert
+import com.anthoff.ligne.core.LigneFormat
+import com.anthoff.ligne.core.StopState
 import com.anthoff.ligne.core.NavigoSignals
 import com.anthoff.ligne.history.notePassage
 import com.anthoff.ligne.core.TripProgress
@@ -84,7 +86,19 @@ object GuidanceNotifications {
         val texts = session.texts
         val title = listOf(texts.caption, texts.headline).filter { it.isNotBlank() }.joinToString(" · ")
         val value = if (texts.bigUnit.isEmpty()) texts.bigValue else "${texts.bigValue} ${texts.bigUnit}"
-        val body = listOfNotNull(value.takeIf { it.isNotBlank() }, texts.next).joinToString(" · ")
+        val p = session.progress
+        val detail = when {
+            p.phase == TripProgress.Phase.riding -> {
+                val dock = session.stopState as? StopState.Docked
+                if (dock != null) t(if (p.leg?.line?.mode == com.anthoff.ligne.core.TransitMode.bus) "À l’arrêt" else "À quai") +
+                    " · " + LigneFormat.shortName(dock.s.name)
+                else p.nextStop?.let { t("Prochain arrêt : %@", LigneFormat.shortName(it.name)) }
+            }
+            p.currentInstruction != null -> p.currentInstruction
+            else -> texts.next
+        }
+        val arrival = if (p.phase == TripProgress.Phase.arrived) null else t("Arrivée") + " " + LigneFormat.time(p.arrival)
+        val body = listOfNotNull(value.takeIf { it.isNotBlank() }, detail, arrival).joinToString(" · ")
         texts.line?.let { builder.setColor(hex(it.colorHex).toArgb()).setColorized(false) }
         val fraction = session.progress.journeyFraction.coerceIn(0.0, 1.0)
         builder.setContentTitle(title)
