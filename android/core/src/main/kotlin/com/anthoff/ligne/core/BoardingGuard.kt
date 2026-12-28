@@ -12,6 +12,8 @@ class BoardingGuard {
     private var movingSince: Date? = null
     private var uncertainAt = Date.distantPast
     private var nearAt = Date.distantPast
+    private var platformFix: Stillness.Fix? = null
+    private var underway: Stillness.Fix? = null
 
     fun reset() {
         legID = null
@@ -19,6 +21,8 @@ class BoardingGuard {
         lastHold = Date.distantPast
         lastRide = Date.distantPast
         fixes.clear()
+        platformFix = null
+        underway = null
         clearPlatform()
     }
 
@@ -27,6 +31,44 @@ class BoardingGuard {
         movingSince = null
         uncertainAt = Date.distantPast
         nearAt = Date.distantPast
+    }
+
+    /** En tunnel, deux mesures réseau distinctes dans le sens du trajet peuvent précéder le retour du GPS. */
+    private fun railDeparture(leg: Leg, now: Date, fix: Stillness.Fix?, walking: Boolean): Date? {
+        val mode = leg.line?.mode ?: return null
+        if (mode != TransitMode.rer && mode != TransitMode.train && mode != TransitMode.metro) return null
+        val origin = leg.stops.first().coordinate ?: return null
+        val next = leg.stops[1].coordinate ?: return null
+        if (walking) {
+            underway = null
+            platformFix = null
+            return null
+        }
+        if (fix == null || fix.accuracy !in 0.0..125.0 || now - fix.at !in 0.0..14.0) return null
+        val distance = origin.distance(fix.coordinate)
+        if (distance <= mode.atStopTolerance + 35) {
+            underway = null
+            if (fix.accuracy <= 50) platformFix = fix
+            return null
+        }
+        val platform = platformFix ?: return null
+        val span = origin.distance(next)
+        val left = next.distance(fix.coordinate)
+        if (fix.at - platform.at !in 10.0..120.0 || leg.departure > now + 180 ||
+            distance < maxOf(400.0, 4 * fix.accuracy) || span - left < 300 ||
+            distance + left > span * 1.15 + 100
+        ) {
+            underway = null
+            return null
+        }
+        val first = underway
+        if (first == null || fix.at - first.at > 25) {
+            underway = fix
+            return null
+        }
+        if (fix.at - first.at < 5) return null
+        val run = (leg.stops[1].arrival - leg.departure).coerceIn(30.0, 300.0)
+        return maxOf(platform.at, first.at - run * (distance / span).coerceAtMost(1.0))
     }
 
     /** Aucun recalage sans mesure fiable. Les mesures d'un quai ne passent pas à la correspondance. */
@@ -53,6 +95,13 @@ class BoardingGuard {
         }
         val index = journey.legs.indexOfFirst { it.id == leg.id }
         val distance = recent?.let { f -> leg.boardingStop?.coordinate?.distance(f.coordinate) }
+        if (riding || progress.phase == TripProgress.Phase.waiting) {
+            val departure = railDeparture(leg, now, fix, walkingSeconds > 0)
+            if (departure != null) {
+                onBoarding(leg.id)
+                return journey.departed(index, 0, departure)
+            }
+        }
         // Une marche d'accès peut chevaucher un départ avancé. Une attente immobile et localisée
         // sur le quai met fin à la marche, sans présumer que le voyageur est monté.
         if (progress.phase == TripProgress.Phase.walking && !progress.afterTransit && !mode.sharesTheRoad &&
@@ -94,6 +143,10 @@ class BoardingGuard {
         val holding = heldSince != null && now - lastHold < 60
         if (!riding && !(holding && progress.phase == TripProgress.Phase.waiting && leg.departure < now + 6)) return journey
         if (heldSince == null) planned = leg.departure
+        val stillOnPlatform = holding && platformFix?.let { last ->
+            now - last.at <= 45 && fix != null && now - fix.at in 0.0..14.0 && fix.accuracy <= 80 &&
+                last.coordinate.distance(fix.coordinate) <= 35 && motion != TrainMotionPhase.moving
+        } == true
         val near = distance != null && distance <= mode.atStopTolerance + 60
         val gps = speed?.takeIf { recent != null }
         val still = if (gps != null) gps < 1 else Stillness.isStill(fixes, now)
@@ -101,7 +154,7 @@ class BoardingGuard {
         if (now >= maxOf(leg.stops[1].arrival, planned + 60) && !standing) return journey
         val waiting = when {
             walkingSeconds >= 6 -> true
-            near && still || standing -> true
+            near && still || standing || stillOnPlatform && gps == null -> true
             motion == TrainMotionPhase.moving || (gps ?: 0.0) >= 2.5 -> false
             near && gps != null -> true
             else -> motion == TrainMotionPhase.stopped

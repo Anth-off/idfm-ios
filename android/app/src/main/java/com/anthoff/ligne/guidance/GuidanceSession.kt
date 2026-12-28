@@ -37,10 +37,11 @@ import com.anthoff.ligne.core.VoiceScript
 import com.anthoff.ligne.core.alightedManually
 import com.anthoff.ligne.core.boardedManually
 import com.anthoff.ligne.core.boardingRetimed
-import com.anthoff.ligne.core.delayed
+import com.anthoff.ligne.core.correctionSection
+import com.anthoff.ligne.core.holdingRide
 import com.anthoff.ligne.core.naming
 import com.anthoff.ligne.core.readyTime
-import com.anthoff.ligne.core.realtimeShiftStart
+import com.anthoff.ligne.core.withRideForecast
 import com.anthoff.ligne.location.Fix
 import com.anthoff.ligne.ui.t
 import com.anthoff.ligne.ui.ts
@@ -191,6 +192,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         }
     val canCorrectStation: Boolean get() = !isDemo && progress.phase == Phase.riding &&
         progress.positionIsEstimated && (progress.leg?.stops?.size ?: 0) >= 3
+    val correctionSection: Int? get() = journey.correctionSection(progress, diagnostics.active)
 
     private val freshFix: Fix?
         get() = model.location.fix?.takeIf { Date.now().timeIntervalSince(it.at) < 30 }
@@ -246,11 +248,23 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
     }
 
     fun correctStation(index: Int) {
-        val section = progress.legIndex ?: return
-        val leg = progress.leg ?: return
-        if (progress.phase != Phase.riding || index !in leg.stops.indices) return
-        undo = journey to boardedLegs.toSet()
-        canUndo = true
+        val section = correctionSection ?: return
+        val leg = journey.legs[section]
+        if (stopped || index !in leg.stops.indices) return
+        if (hasArrived) {
+            if (index !in 1 until leg.stops.lastIndex) return
+            // Conserver l'enregistrement et l'identifiant du trajet. La prochaine fin actualisera son bilan.
+            arrivedAt = null
+            recorded = false
+            said.remove("descente-${leg.id}")
+            alerted.remove("${TripAlerts.alightPrefix}$section")
+            sharing.cancelArrival()
+            undo = null
+            canUndo = false
+        } else {
+            undo = journey to boardedLegs.toSet()
+            canUndo = true
+        }
         boardedLegs += leg.id
         val time = Date.now()
         apply(journey.confirmedStation(section, index, time))
@@ -407,7 +421,14 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
             runningSensors = true
         }
         val fix = if (isDemo) null else freshFix
-        if (!isDemo && arrivedAt == null) processValidations(time)
+        if (!isDemo && arrivedAt == null) {
+            processValidations(time)
+            val held = journey.holdingRide(progress, stopState, time,
+                fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) },
+                fix?.speed?.takeIf { (fix.speedAccuracy ?: 0.0) <= 5.0 },
+                sensors.motion(time), sensors.walkingSeconds(time) >= 2)
+            if (held != journey) apply(held)
+        }
         var p = TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy)
         if (!isDemo && arrivedAt == null && p.phase != Phase.arrived) {
             val adjusted = adjustBoarding(p, time, fix)
@@ -543,7 +564,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         }
         val key = "${leg.boardingStop?.id}|${leg.line?.id ?: ""}"
         return guard.adjust(journey, p, time, boardedLegs,
-            recent?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, speed, walking,
+            fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, speed, walking,
             sensors.motion(time), if (key == departuresKey) departures else emptyList(), recent?.speedAccuracy) {
             boardedLegs += it
             missedInARow = 0
@@ -595,8 +616,9 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
 
     /** « Prochain arrêt : … » : la notification qui vibre quand la rame quitte l'avant-dernier arrêt. */
     private fun alertBeforeAlighting(p: TripProgress, time: Date) {
-        if (p.phase != Phase.riding) return
+        if (p.phase != Phase.riding || p.stopsRemaining != 1 || stopState is StopState.Docked) return
         for (alert in TripAlerts.alighting(journey)) {
+            if (alert.id != "${TripAlerts.alightPrefix}${p.legIndex}") continue
             if (alert.date <= time && alert.date > time - 120.0 && alerted.add(alert.id)) {
                 GuidanceNotifications.alert(context, alert.id, alert.title, alert.body)
             }
@@ -807,15 +829,9 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
             Realtime.delta(current, last, passages = arrivals, realtimeOnly = true)
         }
         val delta = correction ?: return
-        if (abs(delta) < 30) return
-        // Le temps réel ne clôt jamais la section : une avance qui ferait arriver dans moins de 30 s vient d'une autre rame.
-        if (delta < 0 && current.stops[last].arrival + delta < time + 30.0) return
-        val fix = freshFix
-        if (fix != null && !Realtime.isPlausibleOnTheRoad(current.stops[last].arrival + delta, current, fix.coordinate, fix.accuracy, time)) return
-        val nextStop = current.stops.indexOfFirst { it.arrival > time }.let { if (it < 0) last else it }
-        val from = current.realtimeShiftStart(nextStop, delta, time)
-        if (from > last) return
-        apply(journey.delayed(delta, index, from))
+        val updated = journey.withRideForecast(progress, stopState, delta, time,
+            freshFix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) })
+        if (updated != journey) apply(updated)
     }
 
     /** Avant de monter : prochains passages et voie au quai de la prochaine ligne, toutes les 30 s ; le départ recalé. */

@@ -145,8 +145,8 @@ private fun BoardingAdvice(model: AppModel, journey: Journey, leg: Leg, line: Li
 @Composable
 internal fun StationChoices(session: GuidanceSession, close: () -> Unit) {
     val p = session.progress
-    val leg = p.leg
-    if (leg == null || p.phase != TripProgress.Phase.riding) {
+    val leg = session.correctionSection?.let { session.journey.legs[it] }
+    if (leg == null) {
         SideEffect(close)
         return
     }
@@ -155,8 +155,10 @@ internal fun StationChoices(session: GuidanceSession, close: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             SmallText(t("Indiquez l’arrêt où vous vous trouvez pour recaler le guidage."))
             SettingsGroup {
-                leg.stops.forEachIndexed { index, stop ->
-                    if (index > 0) Divider(Modifier.padding(start = 16.dp))
+                val choices = if (session.hasArrived) 1 until leg.stops.lastIndex else leg.stops.indices
+                for (index in choices) {
+                    val stop = leg.stops[index]
+                    if (index > choices.first) Divider(Modifier.padding(start = 16.dp))
                     SettingRow(LigneFormat.shortName(stop.name), onClick = {
                         session.correctStation(index)
                         close()
@@ -166,7 +168,9 @@ internal fun StationChoices(session: GuidanceSession, close: () -> Unit) {
                     }
                 }
             }
-            ChipButton(t("Je ne suis pas à bord"), icon = Icons.AutoMirrored.Rounded.Undo) { session.denyRide(); close() }
+            if (!session.hasArrived) {
+                ChipButton(t("Je ne suis pas à bord"), icon = Icons.AutoMirrored.Rounded.Undo) { session.denyRide(); close() }
+            }
         }
     }
 }

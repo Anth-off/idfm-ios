@@ -343,12 +343,14 @@ class RideObserver {
                         // RER et trains : repartie il y a quelques secondes d'après les seuls capteurs, et déjà
                         // arrêtée, la rame n'en était pas partie. Pas au métro (stations proches).
                         val mode = leg.line?.mode
-                        if (!(left == from && (mode == TransitMode.rer || mode == TransitMode.train))) return null
+                        if (left != from || elapsed !in 0.0..<10.0 ||
+                            (mode != TransitMode.rer && mode != TransitMode.train)) return null
                         beforeStop = null
                         stopBetweenStations = false
                         dockedSince = t
                         departedAt = null
-                        return Update.Docked(legIndex, from, t)
+                        // Même quai, même arrivée. La durée déjà passée à quai ne doit pas être ajoutée une seconde fois.
+                        return Update.Departed(legIndex, from, t + 10)
                     }
                     beforeStop = before
                     confirmed = false
@@ -365,6 +367,8 @@ class RideObserver {
                     val expected = max(30.0, leg.stops[j].arrival.timeIntervalSince(plannedStart))
                     val ratio = elapsed / expected
                     if (ratio < inBetweenRatio(leg.line?.mode)) continue
+                    // Un arrêt ressenti à mi-parcours ne suffit pas à gagner plus d'une minute sur un long tronçon.
+                    if (ratio < inBetweenRatio && expected - elapsed > 60) continue
                     val score = abs(ln(ratio))
                     if (bestIndex == null || score < bestScore) {
                         bestIndex = j

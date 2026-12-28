@@ -57,6 +57,12 @@ class TripSharing(private val model: AppModel, private val session: GuidanceSess
         pending = null
     }
 
+    fun cancelArrival() {
+        if (pending == FollowUpdate.Arrived) pending = null
+        reached = false
+        if (link != null && job?.isActive != true) stale = true
+    }
+
     fun check(rerouted: Boolean = false) {
         if (followers.isEmpty()) return
         if (session.hasArrived && !reached) {

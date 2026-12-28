@@ -17,6 +17,14 @@ data class ActiveRide(
         journey.arrival > at && journey.legs.isNotEmpty()
 }
 
+/** Après l'annonce d'arrivée, seul un enregistrement encore ouvert permet de reprendre la dernière ligne. */
+fun Journey.correctionSection(progress: TripProgress, recording: Boolean): Int? {
+    if (progress.phase == TripProgress.Phase.riding) return progress.legIndex
+    if (!recording || progress.phase != TripProgress.Phase.arrived) return null
+    val last = legs.indexOfLast { it.kind == Leg.Kind.transit }
+    return last.takeIf { it >= 0 && legs[it].stops.size >= 3 }
+}
+
 /** Recalage explicite sur un arrêt intermédiaire ou sur la descente. */
 fun Journey.confirmedStation(legIndex: Int, stop: Int, at: Date): Journey {
     val leg = legs.getOrNull(legIndex) ?: return this

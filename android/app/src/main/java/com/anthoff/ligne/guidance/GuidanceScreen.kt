@@ -213,6 +213,9 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
                 Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.runtime.key(expanded) { rememberScrollState() }).padding(bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     RideSummary(session, expanded, { panel(!expanded) }, { detail = true })
+                    if (session.hasArrived && session.correctionSection != null) {
+                        ChipButton(t("Pas à la bonne station ? Je suis à…")) { stations = true }
+                    }
                     if (!expanded && !recording) QuickCorrection(model, session) { stations = true }
                     if (expanded) {
                         GuidanceContents(model, session, { share = true }, { transfer = true })

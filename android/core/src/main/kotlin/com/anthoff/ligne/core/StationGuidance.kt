@@ -6,6 +6,9 @@ class StationGuidance {
     private var manual: Confirmation? = null
     private var legID: String? = null
     private var lastDocked: String? = null
+    private var dockedSince = Date.distantPast
+    private var lastDockedAt = Date.distantPast
+    private var platformFix: Stillness.Fix? = null
     private var passed: PassedStop? = null
     private val hold = DockHold()
 
@@ -21,16 +24,36 @@ class StationGuidance {
         manual = null
         legID = null
         lastDocked = null
+        platformFix = null
         passed = null
     }
 
     /** Le voyageur a choisi « Je suis à… ». Le dernier arrêt est traité comme une descente. */
     fun confirm(leg: Leg, index: Int, now: Date) {
-        reset()
+        val sameDock = legID == leg.id && lastDocked == leg.stops.getOrNull(index)?.id &&
+            now - lastDockedAt in 0.0..10.0 && index in 1 until leg.stops.lastIndex
+        // Répéter une correction sur le même quai ne doit pas faire oublier la durée de l'arrêt.
+        if (sameDock) hold.reset() else reset()
         if (index !in 0 until leg.stops.lastIndex) return
         legID = leg.id
         manual = Confirmation(leg.stops[index].id, now)
         if (index > 0) passed = PassedStop(leg.id, leg.stops[index].id)
+    }
+
+    /** À quai, les capteurs peuvent sentir le voyageur bouger ou le GPS donner une pointe de vitesse isolée. */
+    private fun stillOnPlatform(
+        now: Date, point: Coordinate?, accuracy: Double?, velocity: Double?, motion: TrainMotionPhase, motionSince: Date?,
+    ): Boolean {
+        val anchor = platformFix ?: return false
+        val prolonged = now - dockedSince >= 45
+        val window = if (prolonged) 25.0 else 6.0
+        if (now - anchor.at !in 0.0..window) return false
+        if (point == null) return prolonged &&
+            (motion != TrainMotionPhase.moving || motionSince == null || now - motionSince < 8)
+        val radius = if (prolonged) (anchor.accuracy + (accuracy ?: 0.0)).coerceIn(35.0, 45.0) else 15.0
+        if (point.distance(anchor.coordinate) > radius) return false
+        if (prolonged) return true
+        return (velocity ?: 0.0) < 3 && (motion != TrainMotionPhase.moving || motionSince == null || now - motionSince < 5)
     }
 
     fun update(
@@ -77,39 +100,58 @@ class StationGuidance {
             val nearby = if (recent && position != null && now - motionSince >= 2)
                 StationFixTracker.station(position, accuracy, leg) else null
             val next = leg.stops.size - (progress.stopsRemaining ?: 0)
+            val early = if (point != null && now - motionSince >= 5) 90.0 else 30.0
             val candidate = nearby?.takeIf {
-                it > 0 && it >= floor && it in next - 1..next && now - leg.stops[it].arrival in -30.0..90.0
+                it > 0 && it >= floor && it in next - 1..next && now - leg.stops[it].arrival in -early..90.0
             }
             if (candidate != null) leg.stops[candidate] else observed?.takeIf { s ->
                 val index = leg.stops.indexOfFirst { it.id == s.id }
                 index > 0 && index >= floor && (nearby == null || nearby == index)
             }
         } else null
+        val stable = if (stillOnPlatform(now, point, accuracy, velocity, motion, motionSince)) {
+            leg.stops.firstOrNull { it.id == lastDocked }
+        } else null
         val state = when {
             confirmed && chosen != null -> StopState.Docked(chosen)
+            stable != null -> StopState.Docked(stable)
             sensed != null -> StopState.Docked(sensed)
             raw is StopState.Docked && (leg.stops.indexOfFirst { it.id == raw.s.id } < floor ||
                 velocity != null && GPSSpeed.isClearlyMoving(velocity, speedAccuracy)) -> StopState.Moving
             else -> raw
         }
-        val held = hold.apply(state, leg, now, point, accuracy, velocity, speedAccuracy, motion, motionSince)
+        val held = hold.apply(state, leg, now, point, accuracy, velocity, speedAccuracy,
+            if (stable != null) TrainMotionPhase.stopped else motion, motionSince)
         if (held is StopState.Docked) {
+            if (held.s.id != lastDocked || now - lastDockedAt > 10) dockedSince = now
+            if (held.s.id != lastDocked) platformFix = null
             lastDocked = held.s.id
+            lastDockedAt = now
             align(progress, leg, held.s, confirmed || sensed != null)
+            // Le quai peut être reconnu avant que la projection sur le tracé ne franchisse l'arrêt.
+            if (velocity != null && raw is StopState.Docked && held.s.id == raw.s.id) {
+                if (!confirmed) passed = TripTracker.passedStop(progress, point, accuracy, passed) ?: passed
+                if (velocity < 0.8 && point != null && accuracy != null && fixAt != null) {
+                    platformFix = Stillness.Fix(point, accuracy, fixAt)
+                }
+            }
+            if (sensed != null && held.s == sensed && point != null) passed = PassedStop(leg.id, held.s.id)
             return held
         }
+        platformFix = null
         // Au redémarrage, l'horaire peut encore annoncer l'arrivée à la gare que l'on quitte.
         val previous = lastDocked
         if (previous != null && held is StopState.Arriving && held.s.id == previous) {
             return StopState.Departing(held.s)
         }
-        if (previous != null && held == StopState.Moving && motion == TrainMotionPhase.moving &&
+        if (previous != null && now - lastDockedAt <= 10 && held == StopState.Moving && motion == TrainMotionPhase.moving &&
             motionSince != null && now - motionSince in 0.0..10.0
         ) {
             leg.stops.getOrNull(leg.stops.lastIndex - (progress.stopsRemaining ?: 0))
                 ?.takeIf { it.id == previous }?.let { return StopState.Departing(it) }
         }
-        if (held is StopState.Departing && held.s.id != previous && velocity != null) return StopState.Moving
+        if (held is StopState.Departing && (held.s.id != previous && velocity != null ||
+                held.s.id == previous && now - lastDockedAt > 30)) return StopState.Moving
         return held
     }
 

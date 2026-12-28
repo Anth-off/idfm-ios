@@ -121,4 +121,34 @@ class StationGuidanceTest {
         assertFalse(Alighting.byGPS(shuttle, null, end, 2.2, leg.arrival - 5))
         assertTrue(Alighting.byGPS(shuttle, null, end, 0.3, leg.arrival - 3))
     }
+
+    @Test fun aSpeedSpikeDuringAnExtendedDwellNeedsDisplacement() {
+        for (elapsed in 0..60) {
+            if (elapsed == 50) guidance.confirm(leg, 1, at + elapsed)
+            assertIs<StopState.Docked>(read(at + elapsed, TrainMotionPhase.stopped, at,
+                speed = 0.0, fixAt = at + elapsed))
+        }
+        assertIs<StopState.Docked>(read(at + 61, TrainMotionPhase.moving, at + 61,
+            speed = 5.0, fixAt = at + 61))
+        assertIs<StopState.Docked>(read(at + 62, TrainMotionPhase.unknown))
+        val now = at + 65
+        val point = Coordinate(0.0, 0.0105)
+        val p = TripTracker.progress(route, now, point, 5.0)
+        assertFalse(guidance.update(p, now, point, 5.0, 6.0, 0.5, now,
+            TrainMotionPhase.moving, at + 61, null) is StopState.Docked)
+    }
+
+    @Test fun aPlatformSeenJustBeforeItsMapMarkerRemainsPassed() {
+        val point = Coordinate(0.0, 0.0093)
+        val p = TripTracker.progress(route, at, point, 5.0)
+        assertEquals(3, p.stopsRemaining)
+        assertIs<StopState.Docked>(guidance.update(p, at, point, 5.0, 0.0, 0.5, at,
+            TrainMotionPhase.stopped, at, null))
+        assertEquals(2, p.stopsRemaining)
+        val leaving = TripTracker.progress(route, at + 8, point, 5.0)
+        guidance.update(leaving, at + 8, point, 5.0, 6.0, 0.5, at + 8,
+            TrainMotionPhase.moving, at + 7, null)
+        assertEquals(2, leaving.stopsRemaining)
+        assertEquals(stops[2], leaving.nextStop)
+    }
 }

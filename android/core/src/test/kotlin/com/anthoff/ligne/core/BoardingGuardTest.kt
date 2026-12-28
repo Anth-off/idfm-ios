@@ -31,6 +31,32 @@ class BoardingGuardTest {
         }
     }
 
+    @Test fun undergroundDepartureNeedsTwoDistinctFixesAlongTheLine() {
+        fun detected(mode: TransitMode, offset: Double, gap: Int = 8, walking: Boolean = false): Boolean {
+            guard.reset()
+            val base = route(mode)
+            val leg = base.legs.single()
+            val end = leg.stops.last().copy(coordinate = Coordinate(0.0, 0.02))
+            val trip = base.copy(departure = now - 120, legs = listOf(leg.copy(stops = listOf(leg.stops.first(), end))))
+            var boarded = false
+            fun sample(at: Date, fix: Stillness.Fix) = guard.adjust(trip, TripTracker.progress(trip, at),
+                at, emptySet(), fix, null, if (walking) 4.0 else 0.0, TrainMotionPhase.unknown) { boarded = true }
+            sample(now - 90, Stillness.Fix(quay, 10.0, now - 90))
+            val first = Stillness.Fix(Coordinate(0.0, offset), 100.0, now - 30)
+            sample(now - 30, first)
+            assertFalse(boarded)
+            val last = first.copy(at = first.at + gap)
+            val result = sample(now - 22, last)
+            if (boarded) assertEquals(TripProgress.Phase.riding, TripTracker.progress(result, now - 22).phase)
+            return boarded
+        }
+        assertTrue(detected(TransitMode.rer, 0.01))
+        assertFalse(detected(TransitMode.rer, 0.01, gap = 0))
+        assertFalse(detected(TransitMode.rer, -0.01))
+        assertFalse(detected(TransitMode.rer, 0.01, walking = true))
+        assertFalse(detected(TransitMode.bus, 0.01))
+    }
+
     @Test fun aWalkOverlappingDepartureEndsOnlyWithEvidenceOfWaiting() {
         val walk = Leg("walk", Leg.Kind.walk, now - 60, now + 90, null, null)
         val base = route(TransitMode.rer)
