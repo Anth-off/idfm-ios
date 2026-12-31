@@ -17,6 +17,9 @@ class MetroTunnel {
     private var departure: Date? = null
     private var lastQuiet = Date.distantPast
     private var lastPulse = Date.distantPast
+    private var quietSince: Date? = null
+    private var brakingAt: Date? = null
+    private var peak = 0.0
     private var lastGPS = Date.distantPast
     private var lastFix = Date.distantPast
     private var nearby: Int? = null
@@ -37,6 +40,9 @@ class MetroTunnel {
         departure = null
         lastQuiet = Date.distantPast
         lastPulse = Date.distantPast
+        quietSince = null
+        brakingAt = null
+        peak = 0.0
         lastGPS = Date.distantPast
         lastFix = Date.distantPast
         nearby = null
@@ -61,10 +67,17 @@ class MetroTunnel {
     private fun impulse(push: Double?, now: Date): Boolean {
         if (push == null) {
             lastQuiet = Date.distantPast
+            quietSince = null
+            brakingAt = null
             return false
         }
+        if (push <= 0.20 && (quietSince == null || now - lastQuiet > 2.5)) quietSince = now
         if (push < 0.16) lastQuiet = now
-        if (push < 0.24 || now - lastQuiet !in 0.0..3.0 || now - lastPulse < 5) return false
+        if (brakingAt != null) peak = maxOf(peak, push)
+        if (push < 0.24 || now - lastQuiet !in 0.0..4.0 || now - lastPulse < 5) return false
+        brakingAt = now.takeIf { quietSince?.let { now - it >= 3 } == true }
+        peak = push
+        quietSince = null
         lastPulse = now
         lastQuiet = Date.distantPast
         return true
@@ -152,6 +165,7 @@ class MetroTunnel {
                 return if (here.departure <= now + 1) route.departed(index, station, now + 6) else route
             }
             departure = now
+            lastEvidence = now
             arrival = null
             state = StopState.Departing(here)
             return route.departed(index, station, now)
@@ -172,9 +186,16 @@ class MetroTunnel {
         // Une antenne en avance peut couvrir les deux quais. Ne valider que le premier,
         // uniquement après un temps de parcours crédible et un mouvement distinct.
         val ahead = !final && nearby == station + 2 && now - lastFix <= 16 && firstSeen > left
-        val plausible = elapsed >= maxOf(run * 0.72, run - 22)
+        val minimumRun = maxOf(run * 0.72, run - 22)
+        val plausible = elapsed >= minimumRun
         if (departure == null && !plausible) return null
         val still = motion == TrainMotionPhase.stopped && now >= expected - 4
+        // Si les antennes tardent, chercher une séquence calme, freinage net puis retour
+        // au calme dans la fenêtre attendue. Jamais de fin de trajet sur cette seule base.
+        val brake = brakingAt
+        val settled = !final && departure != null && brake != null && brake - left >= minimumRun &&
+            now - brake in 1.0..6.0 && peak >= 0.32 && push != null && push < 0.18 &&
+            (nearby == station || now - lastFix > 20)
         val reached = if (final) {
             // Une antenne figée dès le départ ne prouve rien. Chercher une approche puis
             // plusieurs mesures proches si le mouvement du téléphone masque le freinage.
@@ -182,7 +203,7 @@ class MetroTunnel {
             close && sightings >= 3 && lastFix - firstSeen >= 12 && elapsed >= run * 0.88 &&
                 (pulse || still || walking || converged && motion != TrainMotionPhase.moving)
         } else {
-            plausible && ((near || ahead) && pulse || repeated && still)
+            plausible && ((near || ahead) && pulse || repeated && still || settled)
         }
         if (reached) {
             // Adapter uniquement la projection des prochains tronçons. La validation d'un
@@ -192,6 +213,8 @@ class MetroTunnel {
             }
             station++
             arrival = now
+            lastEvidence = now
+            brakingAt = null
             departure = null
             state = StopState.Docked(next)
             return route.arrived(index, station, now)

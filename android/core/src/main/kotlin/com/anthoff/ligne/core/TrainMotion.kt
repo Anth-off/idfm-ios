@@ -170,6 +170,20 @@ class TrainMotionDetector(var settings: Settings = Settings.metro) {
     )
 
     private val blocks = ArrayList<Block>()
+
+    /** Le guidage tourne moins souvent que les capteurs. Conserver la poussée maximale
+     * des derniers blocs complets, sans inclure les gestes du voyageur. */
+    fun recentPush(now: Date): Double? {
+        var maximum: Double? = null
+        for (i in blocks.indices.reversed()) {
+            val block = blocks[i]
+            if (now.seconds - block.t > 1.4) break
+            val value = block.push ?: break
+            maximum = max(maximum ?: value, value)
+        }
+        return maximum
+    }
+
     private var firstIndex = 0
     private var candidate: Pair<Double, Int>? = null
     private var lowest = Double.POSITIVE_INFINITY

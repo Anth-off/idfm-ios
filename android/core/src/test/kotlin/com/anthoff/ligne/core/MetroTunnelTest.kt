@@ -157,4 +157,38 @@ class MetroTunnelTest {
         assertTrue(TripAlerts.approachingExit(p, StopState.Arriving(stops.last()), false))
         assertFalse(TripAlerts.approachingExit(p, StopState.Docked(stops.last()), false))
     }
+
+    @Test fun peakBetweenTwoTicksIsKeptUntilGestureOrExpiry() {
+        val detector = TrainMotionDetector()
+        fun block(second: Double, force: Double) {
+            detector.addBlock(MotionBlock(start + second, 0.1, 0.3, 0.0, 0.0, force, 0.0))
+        }
+        for (i in 0..3) block(i * 0.5, 0.4)
+        block(2.0, 0.0)
+        block(2.5, 0.0)
+        assertTrue(detector.push < 0.24)
+        assertEquals(0.4, detector.recentPush(start + 2.6))
+        assertNull(detector.recentPush(start + 4))
+        detector.userIsWalking(start + 3)
+        block(3.0, 0.4)
+        assertNull(detector.recentPush(start + 3))
+    }
+
+    @Test fun missingNetworkNeedsBrakingAndSettlingAndCannotConfirmTheEnd() {
+        enterTunnel()
+        fun blindTick(t: Int, push: Double): StopState? {
+            tunnel.update(route, 0, start + t, null, null, push, TrainMotionPhase.unknown, false)?.let { route = it }
+            return tunnel.state
+        }
+        for (t in 163..168) blindTick(t, 0.05)
+        assertIs<StopState.Arriving>(blindTick(169, 0.4))
+        assertIs<StopState.Arriving>(blindTick(170, 0.35))
+        assertIs<StopState.Docked>(blindTick(171, 0.08))
+        blindTick(188, 0.05)
+        assertIs<StopState.Departing>(blindTick(189, 0.3))
+        for (t in 250..255) blindTick(t, 0.05)
+        assertIs<StopState.Arriving>(blindTick(256, 0.4))
+        assertIs<StopState.Arriving>(blindTick(258, 0.08))
+        assertTrue(route.arrival > start + 258)
+    }
 }

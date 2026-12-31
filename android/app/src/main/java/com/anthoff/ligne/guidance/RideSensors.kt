@@ -170,7 +170,7 @@ internal class RideSensors(private val context: Context, private val diagnostics
         if (riding && leg.line?.mode == TransitMode.metro && leg.id in boarded) {
             val point = fix?.takeIf { StationGuidance.afterCorrection(it.at, it.accuracy, it.speedAccuracy, correctedAt) }
             val result = tunnel.update(route, index, now, point?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) },
-                measuredSpeed(fresh), detector.push.takeIf { now - sampleAt < 2 && !detector.isUserActive },
+                measuredSpeed(fresh), detector.recentPush(now),
                 motion(now), now - lastStep < 2)
             if (result != null) {
                 // Ne pas prolonger simultanément le même tronçon sur la seule foi de l'accéléromètre.
