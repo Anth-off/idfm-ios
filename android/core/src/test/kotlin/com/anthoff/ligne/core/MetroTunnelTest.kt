@@ -191,4 +191,22 @@ class MetroTunnelTest {
         assertIs<StopState.Arriving>(blindTick(258, 0.08))
         assertTrue(route.arrival > start + 258)
     }
+
+    @Test fun positionArrivingDuringBrakingCanConfirmTheSamePlatform() {
+        enterTunnel()
+        for (t in 163..167) tick(t, 1)
+        assertIs<StopState.Arriving>(tick(168, 1, 0.42))
+        assertIs<StopState.Arriving>(tick(169, 1, 0.34))
+        val confirmed = assertIs<StopState.Docked>(tick(170, 2, 0.15))
+        assertEquals(stops[2].id, confirmed.s.id)
+        assertIs<StopState.Docked>(tick(171, 2, 0.05))
+    }
+
+    @Test fun aBreakInSamplingCancelsAPendingBrake() {
+        enterTunnel()
+        for (t in 163..167) tick(t, 1)
+        assertIs<StopState.Arriving>(tick(168, 1, 0.4))
+        assertIs<StopState.Arriving>(tick(173, 2, 0.05))
+        assertEquals(leg.arrival, route.arrival)
+    }
 }

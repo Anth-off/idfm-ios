@@ -16,6 +16,7 @@ class MetroTunnel {
     private var arrival: Date? = null
     private var departure: Date? = null
     private var lastQuiet = Date.distantPast
+    private var lastSample = Date.distantPast
     private var lastPulse = Date.distantPast
     private var quietSince: Date? = null
     private var brakingAt: Date? = null
@@ -39,6 +40,7 @@ class MetroTunnel {
         arrival = null
         departure = null
         lastQuiet = Date.distantPast
+        lastSample = Date.distantPast
         lastPulse = Date.distantPast
         quietSince = null
         brakingAt = null
@@ -65,13 +67,14 @@ class MetroTunnel {
 
     /** Un geste ou la marche invalident la poussée. Une accélération prolongée ne compte qu'une fois. */
     private fun impulse(push: Double?, now: Date): Boolean {
-        if (push == null) {
+        if (push == null || now - lastSample !in 0.0..2.5) {
             lastQuiet = Date.distantPast
             quietSince = null
             brakingAt = null
-            return false
         }
-        if (push <= 0.20 && (quietSince == null || now - lastQuiet > 2.5)) quietSince = now
+        lastSample = now
+        if (push == null) return false
+        if (push <= 0.20 && quietSince == null) quietSince = now
         if (push < 0.16) lastQuiet = now
         if (brakingAt != null) peak = maxOf(peak, push)
         if (push < 0.24 || now - lastQuiet !in 0.0..4.0 || now - lastPulse < 5) return false
@@ -193,9 +196,10 @@ class MetroTunnel {
         // Si les antennes tardent, chercher une séquence calme, freinage net puis retour
         // au calme dans la fenêtre attendue. Jamais de fin de trajet sur cette seule base.
         val brake = brakingAt
-        val settled = !final && departure != null && brake != null && brake - left >= minimumRun &&
-            now - brake in 1.0..6.0 && peak >= 0.32 && push != null && push < 0.18 &&
-            (nearby == station || now - lastFix > 20)
+        // La mesure réseau peut arriver après le pic, pendant le freinage.
+        val braking = !final && departure != null && brake != null && brake - left >= minimumRun &&
+            now - brake in 0.0..6.0 && peak >= 0.32
+        val settled = braking && push != null && push < 0.18 && (nearby == station || now - lastFix > 20)
         val reached = if (final) {
             // Une antenne figée dès le départ ne prouve rien. Chercher une approche puis
             // plusieurs mesures proches si le mouvement du téléphone masque le freinage.
@@ -203,7 +207,7 @@ class MetroTunnel {
             close && sightings >= 3 && lastFix - firstSeen >= 12 && elapsed >= run * 0.88 &&
                 (pulse || still || walking || converged && motion != TrainMotionPhase.moving)
         } else {
-            plausible && ((near || ahead) && pulse || repeated && still || settled)
+            plausible && ((near || ahead) && (pulse || braking) || repeated && still || settled)
         }
         if (reached) {
             // Adapter uniquement la projection des prochains tronçons. La validation d'un
