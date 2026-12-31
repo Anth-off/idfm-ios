@@ -21,6 +21,9 @@ class GuidanceProjection {
     private var track = emptyList<Coordinate>()
     private var cumulative = emptyList<Double>()
     private var marks = emptyList<Double>()
+    private var forecastStop: String? = null
+    private var forecastAt = Date.distantPast
+    private var forecastArrival = Date.distantPast
 
     fun reset() {
         reference = null
@@ -41,6 +44,7 @@ class GuidanceProjection {
         lastPassed = 0
         lastSpeed = 0.0
         cruise = 0.0
+        forecastStop = null
         track = if (leg.path.size >= 2) leg.path else leg.stops.mapNotNull { it.coordinate }
         cumulative = PolylineMath.cumulative(track)
         marks = leg.stops.mapNotNull { it.coordinate?.let { point -> PolylineMath.project(point, track, cumulative) } }
@@ -49,6 +53,7 @@ class GuidanceProjection {
 
     fun update(
         journey: Journey, p: TripProgress, state: StopState, now: Date, fix: Stillness.Fix?, speed: Double?,
+        tunnel: MetroTunnel.Segment? = null,
     ) {
         if (reference?.id != journey.id) reset()
         val plan = reference ?: journey.also { reference = it }
@@ -58,7 +63,7 @@ class GuidanceProjection {
         val elapsed = now - lastTime
         val fresh = fix?.takeIf { now - it.at in 0.0..14.0 && it.accuracy in 0.0..125.0 }
         if (p.phase == TripProgress.Phase.riding) {
-            ride(p, leg, state, now, elapsed, fresh, speed)
+            ride(p, leg, state, now, elapsed, fresh, speed, tunnel)
         } else {
             // En marchant ou en attendant, une mesure réseau imprécise ne renvoie pas au début de la marche.
             val previous = lastPosition
@@ -74,7 +79,15 @@ class GuidanceProjection {
                 }
             }
             if (!p.positionIsEstimated && fresh != null) lastMeasured = fresh.at
-            if (p.phase == TripProgress.Phase.waiting && leg.kind == Leg.Kind.transit) p.legFraction = 0.0
+            if (p.phase == TripProgress.Phase.waiting && leg.kind == Leg.Kind.transit) {
+                p.legFraction = 0.0
+                // Un départ reporté peut avoir brièvement activé le suivi à bord.
+                lastAlong = 0.0
+                lastPassed = 0
+                lastSpeed = 0.0
+                cruise = 0.0
+                forecastStop = null
+            }
         }
         // Garder les poids initiaux des étapes, même quand les horaires changent pendant l'attente.
         val section = plan.legs.getOrNull(index)?.takeIf { it.id == leg.id }
@@ -90,6 +103,7 @@ class GuidanceProjection {
 
     private fun ride(
         p: TripProgress, leg: Leg, state: StopState, now: Date, dt: Double, fix: Stillness.Fix?, speed: Double?,
+        tunnel: MetroTunnel.Segment?,
     ) {
         val mode = leg.line?.mode ?: TransitMode.other
         val limit = SensorStopCheck.highestSpeed(mode)
@@ -102,7 +116,16 @@ class GuidanceProjection {
         val proposed = PolylineMath.project(target, track, cumulative)
         val anchor = (state as? StopState.Docked)?.s?.coordinate
         var along = if (anchor != null) PolylineMath.project(anchor, track, cumulative) else proposed
-        if (measured != null && fix != null && !docked) {
+        val segment = tunnel?.takeIf { mode == TransitMode.metro && !docked && it.from in 0 until marks.lastIndex }
+        if (segment != null) {
+            // Le réseau donne une zone, jamais la position de la rame entre les deux quais.
+            val start = marks[segment.from]
+            val span = marks[segment.from + 1] - start
+            val run = RunProfile.state(segment.elapsed, segment.duration, span, mode.typicalAcceleration)
+            along = start + minOf(run.distance, (span - 6).coerceAtLeast(0.0))
+            p.speed = run.speed
+            p.positionIsEstimated = true
+        } else if (measured != null && fix != null && !docked) {
             along += measured * (now - fix.at).coerceIn(0.0, 7.0)
             lastMeasured = fix.at
             cruise = measured
@@ -110,7 +133,7 @@ class GuidanceProjection {
         val requested = along
         val continuous = lastPosition != null && dt in 0.0..12.0
         if (continuous) {
-            if (p.positionIsEstimated && !docked) {
+            if (p.positionIsEstimated && !docked && segment == null) {
                 // Sans vitesse mesurée, utiliser une position réseau seulement si elle suit réellement la ligne.
                 val nearby = fix?.let { PolylineMath.fit(it.coordinate, track, cumulative) }
                 val estimate = lastAlong + lastSpeed * dt
@@ -153,20 +176,38 @@ class GuidanceProjection {
         if (p.positionIsEstimated) uncertainAt = now
         if (!docked && now - uncertainAt < 4) p.positionIsEstimated = true
         if (docked) {
+            forecastStop = null
             lastMeasured = now
             cruise = 0.0
         }
         lastSpeed = p.speed ?: 0.0
         lastAlong = along
-        p.position = PolylineMath.point(track, cumulative, along)
+        val point = PolylineMath.point(track, cumulative, along)
+        val previous = lastPosition
+        p.position = point
+        if (continuous && previous != null && point != null && mode == TransitMode.metro) {
+            val step = previous.distance(point)
+            if (step > limit * dt) {
+                // Le tracé fourni peut débuter à l'écart de la position sur le quai.
+                p.position = PolylineMath.interpolate(emptyList(), previous, point, limit * dt / step)
+                p.positionIsEstimated = true
+            }
+        }
         p.legFraction = along / length
         if (state is StopState.Docked) {
-            lastPassed = maxOf(lastPassed, leg.stops.indexOfFirst { it.id == state.s.id })
+            val index = leg.stops.indexOfFirst { it.id == state.s.id }
+            lastPassed = maxOf(lastPassed, index)
+            // Afficher le nouvel horaire dès l'entrée à quai, avant le prochain recalage de la section.
+            if (mode == TransitMode.metro && index in 1 until leg.stops.lastIndex && leg.stops[index].arrival > now + 5) {
+                val shift = now - leg.stops[index].arrival
+                p.upcomingStops = p.upcomingStops.map { it.retimed(shift) }
+                p.nextStop = p.upcomingStops.firstOrNull()
+            }
         }
         if (!docked && marks.size >= 2) {
             // Franchir le milieu du quai en freinant ne doit ni décrémenter le compteur
             // ni déclencher l'alerte de la station suivante.
-            val passed = marks.indexOfLast { it + mode.atStopTolerance < along }
+            val passed = (segment?.from ?: marks.indexOfLast { it + mode.atStopTolerance < along })
                 .coerceIn(0, marks.lastIndex - 1).coerceAtLeast(lastPassed.coerceAtMost(marks.lastIndex - 1))
             lastPassed = passed
             p.upcomingStops = leg.stops.drop(passed + 1)
@@ -178,11 +219,24 @@ class GuidanceProjection {
             val predicted = if (measured != null && measured >= 5 && !p.positionIsEstimated && distance <= 1500) {
                 (distance / measured + measured / 2).coerceIn(earliest, maxOf(earliest, 180.0))
             } else null
-            val delay = when {
-                predicted != null && abs(predicted - forecast) > 30 -> predicted - forecast
-                forecast < earliest -> earliest - forecast
-                else -> 0.0
+            var remaining = when {
+                segment != null && segment.from == passed -> segment.duration - segment.elapsed
+                predicted != null && abs(predicted - forecast) > 30 -> predicted
+                else -> forecast
             }
+            if (mode == TransitMode.metro && segment == null) {
+                val next = p.upcomingStops.first().id
+                if (forecastStop == next && dt in 0.0..5.0) {
+                    // Freiner ou perdre la vitesse quelques secondes ne rétablit pas l'heure théorique.
+                    val prior = forecastArrival - now
+                    if (predicted == null && now - forecastAt <= 12) remaining = prior
+                    remaining = remaining.coerceIn(prior - 4 * dt, prior + 4 * dt)
+                }
+                if (forecastStop != next || predicted != null) forecastAt = now
+                forecastStop = next
+                forecastArrival = now + maxOf(earliest, remaining)
+            }
+            val delay = maxOf(earliest, remaining) - forecast
             if (delay != 0.0) p.upcomingStops = p.upcomingStops.map { it.retimed(delay) }
             p.stopsRemaining = p.upcomingStops.size
             p.nextStop = p.upcomingStops.first()

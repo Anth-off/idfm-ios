@@ -19,6 +19,9 @@ internal class RideSensors(private val context: Context, private val diagnostics
     private val manager = context.getSystemService(SensorManager::class.java)
     private var detector = TrainMotionDetector()
     private val platformArrival = PlatformArrival()
+    private val tunnel = MetroTunnel()
+    val metroState get() = tunnel.state
+    val metroSegment get() = tunnel.segment
     private var observer = RideObserver()
     private var stations = StationFixTracker()
     private val matrix = FloatArray(9)
@@ -109,6 +112,7 @@ internal class RideSensors(private val context: Context, private val diagnostics
     private fun FloatArray.vector() = Vector3(this[0].toDouble(), this[1].toDouble(), this[2].toDouble())
 
     fun reset() {
+        tunnel.reset()
         platformArrival.reset()
         detector = TrainMotionDetector()
         observer = RideObserver()
@@ -125,6 +129,7 @@ internal class RideSensors(private val context: Context, private val diagnostics
         reset()
         legID = leg.id
         correctedAt = now
+        tunnel.confirm(leg, index, now)
         stations.set(index, leg.id, now)
         observer.sync(leg.id, index, null, now)
         detector.assume(TrainMotionPhase.stopped, now)
@@ -162,6 +167,17 @@ internal class RideSensors(private val context: Context, private val diagnostics
             }
         }
         val events = detector.drainEvents()
+        if (riding && leg.line?.mode == TransitMode.metro && leg.id in boarded) {
+            val point = fix?.takeIf { StationGuidance.afterCorrection(it.at, it.accuracy, it.speedAccuracy, correctedAt) }
+            val result = tunnel.update(route, index, now, point?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) },
+                measuredSpeed(fresh), detector.push.takeIf { now - sampleAt < 2 && !detector.isUserActive },
+                motion(now), now - lastStep < 2)
+            if (result != null) {
+                // Ne pas prolonger simultanément le même tronçon sur la seule foi de l'accéléromètre.
+                if (observer.legID != null) observer = RideObserver()
+                return result
+            }
+        } else tunnel.reset()
         if (platformArrival.reached(progress, now, fresh?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) },
                 fresh?.speed, motion(now))) {
             boarded += leg.id

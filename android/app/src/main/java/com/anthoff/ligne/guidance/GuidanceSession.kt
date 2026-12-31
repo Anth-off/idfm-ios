@@ -147,7 +147,8 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
     val approachingExit: Boolean
         get() {
             val speed = freshFix?.takeIf(::hasVehicleFix)?.speed
-            val moving = isDemo || (speed?.let { it >= 3 } ?: (motion == TrainMotionPhase.moving))
+            val moving = isDemo || sensors.metroState is StopState.Departing || sensors.metroState == StopState.Moving ||
+                (speed?.let { it >= 3 } ?: (motion == TrainMotionPhase.moving))
             return TripAlerts.approachingExit(progress, stopState, moving)
         }
     private var undo: Pair<Journey, Set<String>>? = null
@@ -487,14 +488,16 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         }
         // Les positions réseau restent enregistrées et utilisables pour repérer les gares.
         // Seule une vitesse récente et mesurée permet d'annoncer une position GPS.
-        val live = fix?.takeIf(::hasVehicleFix)
+        val metro = sensors.metroState.takeIf { p.phase == Phase.riding && p.leg?.line?.mode == TransitMode.metro }
+        val live = fix?.takeIf { metro == null && hasVehicleFix(it) }
         if (p.phase == Phase.riding && live == null && !p.positionIsEstimated) {
             p = TripTracker.progress(journey, time)
         }
         stopState = dock.update(p, time, fix?.coordinate, fix?.accuracy, live?.speed, live?.speedAccuracy,
-            fix?.at, sensors.motion(time), sensors.motionSince, p.leg?.let { sensors.dockedStop(it, time) })
+            fix?.at, sensors.motion(time), sensors.motionSince, p.leg?.let { sensors.dockedStop(it, time) }, metro)
         if (!isDemo) projection.update(journey, p, stopState, time,
-            fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, live?.speed)
+            fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, live?.speed,
+            if (metro != null) sensors.metroSegment else null)
         progress = p
         val target = upcomingTransit
         if (departuresKey != null && departuresKey != target?.let { "${it.boardingStop?.id}|${it.line?.id ?: ""}" }) {
@@ -591,7 +594,10 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         val recent = fix?.takeIf { time - it.at in 0.0..14.0 && it.accuracy <= 50 }
         val speed = recent?.speed?.takeIf { (recent.speedAccuracy ?: 0.0) <= 5.0 }
         val walking = sensors.walkingSeconds(time)
-        if (recent != null && time - checkedAt > 4 && (speed ?: 0.0) >= 4 && walking < 2) {
+        // Dès les premiers points fiables hors du quai, vérifier le sens sans attendre le cycle suivant.
+        val checkingMetro = p.phase == Phase.waiting && leg.line?.mode == TransitMode.metro && leg.id !in boardedLegs
+        if (recent != null && (time - checkedAt > 4 || checkingMetro && recent.at > checkedAt) &&
+            (speed ?: 0.0) >= 4 && walking < 2) {
             checkedAt = time
             val detected = OnBoard.detect(journey, recent.coordinate, recent.course, speed, time, p.legIndex ?: 0)
             if (detected != null && journey.legs[detected.legIndex].id == leg.id && leg.id !in boardedLegs) {
@@ -940,6 +946,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         val delta = departureCorrection(index, found) ?: return
         if (abs(delta) < 30) return
         val departs = journey.legs[index].departure + delta
+        if (guard.awaitingDeparture(leg, time, departs)) return
         if (departs >= time - 30.0) apply(journey.boardingRetimed(index, departs))
     }
 

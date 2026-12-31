@@ -16,6 +16,14 @@ class BoardingGuard {
     private var underway: Stillness.Fix? = null
     private var railMoving: Date? = null
 
+    /** Un métro peut disparaître du tableau dès son entrée en station. Laisser le temps de
+     * détecter le départ avant d'adopter l'horaire de la rame suivante. */
+    fun awaitingDeparture(leg: Leg, now: Date, candidate: Date): Boolean {
+        val seen = platformFix ?: return false
+        return leg.line?.mode == TransitMode.metro && legID == leg.id &&
+            now - seen.at in 0.0..14.0 && now - planned in -15.0..45.0 && candidate > now + 60
+    }
+
     fun reset() {
         legID = null
         heldSince = null
@@ -191,7 +199,7 @@ class BoardingGuard {
         if (now >= until) return journey
         val next = departures.filter {
             it.time >= now - 30 && Realtime.sameDirection(leg.line, it) && (it.isRealtime || !mode.sharesTheRoad)
-        }.minOfOrNull { it.time }
+        }.minOfOrNull { it.time }?.takeUnless { awaitingDeparture(leg, now, it) }
         val target = minOf(until, maxOf(next ?: now, now + 15), now + if (mode.isFrequent) 600 else 300)
         if (target <= leg.departure) return journey
         return journey.departed(index, 0, target)

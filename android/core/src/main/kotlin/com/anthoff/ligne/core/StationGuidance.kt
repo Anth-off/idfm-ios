@@ -11,6 +11,7 @@ class StationGuidance {
     private var lastSensedAt = Date.distantPast
     private var platformFix: Stillness.Fix? = null
     private var passed: PassedStop? = null
+    private var approaching: Confirmation? = null
     private val hold = DockHold()
 
     companion object {
@@ -28,6 +29,7 @@ class StationGuidance {
         lastSensedAt = Date.distantPast
         platformFix = null
         passed = null
+        approaching = null
     }
 
     /** Le voyageur a choisi « Je suis à… ». Le dernier arrêt est traité comme une descente. */
@@ -64,7 +66,7 @@ class StationGuidance {
     fun update(
         progress: TripProgress, now: Date, position: Coordinate?, accuracy: Double?,
         speed: Double?, speedAccuracy: Double?, fixAt: Date?,
-        motion: TrainMotionPhase, motionSince: Date?, observed: StopTime?,
+        motion: TrainMotionPhase, motionSince: Date?, observed: StopTime?, metro: StopState? = null,
     ): StopState {
         val leg = progress.leg
         if (progress.phase != TripProgress.Phase.riding || leg == null) {
@@ -76,6 +78,20 @@ class StationGuidance {
             legID = leg.id
         }
         val correction = manual
+        if (metro != null && leg.line?.mode == TransitMode.metro) {
+            approaching = null
+            // Le suivi du tunnel a lui aussi été recalé sur l'arrêt choisi manuellement.
+            if (metro !is StopState.Docked || metro.s.id != correction?.stop) manual = null
+            hold.reset()
+            platformFix = null
+            if (metro is StopState.Docked) {
+                lastDocked = metro.s.id
+                lastDockedAt = now
+                passed = PassedStop(leg.id, metro.s.id)
+                align(progress, leg, metro.s, true)
+            }
+            return metro
+        }
         val recent = fixAt != null && now - fixAt in 0.0..14.0 && accuracy != null &&
             (correction == null || afterCorrection(fixAt, accuracy, speedAccuracy, correction.at))
         val point = position?.takeIf { recent && accuracy in 0.0..50.0 }
@@ -116,7 +132,12 @@ class StationGuidance {
         } else null
         val sameObservation = velocity == null && motion == TrainMotionPhase.unknown &&
             now - lastSensedAt in 0.0..7.0 && (observed == null || observed.id == lastDocked)
-        val stable = if (sameObservation || stillOnPlatform(now, point, accuracy, velocity, motion, motionSince)) {
+        // À la sortie d'un quai, ignorer une pointe de vitesse imprécise tant que le point reste fixe.
+        val noisySpeed = leg.line?.mode == TransitMode.metro && velocity != null && velocity < 4 &&
+            (speedAccuracy ?: 0.0) >= 1.5 && point != null && platformFix?.let {
+                now - it.at in 0.0..5.0 && point.distance(it.coordinate) < 12
+            } == true
+        val stable = if (sameObservation || noisySpeed || stillOnPlatform(now, point, accuracy, velocity, motion, motionSince)) {
             leg.stops.firstOrNull { it.id == lastDocked }
         } else null
         val state = when {
@@ -130,6 +151,7 @@ class StationGuidance {
         val held = hold.apply(state, leg, now, point, accuracy, velocity, speedAccuracy,
             if (stable != null) TrainMotionPhase.stopped else motion, motionSince)
         if (held is StopState.Docked) {
+            approaching = null
             if (held.s.id != lastDocked || now - lastDockedAt > 10) dockedSince = now
             if (held.s.id != lastDocked) platformFix = null
             lastDocked = held.s.id
@@ -152,6 +174,20 @@ class StationGuidance {
         platformFix = null
         // Au redémarrage, l'horaire peut encore annoncer l'arrivée à la gare que l'on quitte.
         val previous = lastDocked
+        // Pendant le freinage, le signal peut disparaître brièvement ou dépasser le centre du quai.
+        // Conserver l'approche déjà annoncée sans pour autant confirmer l'arrêt.
+        if (leg.line?.mode == TransitMode.metro) {
+            val approach = approaching
+            if (held is StopState.Arriving && held.s.id != previous) {
+                approaching = Confirmation(held.s.id, now)
+            } else if (approach != null && now - approach.at in 0.0..8.0 && recent && position != null &&
+                (held == StopState.Moving || held is StopState.Departing && held.s.id == approach.stop)) {
+                val stop = leg.stops.firstOrNull { it.id == approach.stop }
+                if (stop?.coordinate != null && position.distance(stop.coordinate) <= TransitMode.metro.approachRadius) {
+                    return StopState.Arriving(stop)
+                }
+            }
+        }
         if (previous != null && held is StopState.Arriving && held.s.id == previous) {
             return StopState.Departing(held.s)
         }

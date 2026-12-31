@@ -83,7 +83,10 @@ object TripTracker {
             progress.leg = null
             progress.nextTransitLeg = null
             progress.targetName = journey.destination?.name ?: ""
-            progress.position = location ?: journey.destination?.coordinate ?: legs.lastOrNull()?.path?.lastOrNull()
+            // Une marche de durée nulle vers le centre de la gare n'est pas un déplacement.
+            val lastRide = useful.lastOrNull()?.let { legs[it] }?.takeIf { it.kind == Leg.Kind.transit }
+            progress.position = location ?: lastRide?.alightingStop?.coordinate ?: journey.destination?.coordinate
+                ?: legs.lastOrNull()?.path?.lastOrNull()
             progress.journeyFraction = 1.0
             progress.legFraction = 1.0
             progress.legStart = journey.arrival
