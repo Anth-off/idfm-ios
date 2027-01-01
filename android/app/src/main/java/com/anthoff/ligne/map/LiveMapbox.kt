@@ -5,6 +5,7 @@ package com.anthoff.ligne.map
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,16 +14,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.anthoff.ligne.core.Coordinate
 import com.anthoff.ligne.core.Date
+import com.anthoff.ligne.core.LiveLine
 import com.anthoff.ligne.core.LiveMap3D
 import com.anthoff.ligne.core.LiveMapPolicy
+import com.anthoff.ligne.core.LiveMapViewport
 import com.anthoff.ligne.core.LiveTrack
 import com.anthoff.ligne.core.LiveVehicleModel
 import com.anthoff.ligne.core.MapAmbiance
+import com.anthoff.ligne.core.VehicleShape
 import com.anthoff.ligne.core.smoothHeading
 import com.anthoff.ligne.core.smoothPosition
 import com.google.gson.JsonArray
@@ -32,6 +35,7 @@ import com.mapbox.geojson.Feature
 import com.mapbox.geojson.FeatureCollection
 import com.mapbox.geojson.Point
 import com.mapbox.maps.CameraOptions
+import com.mapbox.maps.EdgeInsets
 import com.mapbox.maps.MapInitOptions
 import com.mapbox.maps.MapView
 import com.mapbox.maps.MapboxMap
@@ -103,6 +107,22 @@ private const val SOURCE = "vehicules"
 private const val DOTS = "vehicules-points"
 private const val LABELS = "vehicules-numeros"
 
+private data class SelectedVehicle(
+    val id: String, val line: LiveLine, val track: LiveTrack, val position: Coordinate, val heading: Double?,
+)
+
+/** Le même dessin qu'en guidage, au-dessus des bâtiments, sans superposer un deuxième modèle 3D. */
+@Composable
+private fun SelectedVehicleLayer(map: MapboxMap, id: String?, frame: State<SelectedVehicle?>) {
+    val vehicle = frame.value?.takeIf { it.id == id } ?: return
+    val line = remember(vehicle.line) { vehicle.line.info }
+    val route = remember(vehicle.track) {
+        (vehicle.track.path?.points ?: vehicle.track.points).map { Point.fromLngLat(it.longitude, it.latitude) }
+    }
+    // La position de la carte est déjà interpolée à chaque image.
+    GuidanceVehicle(map, line, VehicleShape.of(line), route, vehicle.position, vehicle.heading, reduced = true)
+}
+
 /**
  * La carte Mapbox (style Standard, lumière du moment) et les véhicules en direct : un point de la couleur de leur
  * ligne qui avance le long de sa trajectoire, avec son numéro de près. Touché, un véhicule ouvre sa fiche.
@@ -117,7 +137,7 @@ fun LiveMapbox(
     userPosition: Coordinate?,
     initialCenter: Coordinate?,
     camera: LiveMapCamera,
-    bottomInset: Dp,
+    viewport: LiveMapViewport,
     onSelect: (String?) -> Unit,
     onUserMoved: () -> Unit,
     modifier: Modifier = Modifier,
@@ -139,8 +159,13 @@ fun LiveMapbox(
             ),
         )
     }
-    // Les mentions de la carte restent lisibles au-dessus des onglets flottants.
-    val margin = with(LocalDensity.current) { (bottomInset + 4.dp).toPx() }
+    // Mapbox garde ces marges pour le centrage, le zoom et chaque mouvement du suivi.
+    // Modifier uniquement les marges préserve le point choisi si on a déplacé la carte à la main.
+    LaunchedEffect(mapView, viewport.top, viewport.bottom) {
+        val padding = EdgeInsets(viewport.top.toDouble(), 0.0, viewport.bottom.toDouble(), 0.0)
+        mapView.mapboxMap.setCamera(CameraOptions.Builder().padding(padding).build())
+    }
+    val margin = viewport.attributionBottom.toFloat()
     val compassMargin = with(LocalDensity.current) { 144.dp.toPx() }
     LaunchedEffect(mapView, margin, compassMargin) {
         mapView.compass.marginTop = compassMargin
@@ -247,6 +272,7 @@ fun LiveMapbox(
     }
 
     val reduced by rememberUpdatedState(com.anthoff.ligne.LigneApplication.model.reducedEffects)
+    val foreground = remember { mutableStateOf<SelectedVehicle?>(null) }
     val selected by rememberUpdatedState(selectedID)
     val following by rememberUpdatedState(follow)
     // Les véhicules avancent : toutes les secondes de près (numéros visibles), toutes les 3 s de loin.
@@ -269,10 +295,9 @@ fun LiveMapbox(
             val models = live.relief && zoom >= LiveMap3D.modelMinZoom
             if (lastModelMode != models) {
                 lastModelMode = models
-                for (prop in listOf("circle-opacity", "circle-stroke-opacity"))
-                    loaded.setStyleLayerProperty(DOTS, prop, Value.valueOf(if (models) 0.045 else 1.0))
                 loaded.setStyleLayerProperty(LABELS, "visibility", Value.valueOf(if (models) "none" else "visible"))
             }
+            var chosen: SelectedVehicle? = null
             val features = ArrayList<Feature>(tracks.size)
             for ((vehicle, track) in tracks) {
                 val position = (if (models) track.smoothPosition(now) else track.position(now)) ?: continue
@@ -286,13 +311,19 @@ fun LiveMapbox(
                 feature.addStringProperty("label", line?.code ?: "")
                 feature.addNumberProperty("stroke", if (isSelected) 3.5 else 1.2)
                 feature.addNumberProperty("order", if (isSelected) 1 else 0)
-                if (models) {
+                if (models && isSelected && line != null) {
+                    chosen = SelectedVehicle(vehicle.id, line, track, position, track.smoothHeading(now) ?: vehicle.heading)
+                    feature.addNumberProperty("opacity", 0.0)
+                } else if (models) {
+                    feature.addNumberProperty("opacity", 0.045)
                     val model = line?.let { LiveVehicleModel.of(it) } ?: LiveVehicleModel.bus
                     val scale = LiveMap3D.modelScale(zoom, model.length, position.latitude)
                     feature.addStringProperty("modele", model.name + if (dark) "-nuit" else "")
                     feature.addStringProperty("livree", model.name + "-livree")
                     feature.addProperty("angle", JsonArray().apply { add(0); add(0); add(track.smoothHeading(now) ?: 0.0) })
                     feature.addProperty("echelle", JsonArray().apply { repeat(3) { add(scale) } })
+                } else {
+                    feature.addNumberProperty("opacity", 1.0)
                 }
                 features.add(feature)
                 // Laisser le zoom demandé à l'ouverture de la fiche se terminer avant le premier recentrage.
@@ -305,6 +336,7 @@ fun LiveMapbox(
                     )
                 }
             }
+            foreground.value = chosen
             loaded.getSourceAs<GeoJsonSource>(SOURCE)?.featureCollection(FeatureCollection.fromFeatures(features))
             val span = live.region?.scaleSpan ?: 1.0
             delay(when {
@@ -318,6 +350,7 @@ fun LiveMapbox(
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)
+    if (active && live.relief && selectedID != null) SelectedVehicleLayer(mapView.mapboxMap, selectedID, foreground)
 }
 
 /** La zone à l'écran, pour le serveur. */
@@ -364,6 +397,8 @@ private fun addVehicleLayers(style: Style) {
                 },
             )
             circleColor(Expression.toColor(Expression.get("color")))
+            circleOpacity(Expression.get("opacity"))
+            circleStrokeOpacity(Expression.get("opacity"))
             circleStrokeColor("#FFFFFF")
             circleStrokeWidth(Expression.get("stroke"))
             circleSortKey(Expression.get("order"))

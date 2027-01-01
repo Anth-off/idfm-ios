@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Close
@@ -38,6 +39,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -151,6 +153,7 @@ fun VehicleCard(
             .clip(RoundedCornerShape(24.dp))
             .background(Color(0xF32A2E36))
             .border(1.dp, Palette.stroke, RoundedCornerShape(24.dp))
+            .verticalScroll(key(selection.id) { rememberScrollState() })
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

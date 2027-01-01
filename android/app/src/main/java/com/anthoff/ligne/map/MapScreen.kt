@@ -10,11 +10,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +47,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,6 +57,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.anthoff.ligne.AppModel
+import com.anthoff.ligne.core.LiveMapViewport
 import com.anthoff.ligne.ui.CircleButton
 import com.anthoff.ligne.ui.EmptyState
 import com.anthoff.ligne.ui.LiveDot
@@ -103,10 +109,29 @@ fun MapScreen(model: AppModel, bottomInset: Dp) {
         val vehicle = id?.let { wanted -> live.response.vehicles.firstOrNull { it.id == wanted } }
         val line = vehicle?.let { live.response.lines[it.line] }
         selection = if (vehicle != null && line != null) LiveMapSelection(vehicle, line) else null
-        if (follow is LiveMapFollow.Vehicle) follow = null
+        follow = null
+        selection?.let { selected ->
+            showsInfo = false
+            // Montrer le véhicule au premier toucher, sans changer le zoom ni enclencher le suivi.
+            camera.shown(selected.id)?.let { camera.center(it) }
+        }
     }
 
-    Box(Modifier.fillMaxSize().background(Palette.background)) {
+    var controlsHeight by remember { mutableIntStateOf(0) }
+    var cardHeight by remember { mutableIntStateOf(0) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Palette.background)) {
+        val density = LocalDensity.current
+        val cardBottom = bottomInset + 10.dp
+        val viewport = with(density) {
+            LiveMapViewport.measure(
+                height = constraints.maxHeight,
+                controls = controlsHeight,
+                footer = ((if (selection == null) bottomInset else cardBottom) + 4.dp).roundToPx(),
+                card = cardHeight.takeIf { selection != null },
+                attributionHeight = 24.dp.roundToPx(),
+                minMapHeight = 148.dp.roundToPx(),
+            )
+        }
         if (hasMap) {
             LiveMapbox(
                 live = live,
@@ -117,7 +142,7 @@ fun MapScreen(model: AppModel, bottomInset: Dp) {
                 userPosition = if (follow == LiveMapFollow.User) model.location.coordinate else null,
                 initialCenter = marker ?: model.location.coordinate?.takeIf { com.anthoff.ligne.core.PlaceSearch.isInIleDeFrance(it) },
                 camera = camera,
-                bottomInset = bottomInset,
+                viewport = viewport,
                 onSelect = { select(it) },
                 onUserMoved = { follow = null; marker = null },
                 modifier = Modifier.fillMaxSize(),
@@ -137,7 +162,12 @@ fun MapScreen(model: AppModel, bottomInset: Dp) {
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))),
         )
 
-        Column(Modifier.statusBarsPadding().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.onSizeChanged { controlsHeight = it.height }
+                .heightIn(max = if (selection == null) maxHeight else (maxHeight - cardBottom).coerceAtLeast(0.dp) * 0.55f)
+                .statusBarsPadding().verticalScroll(rememberScrollState()).padding(top = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -163,7 +193,7 @@ fun MapScreen(model: AppModel, bottomInset: Dp) {
         }
 
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = bottomInset + 10.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = cardBottom),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -187,7 +217,8 @@ fun MapScreen(model: AppModel, bottomInset: Dp) {
             ) {
                 selection?.let { selected ->
                     VehicleCard(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        modifier = Modifier.heightIn(max = with(density) { viewport.maxCardHeight.toDp() })
+                            .onSizeChanged { cardHeight = it.height },
                         selection = selected,
                         client = live.client,
                         following = follow == LiveMapFollow.Vehicle(selected.id),
