@@ -21,7 +21,7 @@ object RideMapPolicy {
     const val approachLead: TimeInterval = 45.0
     const val transitionDuration: TimeInterval = 2.4
     const val reliefPitch = 62.0
-    const val trainPitch = 40.0
+    const val threeQuarterPitch = 40.0
     const val approachZoomMin = 14.2
     const val approachZoomMax = 17.4
     private const val metersPerDegree = 111_195.0
@@ -53,9 +53,9 @@ object RideMapPolicy {
         return if (alighting.arrival.timeIntervalSince(now) <= approachLead) View.approach else View.relief
     }
 
-    /** Pour une rame, dégager la cabine de tête en gardant le mouvement vers la droite. */
-    fun sideBearing(heading: Double, rail: Boolean = false): Double =
-        normalized(heading - if (rail) 108.0 else 90.0)
+    /** Dégager l'avant du bus ou de la rame en gardant le mouvement vers la droite. */
+    fun sideBearing(heading: Double, threeQuarter: Boolean = false): Double =
+        normalized(heading - if (threeQuarter) 108.0 else 90.0)
 
     /** Le zoom en 3D de côté : la rame entière à l'écran. */
     fun reliefZoom(mode: TransitMode): Double = when (mode) {

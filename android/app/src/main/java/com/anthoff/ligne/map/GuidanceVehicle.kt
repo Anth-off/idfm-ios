@@ -64,8 +64,12 @@ internal fun GuidanceVehicle(
             val pixel = map.pixelForCoordinate(Point.fromLngLat(center.longitude, center.latitude))
                 .visibleOffset() ?: return@Canvas
             val bearing = (pose?.second ?: heading ?: 90.0) - view.bearing
-            val body = rigidBody(pixel, bearing, length.toFloat() * density, view.pitch)
-            drawIntoCanvas { artwork.draw(it.nativeCanvas, body, density) }
+            val span = length.toFloat() * density
+            val body = if (formation.hasVolume) {
+                val half = screenAxis(bearing, view.pitch) * (span / 2f)
+                listOf(pixel - half, pixel + half)
+            } else rigidBody(pixel, bearing, span, view.pitch)
+            drawIntoCanvas { artwork.draw(it.nativeCanvas, body, density, view.pitch) }
             return@Canvas
         }
         val metres = LiveMap3D.metersPerPoint(view.zoom, position.latitude)

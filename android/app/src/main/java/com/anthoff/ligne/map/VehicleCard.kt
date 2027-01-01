@@ -164,7 +164,6 @@ fun VehicleCard(
                 Text(
                     destination(detail?.dest ?: selection.vehicle.dest),
                     color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
             CircleButton(

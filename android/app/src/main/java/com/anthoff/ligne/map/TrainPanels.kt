@@ -1,45 +1,15 @@
 package com.anthoff.ligne.map
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Shader
-import androidx.core.graphics.createBitmap
 
 /** Flancs et faces d'extrémité des voitures. Les montants restent contrastés aux petits niveaux de zoom. */
 internal object TrainPanels {
     private val chassis = Color.rgb(16, 29, 42)
     private val metal = Color.rgb(141, 164, 182)
     private val pearl = Color.rgb(235, 243, 246)
-    private val glass = Color.rgb(27, 55, 78)
-    private val sky = Color.rgb(100, 162, 190)
 
-    /** Préfiltrer les détails fins une seule fois pour éviter le scintillement des montants en mouvement. */
-    fun texture(image: Bitmap): Bitmap =
-        Bitmap.createScaledBitmap(image, image.width / 2, image.height / 2, true).apply { setHasMipMap(true) }
-
-    private class Panel(width: Int) {
-        val image = createBitmap(width, 144)
-        val canvas = Canvas(image)
-        val ink = Paint(Paint.ANTI_ALIAS_FLAG)
-
-        fun rect(x: Float, y: Float, w: Float, h: Float, color: Int, radius: Float = 0f) {
-            ink.color = color
-            canvas.drawRoundRect(x, y, x + w, y + h, radius, radius, ink)
-        }
-
-        fun window(x: Float, y: Float, w: Float, h: Float) {
-            rect(x, y, w, h, chassis, 5f)
-            ink.shader = LinearGradient(x, y, x + w * 0.4f, y + h,
-                intArrayOf(sky, glass, chassis), null, Shader.TileMode.CLAMP)
-            rect(x + 2, y + 3, w - 4, h - 6, Color.WHITE, 4f)
-            ink.shader = null
-        }
-    }
-
-    fun side(tint: Int, front: Boolean? = null): Bitmap = with(Panel(448)) {
+    fun side(tint: Int, front: Boolean? = null): Bitmap = with(VehiclePanel(448)) {
         rect(0f, 0f, 448f, 131f, chassis, 6f)
         rect(3f, 0f, 442f, 119f, metal)
         rect(4f, 3f, 440f, 94f, pearl)
@@ -70,10 +40,10 @@ internal object TrainPanels {
             window(373f, 27f, 30f, 51f)
             window(409f, 27f, 30f, 51f)
         }
-        texture(image)
+        image.vehicleTexture()
     }
 
-    fun end(tint: Int, front: Boolean?): Bitmap = with(Panel(128)) {
+    fun end(tint: Int, front: Boolean?): Bitmap = with(VehiclePanel(128)) {
         rect(0f, 0f, 128f, 136f, chassis, 9f)
         if (front == null) {
             rect(8f, 0f, 112f, 112f, metal, 5f)
@@ -86,6 +56,6 @@ internal object TrainPanels {
             val lights = if (front) 0xFFFFF1AC.toInt() else 0xFFFF3748.toInt()
             for (x in listOf(9f, 91f)) rect(x, 81f, 28f, 17f, lights, 6f)
         }
-        texture(image)
+        image.vehicleTexture()
     }
 }

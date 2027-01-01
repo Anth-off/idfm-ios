@@ -26,6 +26,7 @@ import com.anthoff.ligne.core.LiveTrack
 import com.anthoff.ligne.core.LiveVehicleModel
 import com.anthoff.ligne.core.MapAmbiance
 import com.anthoff.ligne.core.RideMapPolicy
+import com.anthoff.ligne.core.TransitMode
 import com.anthoff.ligne.core.VehicleShape
 import com.anthoff.ligne.core.smoothHeading
 import com.anthoff.ligne.core.smoothPosition
@@ -85,20 +86,20 @@ class LiveMapCamera {
         map.easeTo(camera, MapAnimationOptions.mapAnimationOptions { duration(700) })
     }
 
-    /** Au toucher on garde l'échelle et le nord de la carte. La cible permet de se rapprocher de la rame. */
+    /** Au toucher on conserve l'échelle et l'orientation. La cible permet de suivre le véhicule de trois quarts. */
     fun centerOnVehicle(selection: LiveMapSelection, relief: Boolean, zoomIn: Boolean = true) {
         val map = map ?: return
         val point = shown(selection.id) ?: return
-        val rail = VehicleShape.of(selection.line.info).kind == VehicleShape.Kind.rail
+        val threeQuarter = relief && VehicleShape.of(selection.line.info).hasVolume
         val camera = CameraOptions.Builder().center(Point.fromLngLat(point.longitude, point.latitude))
         if (zoomIn) {
             camera.zoom(max(if (relief) 17.1 else 14.5, map.cameraState.zoom))
-            if (rail && relief) {
-                selection.vehicle.heading?.let { camera.bearing(RideMapPolicy.sideBearing(it, rail = true)) }
+            if (threeQuarter) {
+                selection.vehicle.heading?.let { camera.bearing(RideMapPolicy.sideBearing(it, threeQuarter = true)) }
             }
         }
-        if (relief && rail && (zoomIn || map.cameraState.zoom >= LiveMap3D.modelMinZoom)) {
-            camera.pitch(RideMapPolicy.trainPitch)
+        if (threeQuarter && (zoomIn || map.cameraState.zoom >= LiveMap3D.modelMinZoom)) {
+            camera.pitch(RideMapPolicy.threeQuarterPitch)
         } else if (zoomIn) {
             camera.pitch(if (relief) 48.0 else 0.0)
         }
@@ -341,8 +342,16 @@ fun LiveMapbox(
                 if (isSelected && following == LiveMapFollow.Vehicle(vehicle.id) && now - lastCamera >= 0.95 &&
                     now - camera.centeredAt >= 0.8) {
                     lastCamera = now
+                    val target = CameraOptions.Builder().center(Point.fromLngLat(position.longitude, position.latitude))
+                    // Le bus change de rue. Ne tourner la carte que pendant le suivi demandé.
+                    if (models && line?.transitMode == TransitMode.bus) {
+                        chosen?.heading?.let { heading ->
+                            val angle = RideMapPolicy.sideBearing(heading, threeQuarter = true)
+                            target.bearing(RideMapPolicy.smoothedBearing(mapView.mapboxMap.cameraState.bearing, angle, 1.0))
+                        }
+                    }
                     mapView.mapboxMap.easeTo(
-                        CameraOptions.Builder().center(Point.fromLngLat(position.longitude, position.latitude)).build(),
+                        target.build(),
                         MapAnimationOptions.mapAnimationOptions { duration(900) },
                     )
                 }

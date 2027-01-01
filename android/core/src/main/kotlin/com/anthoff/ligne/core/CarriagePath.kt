@@ -8,6 +8,8 @@ import kotlin.math.pow
 data class VehicleShape private constructor(val kind: Kind, val cars: Int, val length: Double) {
     enum class Kind { rail, bus, cabin }
 
+    val hasVolume: Boolean get() = kind == Kind.rail || kind == Kind.bus
+
     companion object {
         fun during(progress: TripProgress?): VehicleShape? =
             if (progress?.phase == TripProgress.Phase.riding) progress.leg?.line?.let(::of) else null

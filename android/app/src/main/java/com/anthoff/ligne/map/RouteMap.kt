@@ -69,9 +69,9 @@ internal fun RouteCanvas(
     val context = LocalContext.current
     var follow by remember { mutableStateOf(progress != null) }
     val vehicle = VehicleShape.during(progress)
-    val rail = vehicle?.kind == VehicleShape.Kind.rail
+    val threeQuarter = vehicle?.hasVolume == true
     var relief by remember { mutableStateOf(expanded && progress != null) }
-    val pitch = if (rail) RideMapPolicy.trainPitch else 52.0
+    val pitch = if (threeQuarter) RideMapPolicy.threeQuarterPitch else 52.0
     val shape = if (expanded) RoundedCornerShape(0.dp) else RoundedCornerShape(22.dp)
     val size = if (expanded) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(222.dp)
     // Changer de train conserve l'identifiant du trajet, mais peut changer le tracé et les quais.
@@ -215,8 +215,8 @@ internal fun RouteCanvas(
                     val landing = progress.leg?.alightingStop?.coordinate
                     when {
                         view == RideMapPolicy.View.relief && line != null -> {
-                            val angle = bearing?.let { RideMapPolicy.sideBearing(it, rail) } ?: heading
-                            camera.pitch(if (rail) RideMapPolicy.trainPitch else RideMapPolicy.reliefPitch)
+                            val angle = bearing?.let { RideMapPolicy.sideBearing(it, threeQuarter) } ?: heading
+                            camera.pitch(if (threeQuarter) RideMapPolicy.threeQuarterPitch else RideMapPolicy.reliefPitch)
                                 .zoom(RideMapPolicy.reliefZoom(line.mode))
                                 .bearing(if (rideView != view || reduced) angle else
                                     RideMapPolicy.smoothedBearing(map.mapboxMap.cameraState.bearing, angle, 1.0))
@@ -234,7 +234,7 @@ internal fun RouteCanvas(
                     rideView = view
                 } else {
                     if (riding && relief && bearing != null) {
-                        camera.bearing(if (rail) RideMapPolicy.sideBearing(bearing, rail = true) else bearing)
+                        camera.bearing(if (threeQuarter) RideMapPolicy.sideBearing(bearing, threeQuarter = true) else bearing)
                     }
                     if (!relief) camera.bearing(0.0)
                 }

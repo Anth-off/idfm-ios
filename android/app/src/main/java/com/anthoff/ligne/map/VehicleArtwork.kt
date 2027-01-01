@@ -23,7 +23,7 @@ internal interface VehicleArtwork {
     companion object {
         fun of(kind: VehicleShape.Kind, tint: Int): VehicleArtwork = when (kind) {
             VehicleShape.Kind.rail -> TrainArtwork(tint)
-            VehicleShape.Kind.bus -> SingleVehicleArtwork(bus(tint))
+            VehicleShape.Kind.bus -> BusArtwork(tint, SingleVehicleArtwork(bus(tint)))
             VehicleShape.Kind.cabin -> SingleVehicleArtwork(cabin(tint))
         }
     }
@@ -77,19 +77,20 @@ private class Roof(val canvas: Canvas, val tint: Int) {
     }
 }
 
-private fun bus(color: Int): Bitmap {
-    val image = createBitmap(384, 160)
+internal fun bus(color: Int, roofOnly: Boolean = false): Bitmap {
+    val image = createBitmap(384, if (roofOnly) 120 else 160)
     with(Roof(Canvas(image), color)) {
+        if (roofOnly) canvas.translate(0f, -20f)
         // Carrosserie et bandeaux vitrés, avant à droite.
         panel(0f, 24f, 384f, 145f, 24f, 0x91020b17.toInt())
         panel(3f, 20f, 381f, 140f, 22f, glass)
         panel(7f, 24f, 377f, 136f, 19f, ivory)
         panel(11f, 28f, 373f, 132f, 16f, tint)
-        for (i in 0..5) {
+        if (!roofOnly) for (i in 0..5) {
             val x = 36f + i * 47f
             for (y in listOf(30f, 120f)) panel(x, y, x + 42, y + 10, 3f, glass)
         }
-        metal(29f, 44f, 325f, 116f, 8f)
+        if (roofOnly) metal(18f, 32f, 353f, 128f, 10f) else metal(29f, 44f, 325f, 116f, 8f)
         // Grille arrière, climatisation à deux ventilateurs, lanterneau.
         panel(16f, 42f, 26f, 118f, 4f, glass)
         repeat(5) { i ->
@@ -114,6 +115,11 @@ private fun bus(color: Int): Bitmap {
         }
         panel(258f, 57f, 299f, 104f, 6f, steel)
         panel(262f, 60f, 295f, 98f, 4f, 0xffcee0ed.toInt())
+        if (roofOnly) {
+            panel(344f, 30f, 377f, 130f, 11f, glass)
+            panel(353f, 40f, 359f, 120f, 2f, steel)
+            return image.vehicleTexture()
+        }
         // Pare-brise bombé, rétroviseurs saillants et feux indiquant le sens de marche.
         val windscreen = Path().apply {
             moveTo(316f, 34f)
