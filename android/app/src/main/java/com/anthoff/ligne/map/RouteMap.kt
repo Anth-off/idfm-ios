@@ -34,6 +34,7 @@ import com.mapbox.bindgen.Value
 import com.mapbox.geojson.*
 import com.mapbox.maps.*
 import com.mapbox.maps.extension.style.layers.addLayer
+import com.mapbox.maps.extension.style.expressions.generated.Expression
 import com.mapbox.maps.extension.style.layers.generated.circleLayer
 import com.mapbox.maps.extension.style.layers.generated.lineLayer
 import com.mapbox.maps.extension.style.sources.addSource
@@ -100,6 +101,10 @@ internal fun RouteCanvas(
         val density = LocalDensity.current.density
         var rideView by remember { mutableStateOf<RideMapPolicy.View?>(null) }
         var previousHeading by remember { mutableStateOf<Double?>(null) }
+        val boardingPoint = progress?.nextTransitLeg?.boardingStop?.coordinate
+        var waitingCenter by remember(map, progress?.phase, boardingPoint, topInset, bottomInset, follow) {
+            mutableStateOf<Coordinate?>(null)
+        }
         val spacing = with(LocalDensity.current) { 4.dp.toPx() }
         LaunchedEffect(map, bottomInset, spacing) {
             if (behindPanel) {
@@ -140,7 +145,8 @@ internal fun RouteCanvas(
                 if (progress != null) {
                     loaded.addSource(geoJsonSource("position") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
                     loaded.addLayer(circleLayer("cible", "position") {
-                        circleColor("#367BFF"); circleRadius(if (expanded && !behindPanel) 5.0 else 8.0)
+                        circleColor(Expression.toColor(Expression.get("color")))
+                        circleRadius(if (expanded && !behindPanel) 5.0 else 8.0)
                         circleStrokeColor("#FFFFFF"); circleStrokeWidth(if (expanded && !behindPanel) 1.5 else 3.0)
                         circleEmissiveStrength(1.0)
                     })
@@ -159,7 +165,7 @@ internal fun RouteCanvas(
             if (style != null && !behindPanel) map.mapboxMap.easeTo(CameraOptions.Builder()
                 .pitch(if (relief) 52.0 else 0.0).build(), MapAnimationOptions.mapAnimationOptions { duration(350) })
         }
-        LaunchedEffect(style, vehicle, progress?.position, progress?.phase, follow, relief, progress?.leg?.id, progress?.nextStop?.id, topInset, bottomInset,
+        LaunchedEffect(style, vehicle, progress?.position, progress?.phase, boardingPoint, follow, relief, progress?.leg?.id, progress?.nextStop?.id, topInset, bottomInset,
             stopState.key, progress?.stopsRemaining, progress?.positionIsEstimated, reduced) {
             val point = progress?.position?.point() ?: return@LaunchedEffect
             val loaded = style ?: return@LaunchedEffect
@@ -186,10 +192,16 @@ internal fun RouteCanvas(
                 loaded.getSourceAs<GeoJsonSource>("quai")?.featureCollection(FeatureCollection.fromFeatures(listOfNotNull(marker)))
             }
             // À bord, une seule silhouette au-dessus de la carte. Réserver le point GPS aux autres phases.
-            loaded.getSourceAs<GeoJsonSource>("position")?.featureCollection(
-                FeatureCollection.fromFeatures(if (vehicle == null) listOf(Feature.fromGeometry(point)) else emptyList())
-            )
+            val waiting = progress.phase == TripProgress.Phase.waiting
+            val pin = if (vehicle == null) Feature.fromGeometry(point).apply {
+                addStringProperty("color", if (waiting && progress.positionIsEstimated) "#808B9E" else "#367BFF")
+            } else null
+            loaded.getSourceAs<GeoJsonSource>("position")?.featureCollection(FeatureCollection.fromFeatures(listOfNotNull(pin)))
             if (follow) {
+                if (behindPanel && waiting && map.height > topInset + bottomInset) {
+                    if (!RideMapPolicy.reframeWaiting(waitingCenter, pos, platform)) return@LaunchedEffect
+                    waitingCenter = pos
+                }
                 val camera = CameraOptions.Builder().center(point).pitch(if (relief) 52.0 else 0.0)
                 if (behindPanel && map.height > topInset + bottomInset) {
                     camera.padding(EdgeInsets(topInset.toDouble(), 0.0, bottomInset.toDouble(), 0.0))

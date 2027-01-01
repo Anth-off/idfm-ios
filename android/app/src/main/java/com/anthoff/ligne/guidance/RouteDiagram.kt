@@ -85,9 +85,11 @@ internal fun RouteDiagram(journey: Journey, progress: TripProgress, top: Int, bo
                     return@Canvas
                 }
             }
-            drawCircle(Palette.position.copy(alpha = 0.34f), 19 * density, project(point))
+            val color = if (progress.phase == TripProgress.Phase.waiting && progress.positionIsEstimated)
+                Palette.muted else Palette.position
+            drawCircle(color.copy(alpha = 0.34f), 19 * density, project(point))
             drawCircle(Palette.text, 10 * density, project(point))
-            drawCircle(Palette.position, 7 * density, project(point))
+            drawCircle(color, 7 * density, project(point))
         }
     }
 }

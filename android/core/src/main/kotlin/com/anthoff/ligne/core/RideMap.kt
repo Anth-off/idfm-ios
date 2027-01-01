@@ -105,6 +105,14 @@ object RideMapPolicy {
 
     fun midpoint(a: Coordinate, b: Coordinate) = Coordinate((a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2)
 
+    /** En attendant, le point peut avancer de quelques pas sans changer le zoom de toute la carte.
+     * Mesurer depuis le dernier cadrage, pour ne pas ignorer une vraie marche à petits pas. */
+    fun reframeWaiting(centeredOn: Coordinate?, position: Coordinate, platform: Coordinate?): Boolean {
+        if (centeredOn == null) return true
+        val distance = platform?.let { centeredOn.distance(it) } ?: 0.0
+        return centeredOn.distance(position) >= (distance * 0.06).coerceIn(8.0, 20.0)
+    }
+
     /** Le cap de la caméra rejoint en douceur celui de la rame, par le plus court chemin. */
     fun smoothedBearing(current: Double, target: Double, elapsed: TimeInterval, timeConstant: TimeInterval = 1.4): Double {
         if (elapsed <= 0) return normalized(current)

@@ -514,7 +514,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
             metro ?: sensors.regionalState)
         if (!isDemo) projection.update(journey, p, stopState, time,
             fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, live?.speed,
-            if (metro != null) sensors.metroSegment else null)
+            if (metro != null) sensors.metroSegment else null, walking = sensors.walkingSeconds(time) >= 1.0)
         val moving = isDemo || metro is StopState.Departing || metro == StopState.Moving ||
             sensors.regionalState is StopState.Departing ||
             (live?.speed?.let { it >= 3 } ?: (sensors.motion(time) == TrainMotionPhase.moving))

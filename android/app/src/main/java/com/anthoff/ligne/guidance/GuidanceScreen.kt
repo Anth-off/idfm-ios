@@ -422,6 +422,8 @@ private fun RideSummary(session: GuidanceSession, expanded: Boolean, toggle: () 
                 session.isDemo -> DemoBadge()
                 p.phase == Phase.riding -> Text(t(if (p.positionIsEstimated) "Position estimée" else "Position GPS"),
                     color = if (p.positionIsEstimated) Palette.muted else Palette.live, fontSize = 12.sp)
+                p.phase == Phase.waiting && p.positionIsEstimated ->
+                    Text(t("Position estimée"), color = Palette.muted, fontSize = 12.sp)
                 live -> com.anthoff.ligne.ui.LiveBadge()
                 else -> Text(t("Horaires prévus"), fontSize = 12.sp, color = Palette.muted)
             }

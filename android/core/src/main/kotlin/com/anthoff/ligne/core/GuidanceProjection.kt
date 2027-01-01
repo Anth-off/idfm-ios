@@ -19,6 +19,8 @@ class GuidanceProjection {
     private var uncertainAt = Date.distantPast
     private var lastFraction = 0.0
     private var lastPosition: Coordinate? = null
+    private var waiting: WaitingPosition? = null
+    private var lastOnFoot: Stillness.Fix? = null
     private var track = emptyList<Coordinate>()
     private var cumulative = emptyList<Double>()
     private var marks = emptyList<Double>()
@@ -28,6 +30,8 @@ class GuidanceProjection {
 
     fun reset() {
         reference = null
+        waiting = null
+        lastOnFoot = null
         lastFraction = 0.0
         legID = null
         lastPosition = null
@@ -61,9 +65,17 @@ class GuidanceProjection {
 
     fun update(
         journey: Journey, p: TripProgress, state: StopState, now: Date, fix: Stillness.Fix?, speed: Double?,
-        tunnel: MetroTunnel.Segment? = null,
+        tunnel: MetroTunnel.Segment? = null, walking: Boolean = false,
     ) {
         if (reference?.id != journey.id) reset()
+        val atPlatform = p.phase == TripProgress.Phase.waiting
+        if (!atPlatform) {
+            waiting = null
+            lastOnFoot = fix?.takeIf {
+                (p.phase == TripProgress.Phase.walking || p.phase == TripProgress.Phase.transfer) &&
+                    now - it.at in 0.0..14.0 && it.accuracy in 0.0..25.0
+            }
+        }
         val plan = reference ?: journey.also { reference = it }
         val index = p.legIndex ?: return
         val leg = p.leg ?: return
@@ -75,17 +87,25 @@ class GuidanceProjection {
         if (p.phase == TripProgress.Phase.riding) {
             ride(p, leg, state, now, elapsed, fresh, speed, tunnel)
         } else {
-            // En marchant ou en attendant, une mesure réseau imprécise ne renvoie pas au début de la marche.
-            val previous = lastPosition
-            if (previous != null && elapsed in 0.0..5.0 && p.positionIsEstimated && now - lastMeasured <= 30) {
-                p.position = previous
-            }
-            val target = p.position
-            if (previous != null && elapsed in 0.0..5.0 && target != null) {
-                val distance = previous.distance(target)
-                if (distance > 4 * elapsed) {
-                    p.position = PolylineMath.interpolate(emptyList(), previous, target, 4 * elapsed / distance)
-                    if (distance > 25) p.positionIsEstimated = true
+            if (atPlatform) {
+                val hold = waiting ?: WaitingPosition(
+                    before?.takeIf { interval in 0.0..14.0 } ?: p.position,
+                    lastOnFoot?.takeIf { now - it.at in 0.0..14.0 }
+                ).also { waiting = it }
+                hold.update(p, now, fix, speed, walking)
+            } else {
+                // En marchant, une mesure réseau imprécise ne renvoie pas au début de la marche.
+                val previous = lastPosition
+                if (previous != null && elapsed in 0.0..5.0 && p.positionIsEstimated && now - lastMeasured <= 30) {
+                    p.position = previous
+                }
+                val target = p.position
+                if (previous != null && elapsed in 0.0..5.0 && target != null) {
+                    val distance = previous.distance(target)
+                    if (distance > 4 * elapsed) {
+                        p.position = PolylineMath.interpolate(emptyList(), previous, target, 4 * elapsed / distance)
+                        if (distance > 25) p.positionIsEstimated = true
+                    }
                 }
             }
             if (!p.positionIsEstimated && fresh != null) lastMeasured = fresh.at
@@ -102,7 +122,7 @@ class GuidanceProjection {
         }
         // La fin d'une section ne doit pas téléporter le point de la rame au début de la marche.
         val point = p.position
-        if (point != null && before != null && interval in 0.0..12.0) {
+        if (!atPlatform && point != null && before != null && interval in 0.0..12.0) {
             val distance = before.distance(point)
             val limit = leg.line?.mode?.let(SensorStopCheck::highestSpeed) ?: 30.0
             if (distance > limit * interval) {
