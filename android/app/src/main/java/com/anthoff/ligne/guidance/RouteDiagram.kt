@@ -16,9 +16,10 @@ import androidx.compose.ui.graphics.toArgb
 import com.anthoff.ligne.core.CarriagePath
 import com.anthoff.ligne.core.Coordinate
 import com.anthoff.ligne.core.Journey
-import com.anthoff.ligne.core.RailFormation
 import com.anthoff.ligne.core.TripProgress
-import com.anthoff.ligne.map.TrainArtwork
+import com.anthoff.ligne.core.VehicleShape
+import com.anthoff.ligne.map.VehicleArtwork
+import com.anthoff.ligne.map.rigidBody
 import com.anthoff.ligne.ui.Palette
 import com.anthoff.ligne.ui.hex
 
@@ -36,9 +37,9 @@ internal fun RouteDiagram(journey: Journey, progress: TripProgress, top: Int, bo
     val points = remember(sections) { sections.flatMap { it.first } }
     if (points.isEmpty()) return
     val section = sections.getOrNull(progress.legIndex ?: -1)
-    val formation = if (progress.phase == TripProgress.Phase.riding) RailFormation.of(progress.leg?.line) else null
-    val rail = remember(section, formation) {
-        if (section != null && formation != null) CarriagePath(section.first) to TrainArtwork(section.second.toArgb())
+    val formation = VehicleShape.during(progress)
+    val drawing = remember(section, formation) {
+        if (section != null && formation != null) CarriagePath(section.first) to VehicleArtwork.of(formation.kind, section.second.toArgb())
         else null
     }
     val left = points.minOf { it.longitude }
@@ -65,13 +66,22 @@ internal fun RouteDiagram(journey: Journey, progress: TripProgress, top: Int, bo
             drawCircle(Palette.text, 2.8f * density, project(stop))
         }
         progress.position?.let { point ->
-            if (rail != null && formation != null) {
-                val (track, train) = rail
+            if (drawing != null && formation != null) {
+                val (track, vehicle) = drawing
                 val distance = track.locate(point)
+                if (formation.cars == 1) {
+                    val pose = if (track.near(distance, point)) track.pose(distance, formation.length) else null
+                    val heading = pose?.second ?: progress.nextStop?.coordinate?.let { point.bearing(it) } ?: 90.0
+                    val width = minOf(if (formation.kind == VehicleShape.Kind.bus) 42f else 26f,
+                        available * 0.6f / density, size.width * 0.25f / density)
+                    val body = rigidBody(project(pose?.first ?: point), heading, width * density)
+                    drawIntoCanvas { vehicle.draw(it.nativeCanvas, body, density) }
+                    return@Canvas
+                }
                 if (track.near(distance, point)) {
                     val width = minOf(formation.cars * 13f * density, available * 0.7f, size.width * 0.3f)
                     val joints = track.anchors(distance, width * 111_195.0 / scale, formation.cars).drop(1).map(::project)
-                    drawIntoCanvas { train.draw(it.nativeCanvas, joints, density) }
+                    drawIntoCanvas { vehicle.draw(it.nativeCanvas, joints, density) }
                     return@Canvas
                 }
             }

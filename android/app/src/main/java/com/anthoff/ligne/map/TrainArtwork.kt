@@ -16,7 +16,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Quatre dessins réutilisables par livrée. Aucun décodage de modèle ni de texture pendant le suivi. */
-internal class TrainArtwork(private val tint: Int) {
+internal class TrainArtwork(private val tint: Int) : VehicleArtwork {
     private enum class Body { front, rear, motor, trailer }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -27,7 +27,7 @@ internal class TrainArtwork(private val tint: Int) {
     private val coupling = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF778696.toInt() }
 
     /** Les points sont les extrémités des voitures en pixels de l'écran. */
-    fun draw(canvas: Canvas, points: List<Offset>, density: Float) {
+    override fun draw(canvas: Canvas, points: List<Offset>, density: Float) {
         if (points.size < 2) return
         val length = (1 until points.size).sumOf { (points[it] - points[it - 1]).getDistance().toDouble() }.toFloat()
         if (!length.isFinite() || length < 1f) return

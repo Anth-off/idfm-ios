@@ -38,14 +38,49 @@ class CarriagePathTest {
         assertTrue(rail.near(rail.locate(bend), bend))
     }
 
-    @Test fun railSymbolFitsTheMapAndNeverReplacesABus() {
-        val line = LineInfo("x", "EX", TransitMode.rer, "Ligne", "114477", "FFFFFF", "Jardin")
-        val train = assertNotNull(RailFormation.of(line))
+    private val line = LineInfo("x", "EX", TransitMode.rer, "Ligne", "114477", "FFFFFF", "Jardin")
+
+    @Test fun railSymbolFitsTheMap() {
+        val train = VehicleShape.of(line)
         assertEquals(5, train.cars)
         assertTrue(train.displayLength(15.6, 0.0, 320.0) in 150.0..240.0)
         assertTrue(train.displayLength(19.0, 0.0, 180.0) < 145.0)
         assertTrue(train.displayLength(8.0, 0.0, 320.0) < 90.0)
-        assertNull(RailFormation.of(line.copy(mode = TransitMode.bus)))
-        assertNull(RailFormation.of(null))
+    }
+
+    @Test fun everyRideUsesOneVehicleDrawing() {
+        val now = Date.now()
+        val leg = Leg("x", Leg.Kind.transit, now, now + 100.0, null, null, line)
+        val progress = TripProgress(TripProgress.Phase.riding, 0, leg, null, null, 2, null, emptyList(),
+            "Jardin", origin, false, null, 0.0, 0.0, now, now + 100.0, now + 100.0, 100.0)
+        for (mode in TransitMode.entries) {
+            val vehicle = assertNotNull(VehicleShape.during(progress.copy(leg = leg.copy(line = line.copy(mode = mode)))))
+            when (mode) {
+                TransitMode.bus, TransitMode.other -> {
+                    assertEquals(VehicleShape.Kind.bus, vehicle.kind)
+                    assertEquals(1, vehicle.cars)
+                    assertTrue(vehicle.displayLength(16.7, 0.0, 320.0) in 60.0..75.0)
+                    assertTrue(vehicle.displayLength(20.0, 0.0, 180.0) < 60.0)
+                }
+                TransitMode.cable -> assertEquals(VehicleShape.Kind.cabin, vehicle.kind)
+                else -> assertTrue(vehicle.kind == VehicleShape.Kind.rail && vehicle.cars >= 3)
+            }
+        }
+        for (phase in TripProgress.Phase.entries - TripProgress.Phase.riding) {
+            assertNull(VehicleShape.during(progress.copy(phase = phase)))
+        }
+        assertNull(VehicleShape.during(progress.copy(leg = null)))
+        assertNull(VehicleShape.during(null))
+    }
+
+    @Test fun busStaysCenteredAndTurnsAtTheBend() {
+        val at = rail.locate(bend)
+        val length = VehicleShape.of(line.copy(mode = TransitMode.bus)).length
+        val (center, heading) = assertNotNull(rail.pose(at, length))
+        assertEquals(bend, center)
+        assertEquals(45.0, heading, 0.1)
+        assertEquals(90.0, assertNotNull(rail.pose(at - length, length)).second, 0.1)
+        assertEquals(0.0, assertNotNull(rail.pose(at + length, length)).second, 0.1)
+        assertNull(CarriagePath(emptyList()).pose(0.0, length))
     }
 }

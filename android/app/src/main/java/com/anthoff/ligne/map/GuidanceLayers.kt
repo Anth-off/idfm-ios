@@ -110,21 +110,6 @@ internal fun Style.addGuidanceStops(journey: Journey) {
     })
 }
 
-internal fun Style.addVehicleHalo() {
-    addLayer(circleLayer("halo-rame", "position") {
-        filter(Expression.has("modele"))
-        slot("middle")
-        circleColor(Expression.toColor(Expression.get("color")))
-        circleRadius(Expression.get("halo"))
-        circleOpacity(0.25)
-        circleStrokeWidth(2.0)
-        circleStrokeColor("#FFFFFF")
-        circleStrokeOpacity(0.85)
-        circlePitchAlignment(CirclePitchAlignment.MAP)
-        circleEmissiveStrength(1.0)
-    })
-}
-
 /** Le point du quai est distinct de la position du voyageur, même quand les deux se superposent. */
 internal fun Style.addBoardingMarker() {
     addSource(geoJsonSource("quai") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })

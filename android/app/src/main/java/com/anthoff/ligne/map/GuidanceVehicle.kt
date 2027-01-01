@@ -17,7 +17,7 @@ import com.anthoff.ligne.core.CarriagePath
 import com.anthoff.ligne.core.Coordinate
 import com.anthoff.ligne.core.LineInfo
 import com.anthoff.ligne.core.LiveMap3D
-import com.anthoff.ligne.core.RailFormation
+import com.anthoff.ligne.core.VehicleShape
 import com.anthoff.ligne.ui.hex
 import com.mapbox.geojson.Point
 import com.mapbox.maps.MapboxMap
@@ -36,15 +36,15 @@ private fun screenAxis(bearing: Double): Offset {
 
 /** Un seul dessin au-dessus des bâtiments. Les projections Mapbox intègrent le zoom, le cap et le cadrage. */
 @Composable
-internal fun GuidanceTrain(
-    map: MapboxMap, line: LineInfo, formation: RailFormation, route: List<Point>,
+internal fun GuidanceVehicle(
+    map: MapboxMap, line: LineInfo, formation: VehicleShape, route: List<Point>,
     position: Coordinate, heading: Double?, reduced: Boolean,
 ) {
     val track = remember(route) { CarriagePath(route.map { Coordinate(it.latitude(), it.longitude()) }) }
     val target = remember(track, position) { track.locate(position).toFloat() }
     val nearTrack = remember(track, target, position) { track.near(target.toDouble(), position) }
     val motion = remember(track) { Animatable(target) }
-    val artwork = remember(line.colorHex) { TrainArtwork(hex(line.colorHex).toArgb()) }
+    val artwork = remember(formation.kind, line.colorHex) { VehicleArtwork.of(formation.kind, hex(line.colorHex).toArgb()) }
     val camera = remember(map) { mutableStateOf(map.cameraState) }
     DisposableEffect(map) {
         val observation = map.subscribeCameraChanged { camera.value = map.cameraState }
@@ -58,6 +58,16 @@ internal fun GuidanceTrain(
     Canvas(Modifier.fillMaxSize().semantics { contentDescription = label }) {
         val view = camera.value
         val length = formation.displayLength(view.zoom, position.latitude, (size.width / density).toDouble())
+        if (formation.cars == 1) {
+            val pose = if (nearTrack) track.pose(motion.value.toDouble(), formation.length) else null
+            val center = pose?.first ?: position
+            val pixel = map.pixelForCoordinate(Point.fromLngLat(center.longitude, center.latitude))
+                .visibleOffset() ?: return@Canvas
+            val bearing = (pose?.second ?: heading ?: 90.0) - view.bearing
+            val body = rigidBody(pixel, bearing, length.toFloat() * density, view.pitch)
+            drawIntoCanvas { artwork.draw(it.nativeCanvas, body, density) }
+            return@Canvas
+        }
         val metres = LiveMap3D.metersPerPoint(view.zoom, position.latitude)
         // Modifier la longueur échantillonnée, jamais les écarts à la courbe après projection.
         val span = length * metres

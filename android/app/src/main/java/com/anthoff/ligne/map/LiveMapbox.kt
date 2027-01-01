@@ -392,16 +392,15 @@ private fun addVehicleLayers(style: Style) {
     )
 }
 
-internal fun addTrainModels(style: Style, source: String, nightGuidance: Boolean = false) {
+private fun addTrainModels(style: Style, source: String) {
     for ((id, property) in listOf("caisses" to "modele", "livrees" to "livree")) {
         style.addLayer(modelLayer(id, source) {
-            if (!nightGuidance) minZoom(LiveMap3D.modelMinZoom)
+            minZoom(LiveMap3D.modelMinZoom)
             filter(Expression.has("modele"))
             modelId(Expression.get(property))
-            modelType(if (nightGuidance) ModelType.LOCATION_INDICATOR else ModelType.COMMON_3D)
+            modelType(ModelType.COMMON_3D)
             modelRotation(Expression.get("angle"))
             modelScale(Expression.get("echelle"))
-            if (nightGuidance) modelEmissiveStrength(if (property == "livree") 0.45 else 0.12)
             if (property == "livree") {
                 modelColor(Expression.toColor(Expression.get("color")))
                 modelColorMixIntensity(1.0)

@@ -26,18 +26,14 @@ import com.anthoff.ligne.core.Date
 import com.anthoff.ligne.core.StopState
 import com.anthoff.ligne.core.RideMapPolicy
 import com.anthoff.ligne.core.Journey
-import com.anthoff.ligne.core.LiveMap3D
-import com.anthoff.ligne.core.LiveVehicleModel
-import com.anthoff.ligne.core.RailFormation
+import com.anthoff.ligne.core.VehicleShape
 import com.anthoff.ligne.core.TripProgress
 import com.anthoff.ligne.core.cssColorOf
 import com.anthoff.ligne.ui.*
-import com.google.gson.JsonArray
 import com.mapbox.bindgen.Value
 import com.mapbox.geojson.*
 import com.mapbox.maps.*
 import com.mapbox.maps.extension.style.layers.addLayer
-import com.mapbox.maps.extension.style.expressions.generated.Expression
 import com.mapbox.maps.extension.style.layers.generated.circleLayer
 import com.mapbox.maps.extension.style.layers.generated.lineLayer
 import com.mapbox.maps.extension.style.sources.addSource
@@ -71,15 +67,13 @@ internal fun RouteCanvas(
 ) {
     val context = LocalContext.current
     var follow by remember { mutableStateOf(progress != null) }
-    val formation = if (progress?.phase == TripProgress.Phase.riding) RailFormation.of(progress.leg?.line) else null
-    var relief by remember { mutableStateOf(expanded && progress != null && (behindPanel || formation == null)) }
+    val vehicle = VehicleShape.during(progress)
+    val rail = vehicle?.kind == VehicleShape.Kind.rail
+    var relief by remember { mutableStateOf(expanded && progress != null && (behindPanel || !rail)) }
     val shape = if (expanded) RoundedCornerShape(0.dp) else RoundedCornerShape(22.dp)
     val size = if (expanded) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(222.dp)
     // Changer de train conserve l'identifiant du trajet, mais peut changer le tracé et les quais.
     val routeKey = journey.id to journey.legs.map { it.vehicleJourneyID }
-    val models = remember(routeKey) {
-        journey.lines.filter { RailFormation.of(it) == null }.map { LiveVehicleModel.of(it.mode, it.code) }.distinct()
-    }
     val paths = remember(routeKey) {
         journey.legs.map { leg ->
             val route = leg.path.takeIf { it.size > 1 } ?: leg.stops.mapNotNull { it.coordinate }.takeIf { it.size > 1 }
@@ -99,7 +93,7 @@ internal fun RouteCanvas(
             val extent = max(right - left, (north - south) * 2.8).coerceAtLeast(0.001)
             val start = CameraOptions.Builder().center(progress?.position?.point() ?: center)
                 .zoom(if (progress == null) log2(168.0 / extent).coerceIn(6.0, 16.0) else if (expanded) 16.8 else 15.0)
-                .pitch(if (relief && formation == null) 52.0 else 0.0).build()
+                .pitch(if (relief && !rail) 52.0 else 0.0).build()
             MapView(context, MapInitOptions(context, cameraOptions = start, styleUri = null))
         }
         var style by remember { mutableStateOf<Style?>(null) }
@@ -145,16 +139,7 @@ internal fun RouteCanvas(
                 }
                 if (progress != null) {
                     loaded.addSource(geoJsonSource("position") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
-                    for (train in models) for (suffix in listOf("-nuit", "-livree")) {
-                        val name = train.name + suffix
-                        loaded.addStyleModel(name, "asset://$name.glb")
-                    }
-                    if (models.isNotEmpty()) {
-                        if (behindPanel) loaded.addVehicleHalo()
-                        addTrainModels(loaded, "position", nightGuidance = behindPanel)
-                    }
                     loaded.addLayer(circleLayer("cible", "position") {
-                        if (behindPanel) filter(Expression.not(Expression.has("modele")))
                         circleColor("#367BFF"); circleRadius(if (expanded && !behindPanel) 5.0 else 8.0)
                         circleStrokeColor("#FFFFFF"); circleStrokeWidth(if (expanded && !behindPanel) 1.5 else 3.0)
                         circleEmissiveStrength(1.0)
@@ -174,15 +159,13 @@ internal fun RouteCanvas(
             if (style != null && !behindPanel) map.mapboxMap.easeTo(CameraOptions.Builder()
                 .pitch(if (relief) 52.0 else 0.0).build(), MapAnimationOptions.mapAnimationOptions { duration(350) })
         }
-        LaunchedEffect(style, progress?.position, progress?.phase, follow, relief, progress?.leg?.id, progress?.nextStop?.id, topInset, bottomInset,
+        LaunchedEffect(style, vehicle, progress?.position, progress?.phase, follow, relief, progress?.leg?.id, progress?.nextStop?.id, topInset, bottomInset,
             stopState.key, progress?.stopsRemaining, progress?.positionIsEstimated, reduced) {
             val point = progress?.position?.point() ?: return@LaunchedEffect
             val loaded = style ?: return@LaunchedEffect
             val pos = progress.position ?: return@LaunchedEffect
-            val feature = Feature.fromGeometry(point)
             val line = progress.leg?.line
             val riding = progress.phase == TripProgress.Phase.riding
-            val zoom = map.mapboxMap.cameraState.zoom
             // Suivre la tangente de la voie dans les courbes, même quand le prochain quai est derrière le virage.
             val direction = if (riding) progress.leg?.let { PolylineMath.direction(pos, it.path) } else null
             val bearing = direction?.let { (a, b) -> a.bearing(b) }
@@ -202,24 +185,10 @@ internal fun RouteCanvas(
                 }
                 loaded.getSourceAs<GeoJsonSource>("quai")?.featureCollection(FeatureCollection.fromFeatures(listOfNotNull(marker)))
             }
-            if (line != null && relief && riding && formation == null) {
-                val train = LiveVehicleModel.of(line.mode, line.code)
-                val scale = LiveMap3D.modelScale(zoom, train.length, pos.latitude)
-                feature.addStringProperty("modele", train.name + "-nuit")
-                feature.addStringProperty("livree", train.name + "-livree")
-                feature.addStringProperty("color", cssColorOf(line.colorHex))
-                if (behindPanel) {
-                    val length = train.length * scale / LiveMap3D.metersPerPoint(zoom, pos.latitude)
-                    feature.addNumberProperty("halo", (0.3 * length + 10).coerceIn(18.0, 34.0))
-                }
-                feature.addProperty("angle", JsonArray().apply { add(0); add(0); add(bearing ?: 0.0) })
-                feature.addProperty("echelle", JsonArray().apply { repeat(3) { add(scale) } })
-            }
-            // Une rame articulée remplace le modèle rigide, le point GPS et son halo.
-            loaded.getSourceAs<GeoJsonSource>("position")?.let { source ->
-                if (formation != null) source.featureCollection(FeatureCollection.fromFeatures(emptyList()))
-                else source.feature(feature)
-            }
+            // À bord, une seule silhouette au-dessus de la carte. Réserver le point GPS aux autres phases.
+            loaded.getSourceAs<GeoJsonSource>("position")?.featureCollection(
+                FeatureCollection.fromFeatures(if (vehicle == null) listOf(Feature.fromGeometry(point)) else emptyList())
+            )
             if (follow) {
                 val camera = CameraOptions.Builder().center(point).pitch(if (relief) 52.0 else 0.0)
                 if (behindPanel && map.height > topInset + bottomInset) {
@@ -234,7 +203,7 @@ internal fun RouteCanvas(
                     when {
                         view == RideMapPolicy.View.relief && line != null -> {
                             val angle = RideMapPolicy.sideBearing(heading)
-                            camera.pitch(if (formation == null) RideMapPolicy.reliefPitch else 0.0)
+                            camera.pitch(if (rail) 0.0 else RideMapPolicy.reliefPitch)
                                 .zoom(RideMapPolicy.reliefZoom(line.mode))
                                 .bearing(if (rideView != view || reduced) angle else
                                     RideMapPolicy.smoothedBearing(map.mapboxMap.cameraState.bearing, angle, 1.0))
@@ -260,21 +229,17 @@ internal fun RouteCanvas(
         }
         Box(size.clip(shape).background(Palette.surface)) {
             AndroidView(factory = { map }, modifier = Modifier.matchParentSize())
-            if (style != null && progress?.phase == TripProgress.Phase.riding) {
+            if (style != null && vehicle != null && progress != null) {
                 val leg = progress.leg
                 val line = leg?.line
                 val position = progress.position
                 if (line != null && position != null) {
-                    val stop = leg.alightingStop?.takeIf { rideView == RideMapPolicy.View.approach }
-                    if (formation != null) {
-                        val path = paths.getOrNull(progress.legIndex ?: -1)?.first.orEmpty()
-                        key(leg.id) {
-                            GuidanceTrain(map.mapboxMap, line, formation, path, position, previousHeading, reduced)
-                        }
+                    val path = paths.getOrNull(progress.legIndex ?: -1)?.first.orEmpty()
+                    key(leg.id) {
+                        GuidanceVehicle(map.mapboxMap, line, vehicle, path, position, previousHeading, reduced)
                     }
-                    if (behindPanel && (formation == null || stop?.coordinate != null)) {
-                        GuidancePins(map.mapboxMap, if (formation == null) position.point() else null,
-                            stop?.coordinate?.point(), line, stopState, previousHeading, reduced)
+                    if (behindPanel && rideView == RideMapPolicy.View.approach) {
+                        leg.alightingStop?.coordinate?.let { AlightingPin(map.mapboxMap, it.point(), line) }
                     }
                 }
             }
