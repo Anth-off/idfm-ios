@@ -2,6 +2,31 @@ package com.anthoff.ligne.core
 
 import kotlin.math.abs
 
+/** Un horaire aussitôt remplacé par le prochain passage ne mérite pas d'annonce vocale. */
+class ArrivalChange(private var announced: Date) {
+    private var candidate: Date? = null
+    private var since = Date.distantPast
+
+    fun reset(arrival: Date) {
+        announced = arrival
+        candidate = null
+    }
+
+    fun update(arrival: Date, now: Date): Double? {
+        val delta = arrival - announced
+        val pending = candidate
+        if (abs(delta) < 180) candidate = null
+        else if (pending == null || abs(arrival - pending) > 60) {
+            candidate = arrival
+            since = now
+        } else if (now - since >= 15) {
+            reset(arrival)
+            return delta
+        }
+        return null
+    }
+}
+
 /** Sortie sous abri. Une position sans vitesse isolée ne suffit jamais à terminer la section. */
 class PlatformArrival {
     private var legID: String? = null
@@ -50,7 +75,21 @@ fun Journey.holdingRide(
     val leg = legs.getOrNull(index) ?: return this
     val mode = leg.line?.mode ?: return this
     if (previous.phase != TripProgress.Phase.riding || leg != previous.leg || leg.stops.size < 2) return this
-    if (fix == null || fix.accuracy !in 0.0..50.0 || now - fix.at !in 0.0..14.0) return this
+    if (fix == null || fix.accuracy < 0 || now - fix.at !in 0.0..14.0) return this
+    if (fix.accuracy > 50) {
+        if ((mode == TransitMode.rer || mode == TransitMode.train) && !walking && fix.accuracy <= 350 &&
+            leg.arrival <= now + 8 && now - (leg.stops.last().baseArrival ?: leg.arrival) < 300 &&
+            leg.path.size >= 2 && PolylineMath.distance(fix.coordinate, leg.path) <= fix.accuracy + mode.atStopTolerance &&
+            (leg.alightingStop?.coordinate?.distance(fix.coordinate) ?: 0.0) > fix.accuracy + 90
+        ) {
+            val last = leg.stops.last()
+            val bounded = if (last.baseArrival != null) this else withLeg(index) { ride ->
+                ride.withStop(ride.stops.lastIndex) { it.copy(baseArrival = last.arrival) }
+            }
+            return bounded.arrived(index, leg.stops.lastIndex, now + 25)
+        }
+        return this
+    }
 
     // Un quai intermédiaire toujours observé conserve les temps de parcours entre les gares.
     // Ne jamais prolonger le trajet à partir d'une simple heure de passage.

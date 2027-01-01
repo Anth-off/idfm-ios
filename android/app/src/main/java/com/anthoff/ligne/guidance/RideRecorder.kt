@@ -40,6 +40,7 @@ internal class RideDiagnostics(private val model: AppModel, private val session:
     private var part = 0
     private var last = 0.0
     private var checkpoint = 0.0
+    private var background = false
     private var lastOrientation = -1.0
     private var lastBattery = -60.0
     private var previousFix: Date? = null
@@ -243,7 +244,7 @@ internal class RideDiagnostics(private val model: AppModel, private val session:
             buffer.appendLine("b $time ${value(Date.now() - wall)} $level ${if (battery.isCharging) 2 else 1} ${if (power.isPowerSaveMode) 1 else 0} $heat")
             lastBattery = time
         }
-        if (time - last >= 300) flush()
+        if (time - last >= (if (background) 60 else 300)) flush()
         else if (time - checkpoint >= 20) backup()
     }
 
@@ -270,7 +271,12 @@ internal class RideDiagnostics(private val model: AppModel, private val session:
     }
 
     fun lifecycle(code: String) {
-        if (active) buffer.appendLine("u ${value(elapsed())} $code")
+        if (code == "arriere-plan" || code == "premier-plan") background = code == "arriere-plan"
+        if (!active) return
+        buffer.appendLine("u ${value(elapsed())} $code")
+        if (code == "arriere-plan" || code == "nouvel-itineraire") {
+            if (elapsed() - last >= 20) flush() else backup()
+        }
     }
 
     fun label(code: String, text: String, reason: String? = null, cancelled: Int? = null) {

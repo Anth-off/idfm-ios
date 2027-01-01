@@ -78,9 +78,10 @@ class StationGuidance {
             legID = leg.id
         }
         val correction = manual
-        if (metro != null && leg.line?.mode == TransitMode.metro) {
+        val mode = leg.line?.mode
+        if (metro != null && (mode == TransitMode.metro || mode == TransitMode.rer || mode == TransitMode.train)) {
             approaching = null
-            // Le suivi du tunnel a lui aussi été recalé sur l'arrêt choisi manuellement.
+            // Le suivi souterrain a lui aussi été recalé sur l'arrêt choisi manuellement.
             if (metro !is StopState.Docked || metro.s.id != correction?.stop) manual = null
             hold.reset()
             platformFix = null

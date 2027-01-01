@@ -20,6 +20,10 @@ internal class RideSensors(private val context: Context, private val diagnostics
     private var detector = TrainMotionDetector()
     private val platformArrival = PlatformArrival()
     private val tunnel = MetroTunnel()
+    private var regional = RegionalPlatforms()
+    var regionalState: StopState? = null
+        private set
+    private var frozenOrigin: String? = null
     val metroState get() = tunnel.state
     val metroSegment get() = tunnel.segment
     private var observer = RideObserver()
@@ -65,6 +69,8 @@ internal class RideSensors(private val context: Context, private val diagnostics
     fun stop() = manager.unregisterListener(this)
 
     fun walkingSeconds(now: Date) = if (now - lastStep < 2) now - walkingSince else 0.0
+    fun recentPush(now: Date) = if (now - lastStep >= 3 && now - sampleAt <= 2 && !detector.isUserActive)
+        detector.recentPush(now) else null
     fun motion(now: Date) = if (now - sampleAt <= 2 && !detector.isUserActive && now - lastStep >= 2)
         detector.phase else TrainMotionPhase.unknown
     val motionSince get() = detector.phaseStart
@@ -113,6 +119,9 @@ internal class RideSensors(private val context: Context, private val diagnostics
 
     fun reset() {
         tunnel.reset()
+        regional = RegionalPlatforms()
+        regionalState = null
+        frozenOrigin = null
         platformArrival.reset()
         detector = TrainMotionDetector()
         observer = RideObserver()
@@ -130,20 +139,23 @@ internal class RideSensors(private val context: Context, private val diagnostics
         legID = leg.id
         correctedAt = now
         tunnel.confirm(leg, index, now)
+        if (index > 0) regional.confirm(leg, index, now)
         stations.set(index, leg.id, now)
         observer.sync(leg.id, index, null, now)
         detector.assume(TrainMotionPhase.stopped, now)
     }
 
-    fun boarded(leg: Leg, now: Date) {
+    fun boarded(leg: Leg, now: Date, frozen: Boolean = false) {
         reset()
         legID = leg.id
+        if (frozen) frozenOrigin = leg.id
         observer.sync(leg.id, 0, now)
         detector.assume(TrainMotionPhase.moving, now)
     }
 
     /** Le GPS récent et précis prime. Dans un tunnel, le dernier point fiable peut encore contredire un faux arrêt. */
     fun refine(route: Journey, progress: TripProgress, fix: Fix?, now: Date, boarded: MutableSet<String>): Journey {
+        regionalState = null
         val riding = progress.phase == Phase.riding
         val leg = (if (riding) progress.leg else progress.nextTransitLeg) ?: return route
         val index = route.legs.indexOfFirst { it.id == leg.id }
@@ -156,7 +168,12 @@ internal class RideSensors(private val context: Context, private val diagnostics
             now - it.at in 0.0..14.0 && it.accuracy in 0.0..65.0 &&
                 StationGuidance.afterCorrection(it.at, it.accuracy, it.speedAccuracy, correctedAt)
         }
-        if (fresh != null && fresh.at != previous?.at) {
+        // Après un départ détecté par poussée, un zéro figé au quai ne contredit pas la montée.
+        if (fresh != null && frozenOrigin == leg.id &&
+            ((fresh.speed ?: 0.0) >= 2 || now - leg.departure >= 90 ||
+                (leg.boardingStop?.coordinate?.distance(fresh.coordinate) ?: 0.0) > 110)
+        ) frozenOrigin = null
+        if (fresh != null && fresh.at != previous?.at && frozenOrigin == null) {
             val speed = fresh.speed
             val last = previous
             previous = fresh
@@ -178,6 +195,29 @@ internal class RideSensors(private val context: Context, private val diagnostics
                 return result
             }
         } else tunnel.reset()
+        if (riding && leg.id in boarded && (leg.line?.mode == TransitMode.rer || leg.line?.mode == TransitMode.train)) {
+            // Une série précise à quai conserve la priorité même sans indication de vitesse.
+            if (measuredSpeed(fresh) != null || fresh != null && fresh.accuracy <= 35) regional = RegionalPlatforms()
+            else {
+                val state = regional.update(leg, now,
+                    fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, motion(now), motionSince, recentPush(now))
+                regionalState = state
+                val stop = state?.stop?.let { s -> leg.stops.indexOfFirst { it.id == s.id } } ?: -1
+                if (state is StopState.Docked) {
+                    if (observer.dockedStop(leg)?.id != state.s.id) {
+                        observer.sync(leg.id, stop, null, now)
+                        stations.set(stop, leg.id, now)
+                        return route.arrived(index, stop, now)
+                    }
+                    return if (leg.stops[stop].departure <= now) route.departed(index, stop, now + 10) else route
+                }
+                if (state is StopState.Departing && observer.dockedSince != null) {
+                    observer.sync(leg.id, stop, now)
+                    return route.departed(index, stop, now)
+                }
+                if (state != null) return route
+            }
+        }
         if (platformArrival.reached(progress, now, fresh?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) },
                 fresh?.speed, motion(now))) {
             boarded += leg.id
@@ -185,7 +225,8 @@ internal class RideSensors(private val context: Context, private val diagnostics
         }
         if (fresh != null && movingFix?.at == fresh.at && (fresh.speedAccuracy ?: 0.0) <= 5.0) {
             if (observer.legID != null) observer = RideObserver()
-            if (riding && Alighting.byGPS(leg, route.legs.getOrNull(index + 1), fresh.coordinate, fresh.speed, now)) {
+            val shortMetro = leg.line?.mode == TransitMode.metro && leg.stops.size == 2
+            if (riding && !shortMetro && Alighting.byGPS(leg, route.legs.getOrNull(index + 1), fresh.coordinate, fresh.speed, now)) {
                 boarded += leg.id
                 return route.alightedManually(index, now)
             }
@@ -203,7 +244,8 @@ internal class RideSensors(private val context: Context, private val diagnostics
         }
         if (riding && fresh != null) {
             val station = stations.observe(fresh.coordinate, fresh.accuracy, fresh.at, route, index, now)
-            if (station != null) {
+            // Une position réseau isolée près du terminus ne suffit jamais à terminer la section.
+            if (station != null && station.stopIndex < leg.stops.lastIndex) {
                 observer.sync(leg.id, station.stopIndex, null, station.at)
                 apply(station)
             }

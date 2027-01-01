@@ -144,20 +144,16 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
     val motion get() = sensors.motion(now)
     internal fun hasVehicleFix(fix: Fix) = now - fix.at in 0.0..14.0 && sensors.measuredSpeed(fix) != null
     val isConfirmed get() = progress.leg?.id in boardedLegs
-    val approachingExit: Boolean
-        get() {
-            val speed = freshFix?.takeIf(::hasVehicleFix)?.speed
-            val moving = isDemo || sensors.metroState is StopState.Departing || sensors.metroState == StopState.Moving ||
-                (speed?.let { it >= 3 } ?: (motion == TrainMotionPhase.moving))
-            return TripAlerts.approachingExit(progress, stopState, moving)
-        }
+    private val exitReminder = ExitReminder()
+    var approachingExit by mutableStateOf(false)
+        private set
     private var undo: Pair<Journey, Set<String>>? = null
     var canUndo by mutableStateOf(false)
         private set
     private val missedLegs = mutableSetOf<String>()
     private val realtimeTracked = mutableSetOf<String>()
     private val plannedDepartures = mutableMapOf<String, Date>()
-    private var announcedArrival: Date = initial.arrival
+    private val arrivalChange = ArrivalChange(initial.arrival)
     private var realtimeFetchedAt = Date.distantPast
     private var departuresFetchedAt = Date.distantPast
     private var departuresKey: String? = null
@@ -273,8 +269,6 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
             // Conserver l'enregistrement et l'identifiant du trajet. La prochaine fin actualisera son bilan.
             arrivedAt = null
             recorded = false
-            said.remove("descente-${leg.id}")
-            alerted.remove("${TripAlerts.alightPrefix}$section")
             sharing.cancelArrival()
             undo = null
             canUndo = false
@@ -286,6 +280,9 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         boardedLegs += leg.id
         val time = Date.now()
         apply(journey.confirmedStation(section, index, time))
+        exitReminder.reset()
+        said.remove("descente-${leg.id}")
+        alerted.remove("${TripAlerts.alightPrefix}$section")
         diagnostics.lifecycle("correction-guidage")
         sensors.correct(journey.legs[section], index, time)
         if (progress.legIndex != section || (stopState as? StopState.Docked)?.s?.id != leg.stops[index].id) {
@@ -340,13 +337,16 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
     fun acceptAlternative() {
         val option = alternatives.proposal ?: return
         if (!option.valid(progress, now) || stopped) return
-        replaceRoute(option.journey)
+        replaceRoute(option.journey, "alternative")
         notice = t("Itinéraire recalculé")
         say(VoiceScript.start(journey, now), force = true)
         tick()
     }
 
-    private fun replaceRoute(best: Journey) {
+    private fun replaceRoute(best: Journey, reason: String) {
+        diagnostics.lifecycle("recalcul-$reason")
+        diagnostics.lifecycle("nouvel-itineraire")
+        exitReminder.reset()
         guidanceRevision++
         past += journey.transitLegs.filter { old -> (old.id in boardedLegs || old.id in validated) && best.legs.none { it.id == old.id } && past.none { it.id == old.id } }
         alternatives.reset()
@@ -366,7 +366,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         departuresKey = null
         boarding = null
         departures = emptyList()
-        announcedArrival = best.arrival
+        arrivalChange.reset(best.arrival)
         saveActive(true)
     }
 
@@ -420,12 +420,13 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
     }
 
     /** Nouvel itinéraire : depuis l'arrêt donné, sinon depuis la position (ou la gare estimée). */
-    fun replan(fromStop: Place? = null, announce: Boolean = true) {
+    fun replan(fromStop: Place? = null, announce: Boolean = true, missedLeg: String? = null) {
         if (isReplanning) return
         val to = journey.destination ?: return
         val revisionAtRequest = guidanceRevision
         val section = progress.legIndex
-        fun current() = !stopped && revisionAtRequest == guidanceRevision && section == progress.legIndex && !hasArrived
+        fun current() = !stopped && revisionAtRequest == guidanceRevision && section == progress.legIndex && !hasArrived &&
+            (missedLeg == null || missedLeg !in boardedLegs)
         isReplanning = true
         model.scope.launch {
             try {
@@ -441,7 +442,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
                     notice = t("Recalcul impossible : %@", AppModel.message(TransitError.NoSolution))
                     return@launch
                 }
-                replaceRoute(best)
+                replaceRoute(best, if (missedLeg == null) "demande" else "depart-manque")
                 notice = if (fromStop == null && here != null) t("Itinéraire recalculé depuis votre position") else t("Itinéraire recalculé")
                 if (announce) say(VoiceScript.start(best, time), force = true)
                 tick()
@@ -494,10 +495,15 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
             p = TripTracker.progress(journey, time)
         }
         stopState = dock.update(p, time, fix?.coordinate, fix?.accuracy, live?.speed, live?.speedAccuracy,
-            fix?.at, sensors.motion(time), sensors.motionSince, p.leg?.let { sensors.dockedStop(it, time) }, metro)
+            fix?.at, sensors.motion(time), sensors.motionSince, p.leg?.let { sensors.dockedStop(it, time) },
+            metro ?: sensors.regionalState)
         if (!isDemo) projection.update(journey, p, stopState, time,
             fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, live?.speed,
             if (metro != null) sensors.metroSegment else null)
+        val moving = isDemo || metro is StopState.Departing || metro == StopState.Moving ||
+            sensors.regionalState is StopState.Departing ||
+            (live?.speed?.let { it >= 3 } ?: (sensors.motion(time) == TrainMotionPhase.moving))
+        approachingExit = exitReminder.update(p, stopState, moving)
         progress = p
         val target = upcomingTransit
         if (departuresKey != null && departuresKey != target?.let { "${it.boardingStop?.id}|${it.line?.id ?: ""}" }) {
@@ -519,6 +525,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         writeJournal(p, fix, time)
         texts = TripTexts.make(p, journey, time)
         announce(p, time)
+        if (p.phase != Phase.arrived && !isDemo) announceArrivalChange(time)
         alertBeforeAlighting(p)
         if (p.phase == Phase.arrived) {
             if (arrivedAt == null) alternatives.reset()
@@ -625,10 +632,12 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         val key = "${leg.boardingStop?.id}|${leg.line?.id ?: ""}"
         return guard.adjust(journey, p, time, boardedLegs,
             fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, speed, walking,
-            sensors.motion(time), if (key == departuresKey) departures else emptyList(), recent?.speedAccuracy) {
+            sensors.motion(time), if (key == departuresKey) departures else emptyList(), recent?.speedAccuracy,
+            sensors.recentPush(time)) {
             boardedLegs += it
             dock.reset()
-            sensors.boarded(leg, time)
+            sensors.boarded(leg, time, frozen = (speed ?: 0.0) < 1 &&
+                (leg.line?.mode == TransitMode.other || leg.line?.mode == TransitMode.metro && leg.stops.size == 2))
             missedInARow = 0
         }
     }
@@ -705,7 +714,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         val name = leg.line?.displayName ?: ""
         notice = t("Vous avez peut-être raté le %@", name)
         say(ts("Vous avez peut-être raté le %@", name))
-        replan(leg.boardingStop?.let { Continuation.replanStart(it) }, announce = true)
+        replan(leg.boardingStop?.let { Continuation.replanStart(it) }, announce = true, missedLeg = leg.id)
     }
 
     private fun arrived(time: Date) {
@@ -836,18 +845,17 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         model.voice.say(VoiceScript.spoken(text), force = force)
     }
 
-    /** Un horaire recalé (temps réel, bouton) : l'arrivée annoncée si elle bouge de 3 minutes ou plus. */
     private fun apply(updated: Journey) {
         if (stopped) return
         journey = updated
-        val change = updated.arrival.timeIntervalSince(announcedArrival)
-        if (abs(change) >= 180 && progress.phase != Phase.arrived) {
-            val docked = stopState as? StopState.Docked
-            announcedArrival = updated.arrival
-            if (docked != null && !said.add("retard-${progress.leg?.id}-${docked.s.id}")) return
-            diagnostics.lifecycle("annonce-horaire")
-            say(VoiceScript.arrivalChanged(updated, change))
-        }
+    }
+
+    private fun announceArrivalChange(time: Date) {
+        val change = arrivalChange.update(journey.arrival, time) ?: return
+        val docked = stopState as? StopState.Docked
+        if (docked != null && !said.add("retard-${progress.leg?.id}-${docked.s.id}")) return
+        diagnostics.lifecycle("annonce-horaire")
+        say(VoiceScript.arrivalChanged(journey, change))
     }
 
     // Temps réel

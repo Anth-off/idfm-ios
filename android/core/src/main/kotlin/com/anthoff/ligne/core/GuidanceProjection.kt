@@ -13,6 +13,7 @@ class GuidanceProjection {
     private var lastAlong = 0.0
     private var lastPassed = 0
     private var lastSpeed = 0.0
+    private var displayedSpeed = 0.0
     private var cruise = 0.0
     private var lastMeasured = Date.distantPast
     private var uncertainAt = Date.distantPast
@@ -43,6 +44,7 @@ class GuidanceProjection {
         lastAlong = 0.0
         lastPassed = 0
         lastSpeed = 0.0
+        displayedSpeed = 0.0
         cruise = 0.0
         forecastStop = null
         track = if (leg.path.size >= 2) leg.path else leg.stops.mapNotNull { it.coordinate }
@@ -59,6 +61,8 @@ class GuidanceProjection {
         val plan = reference ?: journey.also { reference = it }
         val index = p.legIndex ?: return
         val leg = p.leg ?: return
+        val before = lastPosition
+        val interval = now - lastTime
         if (legID != leg.id) startLeg(leg)
         val elapsed = now - lastTime
         val fresh = fix?.takeIf { now - it.at in 0.0..14.0 && it.accuracy in 0.0..125.0 }
@@ -85,8 +89,19 @@ class GuidanceProjection {
                 lastAlong = 0.0
                 lastPassed = 0
                 lastSpeed = 0.0
+                displayedSpeed = 0.0
                 cruise = 0.0
                 forecastStop = null
+            }
+        }
+        // La fin d'une section ne doit pas téléporter le point de la rame au début de la marche.
+        val point = p.position
+        if (point != null && before != null && interval in 0.0..12.0) {
+            val distance = before.distance(point)
+            val limit = leg.line?.mode?.let(SensorStopCheck::highestSpeed) ?: 30.0
+            if (distance > limit * interval) {
+                p.position = PolylineMath.interpolate(emptyList(), before, point, limit * interval / distance)
+                p.positionIsEstimated = true
             }
         }
         // Garder les poids initiaux des étapes, même quand les horaires changent pendant l'attente.
@@ -110,9 +125,13 @@ class GuidanceProjection {
         val docked = state is StopState.Docked
         val measured = speed?.takeIf { fix != null && !p.positionIsEstimated && it in 0.0..limit }
         p.speed = if (docked) 0.0 else measured ?: p.speed?.coerceIn(0.0, limit)
+        if (mode.sharesTheRoad) {
+            road(p, leg, state, fix, speed?.takeIf { it in 0.0..limit }, now, dt)
+            return
+        }
         val target = p.position ?: return
         val length = cumulative.lastOrNull() ?: return
-        if (length <= 0 || mode.sharesTheRoad) return
+        if (length <= 0) return
         val proposed = PolylineMath.project(target, track, cumulative)
         val anchor = (state as? StopState.Docked)?.s?.coordinate
         var along = if (anchor != null) PolylineMath.project(anchor, track, cumulative) else proposed
@@ -158,7 +177,14 @@ class GuidanceProjection {
                 // Ne pas dépasser le prochain quai sur la seule inertie de la rame en tunnel.
                 val next = (state as? StopState.Arriving)?.s ?: p.nextStop
                 val k = leg.stops.indexOfFirst { it.id == next?.id }
-                marks.getOrNull(k)?.let { along = minOf(along, it - 6.0) }
+                marks.getOrNull(k)?.let { mark ->
+                    val regional = mode == TransitMode.rer || mode == TransitMode.train
+                    val gap = if (regional && k == marks.lastIndex && leg.arrival <= now + 45 &&
+                        fix != null && nearby != null && nearby.offset <= fix.accuracy + mode.atStopTolerance &&
+                        nearby.along in (marks.getOrNull(k - 1) ?: 0.0)..mark
+                    ) (mark - nearby.along - fix.accuracy - (now - fix.at) * limit).coerceAtLeast(6.0) else 6.0
+                    along = minOf(along, mark - gap)
+                }
             }
             // Une correction explicite remet le filtre à zéro. Un point isolé ne peut pas faire reculer la rame.
             along = along.coerceIn(lastAlong, lastAlong + limit * dt)
@@ -166,9 +192,11 @@ class GuidanceProjection {
             if (docked && lastSpeed == 0.0 && abs(along - lastAlong) < 3) along = lastAlong
             if (!docked && measured == null && dt > 0) {
                 // Le rattrapage de la position sur la carte n'est pas une accélération du véhicule.
-                val next = (state as? StopState.Arriving)?.s
+                val next = (state as? StopState.Arriving)?.s ?: p.nextStop
                 val remaining = next?.let { s -> marks.getOrNull(leg.stops.indexOfFirst { it.id == s.id }) }?.minus(along)
-                val braking = remaining?.let { kotlin.math.sqrt(2 * maxOf(0.0, it)) } ?: limit
+                val measuredDistance = fix?.let { next?.coordinate?.distance(it.coordinate) }
+                val toBrake = listOfNotNull(remaining, measuredDistance).minOrNull()
+                val braking = toBrake?.let { kotlin.math.sqrt(2 * maxOf(0.0, it)) } ?: limit
                 p.speed = ((along - lastAlong) / dt).coerceIn(0.0, minOf(limit, braking, lastSpeed + 2.0 * dt))
             }
         }
@@ -181,18 +209,14 @@ class GuidanceProjection {
             cruise = 0.0
         }
         lastSpeed = p.speed ?: 0.0
+        // Le filtrage de la vitesse affichée ne doit pas retarder la position lors du retour du GPS.
+        if (continuous && measured == null && (mode == TransitMode.rer || mode == TransitMode.train)) {
+            p.speed = p.speed?.coerceAtMost(displayedSpeed + mode.typicalAcceleration * dt)
+        }
+        displayedSpeed = p.speed ?: 0.0
         lastAlong = along
         val point = PolylineMath.point(track, cumulative, along)
-        val previous = lastPosition
         p.position = point
-        if (continuous && previous != null && point != null && mode == TransitMode.metro) {
-            val step = previous.distance(point)
-            if (step > limit * dt) {
-                // Le tracé fourni peut débuter à l'écart de la position sur le quai.
-                p.position = PolylineMath.interpolate(emptyList(), previous, point, limit * dt / step)
-                p.positionIsEstimated = true
-            }
-        }
         p.legFraction = along / length
         if (state is StopState.Docked) {
             val index = leg.stops.indexOfFirst { it.id == state.s.id }
@@ -240,6 +264,50 @@ class GuidanceProjection {
             if (delay != 0.0) p.upcomingStops = p.upcomingStops.map { it.retimed(delay) }
             p.stopsRemaining = p.upcomingStops.size
             p.nextStop = p.upcomingStops.first()
+        }
+    }
+
+    /** En déviation, garder le point mesuré. Le tracé reste utile pour les arrêts une fois rejoint. */
+    private fun road(
+        p: TripProgress, leg: Leg, state: StopState, fix: Stillness.Fix?, speed: Double?, now: Date, dt: Double,
+    ) {
+        val precise = fix?.takeIf { it.accuracy <= 35 && now - it.at <= 8 }
+        if (precise != null) {
+            p.position = precise.coordinate
+            p.positionIsEstimated = speed == null
+            if (state !is StopState.Docked) p.speed = speed
+            lastMeasured = precise.at
+        } else if (p.positionIsEstimated && now - lastMeasured <= 12 && lastPosition != null) {
+            p.position = lastPosition
+            p.speed = null
+        }
+        val length = cumulative.lastOrNull() ?: return
+        if (length <= 0 || marks.size < 2) return
+        val dock = (state as? StopState.Docked)?.let { s -> leg.stops.indexOfFirst { it.id == s.s.id } } ?: -1
+        val fit = precise?.let { PolylineMath.fit(it.coordinate, track, cumulative) }
+        val along = when {
+            dock in marks.indices -> marks[dock]
+            fit != null && fit.offset <= 60 -> fit.along
+            precise != null || now - lastMeasured <= 12 -> lastAlong
+            else -> length * p.legFraction
+        }
+        // Une seule projection en avance (virage, voies parallèles) ne valide pas tout un tronçon.
+        val limit = SensorStopCheck.highestSpeed(leg.line?.mode ?: TransitMode.other)
+        lastAlong = maxOf(lastAlong, if (lastPosition != null && dt in 0.0..12.0)
+            minOf(along, lastAlong + limit * dt) else along)
+        p.legFraction = lastAlong / length
+        val passed = when {
+            dock >= 0 -> dock
+            fit != null && fit.offset <= 60 -> marks.indexOfLast { it + 12 < minOf(lastAlong, fit.along) }
+            precise != null || now - lastMeasured <= 12 -> lastPassed
+            else -> leg.stops.size - p.upcomingStops.size - 1
+        }
+        lastPassed = maxOf(lastPassed, passed).coerceAtMost(marks.lastIndex - 1)
+        val upcoming = leg.stops.drop(lastPassed + 1)
+        if (p.upcomingStops.size != upcoming.size) {
+            p.upcomingStops = upcoming
+            p.stopsRemaining = upcoming.size
+            p.nextStop = upcoming.first()
         }
     }
 }

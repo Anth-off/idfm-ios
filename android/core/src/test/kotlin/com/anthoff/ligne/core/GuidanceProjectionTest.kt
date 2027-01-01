@@ -13,6 +13,119 @@ class GuidanceProjectionTest {
     private val route = Journey("trip", start, leg.arrival, 0, 0.0, null, null, listOf(leg))
     private val projection = GuidanceProjection()
 
+    @Test fun stoppedBusOffRouteUsesItsFixAndNeverPassesStopsOnSchedule() {
+        val bus = leg.copy(line = line.copy(mode = TransitMode.bus))
+        val trip = route.copy(legs = listOf(bus))
+        val detour = Coordinate(0.005, 0.012)
+        val now = start + 140
+        val p = TripTracker.progress(trip, now, detour, 5.0)
+        projection.update(trip, p, StopState.Moving, now, Stillness.Fix(detour, 5.0, now), 0.0)
+        assertEquals(detour, p.position)
+        assertFalse(p.positionIsEstimated)
+        assertEquals(0.0, p.speed)
+        assertEquals(stops[1], p.nextStop)
+        assertEquals(3, p.stopsRemaining)
+    }
+
+    @Test fun busCounterWaitsForPassageThenIgnoresDriftBack() {
+        val trip = route.copy(legs = listOf(leg.copy(line = line.copy(mode = TransitMode.bus))))
+        fun remaining(elapsed: Int, longitude: Double): Int? {
+            val now = start + elapsed
+            val point = Coordinate(0.0, longitude)
+            val p = TripTracker.progress(trip, now, point, 5.0)
+            projection.update(trip, p, StopState.Moving, now, Stillness.Fix(point, 5.0, now), 7.0)
+            return p.stopsRemaining
+        }
+        assertEquals(3, remaining(110, 0.0099))
+        assertEquals(2, remaining(114, 0.0103))
+        assertEquals(2, remaining(115, 0.0096))
+    }
+
+    @Test fun networkStopsNeedDistinctFixesAndARealDeparture() {
+        val platforms = RegionalPlatforms()
+        val point = stops[1].coordinate!!
+        fun observe(s: Int, at: Int = s, location: Coordinate = point, push: Double = 0.0) =
+            platforms.update(leg, start + s, Stillness.Fix(location, 100.0, start + at),
+                TrainMotionPhase.stopped, start + 96, push)
+        assertEquals(StopState.Moving, observe(95, location = Coordinate(0.0, 0.005)))
+        assertNull(observe(104))
+        assertNull(observe(110))
+        assertNull(observe(120, 110))
+        assertEquals(StopState.Docked(stops[1]), observe(122))
+        assertIs<StopState.Docked>(observe(150, push = 0.3))
+        assertIs<StopState.Docked>(observe(151))
+        assertIs<StopState.Docked>(observe(155, push = 0.2))
+        assertIs<StopState.Docked>(observe(156, push = 0.2))
+        assertIs<StopState.Departing>(observe(157, push = 0.2))
+        assertEquals(StopState.Moving, observe(169))
+    }
+
+    @Test fun correctionIsReleasedByTwoDistantNetworkFixes() {
+        val platforms = RegionalPlatforms()
+        platforms.confirm(leg, 2, start + 245)
+        fun observe(s: Int) = platforms.update(leg, start + s,
+            Stillness.Fix(Coordinate(0.0, 0.024), 110.0, start + s), TrainMotionPhase.stopped, start + 245)
+        assertIs<StopState.Docked>(observe(270))
+        assertIs<StopState.Departing>(observe(276))
+    }
+
+    @Test fun slightVibrationCannotOverridePrecisePlatformFixes() {
+        val platforms = RegionalPlatforms()
+        platforms.confirm(leg, 1, start + 120)
+        for (s in 150..157) {
+            val point = Stillness.Fix(stops[1].coordinate!!, 15.0, start + s)
+            assertIs<StopState.Docked>(platforms.update(leg, start + s, point,
+                TrainMotionPhase.stopped, start + 120, 0.12))
+        }
+    }
+
+    @Test fun regionalTrainCannotEndAwayFromPlatformOnAFreshNetworkFix() {
+        val p = TripTracker.progress(route, start + 357)
+        fun hold(at: Int) = route.holdingRide(p, StopState.Moving, start + 358,
+            Stillness.Fix(Coordinate(0.0014, 0.025), 100.0, start + at), null, TrainMotionPhase.unknown, false)
+        assertTrue(hold(357).arrival > route.arrival)
+        assertEquals(route, hold(320))
+    }
+
+    @Test fun shuttleNeedsAStationaryWaitAndSustainedPushWithoutWalking() {
+        fun detected(walk: Boolean, duration: Int): Boolean {
+            val guard = BoardingGuard()
+            val shuttle = route.copy(legs = listOf(leg.copy(line = line.copy(mode = TransitMode.other))))
+            var boarded = false
+            for (s in -55..-35) {
+                val now = start + s
+                val moving = s >= -35 - duration
+                guard.adjust(shuttle, TripTracker.progress(shuttle, now), now, emptySet(),
+                    Stillness.Fix(stops.first().coordinate!!, 9.0, now), 0.0, if (walk) 3.0 else 0.0,
+                    if (moving) TrainMotionPhase.moving else TrainMotionPhase.stopped,
+                    push = if (moving) 0.3 else null) { boarded = true }
+            }
+            return boarded
+        }
+        assertFalse(detected(false, 1))
+        assertFalse(detected(true, 6))
+        assertTrue(detected(false, 6))
+    }
+
+    @Test fun reminderSurvivesAPauseButNotAStationCorrection() {
+        val reminder = ExitReminder()
+        val p = TripTracker.progress(route, start + 300)
+        assertFalse(reminder.update(p, StopState.Moving, false))
+        assertTrue(reminder.update(p, StopState.Moving, true))
+        assertTrue(reminder.update(p, StopState.Moving, false))
+        assertFalse(reminder.update(p, StopState.Docked(stops[2]), false))
+        assertFalse(reminder.update(p, StopState.Moving, false))
+    }
+
+    @Test fun fleetingScheduleChangesDoNotTriggerContradictoryAnnouncements() {
+        val change = ArrivalChange(route.arrival)
+        assertNull(change.update(route.arrival + 360, start))
+        assertNull(change.update(route.arrival, start + 6))
+        assertNull(change.update(route.arrival - 200, start + 18))
+        assertEquals(-200.0, change.update(route.arrival - 200, start + 35))
+        assertNull(change.update(route.arrival - 200, start + 60))
+    }
+
     private fun sample(seconds: Int, longitude: Double?, speed: Double? = null, state: StopState = StopState.Moving): TripProgress {
         val now = start + seconds
         val point = longitude?.let { Coordinate(0.0, it) }

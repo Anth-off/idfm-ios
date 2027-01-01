@@ -366,6 +366,21 @@ data class TripTexts(
 
 data class PlannedAlert(val id: String, val date: Date, val title: String, val body: String)
 
+/** Une perte momentanée de la vitesse ou une pause en pleine voie ne masque pas la descente. */
+class ExitReminder {
+    private var activeLeg: String? = null
+
+    fun reset() { activeLeg = null }
+
+    fun update(p: TripProgress, state: StopState, moving: Boolean): Boolean {
+        val leg = p.leg
+        val keep = leg != null && leg.id == activeLeg && p.phase == TripProgress.Phase.riding &&
+            p.stopsRemaining == 1 && p.nextStop?.id == leg.alightingStop?.id && state !is StopState.Docked
+        activeLeg = if (keep || TripAlerts.approachingExit(p, state, moving)) leg?.id else null
+        return activeLeg != null
+    }
+}
+
 object TripAlerts {
     /** Même déclencheur pour la voix, la vibration et le bandeau. La rame doit avoir quitté le quai. */
     fun approachingExit(p: TripProgress, state: StopState, moving: Boolean): Boolean {

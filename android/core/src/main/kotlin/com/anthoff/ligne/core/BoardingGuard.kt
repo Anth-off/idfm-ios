@@ -15,13 +15,16 @@ class BoardingGuard {
     private var platformFix: Stillness.Fix? = null
     private var underway: Stillness.Fix? = null
     private var railMoving: Date? = null
+    private var pushStart: Date? = null
+    private var lastPush = Date.distantPast
+    private var pushSamples = 0
 
     /** Un métro peut disparaître du tableau dès son entrée en station. Laisser le temps de
      * détecter le départ avant d'adopter l'horaire de la rame suivante. */
     fun awaitingDeparture(leg: Leg, now: Date, candidate: Date): Boolean {
         val seen = platformFix ?: return false
         return leg.line?.mode == TransitMode.metro && legID == leg.id &&
-            now - seen.at in 0.0..14.0 && now - planned in -15.0..45.0 && candidate > now + 60
+            now - seen.at in 0.0..35.0 && now - planned in -15.0..45.0 && candidate > now + 60
     }
 
     fun reset() {
@@ -33,6 +36,8 @@ class BoardingGuard {
         platformFix = null
         underway = null
         railMoving = null
+        pushStart = null
+        lastPush = Date.distantPast
         clearPlatform()
     }
 
@@ -58,7 +63,8 @@ class BoardingGuard {
         val distance = origin.distance(fix.coordinate)
         if (distance <= mode.atStopTolerance + 35) {
             underway = null
-            if (fix.accuracy <= 50) platformFix = fix
+            if (fix.accuracy <= 50 || platformFix?.let { it.coordinate.distance(fix.coordinate) < 30 } == true)
+                platformFix = fix
             return null
         }
         val platform = platformFix ?: return null
@@ -86,7 +92,7 @@ class BoardingGuard {
         journey: Journey, progress: TripProgress, now: Date, boarded: Set<String>,
         fix: Stillness.Fix?, speed: Double?, walkingSeconds: Double,
         motion: TrainMotionPhase, departures: List<Departure> = emptyList(),
-        speedAccuracy: Double? = null, onBoarding: (String) -> Unit = {},
+        speedAccuracy: Double? = null, push: Double? = null, onBoarding: (String) -> Unit = {},
     ): Journey {
         val riding = progress.phase == TripProgress.Phase.riding
         val leg = (if (riding) progress.leg else progress.nextTransitLeg) ?: return journey
@@ -105,6 +111,32 @@ class BoardingGuard {
         }
         val index = journey.legs.indexOfFirst { it.id == leg.id }
         val distance = recent?.let { f -> leg.boardingStop?.coordinate?.distance(f.coordinate) }
+        // Une navette peut partir pendant la marche prévue. Le GPS reste parfois figé sur le quai.
+        // Exiger une attente localisée puis une poussée soutenue, sans pas ni vitesse incompatible.
+        val shortRide = mode == TransitMode.other || mode == TransitMode.metro && leg.stops.size == 2
+        if (shortRide && index >= 0 && distance != null && distance <= mode.atStopTolerance + 35 &&
+            now - planned in -240.0..180.0 && walkingSeconds == 0.0 && (speed ?: 0.0) < 1 &&
+            fixes.count { now - it.at in 5.0..45.0 && it.coordinate.distance(recent.coordinate) <= 25 } >= 3
+        ) {
+            if ((push ?: 0.0) >= 0.24) {
+                if (pushStart == null || now - lastPush > 4 || now - (pushStart ?: now) > 18) {
+                    pushStart = now
+                    pushSamples = 0
+                }
+                if (now - lastPush >= 0.5) pushSamples++
+                lastPush = now
+            }
+            val began = pushStart
+            if (began != null && pushSamples >= 3 && motion == TrainMotionPhase.moving && now - lastPush <= 1.5 &&
+                lastPush - began in 3.0..18.0
+            ) {
+                onBoarding(leg.id)
+                return journey.departed(index, 0, began)
+            }
+        } else {
+            pushStart = null
+            lastPush = Date.distantPast
+        }
         if (riding || progress.phase == TripProgress.Phase.waiting) {
             val departure = railDeparture(leg, now, fix, walkingSeconds > 0)
             if (departure != null) {
@@ -178,7 +210,12 @@ class BoardingGuard {
         val near = distance != null && distance <= mode.atStopTolerance + 60
         val gps = speed?.takeIf { recent != null }
         val still = if (gps != null) gps < 1 else Stillness.isStill(fixes, now)
-        val standing = mode.sharesTheRoad && recent != null && still && lastRide < planned - 60
+        val weakAtStop = recent == null && fix != null && now - fix.at in 0.0..14.0 &&
+            fix.accuracy in 50.0..180.0 && (speed ?: 0.0) < 2 && motion != TrainMotionPhase.moving &&
+            fixes.any { now - it.at in 0.0..60.0 && it.coordinate.distance(fix.coordinate) < 110 &&
+                (leg.boardingStop?.coordinate?.distance(it.coordinate) ?: Double.MAX_VALUE) <= mode.atStopTolerance + 30 }
+        val standing = mode.sharesTheRoad && (recent != null && still && lastRide < planned - 60 ||
+            weakAtStop && holding && now - lastRide > 5)
         if (now >= maxOf(leg.stops[1].arrival, planned + 60) && !standing) return journey
         val waiting = when {
             walkingSeconds >= 6 -> true
