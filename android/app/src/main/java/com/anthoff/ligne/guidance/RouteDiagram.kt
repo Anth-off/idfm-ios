@@ -10,9 +10,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import com.anthoff.ligne.core.CarriagePath
 import com.anthoff.ligne.core.Coordinate
 import com.anthoff.ligne.core.Journey
+import com.anthoff.ligne.core.RailFormation
 import com.anthoff.ligne.core.TripProgress
+import com.anthoff.ligne.map.TrainArtwork
 import com.anthoff.ligne.ui.Palette
 import com.anthoff.ligne.ui.hex
 
@@ -29,6 +35,12 @@ internal fun RouteDiagram(journey: Journey, progress: TripProgress, top: Int, bo
     val stops = remember(journey) { journey.legs.flatMap { it.stops.mapNotNull { stop -> stop.coordinate } } }
     val points = remember(sections) { sections.flatMap { it.first } }
     if (points.isEmpty()) return
+    val section = sections.getOrNull(progress.legIndex ?: -1)
+    val formation = if (progress.phase == TripProgress.Phase.riding) RailFormation.of(progress.leg?.line) else null
+    val rail = remember(section, formation) {
+        if (section != null && formation != null) CarriagePath(section.first) to TrainArtwork(section.second.toArgb())
+        else null
+    }
     val left = points.minOf { it.longitude }
     val north = points.maxOf { it.latitude }
     val dx = (points.maxOf { it.longitude } - left) * kotlin.math.cos(Math.toRadians(north))
@@ -53,6 +65,16 @@ internal fun RouteDiagram(journey: Journey, progress: TripProgress, top: Int, bo
             drawCircle(Palette.text, 2.8f * density, project(stop))
         }
         progress.position?.let { point ->
+            if (rail != null && formation != null) {
+                val (track, train) = rail
+                val distance = track.locate(point)
+                if (track.near(distance, point)) {
+                    val width = minOf(formation.cars * 13f * density, available * 0.7f, size.width * 0.3f)
+                    val joints = track.anchors(distance, width * 111_195.0 / scale, formation.cars).drop(1).map(::project)
+                    drawIntoCanvas { train.draw(it.nativeCanvas, joints, density) }
+                    return@Canvas
+                }
+            }
             drawCircle(Palette.position.copy(alpha = 0.34f), 19 * density, project(point))
             drawCircle(Palette.text, 10 * density, project(point))
             drawCircle(Palette.position, 7 * density, project(point))

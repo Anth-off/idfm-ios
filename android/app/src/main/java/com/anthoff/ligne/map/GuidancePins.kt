@@ -41,7 +41,7 @@ import kotlin.math.roundToInt
  * pendant un zoom ou une rotation, indépendamment du centrage de la caméra sur le quai. */
 @Composable
 internal fun GuidancePins(
-    map: MapboxMap, vehicle: Point, station: Point?, line: LineInfo,
+    map: MapboxMap, vehicle: Point?, station: Point?, line: LineInfo,
     state: StopState, direction: Double?, reduced: Boolean,
 ) {
     val vehiclePoint by rememberUpdatedState(vehicle)
@@ -50,7 +50,7 @@ internal fun GuidancePins(
     var there by remember(map) { mutableStateOf<ScreenCoordinate?>(null) }
     var bearing by remember(map) { mutableDoubleStateOf(0.0) }
     fun project() {
-        here = map.pixelForCoordinate(vehiclePoint)
+        here = vehiclePoint?.let { map.pixelForCoordinate(it) }
         there = stopPoint?.let { map.pixelForCoordinate(it) }
         bearing = map.cameraState.bearing
     }
@@ -66,7 +66,7 @@ internal fun GuidancePins(
     val docked = state is StopState.Docked
     val leaving = state is StopState.Departing
     val arriving = state is StopState.Arriving
-    val pulse = if (!reduced && docked) {
+    val pulse = if (vehicle != null && !reduced && docked) {
         rememberInfiniteTransition(label = "quai").animateFloat(0f, 1f,
             infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "ondes")
     } else null
@@ -87,7 +87,7 @@ internal fun GuidancePins(
         else -> Icons.Rounded.Train
     }
     val shape = RoundedCornerShape(12.dp)
-    Box(
+    if (vehicle != null) Box(
         Modifier.atPoint { here }.size(40.dp).drawBehind {
             pulse?.let {
                 repeat(2) { i ->
