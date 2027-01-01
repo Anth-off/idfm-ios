@@ -18,7 +18,7 @@ import kotlin.math.sin
 
 /** Même dessin sur la carte de guidage, en plein écran et sur le schéma hors ligne. */
 internal interface VehicleArtwork {
-    fun draw(canvas: Canvas, points: List<Offset>, density: Float)
+    fun draw(canvas: Canvas, points: List<Offset>, density: Float, pitch: Double = 0.0)
 
     companion object {
         fun of(kind: VehicleShape.Kind, tint: Int): VehicleArtwork = when (kind) {
@@ -42,7 +42,7 @@ private class SingleVehicleArtwork(private val image: Bitmap) : VehicleArtwork {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val frame = RectF()
 
-    override fun draw(canvas: Canvas, points: List<Offset>, density: Float) {
+    override fun draw(canvas: Canvas, points: List<Offset>, density: Float, pitch: Double) {
         val center = (points.first() + points.last()) * 0.5f
         val delta = points.last() - points.first()
         val x = delta.getDistance() / 2f

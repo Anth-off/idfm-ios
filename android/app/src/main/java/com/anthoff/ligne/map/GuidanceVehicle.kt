@@ -29,9 +29,9 @@ import kotlin.math.sin
 private fun ScreenCoordinate.visibleOffset(): Offset? =
     if (x.isFinite() && y.isFinite() && x >= 0.0 && y >= 0.0) Offset(x.toFloat(), y.toFloat()) else null
 
-private fun screenAxis(bearing: Double): Offset {
+private fun screenAxis(bearing: Double, pitch: Double): Offset {
     val angle = Math.toRadians(bearing)
-    return Offset(sin(angle).toFloat(), -cos(angle).toFloat())
+    return Offset(sin(angle).toFloat(), (-cos(angle) * cos(Math.toRadians(pitch))).toFloat())
 }
 
 /** Un seul dessin au-dessus des bâtiments. Les projections Mapbox intègrent le zoom, le cap et le cadrage. */
@@ -83,7 +83,7 @@ internal fun GuidanceVehicle(
                 projected[j] ?: run {
                     val end = anchors[j]
                     val k = projected.indices.filter { projected[it] != null }.minBy { anchors[it].distance(end) }
-                    val axis = screenAxis(anchors[k].bearing(end) - view.bearing)
+                    val axis = screenAxis(anchors[k].bearing(end) - view.bearing, view.pitch)
                     projected[k]!! + axis * (anchors[k].distance(end) / metres * density).toFloat()
                 }
             }
@@ -91,11 +91,11 @@ internal fun GuidanceVehicle(
             // Tracé absent ou recalage en dehors de la voie. Garder la position du guidage.
             val vehicle = map.pixelForCoordinate(Point.fromLngLat(position.longitude, position.latitude))
                 .visibleOffset() ?: return@Canvas
-            val axis = screenAxis((heading ?: 90.0) - view.bearing)
+            val axis = screenAxis((heading ?: 90.0) - view.bearing, view.pitch)
             List(formation.cars + 1) { i ->
                 vehicle + axis * (length.toFloat() * density * (i.toFloat() / formation.cars - 0.5f))
             }
         }
-        drawIntoCanvas { artwork.draw(it.nativeCanvas, joints, density) }
+        drawIntoCanvas { artwork.draw(it.nativeCanvas, joints, density, view.pitch) }
     }
 }

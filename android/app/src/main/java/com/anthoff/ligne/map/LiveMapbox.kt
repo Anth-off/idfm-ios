@@ -25,6 +25,7 @@ import com.anthoff.ligne.core.LiveMapViewport
 import com.anthoff.ligne.core.LiveTrack
 import com.anthoff.ligne.core.LiveVehicleModel
 import com.anthoff.ligne.core.MapAmbiance
+import com.anthoff.ligne.core.RideMapPolicy
 import com.anthoff.ligne.core.VehicleShape
 import com.anthoff.ligne.core.smoothHeading
 import com.anthoff.ligne.core.smoothPosition
@@ -84,15 +85,25 @@ class LiveMapCamera {
         map.easeTo(camera, MapAnimationOptions.mapAnimationOptions { duration(700) })
     }
 
-    /** Le véhicule, là où la carte le montre maintenant. */
-    fun centerOnVehicle(id: String, relief: Boolean) {
+    /** Au toucher on garde l'échelle et le nord de la carte. La cible permet de se rapprocher de la rame. */
+    fun centerOnVehicle(selection: LiveMapSelection, relief: Boolean, zoomIn: Boolean = true) {
         val map = map ?: return
-        val point = shown(id) ?: return
-        centeredAt = Date.now()
+        val point = shown(selection.id) ?: return
+        val rail = VehicleShape.of(selection.line.info).kind == VehicleShape.Kind.rail
         val camera = CameraOptions.Builder().center(Point.fromLngLat(point.longitude, point.latitude))
-            .zoom(max(if (relief) 17.1 else 14.5, map.cameraState.zoom))
-            .pitch(if (relief) 48.0 else 0.0).build()
-        map.easeTo(camera, MapAnimationOptions.mapAnimationOptions { duration(600) })
+        if (zoomIn) {
+            camera.zoom(max(if (relief) 17.1 else 14.5, map.cameraState.zoom))
+            if (rail && relief) {
+                selection.vehicle.heading?.let { camera.bearing(RideMapPolicy.sideBearing(it, rail = true)) }
+            }
+        }
+        if (relief && rail && (zoomIn || map.cameraState.zoom >= LiveMap3D.modelMinZoom)) {
+            camera.pitch(RideMapPolicy.trainPitch)
+        } else if (zoomIn) {
+            camera.pitch(if (relief) 48.0 else 0.0)
+        }
+        centeredAt = Date.now()
+        map.easeTo(camera.build(), MapAnimationOptions.mapAnimationOptions { duration(600) })
     }
 
     fun zoom(delta: Double, relief: Boolean) {

@@ -4,74 +4,117 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.Shader
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
-import androidx.core.graphics.withTranslation
-import kotlin.math.atan2
+import com.anthoff.ligne.core.TrainProjection
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Quatre dessins réutilisables par livrée. Aucun décodage de modèle ni de texture pendant le suivi. */
+/** Les textures de la rame sont préparées une fois par livrée et réutilisées le long de la voie. */
 internal class TrainArtwork(private val tint: Int) : VehicleArtwork {
     private enum class Body { front, rear, motor, trailer }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val frame = RectF()
-    private val images = Body.entries.associateWith(::car)
-    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80061122.toInt() }
+    private val roofs = Body.entries.associateWith { car(it) }
+    private val flatCabins = listOf(Body.front, Body.rear).associateWith { car(it, flat = true) }
+    private val side = TrainPanels.side(tint)
+    private val front = TrainPanels.side(tint, front = true)
+    private val rear = TrainPanels.side(tint, front = false)
+    private val ends = listOf(Body.front, Body.rear, Body.trailer).associateWith {
+        TrainPanels.end(tint, front = if (it == Body.trailer) null else it == Body.front)
+    }
+    private val matrix = Matrix()
+    private val values = FloatArray(9).apply { this[8] = 1f }
+    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x66061122
+        strokeCap = Paint.Cap.ROUND
+    }
     private val joint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF142133.toInt() }
-    private val coupling = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF778696.toInt() }
 
-    /** Les points sont les extrémités des voitures en pixels de l'écran. */
-    override fun draw(canvas: Canvas, points: List<Offset>, density: Float) {
+    /** Les deux axes sont les arêtes d'une face dans le repère de la carte. */
+    private fun face(canvas: Canvas, image: Bitmap, origin: Offset, u: Offset, v: Offset) {
+        values[0] = u.x / image.width
+        values[1] = v.x / image.height
+        values[2] = origin.x
+        values[3] = u.y / image.width
+        values[4] = v.y / image.height
+        values[5] = origin.y
+        matrix.setValues(values)
+        canvas.drawBitmap(image, matrix, paint)
+    }
+
+    /** Les attelages restent sur la voie. Chaque caisse a sa normale au sol et une hauteur projetée vers le haut. */
+    override fun draw(canvas: Canvas, points: List<Offset>, density: Float, pitch: Double) {
         if (points.size < 2) return
-        val length = (1 until points.size).sumOf { (points[it] - points[it - 1]).getDistance().toDouble() }.toFloat()
-        if (!length.isFinite() || length < 1f) return
-        val step = length / (points.size - 1)
-        val width = (step * 0.38f).coerceIn(5f * density, 16f * density)
-        // Les soufflets passent sous les caisses, sans combler l'espace entre deux toits.
-        for (i in 1 until points.lastIndex) {
-            val p = points[i]
-            canvas.drawCircle(p.x, p.y, width * 0.31f, joint)
-            canvas.drawCircle(p.x, p.y, width * 0.21f, coupling)
-        }
+        val projection = TrainProjection(pitch)
+        // Ombres et soufflets sous toute la rame, y compris dans les courbes.
         for (i in 0 until points.lastIndex) {
             val a = points[i]
             val b = points[i + 1]
-            val delta = b - a
-            val span = delta.getDistance()
-            if (span < 0.5f) continue
-            val h = minOf(width, span * 0.66f)
-            val nose = i == points.lastIndex - 1
-            val tail = i == 0
-            val body = when {
-                nose -> Body.front
-                tail -> Body.rear
-                i % 2 == 0 -> Body.motor
-                else -> Body.trailer
+            val d = b - a
+            val section = projection.section(d.x, d.y, density) ?: continue
+            val offset = Offset(0f, section.width * 0.1f)
+            shadow.strokeWidth = section.width * (projection.depth + 0.16f)
+            val from = a + d * 0.1f + offset
+            val to = b - d * 0.1f + offset
+            canvas.drawLine(from.x, from.y, to.x, to.y, shadow)
+            if (i > 0) {
+                joint.strokeWidth = section.width * 0.58f
+                canvas.drawLine(a.x, a.y, a.x, a.y - section.lift, joint)
+                canvas.drawCircle(a.x, a.y - section.lift, section.width * 0.28f, joint)
             }
-            val gap = minOf(h * 0.095f, span * 0.09f)
-            val middle = (a + b) * 0.5f
-            val angle = Math.toDegrees(atan2(delta.y, delta.x).toDouble()).toFloat()
-            canvas.withTranslation(middle.x, middle.y) {
-                rotate(angle)
-                frame.set(-span / 2 + (if (tail) 0f else gap), -h / 2, span / 2 - (if (nose) 0f else gap), h / 2)
-                drawRoundRect(frame.left - h * 0.04f, frame.top - h * 0.02f, frame.right + h * 0.04f,
-                    frame.bottom + h * 0.14f, h * 0.19f, h * 0.19f, shadow)
-                if (tail) {
-                    scale(-1f, 1f)
-                    frame.offset(gap, 0f)
+        }
+        // Les voitures du premier plan masquent celles de l'arrière-plan.
+        for (i in (0 until points.lastIndex).sortedBy { points[it].y + points[it + 1].y }) {
+            val first = points[i]
+            val last = points[i + 1]
+            val delta = last - first
+            val section = projection.section(delta.x, delta.y, density) ?: continue
+            val body = when (i) {
+                0 -> Body.rear
+                points.lastIndex - 1 -> Body.front
+                else -> if (i % 2 == 0) Body.motor else Body.trailer
+            }
+            val gap = delta * 0.023f
+            // Les deux cabines sont dessinées vers l'extérieur.
+            val start = if (body == Body.rear) last - gap else first + gap
+            val end = when (body) {
+                Body.rear -> first
+                Body.front -> last
+                else -> last - gap
+            }
+            val axis = end - start
+            val across = Offset(section.acrossX, section.acrossY)
+            val down = Offset(0f, section.lift)
+            if (section.lift > 0.2f) {
+                val near = if (across.y >= 0f) across else -across
+                // Faire passer les parois sous le bord du pavillon pour éviter une fente d'un pixel.
+                val wall = down * 1.10f
+                if (abs(axis.x) > 0.3f) {
+                    val panel = when (body) {
+                        Body.front -> front
+                        Body.rear -> rear
+                        else -> side
+                    }
+                    face(canvas, panel, start + near * 0.5f - wall, axis, wall)
                 }
-                drawBitmap(images.getValue(body), null, frame, paint)
+                if (abs(across.x) > 0.3f) {
+                    val tip = if (axis.y > 0f) end else start
+                    val panel = if (axis.y > 0f && body != Body.motor) body else Body.trailer
+                    face(canvas, ends.getValue(panel), tip - across * 0.5f - wall, across, wall)
+                }
             }
+            val top = if (section.lift < density) flatCabins[body] else null
+            face(canvas, top ?: roofs.getValue(body), start - across * 0.5f - down, axis, across)
         }
     }
 
-    private fun car(body: Body): Bitmap {
+    private fun car(body: Body, flat: Boolean = false): Bitmap {
         val image = createBitmap(320, 128)
         val canvas = Canvas(image)
         val ink = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -93,8 +136,8 @@ internal class TrainArtwork(private val tint: Int) : VehicleArtwork {
             val l = inset
             val r = 320f - inset
             val b = 128f - inset
-            val corner = 14f
-            val nose = if (cab) 57f else corner
+            val corner = 7f
+            val nose = if (flat) 57f else if (cab) 21f else corner
             val path = Path().apply {
                 moveTo(l + corner, l)
                 lineTo(r - nose, l)
@@ -110,18 +153,12 @@ internal class TrainArtwork(private val tint: Int) : VehicleArtwork {
             ink.color = color
             canvas.drawPath(path, ink)
         }
-        shell(0f, dark)
-        shell(5f, rim)
-        shell(8f, tint)
-        val end = if (cab) 251f else 309f
-        for (y in listOf(17f, 104f)) {
-            for (x in listOf(24f, 90f, 157f, 224f)) {
-                if (x + 43 < end) panel(x, y, 43f, 7f, 3f, dark)
-            }
-        }
-        ink.shader = LinearGradient(0f, 22f, 0f, 106f,
+        shell(0f, steel)
+        shell(4f, tint)
+        val end = if (flat) 251f else 311f
+        ink.shader = LinearGradient(0f, 11f, 0f, 117f,
             intArrayOf(alloy, rim, 0xFFDCE6EB.toInt(), alloy), floatArrayOf(0f, 0.18f, 0.72f, 1f), Shader.TileMode.CLAMP)
-        panel(11f, 23f, end - 11f, 82f, 9f, Color.WHITE)
+        panel(9f, 11f, end - 9f, 106f, 9f, Color.WHITE)
         ink.shader = null
         stroke(15f, 27f, end - 6, 27f, 3f, rim)
         stroke(15f, 101f, end - 6, 101f, 3f, steel)
@@ -156,6 +193,13 @@ internal class TrainArtwork(private val tint: Int) : VehicleArtwork {
             fan(146f)
             panel(186f, 40f, 36f, 48f, 4f, alloy)
             panel(189f, 41f, 30f, 42f, 4f, rim)
+            if (!flat) {
+                panel(254f, 14f, 54f, 100f, 13f, tint)
+                panel(275f, 16f, 33f, 96f, 16f, 0xFF25485F.toInt())
+                stroke(281f, 31f, 289f, 63f, 4f, alloy)
+            }
+        }
+        if (flat) {
             // Pare-brise bombé et feux distincts aux deux extrémités.
             val glass = Path().apply {
                 moveTo(239f, 20f)
@@ -177,7 +221,7 @@ internal class TrainArtwork(private val tint: Int) : VehicleArtwork {
                 ink.color = light
                 canvas.drawCircle(295f, y, 9f, ink)
             }
-        } else {
+        } else if (!cab) {
             vents(212f)
             if (body == Body.motor) {
                 panel(121f, 39f, 78f, 50f, 4f, alloy)
@@ -191,7 +235,6 @@ internal class TrainArtwork(private val tint: Int) : VehicleArtwork {
                 fan(160f)
             }
         }
-        image.setHasMipMap(true)
-        return image
+        return TrainPanels.texture(image)
     }
 }

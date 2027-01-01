@@ -113,7 +113,7 @@ fun MapScreen(model: AppModel, bottomInset: Dp) {
         selection?.let { selected ->
             showsInfo = false
             // Montrer le véhicule au premier toucher, sans changer le zoom ni enclencher le suivi.
-            camera.shown(selected.id)?.let { camera.center(it) }
+            camera.centerOnVehicle(selected, live.relief, zoomIn = false)
         }
     }
 
@@ -224,7 +224,7 @@ fun MapScreen(model: AppModel, bottomInset: Dp) {
                         following = follow == LiveMapFollow.Vehicle(selected.id),
                         onCenter = {
                             follow = LiveMapFollow.Vehicle(selected.id)
-                            camera.centerOnVehicle(selected.id, live.relief)
+                            camera.centerOnVehicle(selected, live.relief)
                         },
                         onStops = { stopsOf = selected },
                         onClose = { select(null) },
@@ -237,7 +237,7 @@ fun MapScreen(model: AppModel, bottomInset: Dp) {
     stopsOf?.let { selected ->
         VehicleStopsSheet(selected, live.client) {
             stopsOf = null
-            camera.centerOnVehicle(selected.id, live.relief)
+            camera.centerOnVehicle(selected, live.relief)
         }
     }
 }

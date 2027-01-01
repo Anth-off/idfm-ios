@@ -70,7 +70,8 @@ internal fun RouteCanvas(
     var follow by remember { mutableStateOf(progress != null) }
     val vehicle = VehicleShape.during(progress)
     val rail = vehicle?.kind == VehicleShape.Kind.rail
-    var relief by remember { mutableStateOf(expanded && progress != null && (behindPanel || !rail)) }
+    var relief by remember { mutableStateOf(expanded && progress != null) }
+    val pitch = if (rail) RideMapPolicy.trainPitch else 52.0
     val shape = if (expanded) RoundedCornerShape(0.dp) else RoundedCornerShape(22.dp)
     val size = if (expanded) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(222.dp)
     // Changer de train conserve l'identifiant du trajet, mais peut changer le tracé et les quais.
@@ -94,7 +95,7 @@ internal fun RouteCanvas(
             val extent = max(right - left, (north - south) * 2.8).coerceAtLeast(0.001)
             val start = CameraOptions.Builder().center(progress?.position?.point() ?: center)
                 .zoom(if (progress == null) log2(168.0 / extent).coerceIn(6.0, 16.0) else if (expanded) 16.8 else 15.0)
-                .pitch(if (relief && !rail) 52.0 else 0.0).build()
+                .pitch(if (relief) pitch else 0.0).build()
             MapView(context, MapInitOptions(context, cameraOptions = start, styleUri = null))
         }
         var style by remember { mutableStateOf<Style?>(null) }
@@ -161,9 +162,9 @@ internal fun RouteCanvas(
             map.mapboxMap.easeTo(CameraOptions.Builder().zoom(value).build(),
                 MapAnimationOptions.mapAnimationOptions { duration(320) })
         }
-        LaunchedEffect(style, relief) {
+        LaunchedEffect(style, relief, pitch) {
             if (style != null && !behindPanel) map.mapboxMap.easeTo(CameraOptions.Builder()
-                .pitch(if (relief) 52.0 else 0.0).build(), MapAnimationOptions.mapAnimationOptions { duration(350) })
+                .pitch(if (relief) pitch else 0.0).build(), MapAnimationOptions.mapAnimationOptions { duration(350) })
         }
         LaunchedEffect(style, vehicle, progress?.position, progress?.phase, boardingPoint, follow, relief, progress?.leg?.id, progress?.nextStop?.id, topInset, bottomInset,
             stopState.key, progress?.stopsRemaining, progress?.positionIsEstimated, reduced) {
@@ -202,7 +203,7 @@ internal fun RouteCanvas(
                     if (!RideMapPolicy.reframeWaiting(waitingCenter, pos, platform)) return@LaunchedEffect
                     waitingCenter = pos
                 }
-                val camera = CameraOptions.Builder().center(point).pitch(if (relief) 52.0 else 0.0)
+                val camera = CameraOptions.Builder().center(point).pitch(if (relief) pitch else 0.0)
                 if (behindPanel && map.height > topInset + bottomInset) {
                     camera.padding(EdgeInsets(topInset.toDouble(), 0.0, bottomInset.toDouble(), 0.0))
                 }
@@ -214,8 +215,8 @@ internal fun RouteCanvas(
                     val landing = progress.leg?.alightingStop?.coordinate
                     when {
                         view == RideMapPolicy.View.relief && line != null -> {
-                            val angle = RideMapPolicy.sideBearing(heading)
-                            camera.pitch(if (rail) 0.0 else RideMapPolicy.reliefPitch)
+                            val angle = bearing?.let { RideMapPolicy.sideBearing(it, rail) } ?: heading
+                            camera.pitch(if (rail) RideMapPolicy.trainPitch else RideMapPolicy.reliefPitch)
                                 .zoom(RideMapPolicy.reliefZoom(line.mode))
                                 .bearing(if (rideView != view || reduced) angle else
                                     RideMapPolicy.smoothedBearing(map.mapboxMap.cameraState.bearing, angle, 1.0))
@@ -232,7 +233,9 @@ internal fun RouteCanvas(
                     }
                     rideView = view
                 } else {
-                    if (riding && relief && bearing != null) camera.bearing(bearing)
+                    if (riding && relief && bearing != null) {
+                        camera.bearing(if (rail) RideMapPolicy.sideBearing(bearing, rail = true) else bearing)
+                    }
                     if (!relief) camera.bearing(0.0)
                 }
                 if (reduced) map.mapboxMap.setCamera(camera.build())
