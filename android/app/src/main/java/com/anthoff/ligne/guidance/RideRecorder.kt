@@ -128,6 +128,7 @@ internal class RideDiagnostics(private val model: AppModel, private val session:
                     put("arrivee", leg.arrival - now)
                     put("tempsReel", leg.isRealtime)
                     leg.vehicleJourneyID?.let { put("course", it) }
+                    com.anthoff.ligne.core.RailMission.code(leg)?.let { put("mission", it) }
                     leg.line?.let { line ->
                         putJsonObject("ligne") {
                             put("id", line.id.orEmpty())
@@ -223,6 +224,12 @@ internal class RideDiagnostics(private val model: AppModel, private val session:
             put("economie", session.gpsSaving)
             p.legIndex?.let { put("section", it) }
             p.leg?.line?.let { put("ligne", it.code); put("mode", it.mode.name) }
+            p.leg?.let { ride ->
+                com.anthoff.ligne.core.RailMission.code(ride)?.let {
+                    put("mission", it)
+                    put("nombreArrets", ride.stops.size)
+                }
+            }
             p.nextStop?.let { put("prochain", it.id); put("prochainNom", it.name) }
             p.stopsRemaining?.let { put("arretsRestants", it) }
             p.position?.let { point -> putJsonArray("pos") { add(point.latitude); add(point.longitude) } }

@@ -35,6 +35,12 @@ class GuidanceProjection {
         lastTime = Date.distantPast
     }
 
+    /** Repartir du point visible quand la desserte change sans déplacement du voyageur. */
+    fun newMission(journey: Journey) {
+        reference = journey
+        legID = null
+    }
+
     private fun startLeg(leg: Leg) {
         legID = leg.id
         uncertainAt = Date.distantPast

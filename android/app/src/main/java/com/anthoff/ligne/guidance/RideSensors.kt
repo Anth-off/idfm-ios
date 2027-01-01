@@ -169,11 +169,12 @@ internal class RideSensors(private val context: Context, private val diagnostics
                 StationGuidance.afterCorrection(it.at, it.accuracy, it.speedAccuracy, correctedAt)
         }
         // Après un départ détecté par poussée, un zéro figé au quai ne contredit pas la montée.
+        val regionalRide = leg.line?.mode == TransitMode.rer || leg.line?.mode == TransitMode.train
         if (fresh != null && frozenOrigin == leg.id &&
-            ((fresh.speed ?: 0.0) >= 2 || now - leg.departure >= 90 ||
+            ((fresh.speed ?: 0.0) >= 2 && !regionalRide || now - leg.departure >= 90 ||
                 (leg.boardingStop?.coordinate?.distance(fresh.coordinate) ?: 0.0) > 110)
         ) frozenOrigin = null
-        if (fresh != null && fresh.at != previous?.at && frozenOrigin == null) {
+        if (fresh != null && fresh.at != previous?.at && (frozenOrigin == null || (fresh.speed ?: 0.0) >= 2)) {
             val speed = fresh.speed
             val last = previous
             previous = fresh
@@ -197,7 +198,8 @@ internal class RideSensors(private val context: Context, private val diagnostics
         } else tunnel.reset()
         if (riding && leg.id in boarded && (leg.line?.mode == TransitMode.rer || leg.line?.mode == TransitMode.train)) {
             // Une série précise à quai conserve la priorité même sans indication de vitesse.
-            if (measuredSpeed(fresh) != null || fresh != null && fresh.accuracy <= 35) regional = RegionalPlatforms()
+            if (measuredSpeed(fresh) != null || fresh != null && fresh.accuracy <= 35 && !regional.justLeft(now))
+                regional = RegionalPlatforms()
             else {
                 val state = regional.update(leg, now,
                     fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, motion(now), motionSince, recentPush(now))

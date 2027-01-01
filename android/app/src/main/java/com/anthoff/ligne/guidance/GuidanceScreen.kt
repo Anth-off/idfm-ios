@@ -86,6 +86,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.anthoff.ligne.AppModel
 import com.anthoff.ligne.core.Departure
 import com.anthoff.ligne.core.LigneFormat
+import com.anthoff.ligne.core.RailMission
 import com.anthoff.ligne.core.TripProgress.Phase
 import com.anthoff.ligne.core.tr
 import com.anthoff.ligne.map.RouteCanvas
@@ -213,6 +214,18 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
                 Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.runtime.key(expanded) { rememberScrollState() }).padding(bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     RideSummary(session, expanded, { panel(!expanded) }, { detail = true })
+                    session.railLeg?.let { leg ->
+                        if (session.checkingMission) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Spinner()
+                                Text(t("Vérification du train…"), color = Palette.muted, fontSize = 14.sp)
+                            }
+                        } else {
+                            val label = RailMission.code(leg)?.let { t("Mission %@ · changer de train", it) }
+                                ?: t("Choisir mon train")
+                            ChipButton(label, icon = Icons.Rounded.Train) { session.findMissions() }
+                        }
+                    }
                     if (session.hasArrived && session.correctionSection != null) {
                         ChipButton(t("Pas à la bonne station ? Je suis à…")) { stations = true }
                     }
@@ -241,6 +254,31 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
     if (stations) StationChoices(session) { stations = false }
     signals?.let { com.anthoff.ligne.traffic.LineDetails(model, it) { signals = null } }
     if (confirmStop) StopGuidanceDialog(model, session) { confirmStop = false }
+    if (session.missionChoices.isNotEmpty()) MissionDialog(session)
+}
+
+@Composable
+private fun MissionDialog(session: GuidanceSession) {
+    AlertDialog(
+        onDismissRequest = session::dismissMissions,
+        title = { Text(t("Choisir mon train")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(t("Vérifie le code mission et les arrêts sur l’afficheur de la rame."))
+                for (train in session.missionChoices) {
+                    val title = RailMission.code(train) ?: train.line?.displayName.orEmpty()
+                    val calls = train.stops.drop(1).joinToString(" · ") { LigneFormat.shortName(it.name) }
+                    TextButton(onClick = { session.useMission(train) }, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text("$title · ${LigneFormat.time(train.departure)}", fontWeight = FontWeight.Bold)
+                            Text(calls, fontSize = 13.sp, fontWeight = FontWeight.Normal)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = session::dismissMissions) { Text(t("Annuler")) } },
+    )
 }
 
 /** Même confirmation depuis la carte et depuis le bandeau réduit. */

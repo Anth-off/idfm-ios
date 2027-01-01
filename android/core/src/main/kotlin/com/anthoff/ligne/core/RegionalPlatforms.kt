@@ -8,6 +8,7 @@ class RegionalPlatforms {
     private var first = Date.distantPast
     private var latest = Date.distantPast
     private var seen = 0
+    private var centered = false
     private var leaving: Date? = null
     private var departed = -1
     private var departure = Date.distantPast
@@ -15,6 +16,8 @@ class RegionalPlatforms {
     private var dock = -1
     private var pushSince: Date? = null
     private var lastPush = Date.distantPast
+
+    fun justLeft(now: Date) = departed >= 0 && now - departure in 0.0..75.0
 
     fun confirm(leg: Leg, stop: Int, now: Date) {
         legID = leg.id
@@ -42,17 +45,23 @@ class RegionalPlatforms {
         val point = fix?.takeIf { now - it.at in 0.0..14.0 && it.accuracy in 0.0..200.0 }
         val station = point?.let { StationFixTracker.station(it.coordinate, it.accuracy, leg) }
         if (point != null && point.at > latest) {
+            val distance = station?.let { leg.stops[it].coordinate?.distance(point.coordinate) }
             if (dock < 0 && station != null && station in 1 until leg.stops.lastIndex && station > departed &&
                 kotlin.math.abs(now - leg.stops[station].arrival) < 180 &&
-                (leg.stops[station].coordinate?.distance(point.coordinate) ?: Double.MAX_VALUE) <= 110
+                distance != null && distance <= 110
             ) {
                 if (candidate != station || point.at - latest > 20 || point.at - first > 45) {
                     candidate = station
                     first = point.at
                     seen = 0
+                    centered = true
                 }
                 seen++
-                if (seen >= 3 && point.at - first >= 12) confirm(leg, station, now)
+                centered = centered && distance <= 80
+                // Deux positions espacées au centre du même quai suffisent près de l'heure attendue.
+                // Les mesures très imprécises entre ces deux points ne comptent pas comme observations.
+                val sparse = seen == 2 && centered && kotlin.math.abs(now - leg.stops[station].arrival) <= 45
+                if ((seen >= 3 || sparse) && point.at - first >= 12) confirm(leg, station, now)
             } else if (station != candidate) candidate = -1
             latest = point.at
         }
@@ -68,8 +77,10 @@ class RegionalPlatforms {
             val started = motion == TrainMotionPhase.moving && motionSince != null &&
                 motionSince > since && now - motionSince >= 5 && now - since >= 12
             // Après une attente confirmée, la poussée peut être plus discrète que le freinage.
-            if (now - since >= 20 && station == dock && point.accuracy > 35 &&
-                (push ?: 0.0) >= 0.10
+            val impulse = if (station == dock) 0.10 else 0.18
+            if (now - since >= 20 && point != null && point.accuracy > 35 &&
+                (station == dock || motion == TrainMotionPhase.moving && distance != null && distance <= point.accuracy) &&
+                (push ?: 0.0) >= impulse
             ) {
                 if (pushSince == null || now - lastPush > 2) pushSince = now
                 lastPush = now
@@ -81,7 +92,7 @@ class RegionalPlatforms {
         }
         dock = -1
         if (departed >= 0 && now - departure < 10) return StopState.Departing(leg.stops[departed])
-        if (station == departed && now - departure < 60) return StopState.Moving
+        if (justLeft(now) && (station == departed || station == null)) return StopState.Moving
         // Un arrêt net des capteurs loin des quais n'autorise ni un recalage ni une alerte de descente.
         if (point != null && leg.stops.all {
                 (it.coordinate?.distance(point.coordinate) ?: 0.0) > point.accuracy + 130

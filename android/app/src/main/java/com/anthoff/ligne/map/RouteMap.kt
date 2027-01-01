@@ -73,10 +73,12 @@ internal fun RouteCanvas(
     var relief by remember { mutableStateOf(expanded && progress != null) }
     val shape = if (expanded) RoundedCornerShape(0.dp) else RoundedCornerShape(22.dp)
     val size = if (expanded) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(222.dp)
-    val models = remember(journey.id) {
+    // Changer de train conserve l'identifiant du trajet, mais peut changer le tracé et les quais.
+    val routeKey = journey.id to journey.legs.map { it.vehicleJourneyID }
+    val models = remember(routeKey) {
         journey.lines.map { LiveVehicleModel.of(it.mode, it.code) }.distinct()
     }
-    val paths = remember(journey.id) {
+    val paths = remember(routeKey) {
         journey.legs.map { leg ->
             val route = leg.path.takeIf { it.size > 1 } ?: leg.stops.mapNotNull { it.coordinate }.takeIf { it.size > 1 }
                 ?: listOfNotNull(leg.from?.coordinate, leg.to?.coordinate)
@@ -85,7 +87,7 @@ internal fun RouteCanvas(
     }
     val points = remember(paths) { paths.flatMap { it.first } }
     if (points.isEmpty()) return
-    key(journey.id) {
+    key(routeKey) {
         val map = remember {
             val left = points.minOf { it.longitude() }
             val right = points.maxOf { it.longitude() }

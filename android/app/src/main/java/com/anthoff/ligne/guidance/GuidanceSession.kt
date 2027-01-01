@@ -152,6 +152,16 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         private set
     private val missedLegs = mutableSetOf<String>()
     private val realtimeTracked = mutableSetOf<String>()
+    private var missionPlan = initial
+    private val checkedMissions = mutableSetOf<String>()
+    private val missionAttempts = mutableMapOf<String, Date>()
+    private val attemptedTwice = mutableSetOf<String>()
+    private var missionChoiceLeg: String? = null
+    private var missionRequest = 0
+    var missionChoices by mutableStateOf<List<Leg>>(emptyList())
+        private set
+    var checkingMission by mutableStateOf(false)
+        private set
     private val plannedDepartures = mutableMapOf<String, Date>()
     private val arrivalChange = ArrivalChange(initial.arrival)
     private var realtimeFetchedAt = Date.distantPast
@@ -344,6 +354,11 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
     }
 
     private fun replaceRoute(best: Journey, reason: String) {
+        missionPlan = best
+        checkedMissions.clear()
+        missionAttempts.clear()
+        attemptedTwice.clear()
+        dismissMissions()
         diagnostics.lifecycle("recalcul-$reason")
         diagnostics.lifecycle("nouvel-itineraire")
         exitReminder.reset()
@@ -506,6 +521,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         approachingExit = exitReminder.update(p, stopState, moving)
         progress = p
         val target = upcomingTransit
+        if (missionChoiceLeg != null && missionChoiceLeg != railLeg?.id) dismissMissions()
         if (departuresKey != null && departuresKey != target?.let { "${it.boardingStop?.id}|${it.line?.id ?: ""}" }) {
             departuresKey = null
             departures = emptyList()
@@ -585,7 +601,8 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
     }
 
     private fun broadcastVehicle(p: TripProgress, time: Date, fix: Fix?) {
-        val ride = p.leg?.takeIf { model.shareRide && p.phase == Phase.riding && it.id in boardedLegs }
+        val ride = p.leg?.takeIf { model.shareRide && p.phase == Phase.riding && it.id in boardedLegs &&
+            !needsMissionCheck(it) }
         val sample = fix?.let { CrowdRecorder.Fix(it.coordinate, it.accuracy, it.at) }
         val probe = recorder.record(ride, sample, sensors.measuredSpeed(fix) != null, time) ?: return
         val client = model.crowdClient ?: return
@@ -630,13 +647,16 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
             if (leg.departure > time) return journey.departed(journey.legs.indexOfFirst { it.id == leg.id }, 0, time)
         }
         val key = "${leg.boardingStop?.id}|${leg.line?.id ?: ""}"
+        val regional = leg.line?.mode == TransitMode.rer || leg.line?.mode == TransitMode.train
+        val measured = if (regional) fix else recent
         return guard.adjust(journey, p, time, boardedLegs,
-            fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) }, speed, walking,
-            sensors.motion(time), if (key == departuresKey) departures else emptyList(), recent?.speedAccuracy,
+            fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) },
+            measured?.speed?.takeIf { (measured.speedAccuracy ?: 0.0) <= 5 }, walking,
+            sensors.motion(time), if (key == departuresKey) departures else emptyList(), measured?.speedAccuracy,
             sensors.recentPush(time)) {
             boardedLegs += it
             dock.reset()
-            sensors.boarded(leg, time, frozen = (speed ?: 0.0) < 1 &&
+            sensors.boarded(leg, time, frozen = regional || (speed ?: 0.0) < 1 &&
                 (leg.line?.mode == TransitMode.other || leg.line?.mode == TransitMode.metro && leg.stops.size == 2))
             missedInARow = 0
         }
@@ -860,6 +880,113 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
 
     // Temps réel
 
+    val railLeg: Leg?
+        get() = (if (progress.phase == Phase.riding) progress.leg else upcomingTransit)
+            ?.takeIf { !isDemo && !hasArrived && RailMission.supported(it) }
+
+    private fun needsMissionCheck(leg: Leg): Boolean {
+        if (!RailMission.supported(leg) || leg.id in checkedMissions || leg.id !in boardedLegs) return false
+        val planned = missionPlan.legs.firstOrNull { it.id == leg.id } ?: return false
+        return abs(leg.departure - planned.departure) >= 150
+    }
+
+    fun dismissMissions() {
+        missionRequest++
+        checkingMission = false
+        missionChoiceLeg = null
+        missionChoices = emptyList()
+    }
+
+    /** Rechercher les trains qui desservent réellement les deux quais. Une heure de passage
+     * seule ne permet pas de déduire la liste des arrêts d'un train plus tôt ou plus tard. */
+    fun findMissions(automatic: Boolean = false) {
+        val leg = railLeg ?: return
+        val from = leg.boardingStop ?: return
+        val to = leg.alightingStop ?: return
+        val observed = if (progress.phase == Phase.riding) leg.departure else now
+        if (checkingMission || missionChoices.isNotEmpty()) return
+        if (automatic && (leg.id in attemptedTwice || missionAttempts[leg.id]?.let { now - it < 60 } == true)) return
+        val revision = guidanceRevision
+        val request = ++missionRequest
+        val planned = missionPlan.legs.firstOrNull { it.id == leg.id } ?: leg
+        checkingMission = true
+        if (automatic && missionAttempts.put(leg.id, now) != null) attemptedTwice += leg.id
+        model.scope.launch {
+            try {
+                val journeys = model.service.journeys(JourneyRequest(
+                    Continuation.replanStart(from), Continuation.replanStart(to),
+                    date = observed - if (automatic) 150.0 else 300.0, wheelchair = model.wheelchair,
+                ))
+                if (stopped || missionRequest != request || revision != guidanceRevision || railLeg?.id != leg.id) return@launch
+                val options = RailMission.options(leg, journeys)
+                val match = if (automatic) RailMission.match(planned, observed, options) else null
+                if (match != null && progress.phase == Phase.riding && match.departure <= now && match.arrival > now) {
+                    useMission(match)
+                } else if (!automatic) {
+                    missionChoiceLeg = leg.id
+                    missionChoices = options.filter { it.arrival > now && (progress.phase != Phase.riding || it.departure <= now) }
+                    if (missionChoices.isEmpty()) notice = t("Aucun train compatible trouvé.")
+                } else if (options.any { option ->
+                        option.vehicleJourneyID == leg.vehicleJourneyID && option.isRealtime &&
+                            abs(option.departure - observed) <= 100 &&
+                            option.stops.map { it.id } == leg.stops.map { it.id }
+                    }) {
+                    checkedMissions += leg.id
+                } else {
+                    notice = t("Train à vérifier. Choisis ta mission pour confirmer les arrêts.")
+                }
+            } catch (_: Exception) {
+                if (!stopped && missionRequest == request && revision == guidanceRevision && railLeg?.id == leg.id)
+                    notice = t("Vérification du train indisponible. Réessaie dans un instant.")
+            } finally {
+                if (request == missionRequest) checkingMission = false
+            }
+        }
+    }
+
+    fun useMission(candidate: Leg) {
+        val leg = railLeg ?: return
+        val index = journey.legs.indexOfFirst { it.id == leg.id }
+        val riding = progress.phase == Phase.riding
+        dismissMissions()
+        if (candidate.arrival <= now || riding && candidate.departure > now) {
+            notice = t("Ce train ne circule pas à cet instant.")
+            return
+        }
+        val updated = RailMission.replace(journey, index, candidate)
+        if (updated == null) {
+            notice = t("Correspondance incompatible. Recalcule l’itinéraire.")
+            return
+        }
+        guidanceRevision++
+        checkedMissions += leg.id
+        realtimeTracked -= leg.id
+        realtimeFetchedAt = Date.distantPast
+        departuresKey = null
+        boarding = null
+        dock.reset()
+        guard.reset()
+        projection.newMission(updated)
+        exitReminder.reset()
+        alternatives.reset()
+        recorder = CrowdRecorder()
+        said.remove("descente-${leg.id}")
+        alerted.remove("${TripAlerts.alightPrefix}$index")
+        canUndo = false
+        undo = null
+        if (riding || candidate.departure <= now) {
+            boardedLegs += leg.id
+            sensors.boarded(updated.legs[index], now, frozen = true)
+        } else sensors.reset()
+        apply(updated)
+        diagnostics.lifecycle("changement-mission")
+        notice = RailMission.code(candidate)?.let { t("Mission %@ · arrêts actualisés", it) } ?: t("Arrêts actualisés")
+        model.voice.prepare(updated)
+        sharing.check(rerouted = true)
+        saveActive(true)
+        tick()
+    }
+
     private fun refreshIfNeeded() {
         if (fetching || isReplanning) return
         fetching = true
@@ -879,6 +1006,11 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         val p = progress
         if (p.phase != Phase.riding) return
         val index = p.legIndex ?: return
+        val currentRide = journey.legs.getOrNull(index) ?: return
+        if (needsMissionCheck(currentRide)) {
+            findMissions(automatic = true)
+            return
+        }
         val remaining = p.stopsRemaining ?: 9
         val interval = if (remaining <= 1) 20.0 else if (remaining <= 3) 30.0 else 60.0
         if (Date.now().timeIntervalSince(realtimeFetchedAt) < interval) return
