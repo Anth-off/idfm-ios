@@ -14,6 +14,30 @@ class StationGuidanceTest {
     private val at = start + 120
     private val guidance = StationGuidance()
 
+    @Test fun anApproachAfterDockingAtTheLastStopIsNotADeparture() {
+        val time = route.arrival - 6
+        val terminal = stops.last()
+        val p = TripTracker.progress(route, time)
+        val docked = guidance.update(p, time, terminal.coordinate, 6.0, 0.0, null,
+            time, TrainMotionPhase.stopped, time - 5, null)
+        assertEquals(StopState.Docked(terminal), docked)
+        val after = guidance.update(TripTracker.progress(route, time + 4), time + 4,
+            null, null, null, null, null, TrainMotionPhase.unknown, null, null)
+        assertEquals(docked, after)
+    }
+
+    @Test fun aFrozenMetroSpeedCannotAnnounceTheDestinationWhileBraking() {
+        val pair = stops.take(2)
+        val section = leg.copy(stops = pair, line = line.copy(mode = TransitMode.metro), arrival = at)
+        val trip = route.copy(legs = listOf(section), arrival = at)
+        fun sample(now: Date, motion: TrainMotionPhase) = guidance.update(
+            TripTracker.progress(trip, now), now, pair.last().coordinate,
+            15.0, 0.0, null, now, motion, now - 5, null)
+        assertEquals(StopState.Arriving(pair.last()), sample(at - 15, TrainMotionPhase.moving))
+        assertEquals(StopState.Arriving(pair.last()), sample(at - 10, TrainMotionPhase.unknown))
+        assertEquals(StopState.Docked(pair.last()), sample(at - 4, TrainMotionPhase.stopped))
+    }
+
     private fun read(
         time: Date, motion: TrainMotionPhase = TrainMotionPhase.unknown, since: Date? = null,
         observed: StopTime? = null, speed: Double? = null, fixAt: Date? = null,

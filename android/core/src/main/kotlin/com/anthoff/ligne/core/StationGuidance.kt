@@ -12,6 +12,7 @@ class StationGuidance {
     private var platformFix: Stillness.Fix? = null
     private var passed: PassedStop? = null
     private var approaching: Confirmation? = null
+    private var terminalSince: Date? = null
     private val hold = DockHold()
 
     companion object {
@@ -30,6 +31,7 @@ class StationGuidance {
         platformFix = null
         passed = null
         approaching = null
+        terminalSince = null
     }
 
     /** Le voyageur a choisi « Je suis à… ». Le dernier arrêt est traité comme une descente. */
@@ -149,6 +151,15 @@ class StationGuidance {
                 velocity != null && GPSSpeed.isClearlyMoving(velocity, speedAccuracy)) -> StopState.Moving
             else -> raw
         }
+        // Sur une seule interstation, le GPS peut sauter d'un quai à l'autre avec une vitesse
+        // constamment nulle. Laisser le freinage se terminer avant d'afficher « À quai ».
+        val end = leg.alightingStop
+        if (mode == TransitMode.metro && leg.stops.size == 2 && state is StopState.Docked &&
+            state.s.id == end?.id && state.s.id != lastDocked && motion != TrainMotionPhase.stopped
+        ) {
+            val began = terminalSince ?: now.also { terminalSince = it }
+            if (now - began < 12) return StopState.Arriving(state.s)
+        } else terminalSince = null
         val held = hold.apply(state, leg, now, point, accuracy, velocity, speedAccuracy,
             if (stable != null) TrainMotionPhase.stopped else motion, motionSince)
         if (held is StopState.Docked) {
@@ -175,6 +186,16 @@ class StationGuidance {
         platformFix = null
         // Au redémarrage, l'horaire peut encore annoncer l'arrivée à la gare que l'on quitte.
         val previous = lastDocked
+        // Le quai de descente n'est jamais un nouveau départ de cette section.
+        if (end != null && previous == end.id && now - lastDockedAt in 0.0..12.0 &&
+            (velocity ?: 0.0) < 3 && (held.stop == null || held.stop?.id == end.id)
+        ) {
+            progress.speed = 0.0
+            return StopState.Docked(end)
+        }
+        if (end != null && held.stop?.id == end.id &&
+            (held is StopState.Departing || previous == end.id)
+        ) return StopState.Arriving(end)
         // Pendant le freinage, le signal peut disparaître brièvement ou dépasser le centre du quai.
         // Conserver l'approche déjà annoncée sans pour autant confirmer l'arrêt.
         if (leg.line?.mode == TransitMode.metro) {
