@@ -84,6 +84,7 @@ fun SettingsScreen(model: AppModel) {
             ) { model.showProfile = true }
         }
         com.anthoff.ligne.pass.PassEntry(model)
+        com.anthoff.ligne.updates.UpdateEntry(model)
         if (BuildConfig.PASS_PREVIEW) SettingsGroup(t("Données")) {
             SettingRow(t("Source")) {
                 Text(t(if (model.isDemo) "Démo hors ligne" else if (model.offline) "Hors connexion" else "PRIM · temps réel"),

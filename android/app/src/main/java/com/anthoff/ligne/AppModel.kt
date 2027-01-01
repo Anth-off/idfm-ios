@@ -91,6 +91,7 @@ class AppModel(val app: Application) {
     fun toggleDemo(demo: Boolean) {
         if (guidance != null) return
         service = if (demo) DemoService() else makeService(config)
+        updates?.configure()
         journeys = emptyList()
         journeyLoad = LoadState.Idle
         destination = null
@@ -201,6 +202,8 @@ class AppModel(val app: Application) {
     val preferences = com.anthoff.ligne.account.TravelPreferences(store)
     internal val archive = com.anthoff.ligne.guidance.RideArchive(app, session?.suffix.orEmpty())
     val account = AndroidAccount(this, session)
+    internal val updates = if (BuildConfig.BUILD_TYPE == "prive")
+        com.anthoff.ligne.updates.PrivateUpdates(this, session) else null
     val community = com.anthoff.ligne.traffic.Community(this)
     var alertPolling by mutableStateOf(store.bool("alertes.fond"))
     var showAlerts by mutableStateOf(false)
@@ -235,6 +238,7 @@ class AppModel(val app: Application) {
         voice.close()
         location.stop()
         scope.cancel()
+        updates?.close()
     }
 
     // Départ

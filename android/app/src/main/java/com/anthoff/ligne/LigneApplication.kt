@@ -18,6 +18,7 @@ class LigneApplication : Application() {
         AppConfig.load().mapboxToken?.let { MapboxOptions.accessToken = it }
         GuidanceNotifications.createChannels(this)
         model = AppModel(this)
+        model.updates?.configure()
     }
 
     companion object {
@@ -32,6 +33,7 @@ class LigneApplication : Application() {
             val old = model
             old.close()
             model = AppModel(instance)
+            model.updates?.configure()
             model.location.refreshPermission()
             if (model.location.isAuthorized) model.location.start(precise = false)
         }

@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.action == com.anthoff.ligne.updates.UpdateJob.OPEN) model.updates?.panel = true
         if (intent.action == "com.anthoff.ligne.ALERTES" && model.account.connected) model.showAlerts = true
         else if (intent.action == com.anthoff.ligne.map.VehicleWatch.OPEN) com.anthoff.ligne.map.VehicleWatch.open()
         val bars = SystemBarStyle.dark(Palette.background.toArgb())
@@ -114,7 +115,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (intent.action == "com.anthoff.ligne.ALERTES" && model.account.connected) model.showAlerts = true
+        if (intent.action == com.anthoff.ligne.updates.UpdateJob.OPEN) model.updates?.panel = true
+        else if (intent.action == "com.anthoff.ligne.ALERTES" && model.account.connected) model.showAlerts = true
         else if (intent.action == com.anthoff.ligne.map.VehicleWatch.OPEN) com.anthoff.ligne.map.VehicleWatch.open()
         else if (model.guidance != null) model.expandGuidance()
     }
@@ -126,6 +128,7 @@ class MainActivity : ComponentActivity() {
         model.archive.retry(model.account)
         model.location.refreshPermission()
         model.resumeIfNeeded()
+        model.updates?.opened()
         if (model.guidance == null && model.location.isAuthorized) model.location.start(precise = false)
     }
 
@@ -220,6 +223,9 @@ fun LigneApp(model: AppModel) {
     })
     MonitorConnectivity(model, tab == Tab.trajet && screen == Screen.Results)
     val session = model.guidance
+    LaunchedEffect(model, session, model.isDemo) {
+        if (session == null) model.updates?.opened()
+    }
     Box(Modifier.fillMaxSize().background(Palette.background)) {
         var bottom by remember { mutableStateOf(80.dp) }
         val density = LocalDensity.current
@@ -296,6 +302,7 @@ fun LigneApp(model: AppModel) {
         if (model.showPass) com.anthoff.ligne.pass.PassScreen(model)
         if (model.showProfile) com.anthoff.ligne.account.ProfileScreen(model)
         if (model.introduction || model.news) com.anthoff.ligne.settings.Introduction(model)
+        com.anthoff.ligne.updates.UpdatePanel(model)
     }
 }
 
