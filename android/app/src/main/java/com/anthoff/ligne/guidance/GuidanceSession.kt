@@ -97,7 +97,11 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         private set
     var now by mutableStateOf(Date.now())
         private set
-    var progress by mutableStateOf(TripTracker.progress(initial, Date.now()))
+    private val boardedLegs = resume?.boarded?.toMutableSet() ?: mutableSetOf()
+    private var rejectedAt = Date.distantPast
+    private fun progressAt(time: Date, fix: Fix? = null): TripProgress =
+        TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy, if (isDemo) null else boardedLegs)
+    var progress: TripProgress by mutableStateOf(progressAt(now))
         private set
     var texts by mutableStateOf(TripTexts.make(progress, initial, Date.now()))
         private set
@@ -125,7 +129,6 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
     private var stepKey: String? = null
     private val said = mutableSetOf<String>()
     private val alerted = mutableSetOf<String>()
-    private val boardedLegs = resume?.boarded?.toMutableSet() ?: mutableSetOf()
     private val validated = resume?.entries.orEmpty().toMutableMap()
     private val exitTimes = resume?.exits.orEmpty().toMutableMap()
     private var revision = -1
@@ -210,6 +213,8 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         get() {
             val leg = progress.leg ?: return false
             if (progress.phase == Phase.riding && canConfirmBoarding) return true
+            if (!isDemo && progress.phase == Phase.riding && RailMission.supported(leg) &&
+                progress.stopsRemaining == leg.stops.lastIndex) return true
             return !isDemo && progress.phase == Phase.riding && leg.line?.mode?.sharesTheRoad == true &&
                 !isConfirmed && now - leg.departure < 900 && (progress.stopsRemaining ?: 0) >= 2
         }
@@ -312,17 +317,25 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         undo = journey to boardedLegs.toSet()
         canUndo = true
         boardedLegs.remove(leg.id)
+        rejectedAt = Date.now()
+        exitReminder.reset()
+        said.remove("descente-${leg.id}")
+        alerted.remove("${TripAlerts.alightPrefix}$index")
+        checkedMissions.remove(leg.id)
+        missionAttempts.remove(leg.id)
+        attemptedTwice.remove(leg.id)
+        dismissMissions()
         projection.reset()
         sensors.reset()
         dock.reset()
         guard.reset()
-        apply(journey.departed(index, 0, now + 60))
+        if (!RailMission.supported(leg)) apply(journey.departed(index, 0, rejectedAt + 60))
         diagnostics.lifecycle("montee-refusee")
         departuresKey = null
         departures = emptyList()
         boarding = null
-        notice = t("En attente du prochain départ")
         tick()
+        notice = if (progress.awaitingBoarding) null else t("En attente du prochain départ")
         saveActive(true)
     }
 
@@ -353,7 +366,8 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         tick()
     }
 
-    private fun replaceRoute(best: Journey, reason: String) {
+    private fun replaceRoute(proposal: Journey, reason: String) {
+        val best = proposal.separateRides(boardedLegs + validated.keys + exitTimes.keys + journey.transitLegs.map { it.id })
         missionPlan = best
         checkedMissions.clear()
         missionAttempts.clear()
@@ -366,6 +380,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         past += journey.transitLegs.filter { old -> (old.id in boardedLegs || old.id in validated) && best.legs.none { it.id == old.id } && past.none { it.id == old.id } }
         alternatives.reset()
         journey = best
+        diagnostics.routeChanged()
         projection.reset()
         sharing.check(rerouted = true)
         if (!isDemo) model.voice.prepare(best)
@@ -426,6 +441,8 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         val index = progress.legIndex ?: return
         if (progress.phase != Phase.riding) return
         guidanceRevision++
+        undo = journey to boardedLegs.toSet()
+        canUndo = true
         boardedLegs += journey.legs[index].id
         diagnostics.lifecycle("descente-confirmee")
         apply(journey.alightedManually(index, Date.now()))
@@ -480,7 +497,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
             sensors.start()
             runningSensors = true
         }
-        val fix = if (isDemo) null else freshFix
+        val fix = if (isDemo) null else freshFix?.takeIf { it.at > rejectedAt }
         if (!isDemo && arrivedAt == null) {
             processValidations(time)
             val held = journey.holdingRide(progress, stopState, time,
@@ -489,17 +506,17 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
                 sensors.motion(time), sensors.walkingSeconds(time) >= 2)
             if (held != journey) apply(held)
         }
-        var p = TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy)
+        var p = progressAt(time, fix)
         if (!isDemo && arrivedAt == null && p.phase != Phase.arrived) {
             val adjusted = adjustBoarding(p, time, fix)
-            if (adjusted != journey) {
+            if (adjusted != journey || p.phase != Phase.riding && p.nextTransitLeg?.id in boardedLegs) {
                 apply(adjusted)
-                p = TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy)
+                p = progressAt(time, fix)
             }
             val refined = sensors.refine(journey, p, fix, time, boardedLegs)
-            if (refined != journey) {
+            if (refined != journey || p.phase != Phase.riding && p.nextTransitLeg?.id in boardedLegs) {
                 apply(refined)
-                p = TripTracker.progress(journey, time, fix?.coordinate, fix?.accuracy)
+                p = progressAt(time, fix)
             }
         }
         // Les positions réseau restent enregistrées et utilisables pour repérer les gares.
@@ -507,7 +524,7 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         val metro = sensors.metroState.takeIf { p.phase == Phase.riding && p.leg?.line?.mode == TransitMode.metro }
         val live = fix?.takeIf { metro == null && hasVehicleFix(it) }
         if (p.phase == Phase.riding && live == null && !p.positionIsEstimated) {
-            p = TripTracker.progress(journey, time)
+            p = progressAt(time)
         }
         stopState = dock.update(p, time, fix?.coordinate, fix?.accuracy, live?.speed, live?.speedAccuracy,
             fix?.at, sensors.motion(time), sensors.motionSince, p.leg?.let { sensors.dockedStop(it, time) },
@@ -618,9 +635,10 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         val recent = fix?.takeIf { time - it.at in 0.0..14.0 && it.accuracy <= 50 }
         val speed = recent?.speed?.takeIf { (recent.speedAccuracy ?: 0.0) <= 5.0 }
         val walking = sensors.walkingSeconds(time)
+        val regional = leg.line?.mode == TransitMode.rer || leg.line?.mode == TransitMode.train
         // Dès les premiers points fiables hors du quai, vérifier le sens sans attendre le cycle suivant.
         val checkingMetro = p.phase == Phase.waiting && leg.line?.mode == TransitMode.metro && leg.id !in boardedLegs
-        if (recent != null && (time - checkedAt > 4 || checkingMetro && recent.at > checkedAt) &&
+        if (!regional && recent != null && (time - checkedAt > 4 || checkingMetro && recent.at > checkedAt) &&
             (speed ?: 0.0) >= 4 && walking < 2) {
             checkedAt = time
             val detected = OnBoard.detect(journey, recent.coordinate, recent.course, speed, time, p.legIndex ?: 0)
@@ -647,13 +665,12 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
             if (leg.departure > time) return journey.departed(journey.legs.indexOfFirst { it.id == leg.id }, 0, time)
         }
         val key = "${leg.boardingStop?.id}|${leg.line?.id ?: ""}"
-        val regional = leg.line?.mode == TransitMode.rer || leg.line?.mode == TransitMode.train
         val measured = if (regional) fix else recent
         return guard.adjust(journey, p, time, boardedLegs,
             fix?.let { Stillness.Fix(it.coordinate, it.accuracy, it.at) },
             measured?.speed?.takeIf { (measured.speedAccuracy ?: 0.0) <= 5 }, walking,
             sensors.motion(time), if (key == departuresKey) departures else emptyList(), measured?.speedAccuracy,
-            sensors.recentPush(time)) {
+            sensors.recentPush(time), measured?.course) {
             boardedLegs += it
             dock.reset()
             sensors.boarded(leg, time, frozen = regional || (speed ?: 0.0) < 1 &&
@@ -974,11 +991,13 @@ class GuidanceSession(initial: Journey, private val model: AppModel, resume: Act
         alerted.remove("${TripAlerts.alightPrefix}$index")
         canUndo = false
         undo = null
-        if (riding || candidate.departure <= now) {
+        // Choisir la desserte depuis le quai n'est pas confirmer sa montée.
+        if (riding) {
             boardedLegs += leg.id
             sensors.boarded(updated.legs[index], now, frozen = true)
         } else sensors.reset()
         apply(updated)
+        diagnostics.routeChanged()
         diagnostics.lifecycle("changement-mission")
         notice = RailMission.code(candidate)?.let { t("Mission %@ · arrêts actualisés", it) } ?: t("Arrêts actualisés")
         model.voice.prepare(updated)

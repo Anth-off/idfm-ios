@@ -31,6 +31,8 @@ data class TripProgress(
     var speed: Double? = null,
     /** Une ligne a déjà été prise avant la section en cours : on marche vers une correspondance. */
     var afterTransit: Boolean = false,
+    /** L'heure annoncée est passée, sans montée observée. */
+    var awaitingBoarding: Boolean = false,
 ) {
     enum class Phase { notStarted, walking, transfer, waiting, riding, arrived }
 
@@ -46,11 +48,24 @@ object TripTracker {
     const val gpsOnTrackTolerance = 150.0
 
     /**
-     * La précision du téléphone et l'écart de la voie au tracé sont deux incertitudes distinctes.
+     * Sans suivi (aperçu, démonstration), les horaires suffisent. En guidage, même un ensemble
+     * vide de montées confirmées est significatif. Une correspondance en train ou RER reste
+     * à prendre tant qu'on n'a pas observé ou confirmé son départ, y compris au réveil.
      */
-    fun progress(journey: Journey, now: Date, userLocation: Coordinate? = null, userAccuracy: Double? = null): TripProgress {
+    fun progress(
+        journey: Journey, now: Date, userLocation: Coordinate? = null, userAccuracy: Double? = null,
+        boarded: Set<String>? = null,
+    ): TripProgress {
         val legs = journey.legs
         val useful = legs.indices.filter { legs[it].kind == Leg.Kind.transit || legs[it].duration >= 1 }
+        val pending = boarded?.let { confirmed ->
+            val last = legs.indexOfLast { it.kind == Leg.Kind.transit && it.id in confirmed }
+            useful.firstOrNull { i ->
+                val leg = legs[i]
+                i > last && leg.kind == Leg.Kind.transit && leg.departure <= now && leg.stops.size >= 2 &&
+                    (leg.line?.mode == TransitMode.rer || leg.line?.mode == TransitMode.train)
+            }
+        }
         // Une position réseau très imprécise ne doit pas sauter d'une gare à l'autre sur la carte.
         val riderLocation = userLocation?.takeIf { (userAccuracy ?: 0.0) in 0.0..65.0 }
         val location = if ((userAccuracy ?: 0.0) <= 60) userLocation else null
@@ -77,7 +92,7 @@ object TripTracker {
             remaining = maxOf(0.0, journey.arrival.timeIntervalSince(now)),
         )
 
-        if (now >= journey.arrival) {
+        if (now >= journey.arrival && pending == null) {
             progress.phase = TripProgress.Phase.arrived
             progress.legIndex = null
             progress.leg = null
@@ -103,7 +118,7 @@ object TripTracker {
             return progress
         }
 
-        val index = useful.firstOrNull { legs[it].arrival > now }
+        val index = useful.firstOrNull { it == pending || legs[it].arrival > now }
         if (index == null) {
             progress.phase = TripProgress.Phase.arrived
             return progress
@@ -119,7 +134,7 @@ object TripTracker {
         progress.nextTransitLeg = legs.subList(index, legs.size).firstOrNull { it.kind == Leg.Kind.transit }
 
         when {
-            leg.kind == Leg.Kind.transit && now >= leg.departure -> {
+            leg.kind == Leg.Kind.transit && now >= leg.departure && index != pending -> {
                 progress.phase = TripProgress.Phase.riding
                 fillRiding(progress, leg, now)
                 // En surface (RER, train, tram), le vrai GPS est plus juste que l'horaire, s'il est sur le tracé.
@@ -161,6 +176,16 @@ object TripTracker {
                 if (leg.kind == Leg.Kind.transit) {
                     progress.legStart = previousArrival(index, legs) ?: now
                     progress.legEnd = leg.departure
+                    if (index == pending) {
+                        // L'heure d'arrivée affichée est au mieux celle d'un départ maintenant.
+                        // Garder les horaires réels intacts pour reconnaître la mission et le retard.
+                        progress.awaitingBoarding = true
+                        progress.legEnd = now
+                        progress.legFraction = 0.0
+                        progress.journeyFraction = fraction(leg.departure, journey.departure, journey.arrival)
+                        progress.remaining = maxOf(leg.duration, journey.arrival - leg.departure)
+                        progress.arrival = now + progress.remaining
+                    }
                 }
             }
             else -> {

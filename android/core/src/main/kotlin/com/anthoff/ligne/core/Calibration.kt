@@ -24,19 +24,49 @@ data class RecordingSetup(
 
 data class Calibration(val leg: Leg?, val index: Int, val ground: Ground, val setup: RecordingSetup) {
     val station get() = leg?.stops?.getOrNull(index)
-    val next get() = leg?.stops?.getOrNull(index + 1)
+    val next get() = if (index < 0) null else leg?.stops?.getOrNull(index + 1)
+
+    /** Quand la desserte change, retrouver la gare notée par son identifiant et non son rang.
+     * Si elle n'est plus desservie, laisser le voyageur choisir le prochain repère. */
+    fun refreshed(journey: Journey): Calibration {
+        val current = journey.transitLegs.firstOrNull { it.id == leg?.id }
+        if (current == null) {
+            return if (ground == Ground.waiting) copy(leg = journey.transitLegs.firstOrNull(), index = 0) else this
+        }
+        val id = station?.id
+        return copy(leg = current, index = current.stops.indexOfFirst { it.id == id })
+    }
+
+    /** Toutes les lignes de l'itinéraire en vigueur restent accessibles si une montée n'a pas été notée. */
+    fun stationChoices(journey: Journey): List<Leg> {
+        val first = if (ground == Ground.off) following(journey) ?: leg else leg
+        return journey.transitLegs.filter { it.stops.isNotEmpty() }.sortedByDescending { it.id == first?.id }
+    }
+
+    fun atStation(selected: Leg, stop: Int): Calibration {
+        if (stop !in selected.stops.indices) return this
+        val state = when {
+            ground == Ground.moving || ground == Ground.between -> Ground.stopped
+            ground == Ground.off && selected.id != leg?.id -> Ground.waiting
+            else -> ground
+        }
+        return copy(leg = selected, index = stop, ground = state)
+    }
 
     fun following(journey: Journey): Leg? {
         val legs = journey.transitLegs
         val current = legs.indexOfFirst { it.id == leg?.id }
-        return if (current < 0) null else legs.getOrNull(current + 1)
+        // Après un recalcul, la ligne quittée n'est plus dans le nouvel itinéraire.
+        if (current < 0) return legs.firstOrNull()?.takeIf { ground == Ground.off && leg != null }
+        return legs.getOrNull(current + 1)
     }
 
     /** Un arrêt sauté en bus devient le dernier arrêt passé sans annoncer un arrêt à quai. */
     fun step(code: String, journey: Journey, stationIndex: Int? = null): Calibration = when (code) {
         "montee" -> {
             val following = if (ground == Ground.off) following(journey) else null
-            if (following == null) copy(ground = Ground.stopped) else copy(leg = following, index = 0, ground = Ground.stopped)
+            if (following == null) refreshed(journey).copy(ground = Ground.stopped)
+            else copy(leg = following, index = 0, ground = Ground.stopped)
         }
         "depart", "repart-voie" -> copy(ground = Ground.moving)
         "quai", "passe", "gare" -> {

@@ -13,8 +13,26 @@ data class ActiveRide(
     val entries: Map<String, Date> = emptyMap(),
     val exits: Map<String, Date> = emptyMap(),
 ) {
-    fun resumable(at: Date): Boolean = at >= saved - 60 && at - saved < 6 * 3600 &&
-        journey.arrival > at && journey.legs.isNotEmpty()
+    fun resumable(at: Date): Boolean {
+        if (at < saved - 60 || at - saved >= 6 * 3600 || journey.legs.isEmpty()) return false
+        if (journey.arrival > at) return true
+        return at - journey.arrival <= GuidanceLifetime.graceAfterArrival &&
+            TripTracker.progress(journey, at, boarded = boarded).awaitingBoarding
+    }
+}
+
+/** Un recalcul peut réutiliser les identifiants de section du trajet précédent. Ses montées
+ * et ses validations doivent rester rattachées aux lignes déjà prises. */
+fun Journey.separateRides(previous: Set<String>): Journey {
+    if (legs.none { it.id in previous }) return this
+    val occupied = previous.toMutableSet().apply { addAll(legs.map { it.id }) }
+    return copy(legs = legs.map { leg ->
+        if (leg.id !in previous) leg else {
+            var id = leg.id
+            do { id += "-suite" } while (!occupied.add(id))
+            leg.copy(id = id)
+        }
+    })
 }
 
 /** Après l'annonce d'arrivée, seul un enregistrement encore ouvert permet de reprendre la dernière ligne. */

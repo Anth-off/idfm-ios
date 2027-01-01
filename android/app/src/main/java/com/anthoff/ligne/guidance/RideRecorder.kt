@@ -255,11 +255,23 @@ internal class RideDiagnostics(private val model: AppModel, private val session:
         else if (time - checkpoint >= 20) backup()
     }
 
-    fun mark(code: String, text: String, index: Int? = null, reason: String? = null) {
+    fun routeChanged() {
+        if (!active) return
+        ground = ground.refreshed(session.journey)
+        undo = undo?.let { it.copy(before = it.before.refreshed(session.journey)) }
+    }
+
+    fun mark(code: String, text: String, index: Int? = null, reason: String? = null, section: Leg? = null) {
         if (!active) return
         val actual = if (code == "gare" && ground.ground in listOf(Ground.moving, Ground.between)) "quai" else code
         val before = ground
-        ground = before.step(actual, session.journey, index)
+        ground = if (code == "gare" && section != null && index != null) {
+            val current = session.journey.transitLegs.firstOrNull { it.id == section.id } ?: return
+            val station = section.stops.getOrNull(index) ?: return
+            val rank = current.stops.indexOfFirst { it.id == station.id }
+            if (rank < 0) return
+            before.atStation(current, rank)
+        } else before.step(actual, session.journey, index)
         val snapshot = if (actual == "erreur") null else CalibrationUndo(before, labels, elapsed())
         label(actual, text, reason)
         undo = snapshot

@@ -67,6 +67,8 @@ fun Journey.boardedManually(legIndex: Int, at: Date): Journey {
     if (legIndex !in legs.indices || legs[legIndex].kind != Leg.Kind.transit || legs[legIndex].stops.size < 2) return this
     val copy = finishEarlierRides(legIndex, at)
     val departure = copy.legs[legIndex].departure
+    // Une confirmation depuis le quai ne doit pas consommer les premières gares d'un train en retard.
+    if (RailMission.supported(copy.legs[legIndex])) return copy.departed(legIndex, 0, at)
     val keep = departure <= at + 60.0 && departure >= at - 180.0
     if (keep) return copy.pullEarlierLegs(legIndex, departure)
     return copy.departed(legIndex, 0, at)

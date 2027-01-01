@@ -87,6 +87,7 @@ object VoiceScript {
                 trSpoken("Correspondance : prenez %@, départ à %@.", boarding(next, info), time(next.departure))
             }
             TripProgress.Phase.waiting -> {
+                if (p.awaitingBoarding) return null
                 val next = p.nextTransitLeg ?: return null
                 val line = next.line ?: return null
                 val wait = next.departure.timeIntervalSince(now)

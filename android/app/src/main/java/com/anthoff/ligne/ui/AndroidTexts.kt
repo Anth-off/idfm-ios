@@ -8,6 +8,8 @@ object AndroidTexts {
     fun get(language: String, key: String): String? = tables[language]?.get(key)
 
     private val en = mapOf(
+        "En attente du prochain départ" to "Waiting for the next departure",
+        "Je ne suis pas à bord" to "I’m not on board",
         "Mises à jour" to "Updates",
         "Vérifier maintenant" to "Check now",
         "Installation en cours…" to "Installing…",
@@ -96,6 +98,8 @@ object AndroidTexts {
     )
 
     private val es = mapOf(
+        "En attente du prochain départ" to "Esperando la próxima salida",
+        "Je ne suis pas à bord" to "No estoy a bordo",
         "Mises à jour" to "Actualizaciones",
         "Vérifier maintenant" to "Buscar ahora",
         "Installation en cours…" to "Instalando…",
@@ -186,6 +190,8 @@ object AndroidTexts {
     )
 
     private val de = mapOf(
+        "En attente du prochain départ" to "Warten auf die nächste Abfahrt",
+        "Je ne suis pas à bord" to "Ich bin nicht eingestiegen",
         "Mises à jour" to "Updates",
         "Vérifier maintenant" to "Jetzt prüfen",
         "Installation en cours…" to "Installation läuft…",
@@ -276,6 +282,8 @@ object AndroidTexts {
     )
 
     private val it = mapOf(
+        "En attente du prochain départ" to "In attesa della prossima partenza",
+        "Je ne suis pas à bord" to "Non sono a bordo",
         "Mises à jour" to "Aggiornamenti",
         "Vérifier maintenant" to "Controlla ora",
         "Installation en cours…" to "Installazione in corso…",

@@ -318,6 +318,11 @@ data class TripTexts(
                     texts.bigValue = "${maxOf(1, LigneFormat.minutes(p.legEnd.timeIntervalSince(now)))}"
                 }
                 TripProgress.Phase.waiting -> {
+                    if (p.awaitingBoarding) {
+                        texts.caption = tr("En attente du prochain départ")
+                        texts.bigUnit = ""
+                        return texts
+                    }
                     texts.caption = tr("Prochain départ · %@", line?.displayName ?: "")
                     val departure = p.nextTransitLeg?.departure ?: p.legEnd
                     val remaining = departure - now

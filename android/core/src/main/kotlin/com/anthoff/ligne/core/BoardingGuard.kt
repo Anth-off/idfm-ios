@@ -14,6 +14,8 @@ class BoardingGuard {
     private var nearAt = Date.distantPast
     private var platformFix: Stillness.Fix? = null
     private var underway: Stillness.Fix? = null
+    private data class TrackObservation(val fix: Stillness.Fix, val passage: Date)
+    private var alongTrack: TrackObservation? = null
     private var railMoving: Date? = null
     private var speedStart: Stillness.Fix? = null
     private var speedEnd: Stillness.Fix? = null
@@ -38,6 +40,7 @@ class BoardingGuard {
         fixes.clear()
         platformFix = null
         underway = null
+        alongTrack = null
         railMoving = null
         speedStart = null
         speedEnd = null
@@ -124,12 +127,44 @@ class BoardingGuard {
         return first.at - (speed / TransitMode.rer.typicalAcceleration).coerceIn(5.0, 30.0)
     }
 
+    /** À la sortie d'un tunnel, le premier point peut être décalé ou provenir de l'ancienne
+     * ligne. Deux positions successives doivent progresser sur le tracé de la nouvelle rame. */
+    private fun trackDeparture(
+        journey: Journey, index: Int, now: Date, fix: Stillness.Fix?, speed: Double?, course: Double?, walking: Boolean,
+    ): Date? {
+        val mode = journey.legs[index].line?.mode ?: return null
+        val limit = SensorStopCheck.highestSpeed(mode)
+        if (walking || fix == null || now - fix.at !in 0.0..5.0 || speed == null || speed !in 5.0..limit) {
+            alongTrack = null
+            return null
+        }
+        val first = alongTrack
+        if (first != null && fix.at <= first.fix.at) return null
+        val detected = OnBoard.detect(journey, fix.coordinate, course, speed, fix.at, index)
+        if (detected?.legIndex != index) {
+            alongTrack = null
+            return null
+        }
+        val passage = fix.at - detected.delta
+        if (first != null) {
+            val dt = fix.at - first.fix.at
+            if (dt < 1.5) return null
+            val distance = fix.coordinate.distance(first.fix.coordinate)
+            if (dt <= 12 && passage > first.passage &&
+                distance >= maxOf(12.0, first.fix.accuracy, fix.accuracy) &&
+                distance <= limit * dt + fix.accuracy
+            ) return journey.legs[index].departure + detected.delta
+        }
+        alongTrack = TrackObservation(fix, passage)
+        return null
+    }
+
     /** Aucun recalage sans mesure fiable. Les mesures d'un quai ne passent pas à la correspondance. */
     fun adjust(
         journey: Journey, progress: TripProgress, now: Date, boarded: Set<String>,
         fix: Stillness.Fix?, speed: Double?, walkingSeconds: Double,
         motion: TrainMotionPhase, departures: List<Departure> = emptyList(),
-        speedAccuracy: Double? = null, push: Double? = null, onBoarding: (String) -> Unit = {},
+        speedAccuracy: Double? = null, push: Double? = null, course: Double? = null, onBoarding: (String) -> Unit = {},
     ): Journey {
         val riding = progress.phase == TripProgress.Phase.riding
         val leg = (if (riding) progress.leg else progress.nextTransitLeg) ?: return journey
@@ -175,20 +210,22 @@ class BoardingGuard {
             lastPush = Date.distantPast
         }
         val regional = mode == TransitMode.rer || mode == TransitMode.train
-        val earlyRail = regional && now - planned in -900.0..300.0
+        val earlyRail = regional && now - planned >= -900.0
         if (riding || progress.phase == TripProgress.Phase.waiting || earlyRail) {
             val departure = railDeparture(leg, now, fix, walkingSeconds > 0)
                 ?: if (earlyRail) regionalDeparture(leg, now, fix, speed, speedAccuracy, walkingSeconds > 0) else null
-            if (departure != null) {
+            val detected = departure ?: if (earlyRail && index >= 0)
+                trackDeparture(journey, index, now, recent, speed, course, walkingSeconds > 0) else null
+            if (detected != null) {
                 onBoarding(leg.id)
-                return journey.departed(index, 0, departure)
+                return journey.departed(index, 0, detected)
             }
             // À la sortie d'un quai couvert, la dernière vitesse GPS peut rester à zéro.
             // Exiger une attente localisée, un mouvement durable et une perte effective de précision.
             val platform = platformFix
             if (regional && platform != null &&
                 now - platform.at <= 35 && walkingSeconds == 0.0 && motion == TrainMotionPhase.moving &&
-                now - planned in -45.0..180.0
+                now - planned >= -45.0
             ) {
                 val since = railMoving ?: now
                 railMoving = since

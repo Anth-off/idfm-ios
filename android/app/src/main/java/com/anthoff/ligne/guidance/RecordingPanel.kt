@@ -290,14 +290,22 @@ internal fun RecordingPanel(model: AppModel, session: GuidanceSession, modifier:
         "place" -> RecordingSetupSheet(model, session, true, close, close)
         "gare", "erreur" -> JourneySheet(t(if (menu == "gare") "Autre ${words.stop}…" else "L’app se trompe"), close) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
-                SettingsGroup {
-                    if (menu == "gare") leg?.stops?.forEachIndexed { index, station ->
-                        if (index > 0) Divider()
-                        SettingRow(station.name, onClick = {
-                            recorder.mark("gare", station.name, index)
-                            close()
-                        }) { if (index == state.index) Icon(Icons.Rounded.Check, null, tint = Palette.live) }
-                    } else words.mistakes.forEachIndexed { index, (code, title) ->
+                if (menu == "gare") state.stationChoices(session.journey).forEach { section ->
+                    val line = section.line
+                    SettingsGroup(listOfNotNull(line?.displayName, line?.shortDirection?.takeIf { it.isNotBlank() }).joinToString(" · ")) {
+                        section.stops.forEachIndexed { index, station ->
+                            if (index > 0) Divider()
+                            SettingRow(station.name, onClick = {
+                                recorder.mark("gare", station.name, index, section = section)
+                                close()
+                            }) {
+                                if (section.id == leg?.id && station.id == state.station?.id)
+                                    Icon(Icons.Rounded.Check, null, tint = Palette.live)
+                            }
+                        }
+                    }
+                } else SettingsGroup {
+                    words.mistakes.forEachIndexed { index, (code, title) ->
                         if (index > 0) Divider()
                         SettingRow(t(title), onClick = { recorder.mark("erreur", t(title), reason = code); close() })
                     }

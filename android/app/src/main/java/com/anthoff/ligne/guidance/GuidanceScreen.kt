@@ -214,6 +214,11 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
                 Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.runtime.key(expanded) { rememberScrollState() }).padding(bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     RideSummary(session, expanded, { panel(!expanded) }, { detail = true })
+                    val railAction = session.railLeg != null && (session.canDenyBoarding || session.canConfirmBoarding)
+                    if (railAction) {
+                        if (expanded) Actions(session)
+                        else QuickCorrection(model, session) { stations = true }
+                    }
                     session.railLeg?.let { leg ->
                         if (session.checkingMission) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -229,9 +234,9 @@ fun GuidanceScreen(model: AppModel, session: GuidanceSession) {
                     if (session.hasArrived && session.correctionSection != null) {
                         ChipButton(t("Pas à la bonne station ? Je suis à…")) { stations = true }
                     }
-                    if (!expanded && !recording) QuickCorrection(model, session) { stations = true }
+                    if (!expanded && !recording && !railAction) QuickCorrection(model, session) { stations = true }
                     if (expanded) {
-                        GuidanceContents(model, session, { share = true }, { transfer = true })
+                        GuidanceContents(model, session, railAction, { share = true }, { transfer = true })
                         if (session.hasArrived) PrimaryButton(t("Terminer le guidage"), icon = Icons.Rounded.Flag) { model.stopGuidance() }
                         else {
                             com.anthoff.ligne.ui.ScrollingChips {
@@ -338,7 +343,7 @@ private fun Instruction(model: AppModel, session: GuidanceSession, compact: Bool
                 Text(texts.headline, color = Palette.text, fontSize = if (small) 17.sp else 19.sp,
                     fontWeight = FontWeight.Bold, lineHeight = 22.sp)
                 if (line != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LineBadge(line, 21.dp)
+                    if (!p.awaitingBoarding) LineBadge(line, 21.dp)
                     Text(if (line.shortDirection.isBlank()) line.displayName else t("dir. %@", line.shortDirection),
                         color = Palette.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -399,7 +404,7 @@ private fun RideSummary(session: GuidanceSession, expanded: Boolean, toggle: () 
     }.pressable(onClick = toggle), verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(LigneFormat.time(p.arrival), style = Fonts.display(if (expanded) 44.sp else 34.sp),
+            Text((if (p.awaitingBoarding) "≈ " else "") + LigneFormat.time(p.arrival), style = Fonts.display(if (expanded) 44.sp else 34.sp),
                 color = if (late >= 90) Palette.warning else Palette.text)
             val dest = session.journey.destination?.let { LigneFormat.shortName(it.name) }
             Text(listOfNotNull(t("Arrivée"), dest).joinToString(" · "), fontSize = 13.sp, color = Palette.muted,
@@ -432,7 +437,7 @@ private fun RideSummary(session: GuidanceSession, expanded: Boolean, toggle: () 
 }
 
 @Composable
-private fun GuidanceContents(model: AppModel, session: GuidanceSession, share: () -> Unit, showTransfer: () -> Unit) {
+private fun GuidanceContents(model: AppModel, session: GuidanceSession, actionsShown: Boolean, share: () -> Unit, showTransfer: () -> Unit) {
     val p = session.progress
     val accent = session.texts.line?.let { hex(it.colorHex) } ?: Palette.text
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -448,8 +453,9 @@ private fun GuidanceContents(model: AppModel, session: GuidanceSession, share: (
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(line.displayName + " · " + t("dir. %@", line.shortDirection), color = Palette.text,
                                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            Text(t("Départ de %@ à %@", LigneFormat.shortName(target.boardingStop?.name.orEmpty()),
-                                LigneFormat.time(target.departure)), color = Palette.muted, fontSize = 13.sp)
+                            val station = LigneFormat.shortName(target.boardingStop?.name.orEmpty())
+                            Text(if (p.awaitingBoarding) station else t("Départ de %@ à %@", station, LigneFormat.time(target.departure)),
+                                color = Palette.muted, fontSize = 13.sp)
                             session.boarding?.let { info ->
                                 val hints = listOfNotNull(info.platform?.let { t("Voie %@", it) }, info.mission, info.stopCode)
                                 if (hints.isNotEmpty()) Text(hints.joinToString(" · "), color = Palette.live, fontSize = 13.sp)
@@ -469,7 +475,7 @@ private fun GuidanceContents(model: AppModel, session: GuidanceSession, share: (
                 ChipButton(t("Plus tard"), isOn = false) { session.sharing.acknowledge() }
             }
         }
-        Actions(session)
+        if (!actionsShown) Actions(session)
         PassageAction(model, session)
         ConnectionLink(session, showTransfer)
         RideTools(model, session)
@@ -524,14 +530,14 @@ private fun PassageAction(model: AppModel, session: GuidanceSession) {
 @Composable
 private fun QuickCorrection(model: AppModel, session: GuidanceSession, station: () -> Unit) {
     com.anthoff.ligne.ui.ScrollingChips {
-        PassageAction(model, session)
+        if (session.canDenyBoarding) ChipButton(t("Je ne suis pas à bord"), isOn = false) { session.denyRide() }
         if (session.canConfirmBoarding) {
             val target = if (session.progress.phase == Phase.riding) session.progress.leg else session.upcomingTransit
             target?.line?.let { line ->
                 ChipButton(t("Je suis dans le %@", line.displayName), icon = Icons.Rounded.Train) { session.boarded() }
             }
         }
-        if (session.canDenyBoarding) ChipButton(t("Je ne suis pas à bord"), isOn = false) { session.denyRide() }
+        PassageAction(model, session)
         if (session.canCorrectStation) ChipButton(t("Je suis à…"), isOn = false, onClick = station)
     }
 }
@@ -554,13 +560,13 @@ private fun Actions(session: GuidanceSession) {
     if (p.phase == Phase.arrived) return
     com.anthoff.ligne.ui.ScrollingChips {
         val line = if (p.phase == Phase.riding) p.leg?.line else session.upcomingTransit?.line
-        if (p.phase == Phase.riding) {
-            ChipButton(t("Je suis descendu"), icon = Icons.Rounded.Stop) { session.alighted() }
-        }
+        if (session.canDenyBoarding) ChipButton(t("Je ne suis pas à bord"), isOn = false) { session.denyRide() }
         if (line != null && session.canConfirmBoarding) {
             ChipButton(t("Je suis dans le %@", line.displayName), icon = Icons.Rounded.Train) { session.boarded() }
         }
-        if (session.canDenyBoarding) ChipButton(t("Je ne suis pas à bord"), isOn = false) { session.denyRide() }
+        if (p.phase == Phase.riding) {
+            ChipButton(t("Je suis descendu"), icon = Icons.Rounded.Stop) { session.alighted() }
+        }
     }
 }
 

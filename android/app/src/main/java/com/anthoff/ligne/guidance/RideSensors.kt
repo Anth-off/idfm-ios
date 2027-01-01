@@ -180,7 +180,11 @@ internal class RideSensors(private val context: Context, private val diagnostics
             previous = fresh
             if (speed != null) {
                 val frozen = last != null && FrozenFix.isFrozen(last.coordinate, fresh.coordinate, speed, fresh.course ?: -1.0)
-                detector.addGpsSpeed(speed, frozen, fresh.at, fresh.speedAccuracy)
+                // Avant la montée en train, BoardingGuard vérifie la progression de plusieurs
+                // points. Une vitesse isolée ne doit pas aussi créer un départ inertiel.
+                if (!regionalRide || leg.id in boarded || speed < 1) {
+                    detector.addGpsSpeed(speed, frozen, fresh.at, fresh.speedAccuracy)
+                }
                 if (!frozen) movingFix = fresh
             }
         }
