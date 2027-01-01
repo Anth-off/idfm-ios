@@ -16,7 +16,9 @@ import { VOICES, VoiceError, voiceRequest } from './voix.js';
 import { SECTIONS_MAX, SECTION_MAX_STOPS, encodeTrack, parisSlot } from './vehicles.js';
 import { createWeb } from './web.js';
 import { passRoutes } from './pass.js';
-import { pairingRoutes } from './pairing.js';
+import { ANDROID_DEVICE, pairingRoutes } from './pairing.js';
+import { androidRoutes } from './android-updates.js';
+import { pipeline } from 'node:stream/promises';
 
 const DAY = 86400_000;
 
@@ -249,6 +251,7 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
   const routes = {
     ...pairingRoutes({ store, authenticate, readJSON, clientAddress, hashToken, publicUser, now, sessionLifetime: sessionDays * DAY }),
     ...passRoutes({ store, authenticate, readJSON, now }),
+    ...androidRoutes({ store, config, authenticate, requireAppToken, now }),
     'GET /health': () => {
       store.sql('SELECT 1').get();
       return { status: 200, body: { ok: true } };
@@ -307,7 +310,9 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       }
       const token = randomBytes(32).toString('base64url');
       const expiresAt = time + sessionDays * DAY;
-      store.createSession({ tokenHash: hashToken(token), userId: user.id, device: cleanString(body.device, 120), expiresAt }, time);
+      // Seul le jumelage confirmé peut émettre une session de ce type.
+      const device = cleanString(body.device, 120);
+      store.createSession({ tokenHash: hashToken(token), userId: user.id, device: device === ANDROID_DEVICE ? null : device, expiresAt }, time);
       log(`connexion ${created ? '(nouveau compte) ' : ''}${user.id}`);
       return { status: created ? 201 : 200, body: { token, expiresAt: new Date(expiresAt).toISOString(), user: publicUser(user), created } };
     },
@@ -796,7 +801,15 @@ export function createApp({ store, apple, engine = null, relay = null, web = nul
       }
       const result = await route(req, url);
       status = result.status;
-      if (result.file) {
+      if (result.stream) {
+        res.writeHead(status, {
+          'content-type': 'application/vnd.android.package-archive',
+          'content-length': result.size,
+          'cache-control': 'private, no-store',
+          'x-content-type-options': 'nosniff',
+        });
+        await pipeline(result.stream, res);
+      } else if (result.file) {
         status = result.file.status;
         res.writeHead(status, result.file.headers);
         res.end(status === 304 ? undefined : result.file.body);

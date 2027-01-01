@@ -14,6 +14,28 @@ Dans le profil Android, lancez le jumelage. Dans **Profil › Jumeler un Android
 
 Les demandes temporaires restent en mémoire. Seul l’appareil qui possède la clé aléatoire du début peut recevoir sa propre session, une seule fois après accord. Une session jumelée ne peut pas en autoriser une autre. Le workflow **CI** avec **serveur_jumelage** sauvegarde la base, met à jour l’API et vérifie l’authentification sans réattribuer le propriétaire.
 
+## Canal privé de mise à jour Android
+
+Le canal reste fermé tant qu’aucune configuration n’est installée. Les routes de lecture contrôlent le jeton de l’application et la session Android jumelée à chaque requête. Deux périmètres sont possibles, `owner` pour le seul compte propriétaire du Pass et `paired` pour tous les Android jumelés. La révocation du jumelage retire l’accès aux prochains téléchargements.
+
+### Première activation
+
+1. Obtenir l’accord de déploiement et le périmètre souhaité. Sur le poste de signature Windows, utiliser Python 3.11 ou plus récent avec `cryptography` et `pywin32` et les outils Android `aapt` et `apksigner` dans le PATH. Choisir deux chemins hors du dépôt pour la clé de publication et la configuration publique.
+2. Exécuter `python scripts/android_update.py --key <fichier-dpapi> prepare owner <configuration-publique>` pour le canal propriétaire. Utiliser `paired` uniquement si ce périmètre est autorisé. La clé Ed25519 de publication est indépendante du certificat Android. Elle reste liée au compte Windows et doit rester hors du dépôt. Le serveur ne reçoit que la partie publique et le périmètre.
+3. Vérifier qu’aucune CI ne tourne sur la branche de travail. Utiliser **CI › pass_reseau › serveur_android** avec, dans **cle**, le contenu du fichier de configuration publique encodé en base64. Ne transmettre ni le fichier DPAPI ni la clé de signature de l’APK. Le workflow sauvegarde la base, contrôle sa copie, installe la configuration dans le volume privé et redémarre uniquement l’API. Il refuse de remplacer une clé ou un périmètre déjà configurés et vérifie le refus des requêtes anonymes.
+4. Mettre la première version à disposition selon la procédure ci-dessous. Les appareils qui n’ont pas encore la fonction installent une fois le nouvel APK signé par-dessus leur version actuelle.
+
+### À chaque version autorisée
+
+Construire l’APK privé chiffré, le déchiffrer et le signer localement avec le certificat Android habituel. Le canal conserve une seule version complète. Une correction doit toujours avoir un numéro de build supérieur.
+
+- Contrôler sans envoi avec `python scripts/android_update.py --key <fichier-dpapi> verify <apk-signé> <apk-précédent>`.
+- Après accord de diffusion, fournir `LIGNE_ACCOUNT_HOST` dans l’environnement local et utiliser `publish` à la place de `verify`. Aucune adresse dans les paramètres de commande ou les journaux.
+- L’outil envoie des parties signées de 4 Mio, vérifiées par le serveur. Seule la validation de la taille, de toutes les parties et de l’empreinte SHA-256 du paquet entier rend la version disponible. Relancer depuis le début après un transfert interrompu. Les téléchargements précédemment ouverts peuvent se terminer.
+- L’application lit `GET /v1/android/update`, puis `GET /v1/android/apk?version=…`. Elle refuse les redirections, les anciennes versions, les changements de paquet ou de certificat et les fichiers incomplets. Android effectue l’installation. Le canal n’envoie rien sur Google Play ni sur l’App Store.
+
+Les essais locaux utilisent `node --test server/test/android-updates.test.js` et `python scripts/test_android_update.py`. Ils emploient des clés temporaires, des comptes fictifs et une archive générée pour le test.
+
 ## Accès offerts au Pass Réseau
 
 `GET /v1/pass` exige une session. Il donne le code aléatoire du compte et son droit offert, avec une date de fin éventuelle en secondes Unix. Seul le propriétaire reçoit la liste des codes bénéficiant d’un cadeau. Les routes `POST /v1/pass/gift` et `POST /v1/pass/revoke` vérifient son rôle en base avant toute modification. Le code sert à désigner le destinataire. Les achats sont gérés séparément par StoreKit sur l’iPhone.

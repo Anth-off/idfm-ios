@@ -3,6 +3,7 @@
 set -euo pipefail
 cd /opt/mon-reseau-idf
 stage=$1
+channel=${3:-}
 [[ "$stage" =~ ^/opt/mon-reseau-idf/\.pass-[0-9]+-[0-9]+$ ]]
 test -f .env
 test -d public
@@ -13,10 +14,15 @@ compatible() {
   cmp -s "$stage/src/$1" "src/$1" || [[ "$(sha256sum "src/$1" | cut -d' ' -f1)" == "$2" ]]
 }
 compatible app.js 415e02e2db3cc1303e4a7d0ab693355722f261e71fe87f9361f10d5473397e25 ||
+  compatible app.js a4bd43c2e0ca92c094d01a61884e6fe1a8d8263e79b99db3597410cda93055f9 ||
   { echo 'Version inattendue du service de comptes.'; exit 1; }
+compatible server.js 003db80fcfd972d030d172bf02f6aafbf99f459c073d65d37f05579e812892f1 ||
+  { echo 'Version inattendue du démarrage du serveur.'; exit 1; }
 compatible db.js aacb5e346a02fc641ba01d22e82938c2f793b3b6a2bcbed7c0b97b885c88a728 ||
   { echo 'Version inattendue du stockage.'; exit 1; }
-for file in pass.js pass-owner.js pairing.js; do
+[[ ! -e src/pairing.js ]] || compatible pairing.js d937575fb5960c6504feaf640718be62828f060c3b6c85c02a473a271f0f3ab5 ||
+  { echo 'Version inattendue du jumelage.'; exit 1; }
+for file in pass.js pass-owner.js android-updates.js; do
   [[ ! -e "src/$file" ]] || cmp -s "src/$file" "$stage/src/$file"
 done
 api() {
@@ -38,7 +44,7 @@ api --input-type=module -e '
 '
 echo 'Sauvegarde SQLite vérifiée.'
 mkdir "$stage/avant"
-for file in app.js db.js pass.js pass-owner.js pairing.js; do
+for file in app.js db.js pass.js pass-owner.js pairing.js server.js android-updates.js; do
   [[ ! -e "src/$file" ]] || cp -p "src/$file" "$stage/avant/"
 done
 restart() {
@@ -49,6 +55,25 @@ rollback() {
   cp -p "$stage"/avant/*.js src/
   restart
 }
+if [[ -n "$channel" ]]; then
+  # Paramètres publics uniquement. Ne jamais changer implicitement de clé ou élargir le périmètre.
+  [[ "$2" != true && "$channel" =~ ^[A-Za-z0-9+/=]{64,512}$ ]]
+  api --input-type=module -e '
+    import { createPublicKey } from "node:crypto";
+    import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+    import { dirname, join } from "node:path";
+    const { publicKey, audience } = JSON.parse(Buffer.from(process.argv[1], "base64"));
+    const key = createPublicKey({ format: "der", type: "spki", key: Buffer.from(publicKey, "base64") });
+    if (key.asymmetricKeyType !== "ed25519" || !["owner", "paired"].includes(audience)) process.exit(1);
+    const dir = join(dirname(process.env.DATABASE_PATH), "android");
+    const file = join(dir, "canal.json");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (existsSync(file)) {
+      const current = JSON.parse(readFileSync(file, "utf8"));
+      if (current.publicKey !== publicKey || current.audience !== audience) process.exit(1);
+    } else writeFileSync(file, JSON.stringify({ publicKey, audience }), { flag: "wx", mode: 0o600 });
+  ' "$channel"
+fi
 trap rollback ERR
 install -m 644 "$stage"/src/*.js src/
 restart
@@ -58,7 +83,11 @@ check_api() {
     if ((await fetch(address+"/health")).status !== 200 ||
         (await fetch(address+"/v1/pass")).status !== 401 ||
         (await fetch(address+"/v1/pair", {method:"DELETE"})).status !== 401) process.exit(1);
-  '
+    if (process.argv[1] === "oui" &&
+        ((await fetch(address+"/v1/android/update")).status !== 401 ||
+         (await fetch(address+"/v1/android/apk")).status !== 401 ||
+         (await fetch(address+"/v1/android/publication", { method:"PUT" })).status !== 403)) process.exit(1);
+  ' "${channel:+oui}"
 }
 for attempt in {1..20}; do
   if check_api; then break; fi

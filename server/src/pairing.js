@@ -2,7 +2,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { HTTPError, RateLimiter } from './http.js';
 
-const DEVICE = 'Android (jumelage)';
+export const ANDROID_DEVICE = 'Android (jumelage)';
 const LIFETIME = 180_000;
 const digits = n => String(randomInt(10 ** n)).padStart(n, '0');
 const unavailable = () => new HTTPError(410, 'pair_expired', 'Jumelage expiré ou indisponible. Recommencez sur Android.');
@@ -21,7 +21,7 @@ export function pairingRoutes({ store, authenticate, readJSON, clientAddress, ha
   }
   function primary(req) {
     const auth = authenticate(req);
-    if (store.session(auth.tokenHash).device === DEVICE) {
+    if (store.session(auth.tokenHash).device === ANDROID_DEVICE) {
       throw new HTTPError(403, 'primary_only', 'Confirmez cette opération sur l’iPhone.');
     }
     return auth;
@@ -76,13 +76,13 @@ export function pairingRoutes({ store, authenticate, readJSON, clientAddress, ha
       if (!user || parent?.userId !== user.id || parent.expiresAt <= now()) throw unavailable();
       const token = randomBytes(32).toString('base64url');
       const expiresAt = now() + sessionLifetime;
-      store.createSession({ tokenHash: hashToken(token), userId: user.id, device: DEVICE, expiresAt }, now());
+      store.createSession({ tokenHash: hashToken(token), userId: user.id, device: ANDROID_DEVICE, expiresAt }, now());
       return { status: 200, body: { token, user: publicUser(user), expiresAt: new Date(expiresAt).toISOString() } };
     },
     'DELETE /v1/pair': req => {
       const { user } = primary(req);
       for (const [key, value] of pending) if (value.userId === user.id) pending.delete(key);
-      store.sql('DELETE FROM sessions WHERE user_id = ? AND device = ?').run(user.id, DEVICE);
+      store.sql('DELETE FROM sessions WHERE user_id = ? AND device = ?').run(user.id, ANDROID_DEVICE);
       return { status: 204 };
     },
   };

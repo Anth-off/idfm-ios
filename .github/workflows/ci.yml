@@ -37,7 +37,7 @@ on:
       pass_reseau:
         description: "Pass Réseau. soumission_auto envoie les 4 éléments à Apple avec publication automatique. serveur_proprietaire déploie l’API."
         type: choice
-        options: [aucun, lecture, brouillons, metadonnees, grille, controle_envoi, soumission_auto, simulateur, captures_pass, serveur_proprietaire, serveur_jumelage, apk_prive]
+        options: [aucun, lecture, brouillons, metadonnees, grille, controle_envoi, soumission_auto, simulateur, captures_pass, serveur_proprietaire, serveur_jumelage, apk_prive, serveur_android]
         default: aucun
       version_pass:
         description: "Version et build App Store au format X.Y.Z-N pour controle_envoi ou soumission_auto"
@@ -48,7 +48,7 @@ on:
         type: boolean
         default: false
       cle:
-        description: "Clé publique RSA (PEM en base64) pour chiffrer les commentaires, les enregistrements ou l’APK privé"
+        description: "Clé publique RSA (PEM en base64) pour les exports ou, avec serveur_android, configuration publique du canal en base64"
         type: string
         default: ""
       enregistrements:
@@ -159,11 +159,12 @@ jobs:
           compression-level: 0
 
   serveur_pass:
-    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.pass_reseau == 'serveur_proprietaire' || inputs.pass_reseau == 'serveur_jumelage') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.pass_reseau == 'serveur_proprietaire' || inputs.pass_reseau == 'serveur_jumelage' || inputs.pass_reseau == 'serveur_android') }}
     uses: ./.github/workflows/serveur.yml
     with:
       pass_seul: true
       proprietaire_unique: ${{ inputs.pass_reseau == 'serveur_proprietaire' }}
+      canal_android: ${{ inputs.pass_reseau == 'serveur_android' && (inputs.cle || 'invalide') || '' }}
     secrets: inherit
 
   relais:

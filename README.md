@@ -31,6 +31,8 @@ L’app native Kotlin et Jetpack Compose fonctionne à partir d’Android 8. Ell
 - La variante privée débloque le Pass uniquement sur l’appareil, sans achat, sans renouvellement et sans accorder de droits propriétaire. Ne diffusez pas ce paquet publiquement. Aucun achat Google Play n’est configuré.
 - Dans **Profil**, choisissez **Afficher mon code** puis **Profil › Jumeler un Android** sur l’iPhone connecté. Saisissez les huit chiffres sur l’iPhone et confirmez si les six chiffres de contrôle concordent. Les deux écrans doivent rester ouverts pendant le jumelage. Les lieux, favoris et trajets du compte sont synchronisés, les validations Navigo se synchronisent dans les deux sens et peuvent aussi être saisies sur Android. Le profil invité reste séparé. Pour révoquer les sessions Android, utilisez le même menu sur l’iPhone.
 
+- Dans l’APK privé, **Réglages › Mises à jour** propose le téléchargement automatique et, à partir d’Android 12, l’installation automatique sur autorisation. Le [canal privé](server/README.md#canal-privé-de-mise-à-jour-android) doit être actif et le téléphone jumelé à un compte autorisé. Aucun guidage ne doit être en cours pour installer une version.
+
 ## Compte et profil (serveur Hetzner)
 
 « Se connecter avec Apple » (Profil, en haut à droite de l'accueil) sauvegarde sur un serveur à vous les lieux

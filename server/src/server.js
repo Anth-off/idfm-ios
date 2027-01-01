@@ -140,6 +140,7 @@ const handle = createApp({
     webBudget: Number(env('WEB_PRIM_BUDGET', '500')),
     // Enregistrements de trajets de la version de test, à côté de la base (hors de ses sauvegardes).
     recordingsDir: join(dirname(databasePath), 'enregistrements'),
+    androidDir: join(dirname(databasePath), 'android'),
   },
   log,
 });
