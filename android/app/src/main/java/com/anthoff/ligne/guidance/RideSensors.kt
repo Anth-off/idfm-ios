@@ -197,8 +197,9 @@ internal class RideSensors(private val context: Context, private val diagnostics
             }
         } else tunnel.reset()
         if (riding && leg.id in boarded && (leg.line?.mode == TransitMode.rer || leg.line?.mode == TransitMode.train)) {
-            // Une série précise à quai conserve la priorité même sans indication de vitesse.
-            if (measuredSpeed(fresh) != null || fresh != null && fresh.accuracy <= 35 && !regional.justLeft(now))
+            // Une bonne précision Wi-Fi ne donne pas une vitesse. Garder les mesures successives
+            // du quai tant qu'aucune vitesse GPS exploitable ne prend le relais.
+            if (measuredSpeed(fresh) != null || fresh?.speed != null && fresh.accuracy <= 35 && !regional.justLeft(now))
                 regional = RegionalPlatforms()
             else {
                 val state = regional.update(leg, now,

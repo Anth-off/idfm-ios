@@ -69,6 +69,25 @@ class GuidanceProjectionTest {
         assertIs<StopState.Departing>(observe(276))
     }
 
+    @Test fun preciseNetworkFixesWithoutSpeedNeedSustainedForwardProgress() {
+        fun run(direction: Double): StopState? {
+            val platforms = RegionalPlatforms()
+            fun sample(s: Int, x: Double, accuracy: Double, measuredAt: Int = s) =
+                platforms.update(leg, start + s, Stillness.Fix(Coordinate(0.0, x), accuracy, start + measuredAt),
+                    TrainMotionPhase.unknown, null)
+            val platform = 0.0097
+            assertNull(sample(113, platform, 95.0))
+            assertNull(sample(119, platform, 55.0))
+            assertIs<StopState.Docked>(sample(126, platform, 20.0))
+            assertIs<StopState.Docked>(sample(140, platform, 18.0))
+            assertIs<StopState.Docked>(sample(149, platform + direction * 0.0006, 21.0))
+            assertIs<StopState.Docked>(sample(153, platform + direction * 0.0006, 21.0, 149))
+            return sample(156, platform + direction * 0.0011, 23.0)
+        }
+        assertIs<StopState.Docked>(run(-1.0))
+        assertIs<StopState.Departing>(run(1.0))
+    }
+
     @Test fun slightVibrationCannotOverridePrecisePlatformFixes() {
         val platforms = RegionalPlatforms()
         platforms.confirm(leg, 1, start + 120)

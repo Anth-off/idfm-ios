@@ -16,6 +16,9 @@ class RegionalPlatforms {
     private var dock = -1
     private var pushSince: Date? = null
     private var lastPush = Date.distantPast
+    private var anchor: Stillness.Fix? = null
+    private var stationary = false
+    private var forward: Stillness.Fix? = null
 
     fun justLeft(now: Date) = departed >= 0 && now - departure in 0.0..75.0
 
@@ -26,6 +29,37 @@ class RegionalPlatforms {
         pushSince = null
         candidate = -1
         leaving = null
+        anchor = null
+        stationary = false
+        forward = null
+    }
+
+    /** Dans une grande gare, le téléphone peut avancer le long du quai tout en restant
+     * dans le rayon de la station. Exiger une pause puis deux mesures vers le prochain arrêt. */
+    private fun movingForward(leg: Leg, point: Stillness.Fix, distance: Double): Boolean {
+        if (point.accuracy > 35 || point.at < since) return false
+        val next = leg.stops.getOrNull(dock + 1)?.coordinate ?: return false
+        val start = anchor
+        if (start == null) {
+            if (distance <= 110) anchor = point
+            return false
+        }
+        val advance = start.coordinate.distance(next) - point.coordinate.distance(next)
+        if (advance < maxOf(40.0, start.accuracy + point.accuracy)) {
+            if (point.at - start.at >= 10 && start.coordinate.distance(point.coordinate) <= 25) stationary = true
+            forward = null
+            return false
+        }
+        if (!stationary) return false
+        val previous = forward
+        if (previous == null || point.at - previous.at > 20) {
+            forward = point
+            return false
+        }
+        val elapsed = point.at - previous.at
+        if (elapsed < 3) return false
+        val gain = previous.coordinate.distance(next) - point.coordinate.distance(next)
+        return advance >= 90 && gain >= maxOf(25.0, 3 * elapsed)
     }
 
     fun update(
@@ -86,7 +120,8 @@ class RegionalPlatforms {
                 lastPush = now
             } else pushSince = null
             val sustained = pushSince?.let { now - it >= 1.8 } == true
-            if (!left && !started && !sustained) return StopState.Docked(at)
+            val progressed = point != null && distance != null && movingForward(leg, point, distance)
+            if (!left && !started && !sustained && !progressed) return StopState.Docked(at)
             departed = dock
             departure = now
         }
