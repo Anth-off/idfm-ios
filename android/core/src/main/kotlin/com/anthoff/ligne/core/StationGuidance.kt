@@ -10,6 +10,7 @@ class StationGuidance {
     private var lastDockedAt = Date.distantPast
     private var lastSensedAt = Date.distantPast
     private var platformFix: Stillness.Fix? = null
+    private var brakingFix: Stillness.Fix? = null
     private var passed: PassedStop? = null
     private var approaching: Confirmation? = null
     private var terminalSince: Date? = null
@@ -29,6 +30,7 @@ class StationGuidance {
         lastDocked = null
         lastSensedAt = Date.distantPast
         platformFix = null
+        brakingFix = null
         passed = null
         approaching = null
         terminalSince = null
@@ -40,6 +42,7 @@ class StationGuidance {
             now - lastDockedAt in 0.0..10.0 && index in 1 until leg.stops.lastIndex
         // Répéter une correction sur le même quai ne doit pas faire oublier la durée de l'arrêt.
         if (sameDock) hold.reset() else reset()
+        brakingFix = null
         if (index !in 0 until leg.stops.lastIndex) return
         legID = leg.id
         manual = Confirmation(leg.stops[index].id, now)
@@ -65,6 +68,27 @@ class StationGuidance {
         return (velocity ?: 0.0) < 3 && (motion != TrainMotionPhase.moving || motionSince == null || now - motionSince < 5)
     }
 
+    /** En fin de freinage, le GPS peut dériver de côté ou vers l'arrière. Conserver brièvement
+     * le quai jusqu'à une vitesse fiable ou une progression nette vers la gare suivante. */
+    private fun brakingStop(
+        leg: Leg, now: Date, position: Coordinate?, accuracy: Double?, fixAt: Date?,
+        speed: Double?, speedAccuracy: Double?,
+    ): StopTime? {
+        val anchor = brakingFix ?: return null
+        if (now - anchor.at !in 0.0..25.0 || fixAt == null || now - fixAt !in 0.0..5.0 ||
+            position == null || accuracy == null || accuracy !in 0.0..120.0 ||
+            speed != null && (GPSSpeed.lowest(speed, speedAccuracy) >= 2.0 ||
+                speed < 0.8 && (speedAccuracy ?: 0.0) <= 1.5 && accuracy <= 25)
+        ) return null
+        val index = leg.stops.indexOfFirst { it.id == lastDocked }
+        if (index !in 1 until leg.stops.lastIndex) return null
+        val next = leg.stops[index + 1].coordinate ?: return null
+        val advance = anchor.coordinate.distance(next) - position.distance(next)
+        return leg.stops[index].takeIf {
+            advance <= maxOf(25.0, accuracy) && anchor.coordinate.distance(position) <= 25 + 2 * accuracy
+        }
+    }
+
     fun update(
         progress: TripProgress, now: Date, position: Coordinate?, accuracy: Double?,
         speed: Double?, speedAccuracy: Double?, fixAt: Date?,
@@ -81,6 +105,13 @@ class StationGuidance {
         }
         val correction = manual
         val mode = leg.line?.mode
+        val braking = brakingStop(leg, now, position, accuracy, fixAt, speed, speedAccuracy)
+        if (braking != null && (metro == null || metro == StopState.Moving)) {
+            lastDockedAt = now
+            align(progress, leg, braking, true)
+            return StopState.Docked(braking)
+        }
+        brakingFix = null
         if (metro != null && (mode == TransitMode.metro || mode == TransitMode.rer || mode == TransitMode.train)) {
             approaching = null
             // Le suivi souterrain a lui aussi été recalé sur l'arrêt choisi manuellement.
@@ -166,6 +197,10 @@ class StationGuidance {
             approaching = null
             if (held.s.id != lastDocked || now - lastDockedAt > 10) dockedSince = now
             if (held.s.id != lastDocked) platformFix = null
+            if ((mode == TransitMode.rer || mode == TransitMode.train) && !confirmed &&
+                point != null && accuracy != null && accuracy <= 35 && fixAt != null &&
+                velocity != null && raw is StopState.Docked && raw.s.id == held.s.id
+            ) brakingFix = Stillness.Fix(point, accuracy, fixAt)
             lastDocked = held.s.id
             lastDockedAt = now
             align(progress, leg, held.s, confirmed || sensed != null)
@@ -198,14 +233,14 @@ class StationGuidance {
         ) return StopState.Arriving(end)
         // Pendant le freinage, le signal peut disparaître brièvement ou dépasser le centre du quai.
         // Conserver l'approche déjà annoncée sans pour autant confirmer l'arrêt.
-        if (leg.line?.mode == TransitMode.metro) {
+        if (mode == TransitMode.metro || mode == TransitMode.rer || mode == TransitMode.train) {
             val approach = approaching
             if (held is StopState.Arriving && held.s.id != previous) {
                 approaching = Confirmation(held.s.id, now)
             } else if (approach != null && now - approach.at in 0.0..8.0 && recent && position != null &&
                 (held == StopState.Moving || held is StopState.Departing && held.s.id == approach.stop)) {
                 val stop = leg.stops.firstOrNull { it.id == approach.stop }
-                if (stop?.coordinate != null && position.distance(stop.coordinate) <= TransitMode.metro.approachRadius) {
+                if (stop?.coordinate != null && position.distance(stop.coordinate) <= mode.approachRadius) {
                     return StopState.Arriving(stop)
                 }
             }

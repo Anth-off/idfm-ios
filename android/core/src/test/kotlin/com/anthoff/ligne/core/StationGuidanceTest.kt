@@ -51,6 +51,29 @@ class StationGuidanceTest {
         assertFalse(read(at + 8, TrainMotionPhase.moving, at + 5, speed = 8.0, fixAt = at + 8) is StopState.Docked)
     }
 
+    @Test fun uncertainBrakingAndSidewaysDriftDoNotRestartTheTrain() {
+        fun sample(seconds: Int, point: Coordinate, accuracy: Double, speed: Double?, error: Double?): StopState {
+            val now = at + seconds
+            return guidance.update(TripTracker.progress(route, now), now, point, accuracy, speed, error,
+                now, TrainMotionPhase.moving, at - 8, null)
+        }
+        val here = stops[1].coordinate!!
+        assertIs<StopState.Docked>(sample(0, here, 10.0, 1.8, 2.0))
+        assertIs<StopState.Docked>(sample(4, Coordinate(0.0, 0.0101), 14.0, 3.8, 2.5))
+        assertIs<StopState.Docked>(sample(9, Coordinate(0.0012, 0.0101), 85.0, null, null))
+        assertIs<StopState.Docked>(sample(13, here, 28.0, 1.0, 1.6))
+        assertFalse(sample(16, Coordinate(0.0, 0.0104), 12.0, 6.0, 0.6) is StopState.Docked)
+    }
+
+    @Test fun aScheduledTrainDepartureCannotInterruptAnObservedApproach() {
+        assertIs<StopState.Arriving>(read(at + 12, fixAt = at + 12))
+        assertIs<StopState.Arriving>(read(at + 16, fixAt = at + 16))
+        assertIs<StopState.Docked>(read(at + 18, speed = 0.0, fixAt = at + 18))
+        assertIs<StopState.Docked>(guidance.update(TripTracker.progress(route, at + 21), at + 21,
+            stops[1].coordinate, 68.0, null, null, at + 21, TrainMotionPhase.unknown, null, null))
+        assertFalse(read(at + 25, speed = 7.0, fixAt = at + 25) is StopState.Docked)
+    }
+
     @Test fun poorLocationDoesNotMoveTheTrainAcrossStations() {
         val p = TripTracker.progress(route, at, stops[2].coordinate, 900.0)
         assertTrue(p.positionIsEstimated)
